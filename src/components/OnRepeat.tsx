@@ -226,7 +226,7 @@ function RepeatTapes({
               <li key={item.key}>
                 <button
                   type="button"
-                  className="repeat-tape"
+                  className="kit-spine-button repeat-tape"
                   aria-current={index === at ? 'true' : undefined}
                   onClick={() => setPicked(index)}
                 >

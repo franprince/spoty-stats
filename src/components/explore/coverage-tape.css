@@ -256,23 +256,6 @@
   .cov-months > li {
     min-width: 0;
   }
-  .explore-coverage .cov-tower button.cov-year {
-    position: relative;
-    display: block;
-    width: 100%;
-    min-width: 0;
-    min-height: 0;
-    padding: 0;
-    border: 0;
-    border-radius: var(--radius-control);
-    background: none;
-    color: inherit;
-    font: inherit;
-    text-align: start;
-  }
-  .explore-coverage .cov-tower button.cov-year:hover {
-    background: none;
-  }
   /* A hover wash laid over the tape, which keeps its own look. */
   .cov-tower .cov-year::after {
     content: '';
@@ -283,10 +266,6 @@
   }
   .cov-tower .cov-year:hover::after {
     background: color-mix(in srgb, var(--accent) 10%, transparent);
-  }
-  .explore-coverage .cov-tower button.cov-year:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 3px;
   }
   /* A year's months as a strip of twelve cells, by the share of their days on
    the tape that have records; drawn only, the words follow it. */
@@ -324,38 +303,6 @@
     color: var(--muted);
     font-size: var(--fs-meta);
     line-height: 1.35;
-  }
-  .cov-count {
-    color: var(--muted);
-    font-size: var(--fs-meta);
-    line-height: 1.1;
-    white-space: nowrap;
-  }
-  .cov-count b {
-    display: block;
-    color: var(--text);
-    font-family: var(--font-display);
-    font-size: var(--fs-h2);
-    font-variant-numeric: tabular-nums;
-    font-weight: 800;
-    line-height: 1;
-  }
-  .cov-tag {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-6);
-    padding: 2px var(--space-8) 2px var(--space-8);
-    border-radius: var(--radius-pill);
-    background: var(--accent);
-    color: var(--on-accent);
-    font-size: var(--fs-meta);
-    font-weight: 600;
-    white-space: nowrap;
-  }
-  .cov-tag svg {
-    width: 10px;
-    height: 10px;
-    fill: currentColor;
   }
 
   /* The loaded year, month by month: each month a tape of day buttons. */

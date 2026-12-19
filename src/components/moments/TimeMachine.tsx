@@ -251,14 +251,14 @@ export function TimeMachine({
                   side={
                     <>
                       {record && (
-                        <span className="otd-spine-count">
+                        <span className="kit-spine-count">
                           <b>{number(record.events)}</b>{' '}
                           {record.events === 1 ? 'listen' : 'listens'}
                         </span>
                       )}
                       {record && current && ' '}
                       {current && (
-                        <span className="otd-spine-tag">
+                        <span className="kit-spine-tag">
                           <Play aria-hidden="true" />
                           In the deck
                         </span>

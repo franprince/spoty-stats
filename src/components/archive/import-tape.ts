@@ -1,4 +1,5 @@
 import { number } from '../../api';
+import { isRecord } from '../../shared/guards';
 import { terminalImport, type ImportJob } from '../../shared/import-jobs';
 import type { Coverage } from '../../shared/types';
 import type { Tier } from '../motion/certification';
@@ -58,9 +59,6 @@ const LIST_GRACE_MS = 5000;
 const HOLD_MS = 10 * 60 * 1000;
 // The batch when storage refuses it, for the rest of the page load.
 let inMemory: Batch | null = null;
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === 'object' && !Array.isArray(value);
 
 function isSnapshot(value: unknown): value is CoverageSnapshot {
   const s = value as CoverageSnapshot;

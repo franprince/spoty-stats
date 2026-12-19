@@ -1,7 +1,21 @@
 import { useEffect, useState } from 'react';
 import { QueryFeedback } from './QueryFeedback';
-import { EmptyArchiveState } from './ui';
-import type { ActivityHistoryItem, EntityDetailItem } from '../shared/types';
+import {
+  Button,
+  Empty,
+  EmptyArchiveState,
+  EmptySelectionState,
+  diagnoseEmptySelection,
+  filtersFromQuery,
+  type FilterRecoveryActions,
+} from './ui';
+import type {
+  ActivityHistoryItem,
+  EntityDetailItem,
+  Filters,
+} from '../shared/types';
+import { allFilters } from '../navigation';
+import type { RecordedSpan } from './filters/period-years';
 import { number } from '../api';
 import { useDebouncedValue, useRetainedQuery } from '../retained-query';
 import {
@@ -19,13 +33,19 @@ const PAGE_SIZE = 50;
 
 export function Activity({
   query,
+  filters,
+  archive,
   timezone,
   archiveEmpty,
+  recovery,
   onOpenImport,
 }: {
   query: string;
+  filters?: Filters;
+  archive?: RecordedSpan;
   timezone: string;
   archiveEmpty?: boolean;
+  recovery?: FilterRecoveryActions;
   onOpenImport?: () => void;
 }) {
   const [search, setSearch] = useState(
@@ -86,14 +106,31 @@ export function Activity({
     setSettledOffset(offset);
   }
   const displayOffset = isPlaceholderData ? settledOffset : offset;
+  const activeFilters = filters ?? filtersFromQuery(query);
+  const isEmpty = Boolean(data && !isPlaceholderData && data.total === 0);
+  const searchDiagnostics =
+    isEmpty && debouncedSearch
+      ? diagnoseEmptySelection({
+          filters: activeFilters,
+          capabilities: allFilters,
+          archive,
+        })
+      : null;
+  const hasNarrowedFilters = Boolean(
+    searchDiagnostics &&
+    (searchDiagnostics.periodNarrowed ||
+      searchDiagnostics.anchorToday ||
+      searchDiagnostics.contentNarrowed ||
+      searchDiagnostics.countNarrowed),
+  );
   const format = new Intl.DateTimeFormat(undefined, {
     timeZone: timezone,
     dateStyle: 'medium',
     timeStyle: 'short',
   });
   return (
-    <section className="panel ui-section-body activity-panel">
-      <div className="section-heading">
+    <section className="ui-panel ui-section-body">
+      <div className="ui-panel-heading is-section">
         <div>
           <h2 className="sr-only">Listening history</h2>
           <p>
@@ -101,7 +138,7 @@ export function Activity({
             API timestamps are provisional.
           </p>
         </div>
-        <span className="badge">
+        <span className="ui-badge">
           {data ? counted(data.total, 'event') : '… events'}
         </span>
       </div>
@@ -114,9 +151,9 @@ export function Activity({
         />
       ) : (
         <>
-          <label className="search">
+          <label className="ui-search">
             Search history
-            <span className="search-field">
+            <span className="ui-search-field">
               <Search size={17} aria-hidden="true" />
               <input
                 value={search}
@@ -130,9 +167,9 @@ export function Activity({
             label="Loading history…"
             layout="table"
           />
-          {data && (
+          {data && data.total > 0 && (
             <div
-              className="table-scroll query-results is-stacked"
+              className="ui-table-scroll query-results is-stacked"
               aria-busy={isPlaceholderData}
             >
               <table className="ui-table-stacked ui-table-stacked-activity is-stacked">
@@ -166,17 +203,17 @@ export function Activity({
                       <tr key={row.id}>
                         <td className="ui-table-stacked-when">
                           {format.format(row.occurred_at)}
-                          <span className="subtext">
+                          <span className="ui-table-subtext">
                             {formatTimestampKind(row.timestamp_kind)} ·{' '}
                             {formatPrecision(row.precision)}
                           </span>
                         </td>
                         <td className="ui-table-stacked-item">
-                          <div className="catalog-cell">
+                          <div className="ui-table-catalog">
                             <Artwork item={row.catalog} name={row.title} />
                             <div>
                               <button
-                                className="name-button"
+                                className="ui-button is-text"
                                 onClick={() =>
                                   setSelected({
                                     key:
@@ -191,14 +228,14 @@ export function Activity({
                               >
                                 {row.title}
                               </button>
-                              <span className="subtext">
+                              <span className="ui-table-subtext">
                                 {row.artist}
                                 {row.album ? ' · ' + row.album : ''}
                               </span>
                               {row.content_type === 'music' &&
                                 trackDurationMs !== null &&
                                 timeSource !== 'track-duration' && (
-                                  <span className="subtext">
+                                  <span className="ui-table-subtext">
                                     Track length:{' '}
                                     {(trackDurationMs / 60000).toFixed(2)} min
                                   </span>
@@ -216,19 +253,21 @@ export function Activity({
                             ? 'Unknown'
                             : (displayedMs / 60000).toFixed(2) + ' min'}
                           {timeSource === 'track-duration' && (
-                            <span className="subtext">Track duration</span>
+                            <span className="ui-table-subtext">
+                              Track duration
+                            </span>
                           )}
                           {timeSource === 'estimated' && (
-                            <span className="subtext">
+                            <span className="ui-table-subtext">
                               Estimated from activity times
                             </span>
                           )}
                         </td>
                         <td className="ui-table-stacked-evidence">
-                          <span className="badge ui-table-stacked-badge">
+                          <span className="ui-badge ui-table-stacked-badge">
                             {formatSource(row.source)}
                           </span>
-                          <span className="subtext">
+                          <span className="ui-table-subtext">
                             {formatContentType(row.content_type)}
                           </span>
                         </td>
@@ -239,32 +278,72 @@ export function Activity({
               </table>
             </div>
           )}
-          {data && !isPlaceholderData && !data.total && (
-            <p className="empty">No events match these filters.</p>
+          {isEmpty &&
+            (debouncedSearch ? (
+              <Empty
+                title={`No events match “${debouncedSearch}”`}
+                action={
+                  <div className="ui-empty-selection-actions">
+                    <Button variant="primary" onClick={() => setSearch('')}>
+                      Clear search
+                    </Button>
+                    {searchDiagnostics?.periodNarrowed &&
+                      recovery?.onAllHistory && (
+                        <Button
+                          variant="secondary"
+                          onClick={recovery.onAllHistory}
+                        >
+                          Switch to All history
+                        </Button>
+                      )}
+                    {hasNarrowedFilters && recovery?.onResetFilters && (
+                      <Button
+                        variant="secondary"
+                        onClick={recovery.onResetFilters}
+                      >
+                        Reset filters
+                      </Button>
+                    )}
+                  </div>
+                }
+              >
+                {hasNarrowedFilters
+                  ? 'No listening events match your search in the current filter selection. Clear the search or broaden your filters.'
+                  : 'No listening events match your search. Try a different artist, track, or album, or clear the search.'}
+              </Empty>
+            ) : (
+              <EmptySelectionState
+                filters={activeFilters}
+                capabilities={allFilters}
+                archive={archive}
+                recovery={recovery}
+              />
+            ))}
+          {(!data || data.total > 0) && (
+            <div className="ui-table-pagination">
+              <button
+                disabled={offset === 0}
+                onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
+              >
+                Previous
+              </button>
+              <span>
+                {data === undefined
+                  ? history.isFetching
+                    ? 'Loading results…'
+                    : '—'
+                  : data.total
+                    ? `${Math.min(displayOffset + 1, data.total)}–${Math.min(displayOffset + PAGE_SIZE, data.total)} of ${number(data.total)}`
+                    : '0 results'}
+              </span>
+              <button
+                disabled={!data || offset + PAGE_SIZE >= data.total}
+                onClick={() => setOffset(offset + PAGE_SIZE)}
+              >
+                Next
+              </button>
+            </div>
           )}
-          <div className="pagination">
-            <button
-              disabled={offset === 0}
-              onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
-            >
-              Previous
-            </button>
-            <span>
-              {data === undefined
-                ? history.isFetching
-                  ? 'Loading results…'
-                  : '—'
-                : data.total
-                  ? `${Math.min(displayOffset + 1, data.total)}–${Math.min(displayOffset + PAGE_SIZE, data.total)} of ${number(data.total)}`
-                  : '0 results'}
-            </span>
-            <button
-              disabled={!data || offset + PAGE_SIZE >= data.total}
-              onClick={() => setOffset(offset + PAGE_SIZE)}
-            >
-              Next
-            </button>
-          </div>
         </>
       )}
       <EntityDetailsDialog

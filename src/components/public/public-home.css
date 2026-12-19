@@ -29,8 +29,8 @@
     line-height: var(--leading-body);
   }
   /* A name with no details behind it keeps the look of a name, not a link. */
-  .home .name-button.name-text:hover,
-  .home .home-deck-name .name-button.name-text:hover {
+  .home .ui-button.is-text.name-text:hover,
+  .home .home-deck-name .ui-button.is-text.name-text:hover {
     color: inherit;
     text-decoration: none;
   }

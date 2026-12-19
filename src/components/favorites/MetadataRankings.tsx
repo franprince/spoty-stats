@@ -118,7 +118,7 @@ export function MetadataRankings({
   return (
     <>
       {filters.content !== 'music' && (
-        <p className="notice">
+        <p className="ui-notice">
           {words.many[0].toUpperCase() + words.many.slice(1)} are counted from
           music only.{' '}
           {filters.content === 'all'
@@ -186,7 +186,7 @@ export function MetadataRankings({
         </div>
       )}
       {coverage && coverage.known_events === 0 ? (
-        <div className="empty metadata-empty">
+        <div className="ui-empty-note metadata-empty">
           {coverage.music_events === 0 ? (
             <p>No counted music listens in this selection.</p>
           ) : (
@@ -224,11 +224,11 @@ export function MetadataRankings({
                 (term && !stale ? ` for “${term}”` : '')}
             </p>
             <div
-              className="table-scroll ranking-table"
+              className="ui-table-scroll ranking-table"
               ref={tableRef}
               aria-busy={stale}
             >
-              <table className="metadata-table">
+              <table>
                 <thead>
                   <tr>
                     <th>Rank</th>
@@ -246,12 +246,12 @@ export function MetadataRankings({
                     return (
                       <Fragment key={item.key}>
                         <tr>
-                          <td className="rank">
+                          <td className="ui-table-rank">
                             {String(item.rank).padStart(2, '0')}
                           </td>
                           <td>
                             <button
-                              className="name-button metadata-toggle"
+                              className="ui-button is-text metadata-toggle"
                               aria-expanded={isOpen}
                               aria-controls={panel}
                               onClick={() =>
@@ -331,7 +331,7 @@ export function MetadataRankings({
               </table>
             </div>
             {shown.total === 0 && !stale && (
-              <p className="empty">
+              <p className="ui-empty-note">
                 {term
                   ? `No ${words.many} match “${term}”.`
                   : `No ${words.many} for this selection.`}
@@ -342,7 +342,7 @@ export function MetadataRankings({
               total={shown.total}
               onPageChange={go}
             />
-            <p className="muted">
+            <p className="ui-muted">
               Open a {words.one} for its leading {words.members.toLowerCase()}.{' '}
               {words.column} data comes from your saved catalog; listens it does
               not describe stay Unknown and your other statistics are
@@ -375,36 +375,41 @@ function Leaders({
   return (
     <>
       <h3>{title}</h3>
-      <p className="subtext">
+      <p className="ui-table-subtext">
         Up to {metadataLeaderLimit} shown: {note}.
       </p>
       {leaders.length === 0 && (
-        <p className="subtext">No album is identified for these listens.</p>
+        <p className="ui-table-subtext">
+          No album is identified for these listens.
+        </p>
       )}
       <ol className="metadata-leaders">
         {leaders.map((leader) => (
           <li key={leader.key}>
             <span>
               {leader.detail ? (
-                <button className="name-button" onClick={() => open(leader)}>
+                <button
+                  className="ui-button is-text"
+                  onClick={() => open(leader)}
+                >
                   {leader.name}
                 </button>
               ) : (
                 <>
                   {leader.name}
-                  <span className="subtext">
+                  <span className="ui-table-subtext">
                     Album name from your saved catalog; no record names it, so
                     there are no listening details to open.
                   </span>
                 </>
               )}
               {leader.artist !== leader.name && (
-                <span className="subtext">{leader.artist}</span>
+                <span className="ui-table-subtext">{leader.artist}</span>
               )}
             </span>
             <span className="metadata-leader-count">
               {plural(leader.count, 'listen', 'listens')}
-              <span className="subtext">
+              <span className="ui-table-subtext">
                 {hours(leader.measured_ms)} hrs measured
               </span>
             </span>

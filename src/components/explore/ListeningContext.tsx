@@ -1,15 +1,14 @@
 import { Suspense, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Compass } from 'lucide-react';
 import { AnalyticsSkeleton, QueryFeedback } from '../QueryFeedback';
 import { api, number } from '../../api';
-import { navigation } from '../../navigation';
 import type { Filters } from '../../shared/types';
 import type { ContextField } from '../../shared/explore';
 import type { RecordedSpan } from '../filters/period-years';
 import { sentence } from './format';
-import { EmptySelectionState, ErrorBoundary, filtersFromQuery } from '../ui';
+import { ErrorBoundary, type FilterRecoveryActions } from '../ui';
 import { lazyWithRetry } from '../../lib/lazy-recovery';
+import { ExtendedExportEmptyState } from './context/ExtendedExportEmptyState';
 import './context/context.css';
 
 const PlayStarts = lazyWithRetry(
@@ -36,32 +35,18 @@ const views = [
 ] as const;
 type View = (typeof views)[number]['id'];
 
-const contextCapabilities = navigation
-  .find((item) => item.id === 'explore')!
-  .sections.find((item) => item.id === 'context')!.view.filters;
-
 export function ListeningContext({
   active,
   query,
   filters,
   archive,
-  onOpenImport,
-  onAllHistory,
-  onAnchorLatest,
-  onClearMinimumMs,
-  onShowAllMusic,
-  onResetFilters,
+  recovery,
 }: {
   active: boolean;
   query: string;
   filters?: Filters;
   archive?: RecordedSpan;
-  onOpenImport?: () => void;
-  onAllHistory?: () => void;
-  onAnchorLatest?: () => void;
-  onClearMinimumMs?: () => void;
-  onShowAllMusic?: () => void;
-  onResetFilters?: () => void;
+  recovery?: FilterRecoveryActions;
 }) {
   const [view, setView] = useState<View>('details');
   const context = useQuery({
@@ -79,8 +64,8 @@ export function ListeningContext({
         layout="cards"
         enabled={view === 'details'}
       />
-      <section className="panel ui-section-body explore-panel explore-context">
-        <header className="explore-panel-heading explore-heading-action">
+      <section className="ui-panel ui-section-body is-tool explore-context">
+        <header className="ui-panel-tool-head is-action">
           <div>
             <h2 className="sr-only">Listening context</h2>
             <p>
@@ -91,7 +76,7 @@ export function ListeningContext({
           </div>
         </header>
         <div
-          className="segmented context-views"
+          className="ui-chips is-segmented context-views"
           role="group"
           aria-label="Listening context views"
         >
@@ -100,7 +85,7 @@ export function ListeningContext({
               key={item.id}
               type="button"
               aria-pressed={view === item.id}
-              className={view === item.id ? 'selected' : ''}
+              className="ui-chip"
               onClick={() => setView(item.id)}
             >
               {item.label}
@@ -117,12 +102,7 @@ export function ListeningContext({
                   query={query}
                   filters={filters}
                   archive={archive}
-                  onOpenImport={onOpenImport}
-                  onAllHistory={onAllHistory}
-                  onAnchorLatest={onAnchorLatest}
-                  onClearMinimumMs={onClearMinimumMs}
-                  onShowAllMusic={onShowAllMusic}
-                  onResetFilters={onResetFilters}
+                  recovery={recovery}
                 />
               )}
               {view === 'places' && (
@@ -130,12 +110,7 @@ export function ListeningContext({
                   query={query}
                   filters={filters}
                   archive={archive}
-                  onOpenImport={onOpenImport}
-                  onAllHistory={onAllHistory}
-                  onAnchorLatest={onAnchorLatest}
-                  onClearMinimumMs={onClearMinimumMs}
-                  onShowAllMusic={onShowAllMusic}
-                  onResetFilters={onResetFilters}
+                  recovery={recovery}
                 />
               )}
             </Suspense>
@@ -144,21 +119,12 @@ export function ListeningContext({
         {view === 'details' &&
           context.data &&
           (context.data.eligible === 0 ? (
-            <EmptySelectionState
-              variant="inset"
-              icon={<Compass size={30} aria-hidden="true" />}
-              headingLevel={3}
-              title="No extended-export events in this selection"
-              filters={filters ?? filtersFromQuery(query)}
-              capabilities={contextCapabilities}
+            <ExtendedExportEmptyState
+              query={query}
+              filters={filters}
               archive={archive}
               note="Only extended streaming-history exports supply these fields."
-              onAllHistory={onAllHistory}
-              onAnchorLatest={onAnchorLatest}
-              onClearMinimumMs={onClearMinimumMs}
-              onShowAllMusic={onShowAllMusic}
-              onResetFilters={onResetFilters}
-              onOpenData={onOpenImport}
+              recovery={recovery}
             />
           ) : (
             <>
@@ -171,7 +137,7 @@ export function ListeningContext({
               <div className="context-grid">
                 {Object.entries(context.data.fields).map(([name, field]) => (
                   <article key={name}>
-                    <span className="explore-card-label">RECORDED SIGNAL</span>
+                    <span className="ui-kicker is-accent">RECORDED SIGNAL</span>
                     <h3>{name.replaceAll('_', ' ')}</h3>
                     <p>
                       {sentence(field.supplied, 'event')} supplied this field ·{' '}
@@ -190,7 +156,7 @@ export function ListeningContext({
                               <strong>{number(item.count)}</strong>
                             </div>
                             <span
-                              className="explore-context-track"
+                              className="ui-meter"
                               role="img"
                               aria-label={`${item.name}: ${number(item.count)} events`}
                             >

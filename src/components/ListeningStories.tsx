@@ -13,6 +13,7 @@ import {
   EmptySelectionState,
   ErrorBoundary,
   filtersFromQuery,
+  type FilterRecoveryActions,
 } from './ui';
 import {
   keepPreviousData,
@@ -75,11 +76,7 @@ export function ListeningStories({
   initialMonth,
   archiveEmpty,
   onOpenImport,
-  onAllHistory,
-  onAnchorLatest,
-  onClearMinimumMs,
-  onShowAllMusic,
-  onResetFilters,
+  recovery,
 }: {
   query: string;
   active: boolean;
@@ -88,11 +85,7 @@ export function ListeningStories({
   initialMonth?: string;
   archiveEmpty?: boolean;
   onOpenImport?: () => void;
-  onAllHistory?: () => void;
-  onAnchorLatest?: () => void;
-  onClearMinimumMs?: () => void;
-  onShowAllMusic?: () => void;
-  onResetFilters?: () => void;
+  recovery?: FilterRecoveryActions;
 }) {
   const result = useQuery({
     queryKey: ['listening-stories', query],
@@ -100,16 +93,21 @@ export function ListeningStories({
     enabled: active,
   });
   if (!active) return null;
+  const openImport = onOpenImport ?? recovery?.onOpenData;
   if (archiveEmpty && !result.data?.months.length) {
     return (
       <EmptyArchiveState
         variant="compact"
         title="Your archive is empty"
         description="Import your Spotify listening history to watch your monthly soundtrack, genre landscape, and turning points unfold."
-        onImport={onOpenImport}
+        onImport={openImport}
       />
     );
   }
+  const selectionRecovery =
+    onOpenImport && !recovery?.onOpenData
+      ? { ...recovery, onOpenData: onOpenImport }
+      : recovery;
   return (
     <>
       <QueryFeedback
@@ -124,12 +122,7 @@ export function ListeningStories({
             capabilities={storiesCapabilities}
             archive={archive}
             resolvedPeriod={{ from: result.data.from, to: result.data.to }}
-            onAllHistory={onAllHistory}
-            onAnchorLatest={onAnchorLatest}
-            onClearMinimumMs={onClearMinimumMs}
-            onShowAllMusic={onShowAllMusic}
-            onResetFilters={onResetFilters}
-            onOpenData={onOpenImport}
+            recovery={selectionRecovery}
           />
         ) : (
           <StoryWorkspace
@@ -340,7 +333,7 @@ function StoryWorkspace({
       ref={attachRef}
       className={`listening-stories visual-stories${playback.reducedMotion ? ' motion-off' : ''}`}
     >
-      <section className="panel story-panel story-premiere">
+      <section className="ui-panel story-panel story-premiere">
         <div className="story-premiere-heading">
           <h2>Your soundtrack by month</h2>
           <div className="story-premiere-date">
@@ -430,7 +423,7 @@ function StoryWorkspace({
         </details>
       </section>
       <Favorites query={query} />
-      <section className="panel story-panel story-genre-room">
+      <section className="ui-panel story-panel story-genre-room">
         <div className="story-section-title">
           <div>
             <span className="story-eyebrow">
@@ -525,7 +518,7 @@ function StoryWorkspace({
           )}
         </details>
       </section>
-      <section className="panel story-panel story-turning-room">
+      <section className="ui-panel story-panel">
         <div className="story-section-title">
           <div>
             <span className="story-eyebrow">WHEN THE SOUNDTRACK CHANGED</span>
@@ -583,7 +576,7 @@ function StoryWorkspace({
         )}
       </section>
       <details
-        className="panel story-panel story-secondary"
+        className="ui-panel story-panel story-secondary"
         onToggle={(e) => setErasOpen(e.currentTarget.open)}
       >
         <summary>

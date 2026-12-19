@@ -4,7 +4,7 @@ import type { RecordedSpan } from '../filters/period-years';
 import { navigation, viewQuery, type RankingKind } from '../../navigation';
 import { SectionTabs } from '../SectionTabs';
 import { AnalyticsSkeleton } from '../QueryFeedback';
-import { ErrorBoundary } from '../ui';
+import { ErrorBoundary, type FilterRecoveryActions } from '../ui';
 import { EntityDetailsProvider } from '../entity-details-context';
 import { lazyWithRetry } from '../../lib/lazy-recovery';
 import { Rankings } from '../Rankings';
@@ -44,11 +44,7 @@ export function Favorites({
   revision,
   section,
   rankingKind,
-  onOpenImport,
-  onAllHistory,
-  onAnchorLatest,
-  onClearMinimumMs,
-  onResetFilters,
+  recovery,
   onSection,
   onKindChange,
 }: {
@@ -60,11 +56,7 @@ export function Favorites({
   revision?: number;
   section: string;
   rankingKind: RankingKind;
-  onOpenImport?: () => void;
-  onAllHistory?: () => void;
-  onAnchorLatest?: () => void;
-  onClearMinimumMs?: () => void;
-  onResetFilters?: () => void;
+  recovery?: FilterRecoveryActions;
   onSection: (id: string) => void;
   onKindChange: (kind: RankingKind) => void;
 }) {
@@ -79,7 +71,7 @@ export function Favorites({
   return (
     <EntityDetailsProvider query={query} timezone={activeTimezone}>
       {/* `explore-layout` reuses the Explore tab styles scoped to that wrapper. */}
-      <div className="explore-layout favorites-layout">
+      <div className="ui-panel-stack">
         <SectionTabs
           label="Favorites sections"
           sections={sections}
@@ -120,11 +112,7 @@ export function Favorites({
                 query={queryOf(query, 'spoken')}
                 filters={filters}
                 archive={archive}
-                onOpenImport={onOpenImport}
-                onAllHistory={onAllHistory}
-                onAnchorLatest={onAnchorLatest}
-                onClearMinimumMs={onClearMinimumMs}
-                onResetFilters={onResetFilters}
+                recovery={recovery}
               />
             )}
           </Suspense>

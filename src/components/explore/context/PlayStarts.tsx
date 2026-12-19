@@ -1,8 +1,6 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Compass } from 'lucide-react';
 import { api, number } from '../../../api';
-import { navigation } from '../../../navigation';
 import type { CatalogKind, Filters } from '../../../shared/types';
 import type {
   ContextStarts,
@@ -16,14 +14,11 @@ import {
   type EntityDetailTarget,
 } from '../../EntityDetailsDialog';
 import { QueryFeedback } from '../../QueryFeedback';
-import { EmptySelectionState, filtersFromQuery } from '../../ui';
+import type { FilterRecoveryActions } from '../../ui';
 import { sentence } from '../format';
 import { EvidenceTable } from './EvidenceTable';
+import { ExtendedExportEmptyState } from './ExtendedExportEmptyState';
 import { share } from './format';
-
-const contextCapabilities = navigation
-  .find((item) => item.id === 'explore')!
-  .sections.find((item) => item.id === 'context')!.view.filters;
 
 const kinds: { id: StartKind; label: string; meaning: string }[] = [
   {
@@ -70,7 +65,7 @@ function StartList({
 }) {
   return (
     <article>
-      <span className="explore-card-label">
+      <span className="ui-kicker is-accent">
         {measure === 'chosen' ? 'STARTED BY YOU' : 'ARRIVED BY ITSELF'}
       </span>
       <h4>{title}</h4>
@@ -82,7 +77,7 @@ function StartList({
               <div>
                 <button
                   type="button"
-                  className="name-button"
+                  className="ui-button is-text"
                   onClick={() => open(kind, item)}
                 >
                   {item.name || 'Unknown'}
@@ -156,22 +151,12 @@ export function PlayStarts({
   query,
   filters,
   archive,
-  onOpenImport,
-  onAllHistory,
-  onAnchorLatest,
-  onClearMinimumMs,
-  onShowAllMusic,
-  onResetFilters,
+  recovery,
 }: {
   query: string;
   filters?: Filters;
   archive?: RecordedSpan;
-  onOpenImport?: () => void;
-  onAllHistory?: () => void;
-  onAnchorLatest?: () => void;
-  onClearMinimumMs?: () => void;
-  onShowAllMusic?: () => void;
-  onResetFilters?: () => void;
+  recovery?: FilterRecoveryActions;
 }) {
   const starts = useQuery({
     queryKey: ['explore-context', query, 'starts'],
@@ -203,7 +188,7 @@ export function PlayStarts({
       {data && (
         <>
           <header className="context-view-heading">
-            <span className="explore-card-label">START REASONS</span>
+            <span className="ui-kicker is-accent">START REASONS</span>
             <h3>Songs you choose vs. songs that just play</h3>
             <p>
               How each counted music event started, according to the start
@@ -223,21 +208,13 @@ export function PlayStarts({
             </span>
           </div>
           {data.eligible === 0 ? (
-            <EmptySelectionState
-              variant="inset"
-              icon={<Compass size={30} aria-hidden="true" />}
-              headingLevel={3}
-              title="No extended-export music events in this selection"
-              filters={filters ?? filtersFromQuery(query)}
-              capabilities={contextCapabilities}
+            <ExtendedExportEmptyState
+              query={query}
+              filters={filters}
               archive={archive}
+              title="No extended-export music events in this selection"
               note="Only extended streaming-history exports record how a play started, so there is nothing to show here yet."
-              onAllHistory={onAllHistory}
-              onAnchorLatest={onAnchorLatest}
-              onClearMinimumMs={onClearMinimumMs}
-              onShowAllMusic={onShowAllMusic}
-              onResetFilters={onResetFilters}
-              onOpenData={onOpenImport}
+              recovery={recovery}
             />
           ) : data.supplied === 0 ? (
             <p className="context-empty">
@@ -260,7 +237,7 @@ export function PlayStarts({
                       </span>
                     </div>
                     <span
-                      className="explore-context-track"
+                      className="ui-meter"
                       role="img"
                       aria-label={`${kind.label}: ${number(data.split[kind.id])} of ${number(data.supplied)} events with a start reason`}
                     >

@@ -338,14 +338,14 @@ export function LifeChapters({
               )}
             </p>
             {outside.length > 0 && (
-              <p className="disco-outside">
+              <p>
                 Not on this shelf, outside these months:{' '}
                 {outside.map((item, k) => (
                   <span key={item.id}>
                     {k > 0 && ', '}
                     <button
                       type="button"
-                      className="name-button"
+                      className="ui-button is-text"
                       onClick={() => editOutside(item)}
                     >
                       {item.title}
@@ -478,7 +478,7 @@ export function LifeChapters({
               </div>
             )}
             {addError && (
-              <p role="alert" className="error">
+              <p role="alert" className="ui-notice is-error">
                 {addError}
               </p>
             )}

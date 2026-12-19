@@ -102,7 +102,7 @@
     font-size: var(--fs-meta);
     font-variant-numeric: tabular-nums;
   }
-  .home .name-button {
+  .home .ui-button.is-text {
     min-height: 0;
     overflow-wrap: anywhere;
     text-align: left;
@@ -141,7 +141,7 @@
     font-size: var(--fs-body);
     font-weight: 600;
   }
-  .home .home-play.primary {
+  .home .home-play.is-primary {
     border-color: var(--home-accent);
     background: var(--home-accent);
     color: var(--on-accent);
@@ -403,7 +403,7 @@
     gap: 2px;
     min-width: 0;
   }
-  .home-songs .name-button {
+  .home-songs .ui-button.is-text {
     display: block;
     max-width: 100%;
     overflow: hidden;

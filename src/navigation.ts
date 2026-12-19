@@ -11,7 +11,7 @@ import {
   History,
   House,
   KeyRound,
-  Layers3,
+  Layers,
   Film,
   Library,
   Medal,
@@ -256,7 +256,7 @@ export const navigation: {
         view: views.compare,
         label: 'Compare eras',
         hint: 'See what changed',
-        icon: Layers3,
+        icon: Layers,
       },
       {
         id: 'habits',
@@ -401,6 +401,33 @@ function isValidIsoDate(value: string): boolean {
     Number.isFinite(parsed) &&
     new Date(parsed).toISOString().slice(0, 10) === value
   );
+}
+
+export type InvalidCustomPeriod = {
+  from: string;
+  to: string;
+  inverted: boolean;
+};
+
+/**
+ * Detects a deep-linked URL whose `range=custom` parameters are missing,
+ * malformed, or inverted so the UI can offer actionable recovery controls.
+ */
+export function parseInvalidCustomPeriod(
+  search: string,
+): InvalidCustomPeriod | null {
+  const params = new URLSearchParams(search);
+  if (params.get('range') !== 'custom') return null;
+  const rawFrom = params.get('from') ?? '';
+  const rawTo = params.get('to') ?? '';
+  const fromValid = isValidIsoDate(rawFrom);
+  const toValid = isValidIsoDate(rawTo);
+  if (fromValid && toValid && rawFrom <= rawTo) return null;
+  return {
+    from: fromValid ? rawFrom : '',
+    to: toValid ? rawTo : '',
+    inverted: fromValid && toValid && rawFrom > rawTo,
+  };
 }
 
 function parseUrlFilters(params: URLSearchParams): UrlFilters {

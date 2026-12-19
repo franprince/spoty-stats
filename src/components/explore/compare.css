@@ -56,6 +56,37 @@
     border-top-color: var(--c);
     background: var(--surface);
   }
+  .duo-period-input[aria-invalid='true'] {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent);
+  }
+  .duo-period-validation {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-8);
+    margin-top: var(--space-12);
+  }
+  .duo-period-validation-text {
+    flex: 1 1 20ch;
+    color: var(--warning-ink);
+    font-size: var(--fs-meta);
+    font-weight: var(--weight-strong);
+    line-height: var(--leading-control);
+  }
+  .duo-period-swap {
+    flex-shrink: 0;
+    min-height: var(--target-min);
+    padding: var(--space-4) var(--space-12);
+    border-color: color-mix(in srgb, var(--warning-ink) 35%, transparent);
+    background: var(--warning-bg);
+    color: var(--warning-ink);
+  }
+  .duo-period-swap:hover:not(:disabled) {
+    border-color: var(--warning-ink);
+    background: color-mix(in srgb, var(--warning-bg) 80%, var(--warning-ink));
+  }
   .duo-readout {
     display: grid;
     gap: var(--space-6);
@@ -73,7 +104,7 @@
     font-size: var(--fs-lead);
     letter-spacing: 0;
   }
-  .duo-readout > span:not(.explore-card-label) {
+  .duo-readout > span:not(.ui-kicker) {
     font-size: var(--fs-body);
   }
   .duo-readout > small {

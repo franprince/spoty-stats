@@ -18,42 +18,35 @@ import {
 import * as exporter from '../../src/components/weekly-favorites';
 import type { HomeMonth, HomeTimeline } from '../../src/shared/home-timeline';
 import { homeReply } from './fixtures/home-panels';
+import { leader, month as baseMonth } from './fixtures/home-timeline';
 
 vi.mock('../../src/components/home/record-wall-loader', () => ({
   useRecordWall: () => null,
 }));
 
-const leader = (key: string, events: number, share: number) => ({
-  key,
-  name: key.toUpperCase(),
-  events,
-  measured_ms: 0,
-  share,
-  time_share: 0,
-});
-const month = (extra: Partial<HomeMonth> = {}): HomeMonth => ({
-  month: '2025-02',
-  events: 50,
-  measured_ms: 5400000,
-  measured_events: 50,
-  active_days: 9,
-  partial: false,
-  supported: true,
-  leaders: [
-    leader('alpha', 20, 0.4),
-    leader('beta', 10, 0.2),
-    leader('gamma', 10, 0.2),
-    leader('delta', 4, 0.08),
-    leader('epsilon', 3, 0.06),
-    leader('zeta', 3, 0.06),
-  ],
-  songs: [
-    { key: 's1', name: 'Song one', artist: 'ALPHA', events: 7, measured_ms: 0 },
-    { key: 's2', name: 'Song two', artist: '', events: 1, measured_ms: 0 },
-  ],
-  albums: [],
-  ...extra,
-});
+const month = (extra: Partial<HomeMonth> = {}): HomeMonth =>
+  baseMonth('2025-02', {
+    measured_ms: 5400000,
+    leaders: [
+      leader('alpha', 20, 0.4),
+      leader('beta', 10, 0.2),
+      leader('gamma', 10, 0.2),
+      leader('delta', 4, 0.08),
+      leader('epsilon', 3, 0.06),
+      leader('zeta', 3, 0.06),
+    ],
+    songs: [
+      {
+        key: 's1',
+        name: 'Song one',
+        artist: 'ALPHA',
+        events: 7,
+        measured_ms: 0,
+      },
+      { key: 's2', name: 'Song two', artist: '', events: 1, measured_ms: 0 },
+    ],
+    ...extra,
+  });
 const media = {
   'artist:alpha': {
     image: 'https://i.scdn.co/image/alpha',

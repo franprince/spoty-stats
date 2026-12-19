@@ -8,14 +8,14 @@ export function ArtistDepth({
   name,
 }: Pick<ListeningInsights, 'artist_depth'> & { name: EntityName }) {
   return (
-    <section className="panel">
+    <section className="ui-panel">
       <h2>How deep you go</h2>
       <p>
         Artists ranked by distinct track identities explored, with at least five
         events. Their signature track shows whether one favorite dominates.
       </p>
       {artist_depth.length ? (
-        <div className="table-scroll">
+        <div className="ui-table-scroll">
           <table>
             <thead>
               <tr>
@@ -30,7 +30,7 @@ export function ArtistDepth({
                 <tr key={`${artist.entity.content_type}:${artist.entity.key}`}>
                   <td>
                     {name(artist.entity)}
-                    <span className="subtext">
+                    <span className="ui-table-subtext">
                       {number(artist.count)} events
                     </span>
                   </td>
@@ -40,7 +40,7 @@ export function ArtistDepth({
                   <td>{number(artist.active_months)}</td>
                   <td>
                     {name(artist.top_track, 'track')}
-                    <span className="subtext">
+                    <span className="ui-table-subtext">
                       {percent(artist.top_track_count, artist.count)} of this
                       artist’s events · {number(artist.top_track_count)} events
                     </span>

@@ -15,9 +15,9 @@ export function RankingSearchField({
   onChange: (value: string) => void;
 }) {
   return (
-    <label className="search">
+    <label className="ui-search">
       {label}
-      <span className="search-field">
+      <span className="ui-search-field">
         <Search size={17} aria-hidden="true" />
         <input
           value={value}
@@ -41,7 +41,7 @@ export function RankingPagination({
 }) {
   if (total !== null && total <= pageSize) return null;
   return (
-    <nav className="pagination" aria-label="Ranking pages">
+    <nav className="ui-table-pagination" aria-label="Ranking pages">
       <button
         disabled={offset === 0}
         onClick={() => onPageChange(Math.max(0, offset - pageSize))}

@@ -3,7 +3,7 @@
   .view-filters {
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
+    align-items: flex-start;
     gap: var(--space-8) var(--space-12);
   }
   /* The toggle joins the row; its opened filters take a row of their own. */
@@ -18,7 +18,7 @@
   .period-picker {
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
+    align-items: flex-start;
     gap: var(--space-8) var(--space-12);
   }
   .period-chips {
@@ -31,10 +31,106 @@
     font-size: var(--fs-meta);
     line-height: var(--leading-control);
   }
+  .period-custom {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-6);
+    min-width: 0;
+    max-width: 100%;
+  }
   .period-dates {
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-8);
+  }
+  .period-actions {
+    display: inline-flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: var(--space-8);
+  }
+  .period-date-field {
+    display: inline-flex;
+    flex-direction: row;
+    align-items: center;
+    gap: var(--space-8);
+    box-sizing: border-box;
+    min-height: var(--control-s);
+    padding: 0 var(--space-12);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-pill);
+    background: var(--surface);
+    color: var(--text);
+    font-size: var(--fs-meta);
+    line-height: var(--leading-control);
+    transition: border-color var(--motion-quick);
+  }
+  .period-date-field:focus-within {
+    border-color: var(--text);
+  }
+  .period-date-field.is-invalid {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent);
+  }
+  .period-date-label {
+    color: var(--muted);
+    font-weight: var(--weight-strong);
+  }
+  .period-date-input.ui-input {
+    width: auto;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+  .period-date-input.ui-input:focus-visible {
+    outline: none;
+  }
+  .period-cancel.ui-button {
+    color: var(--muted);
+  }
+  .period-cancel.ui-button:hover:not(:disabled) {
+    color: var(--text);
+  }
+  .period-validation {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-8);
+    padding-inline-start: var(--space-4);
+  }
+  .period-validation-text {
+    color: var(--warning-ink);
+    font-size: var(--fs-meta);
+    font-weight: var(--weight-strong);
+    line-height: var(--leading-control);
+  }
+  .period-swap.ui-button {
+    min-height: var(--target-min);
+    padding: var(--space-2) var(--space-12);
+    border-color: color-mix(in srgb, var(--warning-ink) 35%, transparent);
+    background: var(--warning-bg);
+    color: var(--warning-ink);
+  }
+  .period-swap.ui-button:hover:not(:disabled) {
+    border-color: var(--warning-ink);
+    background: color-mix(in srgb, var(--warning-bg) 80%, var(--warning-ink));
+  }
+  .period-recovery-notice.ui-notice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
     gap: var(--space-12);
+    margin: 0 0 var(--space-16);
+  }
+  .period-recovery-actions {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-8);
   }
   .filter-badge {
     min-width: 18px;

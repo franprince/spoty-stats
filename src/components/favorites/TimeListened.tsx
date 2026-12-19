@@ -30,9 +30,9 @@ export function TimeListened({
       <>
         <span aria-hidden="true">≈ </span>
         {estimate}
-        <span className="subtext">Track length, not measured</span>
+        <span className="ui-table-subtext">Track length, not measured</span>
         {estimated < item.count && (
-          <span className="subtext">
+          <span className="ui-table-subtext">
             Known for {format(estimated)} of {format(item.count)} {unit}
           </span>
         )}
@@ -40,19 +40,19 @@ export function TimeListened({
     ) : (
       <>
         Unknown
-        <span className="subtext">0 measured {unit}</span>
+        <span className="ui-table-subtext">0 measured {unit}</span>
       </>
     );
   return (
     <>
       {hours(item.measured_ms) + ' hrs'}
       {item.measured_events < item.count && (
-        <span className="subtext">
+        <span className="ui-table-subtext">
           {format(item.measured_events)} measured {unit}
         </span>
       )}
       {estimated > 0 && (
-        <span className="subtext">
+        <span className="ui-table-subtext">
           + about {estimate} track length for {format(estimated)} unmeasured
         </span>
       )}

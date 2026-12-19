@@ -182,11 +182,11 @@ export function NowPlayingDeck({
               data-long={fit?.long ? '' : undefined}
             >
               {readOnly ? (
-                <span className="name-button name-text">{lead.name}</span>
+                <span className="ui-button is-text name-text">{lead.name}</span>
               ) : (
                 <button
                   type="button"
-                  className="name-button"
+                  className="ui-button is-text"
                   onClick={() =>
                     setDetail({
                       kind: 'artist',
@@ -289,11 +289,7 @@ export function NowPlayingDeck({
               </>
             )}
             {month && (
-              <button
-                type="button"
-                className="home-deck-pill home-deck-back"
-                onClick={onBack}
-              >
+              <button type="button" className="home-deck-pill" onClick={onBack}>
                 <ArrowLeft aria-hidden="true" />
                 Back to {label}
               </button>
@@ -301,7 +297,7 @@ export function NowPlayingDeck({
             {!month && periodBack && !readOnly && (
               <button
                 type="button"
-                className="home-deck-pill home-deck-back"
+                className="home-deck-pill"
                 onClick={periodBack.onBack}
               >
                 <ArrowLeft aria-hidden="true" />
@@ -359,7 +355,7 @@ export function NowPlayingDeck({
           {' '}
           <button
             type="button"
-            className="home-step home-step-earlier"
+            className="home-step"
             aria-label={month ? 'Earlier month' : 'Latest month'}
             aria-disabled={!earlier}
             onClick={() => step(earlier)}
@@ -373,7 +369,7 @@ export function NowPlayingDeck({
           />
           <button
             type="button"
-            className="home-step home-step-later"
+            className="home-step"
             aria-label="Later month"
             aria-disabled={!later}
             onClick={() => step(later)}
@@ -381,11 +377,7 @@ export function NowPlayingDeck({
             <SkipForward aria-hidden="true" fill="currentColor" />
           </button>
           {!reducedMotion && (
-            <button
-              type="button"
-              className="home-deck-pill home-deck-pause"
-              onClick={onPause}
-            >
+            <button type="button" className="home-deck-pill" onClick={onPause}>
               {paused ? (
                 <Play aria-hidden="true" fill="currentColor" />
               ) : (

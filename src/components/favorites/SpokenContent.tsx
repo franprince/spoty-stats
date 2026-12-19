@@ -14,7 +14,11 @@ import type {
 } from '../../shared/spoken';
 import type { RecordedSpan } from '../filters/period-years';
 import { QueryFeedback } from '../QueryFeedback';
-import { EmptySelectionState, filtersFromQuery } from '../ui';
+import {
+  EmptySelectionState,
+  filtersFromQuery,
+  type FilterRecoveryActions,
+} from '../ui';
 import { sentence } from '../explore/format';
 import { identityColor } from '../motion/identityColor';
 import { MomentReplay } from '../motion/MomentReplay';
@@ -75,20 +79,12 @@ export function SpokenContent({
   query,
   filters,
   archive,
-  onOpenImport,
-  onAllHistory,
-  onAnchorLatest,
-  onClearMinimumMs,
-  onResetFilters,
+  recovery,
 }: {
   query: string;
   filters?: Filters;
   archive?: RecordedSpan;
-  onOpenImport?: () => void;
-  onAllHistory?: () => void;
-  onAnchorLatest?: () => void;
-  onClearMinimumMs?: () => void;
-  onResetFilters?: () => void;
+  recovery?: FilterRecoveryActions;
 }) {
   // The endpoint ignores the Content filter, so it stays out of the query key.
   const params = new URLSearchParams(query);
@@ -111,10 +107,10 @@ export function SpokenContent({
         layout="cards"
       />
       <section
-        className="panel ui-section-body explore-panel spoken"
+        className="ui-panel ui-section-body is-tool spoken"
         aria-labelledby="spoken-title"
       >
-        <header className="explore-panel-heading explore-heading-action">
+        <header className="ui-panel-tool-head is-action">
           <div>
             <h2 className="sr-only" id="spoken-title">
               Podcasts &amp; audiobooks
@@ -172,18 +168,14 @@ export function SpokenContent({
                 )}
               </>
             }
-            onAllHistory={onAllHistory}
-            onAnchorLatest={onAnchorLatest}
-            onClearMinimumMs={onClearMinimumMs}
-            onResetFilters={onResetFilters}
-            onOpenData={onOpenImport}
+            recovery={recovery}
           />
         )}
         {data && kind && (
           <>
             {available.length > 1 ? (
               <div
-                className="segmented spoken-switch"
+                className="ui-chips is-segmented spoken-switch"
                 role="group"
                 aria-label="Spoken content type"
               >
@@ -192,7 +184,7 @@ export function SpokenContent({
                     type="button"
                     key={item}
                     aria-pressed={kind === item}
-                    className={kind === item ? 'selected' : ''}
+                    className="ui-chip"
                     onClick={() => {
                       rememberedKind = item;
                       setWanted(item);
@@ -235,9 +227,9 @@ function Side({ side, query }: { side: SpokenSide; query: string }) {
   const visibleMonths = allMonths ? months : months.slice(0, MONTH_STEP);
   return (
     <>
-      <div className="explore-summary spoken-summary">
+      <div className="ui-summary-grid spoken-summary">
         <article>
-          <span className="explore-card-label">MEASURED LISTENING TIME</span>
+          <span className="ui-kicker is-accent">MEASURED LISTENING TIME</span>
           <strong>{time(side.measured_ms, side.measured_events)}</strong>
           <small>
             Measured for {number(side.measured_events)} of{' '}
@@ -245,7 +237,9 @@ function Side({ side, query }: { side: SpokenSide; query: string }) {
           </small>
         </article>
         <article>
-          <span className="explore-card-label">{noun.show.toUpperCase()}S</span>
+          <span className="ui-kicker is-accent">
+            {noun.show.toUpperCase()}S
+          </span>
           <strong>{number(side.shows_total)}</strong>
           <small>
             {sentence(side.episodes, noun.episode)} with a record ·{' '}
@@ -253,7 +247,7 @@ function Side({ side, query }: { side: SpokenSide; query: string }) {
           </small>
         </article>
         <article>
-          <span className="explore-card-label">RECORDED DAYS</span>
+          <span className="ui-kicker is-accent">RECORDED DAYS</span>
           <strong>{number(side.days)}</strong>
           <small>
             First recorded {side.first_day && day(side.first_day)} · last
@@ -274,7 +268,7 @@ function Side({ side, query }: { side: SpokenSide; query: string }) {
           </h3>
           <MomentReplay moment={moment} label="Replay the rack" />
         </div>
-        <p className="muted">
+        <p className="ui-muted">
           Most measured time first, then recorded events.
           {side.shows_total > side.shows.length &&
             ` Showing the top ${number(side.shows.length)} of ${number(side.shows_total)} ${noun.show}s.`}
@@ -349,7 +343,7 @@ function Side({ side, query }: { side: SpokenSide; query: string }) {
 
       <section className="spoken-block" aria-labelledby={id + '-months'}>
         <h3 id={id + '-months'}>Listening over time</h3>
-        <p className="muted">
+        <p className="ui-muted">
           Measured {kind} time in each local month, newest first, with the{' '}
           {noun.show} that had the most measured time. A month without a record
           is not proof of silence, and months at the edge of the period may be
@@ -364,7 +358,7 @@ function Side({ side, query }: { side: SpokenSide; query: string }) {
               {month.events ? (
                 <>
                   <span
-                    className="explore-context-track"
+                    className="ui-meter"
                     role="img"
                     aria-label={`${monthName(month.month)}: ${time(month.measured_ms, month.measured_events)} measured`}
                   >
@@ -399,7 +393,7 @@ function Side({ side, query }: { side: SpokenSide; query: string }) {
                   </small>
                 </>
               ) : (
-                <small className="spoken-month-empty">No record</small>
+                <small>No record</small>
               )}
             </li>
           ))}
@@ -420,7 +414,7 @@ function Side({ side, query }: { side: SpokenSide; query: string }) {
 
       <section className="spoken-block" aria-labelledby={id + '-recent'}>
         <h3 id={id + '-recent'}>Recently recorded {noun.episode}s</h3>
-        <p className="muted">
+        <p className="ui-muted">
           The latest {sentence(side.recent.length, 'recorded event')} in this
           selection, newest first.
         </p>
@@ -492,7 +486,7 @@ function Episodes({
       />
       {data && (
         <>
-          <p className="muted">
+          <p className="ui-muted">
             {data.total
               ? data.items.length
                 ? `${noun.episode}s ${number(data.offset + 1)}–${number(data.offset + data.items.length)} of ${number(data.total)}, most measured time first. Several events for one ${noun.episode} can be separate sittings: they are recorded events, not plays.`

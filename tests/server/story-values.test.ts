@@ -14,8 +14,13 @@ import {
   genreAllocator,
   unknownGenre,
 } from '../../src/server/genre-attribution';
+import type { StoryAlbum } from '../../src/shared/listening-stories';
 import {
   add,
+  loadStoryWindow,
+  MAX_MONTHS,
+  nextMonth,
+  recordStoryAlbum,
   topKByEvents,
   topValues,
   values,
@@ -630,6 +635,486 @@ test('createListeningStories skips unknown and non-top-3 genre artist attributio
     expect(tp!.distance).toBe(1);
     expect(tp!.persistence).toBe('sustained shift');
     expect(tp!.sustained_through).toBe('2024-10');
+  } finally {
+    db.close();
+  }
+});
+
+test('loadStoryWindow handles empty inputs, multi-month windows, and MAX_MONTHS truncation', () => {
+  const db = openDatabase(':memory:');
+  try {
+    const filters = parseFilters(new URLSearchParams('range=all&timezone=UTC'));
+    const analytics = createAnalytics(db);
+
+    const empty = loadStoryWindow(analytics, filters);
+    expect(empty.rows).toEqual([]);
+    expect(empty.first).toBeNull();
+    expect(empty.last).toBeNull();
+    expect(empty.start).toBeNull();
+
+    importHistory(db, 'multi-month.json', [
+      {
+        ts: '2024-02-10T10:00:00Z',
+        ms_played: 120000,
+        master_metadata_track_name: 'Track A',
+        master_metadata_album_artist_name: 'Artist A',
+        master_metadata_album_album_name: 'Album A',
+        spotify_track_uri: 'spotify:track:aaaaaaaaaaaaaaaaaaaaaa',
+        skipped: false,
+      },
+      {
+        ts: '2024-05-20T15:30:00Z',
+        ms_played: 180000,
+        master_metadata_track_name: 'Track B',
+        master_metadata_album_artist_name: 'Artist B',
+        master_metadata_album_album_name: 'Album B',
+        spotify_track_uri: 'spotify:track:bbbbbbbbbbbbbbbbbbbbbb',
+        skipped: false,
+      },
+    ]);
+
+    const multi = loadStoryWindow(analytics, filters);
+    expect(multi.rows).toHaveLength(2);
+    expect(multi.data.rows).toBe(multi.rows);
+    expect(multi.first).toBe('2024-02-10');
+    expect(multi.last).toBe('2024-05-20');
+    expect(multi.start).toBe('2024-02');
+
+    // Add an older play beyond the 240-month window to verify cutoff clamping.
+    importHistory(db, 'old.json', [
+      {
+        ts: '2000-01-15T12:00:00Z',
+        ms_played: 90000,
+        master_metadata_track_name: 'Old Track',
+        master_metadata_album_artist_name: 'Old Artist',
+        master_metadata_album_album_name: 'Old Album',
+        spotify_track_uri: 'spotify:track:cccccccccccccccccccccc',
+        skipped: false,
+      },
+    ]);
+
+    const truncated = loadStoryWindow(analytics, filters);
+    expect(truncated.rows).toHaveLength(3);
+    expect(truncated.first).toBe('2000-01-15');
+    expect(truncated.last).toBe('2024-05-20');
+    expect(truncated.start).toBe(nextMonth('2024-05', -(MAX_MONTHS - 1)));
+  } finally {
+    db.close();
+  }
+});
+
+test('recordStoryAlbum initializes once, registers labels, and accumulates repeated hits in place', () => {
+  const albums = new Map<string, StoryAlbum>();
+  const albumLabels = new Map<string, { name: string; artist: string }>();
+
+  let albumSetCalls = 0;
+  const origAlbumSet = albums.set.bind(albums);
+  albums.set = ((key: string, val: StoryAlbum) => {
+    albumSetCalls++;
+    return origAlbumSet(key, val);
+  }) as typeof albums.set;
+
+  let labelSetCalls = 0;
+  const origLabelSet = albumLabels.set.bind(albumLabels);
+  albumLabels.set = ((key: string, val: { name: string; artist: string }) => {
+    labelSetCalls++;
+    return origLabelSet(key, val);
+  }) as typeof albumLabels.set;
+
+  recordStoryAlbum(
+    albums,
+    albumLabels,
+    'alb-1',
+    'First Album',
+    'Artist A',
+    1000,
+  );
+  recordStoryAlbum(
+    albums,
+    albumLabels,
+    'alb-1',
+    'First Album',
+    'Artist A',
+    2500,
+  );
+  recordStoryAlbum(albums, albumLabels, 'alb-1', 'First Album', 'Artist A', 0);
+  recordStoryAlbum(
+    albums,
+    albumLabels,
+    'alb-2',
+    'Second Album',
+    'Artist B',
+    4000,
+  );
+
+  expect(albumSetCalls).toBe(2);
+  expect(labelSetCalls).toBe(2);
+  expect(albums.get('alb-1')).toEqual({
+    key: 'alb-1',
+    name: 'First Album',
+    artist: 'Artist A',
+    image: null,
+    events: 3,
+    measured_ms: 3500,
+  });
+  expect(albums.get('alb-2')).toEqual({
+    key: 'alb-2',
+    name: 'Second Album',
+    artist: 'Artist B',
+    image: null,
+    events: 1,
+    measured_ms: 4000,
+  });
+  expect(albumLabels.get('alb-1')).toEqual({
+    name: 'First Album',
+    artist: 'Artist A',
+  });
+  expect(albumLabels.get('alb-2')).toEqual({
+    name: 'Second Album',
+    artist: 'Artist B',
+  });
+});
+
+test('genreAllocator reuses Map references for non-music, profiled, fallback, and identical multi-credit tracks', () => {
+  const db = openDatabase(':memory:');
+  try {
+    const idA = 'A'.repeat(22);
+    const idB = 'B'.repeat(22);
+    const idC = 'C'.repeat(22);
+    mergeCatalog(
+      db,
+      'artist',
+      idA,
+      { name: 'Solo Artist', genres: ['Rock', 'Indie', 'Shoegaze'] },
+      'spotify-api',
+    );
+    mergeCatalog(
+      db,
+      'artist',
+      idB,
+      { name: 'Collab Partner', genres: ['Pop', 'Rock'] },
+      'spotify-api',
+    );
+    mergeCatalog(
+      db,
+      'artist',
+      idC,
+      { name: 'Fallback Artist', genres: ['Jazz', 'Soul'] },
+      'spotify-api',
+    );
+    mergeCatalog(
+      db,
+      'track',
+      'T'.repeat(21) + '1',
+      {
+        name: 'Duet 1',
+        artist: 'Solo Artist',
+        artists: [
+          { id: idA, name: 'Solo Artist' },
+          { id: idB, name: 'Collab Partner' },
+          { id: idA, name: 'Solo Artist' }, // duplicate credit deduplicated
+        ],
+      },
+      'spotify-api',
+    );
+    mergeCatalog(
+      db,
+      'track',
+      'T'.repeat(21) + '2',
+      {
+        name: 'Duet 2',
+        artist: 'Solo Artist',
+        artists: [
+          { id: idA, name: 'Solo Artist' },
+          { id: idB, name: 'Collab Partner' },
+        ],
+      },
+      'spotify-api',
+    );
+    mergeCatalog(
+      db,
+      'track',
+      'T'.repeat(21) + '3',
+      {
+        name: 'Single Credit Track',
+        artist: 'Unprofiled Solo',
+        artists: [{ id: idA, name: 'Solo Artist' }],
+      },
+      'spotify-api',
+    );
+
+    const profiles = new Map<string, string>([['profiled artist', idA]]);
+    const allocate = genreAllocator(createCatalog(db), profiles);
+
+    // Non-music rows share the exact unknownAllocation reference.
+    const pod1 = allocate(
+      { content_type: 'podcast', title: 'Ep 1', artist: 'Show', uri: 'u1' },
+      { key: 'show', name: 'Show' },
+    );
+    const pod2 = allocate(
+      { content_type: 'audiobook', title: 'Ch 1', artist: 'Author', uri: 'u2' },
+      { key: 'author', name: 'Author' },
+    );
+    expect(pod1).toBe(pod2);
+    expect([...pod1.entries()]).toEqual([[unknownGenre, 1]]);
+
+    // Profiled artist shares one Map reference across different tracks, and also
+    // with a single-credit track referencing the same artist ID.
+    const prof1 = allocate(
+      {
+        content_type: 'music',
+        title: 'Track 1',
+        artist: 'Profiled Artist',
+        uri: 'spotify:track:p1',
+      },
+      { key: 'profiled artist', name: 'Profiled Artist' },
+    );
+    const prof2 = allocate(
+      {
+        content_type: 'music',
+        title: 'Track 2',
+        artist: 'Profiled Artist',
+        uri: 'spotify:track:p2',
+      },
+      { key: 'profiled artist', name: 'Profiled Artist' },
+    );
+    const singleCredit = allocate(
+      {
+        content_type: 'music',
+        title: 'Single Credit Track',
+        artist: 'Unprofiled Solo',
+        uri: 'spotify:track:' + 'T'.repeat(21) + '3',
+      },
+      { key: 'unprofiled solo', name: 'Unprofiled Solo' },
+    );
+    expect(prof1).toBe(prof2);
+    expect(prof1).toBe(singleCredit);
+
+    // Fallback artist shares one Map reference across different unmatched tracks.
+    const fb1 = allocate(
+      {
+        content_type: 'music',
+        title: 'Unmatched 1',
+        artist: 'Fallback Artist',
+        uri: 'spotify:track:fb1',
+      },
+      { key: 'fallback artist', name: 'Fallback Artist' },
+    );
+    const fb2 = allocate(
+      {
+        content_type: 'music',
+        title: 'Unmatched 2',
+        artist: 'Fallback Artist',
+        uri: 'spotify:track:fb2',
+      },
+      { key: 'fallback artist', name: 'Fallback Artist' },
+    );
+    expect(fb1).toBe(fb2);
+    expect([...fb1.entries()]).toEqual([
+      ['jazz', 0.5],
+      ['soul', 0.5],
+    ]);
+
+    // Multi-credit tracks with the same deduplicated credit list share one Map.
+    const duet1 = allocate(
+      {
+        content_type: 'music',
+        title: 'Duet 1',
+        artist: 'Solo Artist',
+        uri: 'spotify:track:' + 'T'.repeat(21) + '1',
+      },
+      { key: 'solo artist', name: 'Solo Artist' },
+    );
+    const duet2 = allocate(
+      {
+        content_type: 'music',
+        title: 'Duet 2',
+        artist: 'Solo Artist',
+        uri: 'spotify:track:' + 'T'.repeat(21) + '2',
+      },
+      { key: 'solo artist', name: 'Solo Artist' },
+    );
+    expect(duet1).toBe(duet2);
+    expect(duet1.get('rock')).toBeCloseTo(1 / 6 + 1 / 4, 15);
+    expect(duet1.get('indie')).toBeCloseTo(1 / 6, 15);
+    expect(duet1.get('shoegaze')).toBeCloseTo(1 / 6, 15);
+    expect(duet1.get('pop')).toBeCloseTo(1 / 4, 15);
+  } finally {
+    db.close();
+  }
+});
+
+test('per-month allocation projection preserves exact parity for solo + multi-credit tracks, genre=other, and tie-breaking', () => {
+  const db = openDatabase(':memory:');
+  try {
+    const id = (n: number) => String(n).padStart(22, 'E');
+    // 10 genres so top 8 are visible and 2+ (shoegaze, dub, ambient) fall into Other.
+    const catalogArtists: [number, string, string[]][] = [
+      [1, 'Hybrid Alpha', ['rock', 'indie', 'shoegaze']], // 1/3 each
+      [2, 'Hybrid Beta', ['rock', 'indie', 'shoegaze']], // ties Hybrid Alpha on solo
+      [3, 'Partner Jazz', ['jazz', 'dub', 'ambient']], // 1/3 each
+      [4, 'Partner Pop', ['pop', 'soul', 'funk', 'metal', 'punk']], // 1/5 each
+      [5, 'Filler One', ['rock', 'pop', 'jazz', 'soul']],
+      [6, 'Filler Two', ['funk', 'metal', 'punk', 'indie']],
+      [7, 'Unknown Music', []],
+    ];
+    for (const [n, name, genres] of catalogArtists) {
+      mergeCatalog(
+        db,
+        'artist',
+        id(n),
+        { name, artist: name, genres },
+        'spotify-api',
+      );
+    }
+    // Two distinct multi-credit collab tracks for Hybrid Alpha & Hybrid Beta.
+    const collab1Uri = 'spotify:track:' + 'M'.repeat(21) + '1';
+    const collab2Uri = 'spotify:track:' + 'M'.repeat(21) + '2';
+    mergeCatalog(
+      db,
+      'track',
+      'M'.repeat(21) + '1',
+      {
+        name: 'Collab Jazz',
+        artist: 'Hybrid Alpha',
+        artists: [
+          { id: id(1), name: 'Hybrid Alpha' },
+          { id: id(3), name: 'Partner Jazz' },
+        ],
+      },
+      'spotify-api',
+    );
+    mergeCatalog(
+      db,
+      'track',
+      'M'.repeat(21) + '2',
+      {
+        name: 'Collab Pop',
+        artist: 'Hybrid Alpha',
+        artists: [
+          { id: id(1), name: 'Hybrid Alpha' },
+          { id: id(4), name: 'Partner Pop' },
+        ],
+      },
+      'spotify-api',
+    );
+
+    const rows: Record<string, unknown>[] = [];
+    let minute = 0;
+    const pushMusic = (
+      month: string,
+      artist: string,
+      title: string,
+      uri: string,
+      count: number,
+    ) => {
+      for (let i = 0; i < count; i++) {
+        const day = String((minute % 28) + 1).padStart(2, '0');
+        rows.push({
+          ts: `${month}-${day}T12:${String(minute % 60).padStart(2, '0')}:00Z`,
+          ms_played: 180000,
+          master_metadata_track_name: title,
+          master_metadata_album_artist_name: artist,
+          master_metadata_album_album_name: `${artist} Album`,
+          spotify_track_uri: uri,
+          skipped: false,
+          conn_country: 'US',
+        });
+        minute++;
+      }
+    };
+
+    // Month 2024-01: Hybrid Alpha & Hybrid Beta both play solo + 2 distinct collabs (spilling into extra)
+    for (const month of ['2024-01', '2024-02']) {
+      // Fillers ensure the 8 top genres are rock, pop, jazz, soul, funk, metal, punk, indie.
+      pushMusic(month, 'Filler One', 'F1', 'spotify:track:f1', 40);
+      pushMusic(month, 'Filler Two', 'F2', 'spotify:track:f2', 40);
+      // Hybrid Alpha & Hybrid Beta play identical solo + collab mixes to exercise tie-breaking.
+      pushMusic(month, 'Hybrid Alpha', 'Solo A', 'spotify:track:soloA', 6);
+      pushMusic(month, 'Hybrid Alpha', 'Collab Jazz', collab1Uri, 3);
+      pushMusic(month, 'Hybrid Alpha', 'Collab Pop', collab2Uri, 2);
+      pushMusic(month, 'Hybrid Beta', 'Solo B', 'spotify:track:soloB', 6);
+      pushMusic(month, 'Hybrid Beta', 'Collab Jazz', collab1Uri, 3);
+      pushMusic(month, 'Hybrid Beta', 'Collab Pop', collab2Uri, 2);
+      pushMusic(month, 'Partner Jazz', 'PJ Solo', 'spotify:track:pj', 4);
+      pushMusic(month, 'Unknown Music', 'Unk', 'spotify:track:unk', 5);
+      // Non-music podcast row must never appear in Other or collage genre_artists.
+      rows.push({
+        ts: `${month}-15T15:00:00Z`,
+        ms_played: 600000,
+        episode_name: 'Episode 1',
+        episode_show_name: 'Podcast Show',
+        spotify_episode_uri: 'spotify:episode:ep1',
+        skipped: false,
+        conn_country: 'US',
+      });
+    }
+    importHistory(db, 'mixed-collab.json', rows);
+
+    const filters = parseFilters(
+      new URLSearchParams('range=all&timezone=UTC&content=all'),
+    );
+    const analytics = createAnalytics(db);
+    const stories = createListeningStories(
+      db,
+      analytics,
+      () => Date.UTC(2024, 5, 1),
+      false,
+    )(filters);
+    const genreArtists = createListeningStoriesGenreArtists(db, analytics);
+
+    // Confirm shoegaze, dub, and ambient are folded into Other (not in top 8).
+    const visibleKeys = new Set(
+      stories.genre_categories
+        .filter((g) => g.key !== 'other' && g.key !== 'unknown')
+        .map((g) => g.key),
+    );
+    expect(visibleKeys.size).toBe(8);
+    expect(visibleKeys.has('genre:shoegaze')).toBe(false);
+    expect(visibleKeys.has('genre:dub')).toBe(false);
+    expect(visibleKeys.has('genre:ambient')).toBe(false);
+
+    // Every collage genre in createListeningStories must match top-3 of createListeningStoriesGenreArtists.
+    for (const m of stories.months) {
+      for (const [genreKey, collageTop3] of Object.entries(m.genre_artists)) {
+        const single = genreArtists(filters, genreKey, m.month);
+        expect(single.artists!.slice(0, 3)).toEqual(collageTop3);
+        const all = genreArtists(filters, genreKey);
+        expect(all.months![m.month].slice(0, 3)).toEqual(collageTop3);
+      }
+    }
+
+    // Verify genre=other (all-month and single-month) parity, exact weights, and tie-breaking.
+    const otherAll = genreArtists(filters, 'other');
+    for (const month of ['2024-01', '2024-02']) {
+      const otherSingle = genreArtists(filters, 'other', month);
+      expect(otherAll.months![month]).toEqual(otherSingle.artists!);
+
+      const keys = otherSingle.artists!.map((a) => a.key);
+      // Non-music and unknown-only artists must never appear in Other.
+      expect(keys).not.toContain('podcast show');
+      expect(keys).not.toContain('unknown music');
+
+      // Hybrid Alpha and Hybrid Beta have identical Other weight:
+      // 6 * (1/3 shoegaze) + 3 * (1/6 shoegaze + 1/6 dub + 1/6 ambient) + 2 * (1/6 shoegaze)
+      // = 2 + 1.5 + 1/3 = 3.8333333333333335; tie broken by key ('hybrid alpha' < 'hybrid beta').
+      // Partner Jazz has 4 * (2/3) = 2.6666666666666665.
+      expect(keys).toEqual(['hybrid alpha', 'hybrid beta', 'partner jazz']);
+      expect(otherSingle.artists![0].events).toBe(
+        otherSingle.artists![1].events,
+      );
+      expect(otherSingle.artists![0].events).toBeCloseTo(2 + 1.5 + 1 / 3, 12);
+      expect(otherSingle.artists![2].events).toBeCloseTo(8 / 3, 12);
+    }
+
+    // Verify genre=unknown includes unknown music and podcast rows.
+    const unknownSingle = genreArtists(filters, 'unknown', '2024-01');
+    expect(unknownSingle.artists!.map((a) => a.key)).toEqual([
+      'unknown music',
+      'podcast show',
+    ]);
+    expect(unknownSingle.artists![0].events).toBe(5);
+    expect(unknownSingle.artists![1].events).toBe(1);
   } finally {
     db.close();
   }

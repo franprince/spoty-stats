@@ -143,7 +143,7 @@
     align-items: baseline;
     gap: var(--space-8) var(--space-16);
   }
-  .crate-liner .name-button {
+  .crate-liner .ui-button.is-text {
     font-size: var(--fs-lead);
     font-weight: 600;
   }

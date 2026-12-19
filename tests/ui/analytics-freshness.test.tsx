@@ -1,20 +1,15 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { QueryClient } from '@tanstack/react-query';
 import { api } from '../../src/api';
 import { installAnalyticsFreshness } from '../../src/analytics-freshness';
+import { createQueryClient, json } from './fixtures/app-harness';
 
-const clients: QueryClient[] = [];
 const stops: (() => void)[] = [];
 afterEach(() => {
   stops.splice(0).forEach((stop) => stop());
-  clients.splice(0).forEach((client) => client.clear());
   vi.unstubAllGlobals();
 });
 function setup(bytes?: number) {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  clients.push(client);
+  const client = createQueryClient();
   stops.push(installAnalyticsFreshness(client, bytes));
   return client;
 }
@@ -25,8 +20,6 @@ const revision = (r = 1, c = 0, day = '2026-09-28', instance = 'server-a') => ({
   instance,
   day,
 });
-const json = (body: unknown, status = 200, headers: HeadersInit = {}) =>
-  new Response(JSON.stringify(body), { status, headers });
 function analytical(body: unknown, r = 1, c = 0, instance = 'server-a') {
   return json(body, 200, {
     'X-Analytics-Revision': String(r),
@@ -218,10 +211,7 @@ test('an expired session response clears private data and preserves sign-in capa
 
 test('forwards session-end reasons while ignoring password-confirmation 401 failures', async () => {
   const reasons: unknown[] = [];
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  clients.push(client);
+  const client = createQueryClient();
   stops.push(
     installAnalyticsFreshness(client, undefined, (reason) => {
       reasons.push(reason);

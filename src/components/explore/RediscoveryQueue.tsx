@@ -133,7 +133,7 @@ export function RediscoveryQueue({
         aria-labelledby="crate-title"
         data-moment={moment.state}
       >
-        <div className="crate-head">
+        <div>
           <h2 className="sr-only" id="crate-title">
             Rediscovery queue
           </h2>
@@ -224,7 +224,7 @@ export function RediscoveryQueue({
                       } as CSSProperties
                     }
                   >
-                    <span className="explore-card-label">
+                    <span className="ui-kicker is-accent">
                       FORMER FAVORITE · {pad(at + 1)}
                     </span>
                     <h3>
@@ -244,7 +244,7 @@ export function RediscoveryQueue({
                     <div className="crate-artist-actions">
                       <button
                         type="button"
-                        className="name-button"
+                        className="ui-button is-text"
                         onClick={() =>
                           openEntity
                             ? openEntity({
@@ -308,7 +308,7 @@ export function RediscoveryQueue({
                 </div>
               </>
             ) : (
-              <div className="explore-empty">
+              <div className="ui-empty is-inset">
                 <RotateCcw size={30} aria-hidden="true" />
                 <h3>No former favorites meet this rule yet.</h3>
                 <p>

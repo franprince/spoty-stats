@@ -14,9 +14,9 @@ export function PatternLab({
   name: ArtistName;
 }) {
   return (
-    <div className="pattern-lab">
+    <div>
       <div className="pattern-heading">
-        <span className="eyebrow">THE CURIOSITY CABINET</span>
+        <span className="ui-kicker is-row">THE CURIOSITY CABINET</span>
         <h2>A little stranger. A little more you.</h2>
         <p>
           Explore the tiny rituals and unexpected relationships hiding in your

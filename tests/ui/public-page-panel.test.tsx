@@ -262,7 +262,7 @@ it('Refresh now keeps its label and layout while pending, then shows the new Las
   const region = liveRegion();
   expect(region).toBeEmptyDOMElement();
   const before = cdnNote().previousElementSibling;
-  expect(before).toHaveClass('actions');
+  expect(before).toHaveClass('ui-actions');
   await user.click(button);
 
   expect(screen.getByRole('button', { name: 'Refresh now' })).toBeDisabled();

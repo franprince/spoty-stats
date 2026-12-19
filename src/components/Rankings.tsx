@@ -104,17 +104,21 @@ export function Rankings({
     setKind(initialKind);
   }
   const heading = (
-    <div className="section-heading">
+    <div className="ui-panel-heading is-section">
       <div>
-        <span className="eyebrow">Favorites / Top lists</span>
+        <span className="ui-kicker is-row">Favorites / Top lists</span>
         <h2>Your most recorded {kind}</h2>
       </div>
-      <div className="segmented" role="group" aria-label="Ranking category">
+      <div
+        className="ui-chips is-segmented"
+        role="group"
+        aria-label="Ranking category"
+      >
         {rankingKinds.map((k) => (
           <button
             type="button"
             aria-pressed={kind === k}
-            className={kind === k ? 'selected' : ''}
+            className="ui-chip"
             onClick={() => {
               setKind(k);
               onKindChange?.(k);
@@ -129,7 +133,7 @@ export function Rankings({
   );
   if (isMetadataRankingKind(kind))
     return (
-      <section className="panel rankings-panel">
+      <section className="ui-panel rankings-panel">
         {heading}
         <ErrorBoundary
           tier="section"
@@ -205,7 +209,7 @@ function EntityRankings({
   const hasWeekly = (report.weekly?.length ?? 0) > 0;
 
   return (
-    <section className="panel rankings-panel">
+    <section className="ui-panel rankings-panel">
       {heading}
       {!term && leader && (
         <section
@@ -228,7 +232,7 @@ function EntityRankings({
               <div className="ranking-spotlight-title">
                 <button
                   type="button"
-                  className="name-button"
+                  className="ui-button is-text"
                   onClick={() => open(leader)}
                 >
                   {leader.name}
@@ -282,7 +286,7 @@ function EntityRankings({
               (term && !stale ? ` for “${term}”` : '')}
         </p>
       </div>
-      {details.notice && <p className="notice">{details.notice}</p>}
+      {details.notice && <p className="ui-notice">{details.notice}</p>}
       <QueryFeedback
         query={{
           data: shown,
@@ -298,7 +302,7 @@ function EntityRankings({
       />
       {shown && (
         <div
-          className="table-scroll ranking-table is-stacked"
+          className="ui-table-scroll ranking-table is-stacked"
           ref={tableRef}
           aria-busy={stale}
         >
@@ -314,9 +318,11 @@ function EntityRankings({
             <tbody>
               {shown.items.map((item) => (
                 <tr key={item.key}>
-                  <td className="rank">{String(item.rank).padStart(2, '0')}</td>
+                  <td className="ui-table-rank">
+                    {String(item.rank).padStart(2, '0')}
+                  </td>
                   <td className="ui-table-stacked-item">
-                    <div className="catalog-cell">
+                    <div className="ui-table-catalog">
                       <Artwork
                         item={item.catalog}
                         fallbackImage={item.album_artwork?.image}
@@ -326,7 +332,7 @@ function EntityRankings({
                       <div>
                         <button
                           type="button"
-                          className="name-button"
+                          className="ui-button is-text"
                           onClick={() => open(item)}
                         >
                           {item.name}
@@ -335,17 +341,19 @@ function EntityRankings({
                           item.artist_names &&
                           item.artist_names.length > 1 && (
                             <span
-                              className="subtext"
+                              className="ui-table-subtext"
                               title={item.artist_names.join(' · ')}
                             >
                               Merged {item.artist_names.length} artist names
                             </span>
                           )}
                         {kind !== 'artists' && (
-                          <span className="subtext">{item.artist}</span>
+                          <span className="ui-table-subtext">
+                            {item.artist}
+                          </span>
                         )}
                         {kind === 'tracks' && !item.uri && (
-                          <span className="subtext">
+                          <span className="ui-table-subtext">
                             Identity based on source names
                           </span>
                         )}
@@ -372,16 +380,16 @@ function EntityRankings({
       {total === 0 &&
         !stale &&
         (term ? (
-          <p className="empty">
+          <p className="ui-empty-note">
             No rankings match “{term}”. Try another artist or title.
           </p>
         ) : (
-          <p className="empty">No rankings for this selection.</p>
+          <p className="ui-empty-note">No rankings for this selection.</p>
         ))}
       {shown && (
         <RankingPagination offset={offset} total={total} onPageChange={go} />
       )}
-      <p className="muted">
+      <p className="ui-muted">
         Open a name for listening details. Artwork and catalog data come from
         your saved catalog; missing images do not affect statistics.
       </p>

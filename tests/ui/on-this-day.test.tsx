@@ -685,7 +685,7 @@ it('stacks narrow year-card artist names below the header without mid-word break
     /@container otd-tower \(max-width: 480px\) \{[^@]*\.otd-tower \.kit-spine\[data-size='large'\] \.kit-spine-body \{[^}]*order: 1;[^}]*flex: 1 0 100%;[^}]*min-width: 100%;/,
   );
   expect(css).toMatch(
-    /\.moments-panel \.otd-spine-names \.name-button \{[^}]*overflow-wrap: break-word;/,
+    /\.moments-panel \.otd-spine-names \.ui-button\.is-text \{[^}]*overflow-wrap: break-word;/,
   );
 });
 
@@ -1016,8 +1016,7 @@ it('renders EmptySelectionState with recovery actions when populated archive has
           day: '2026-12-16',
         }}
         archiveEmpty={false}
-        onShowAllMusic={onShowAllMusic}
-        onOpenImport={onOpenImport}
+        recovery={{ onShowAllMusic, onOpenData: onOpenImport }}
         onSection={vi.fn()}
       />
     </QueryClientProvider>,
@@ -1072,8 +1071,10 @@ it('carries the picked day when switching to All history from OnThisDay EmptySel
         query={query}
         timezone="UTC"
         archiveEmpty={false}
-        onAllHistory={() => setQuery(all)}
-        onResetFilters={vi.fn()}
+        recovery={{
+          onAllHistory: () => setQuery(all),
+          onResetFilters: vi.fn(),
+        }}
         onSection={vi.fn()}
       />
     );

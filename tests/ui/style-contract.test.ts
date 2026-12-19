@@ -601,7 +601,6 @@ it.each(cssFiles.filter((path) => path !== 'src/styles/layers.css'))(
 const FAVORITES = [
   'favorites',
   'top-',
-  'muted',
   'countdown',
   'week',
   'metadata-',
@@ -613,25 +612,10 @@ const FAVORITES = [
   'on-repeat',
   'kit-',
   'ui-',
-  'panel',
-  'section-heading',
-  'segmented',
-  'selected',
   'artwork',
-  'name-button',
-  'empty',
-  'rank',
-  'eyebrow',
-  'explore-',
   'analytics-',
   'frame',
-  'primary',
   'chart',
-  'notice',
-  'subtext',
-  'search',
-  'table-scroll',
-  'catalog-',
 ];
 // A sheet may name a primitive (`ui-`) only to place it, never to restyle it.
 // Explore's tools, with the shared classes their rules sit beside.
@@ -679,12 +663,8 @@ const EXPLORE = [
   'fall',
   'selected',
   'secondary',
-  'panel',
-  'eyebrow',
   'frame',
   'artwork',
-  'name-button',
-  'table-scroll',
   'skeleton-plot',
   'ui-',
 ];
@@ -693,26 +673,6 @@ const EXPLORE = [
 // meets one definition whichever name its markup uses.
 const SHARED_NAMES: Record<string, string[]> = {
   'artwork.css': ['artwork', 'spotify-link'],
-  'button.css': [
-    'button',
-    'primary',
-    'name-button',
-    'segmented',
-    'selected',
-    'actions',
-  ],
-  'chip.css': ['badge'],
-  'field.css': ['search'],
-  'kicker.css': ['eyebrow', 'explore-kicker', 'explore-card-label'],
-  'panel.css': ['panel', 'section-heading', 'explore-', 'eyebrow', 'badge'],
-  'state.css': ['muted', 'notice', 'error', 'results', 'empty'],
-  'table.css': [
-    'table-scroll',
-    'subtext',
-    'rank',
-    'catalog-cell',
-    'pagination',
-  ],
 };
 const MIGRATED: { path: string; layer: string; prefixes: string[] }[] = [
   ...UI.map((path) => ({
@@ -760,11 +720,9 @@ const MIGRATED: { path: string; layer: string; prefixes: string[] }[] = [
       'frame',
       'kit-',
       'ms-',
-      'name-button',
       'artist-',
       'week-',
       'weekly-poster',
-      'primary',
       'analytics-',
       'ui-',
     ],
@@ -772,7 +730,7 @@ const MIGRATED: { path: string; layer: string; prefixes: string[] }[] = [
   {
     path: 'src/components/public/public-home.css',
     layer: 'sections',
-    prefixes: ['public-', 'app-', 'home', 'name-'],
+    prefixes: ['public-', 'app-', 'home', 'name-', 'ui-'],
   },
   ...['moments', 'milestone-widgets', 'time-machine', 'unlock'].map((name) => ({
     path: `src/components/moments/${name}.css`,
@@ -788,7 +746,6 @@ const MIGRATED: { path: string; layer: string; prefixes: string[] }[] = [
       'kit-',
       'analytics-',
       'query-',
-      'name-button',
       'frame',
       'ui-',
     ],
@@ -847,17 +804,9 @@ const MIGRATED: { path: string; layer: string; prefixes: string[] }[] = [
       'edition-list',
       'artist-',
       'explore-coverage',
-      'explore-card-label',
-      'explore-panel',
       'level-',
       'recorded',
       'kit-',
-      'panel',
-      'eyebrow',
-      'muted',
-      'actions',
-      'error',
-      'button',
       'ui-',
     ],
   })),
@@ -927,14 +876,7 @@ const MIGRATED: { path: string; layer: string; prefixes: string[] }[] = [
     path: 'src/components/query-feedback.css',
     layer: 'primitives',
     // The placeholder above Explore is sized where it stands in the page.
-    prefixes: [
-      'query-',
-      'analytics-',
-      'skeleton-',
-      'main',
-      'explore-layout',
-      'ui-',
-    ],
+    prefixes: ['query-', 'analytics-', 'skeleton-', 'main', 'ui-'],
   },
 ];
 // `path :: selector :: declaration`, each with its reason. Display sizes wait
@@ -952,7 +894,7 @@ const SCALE_EXCEPTIONS: string[] = [
   "src/components/favorites/favorites.css :: .countdown-name[data-size='m'] :: font-size: clamp(32px, 4.2vw, 56px)",
   "src/components/favorites/favorites.css :: .countdown-name[data-size='s'] :: font-size: clamp(26px, 3vw, 40px)",
   'src/components/favorites/spoken.css :: .spoken-summary article > strong :: font-size: clamp(24px, 3vw, 34px)',
-  'src/components/on-repeat.css :: .on-repeat-page .section-heading h2 :: font-size: clamp(32px, 4vw, 52px)',
+  'src/components/on-repeat.css :: .on-repeat-page .ui-panel-heading h2 :: font-size: clamp(32px, 4vw, 52px)',
   'src/components/weekly-favorites.css :: .weeks-head h2 :: font-size: 40px',
   'src/components/weekly-favorites.css :: .weeks-board .kit-flap :: font-size: 48px',
   'src/components/home/home.css :: .home-section-head :is(h2, h3) :: font-size: clamp(32px, 4vw, 52px)',
@@ -972,7 +914,7 @@ const SCALE_EXCEPTIONS: string[] = [
   'src/components/explore/habits.css :: .rhythm-highlight > strong :: font-size: 50px',
   'src/components/explore/sessions.css :: .session-summary article > strong :: font-size: clamp(26px, 3vw, 36px)',
   'src/components/explore/sessions.css :: .explore-sessions .session-hour-highlight > strong :: font-size: 38px',
-  'src/components/explore/sessions.css :: .explore-sessions .explore-panel-heading h2 :: font-size: clamp(40px, 5.6vw, 72px)',
+  'src/components/explore/sessions.css :: .explore-sessions .ui-panel-tool-head h2 :: font-size: clamp(40px, 5.6vw, 72px)',
   'src/components/listening-stories.css :: .story-premiere-date strong :: font-size: clamp(16px, 2vw, 23px)',
   'src/components/listening-stories.css :: .month-spotlight > strong :: font-size: clamp(20px, 2.5vw, 29px)',
   'src/components/listening-stories/favorites-stage.css :: .favorites-stage-heading strong :: font-size: clamp(24px, 3.5vw, 38px)',
@@ -1241,7 +1183,7 @@ it.each(MIGRATED)(
 // classes, the primitives, the kit's parts and the state words. A selector
 // made only of these would restyle every page that loads after this one.
 const BESIDE =
-  /^(ui-|kit-|is-|has-|tier-|analytics-|query-|skeleton-|level-|artwork|search|frame|(panel|section-heading|eyebrow|badge|name-button|spotify-link|button|primary|segmented|selected|actions|muted|notice|error|results|empty|table-scroll|subtext|rank|catalog-cell|pagination|explore-layout|explore-panel|explore-panel-heading|explore-heading-action|explore-kicker|explore-card-label|explore-summary|explore-empty|explore-context-track|motion-preference|story-controls|story-announcement|main|secondary|rise|fall|recorded)$)/;
+  /^(ui-|kit-|is-|has-|tier-|analytics-|query-|skeleton-|level-|artwork|frame|(spotify-link|selected|motion-preference|story-controls|story-announcement|main|secondary|rise|fall|recorded)$)/;
 // Two sheets own a name that is "beside" for everyone else.
 const OWNS: Record<string, RegExp> = {
   'src/components/home/frame.css': /^frame/,
@@ -1384,4 +1326,93 @@ it('keeps destructive triggers at the size of the buttons they replaced', () => 
   const danger = decl(disco, '.disco-liner-actions .disco-danger');
   for (const name of ['min-height', 'padding', 'font-size'])
     expect(danger[name], name).toBe(sibling[name]);
+});
+
+it('gives the frame editor tokenized top and mobile bottom-bar scroll margins', () => {
+  const declarations = sheet(
+    'src/components/artwork/frame-editor.css',
+  ).declarations;
+  const topMargin = declarations.find(
+    (d) =>
+      d.selector === '.artist-editor' &&
+      d.name === 'scroll-margin-top' &&
+      !d.at.some((rule) => rule.startsWith('@media')),
+  );
+  expect(topMargin?.value).toBe('var(--space-16)');
+
+  const mobileBottom = (selector: string) =>
+    declarations.find(
+      (d) =>
+        list.comma(d.selector).includes(selector) &&
+        d.name === 'scroll-margin-bottom' &&
+        d.at.includes('@media (max-width: 750px)'),
+    );
+  const expectedBottom =
+    'calc(var(--tabbar-height) + var(--space-16) + env(safe-area-inset-bottom))';
+  const normalize = (value?: string) => value?.replace(/\s+/g, ' ').trim();
+  expect(
+    normalize(mobileBottom('.artist-editor')?.value)
+      ?.replace(/\(\s+/g, '(')
+      .replace(/\s+\)/g, ')'),
+  ).toBe(expectedBottom);
+  expect(
+    normalize(mobileBottom('.artist-tools')?.value)
+      ?.replace(/\(\s+/g, '(')
+      .replace(/\s+\)/g, ')'),
+  ).toBe(expectedBottom);
+});
+
+// Intentional non-CSS class hooks queried by tests or visual capture scripts.
+// Every entry must remain live in JSX and absent from non-video CSS.
+const NON_CSS_CLASS_HOOKS = [
+  'duo-tt',
+  'explore-context',
+  'explore-journeys',
+  'home-cert',
+  'moments',
+  'story-genre-room',
+];
+
+it('renders no static JSX className token without a matching CSS selector', () => {
+  const sheets = cssFiles.filter((path) => !path.startsWith('src/video/'));
+  const defined = new Set<string>();
+  for (const path of sheets) {
+    for (const rule of sheet(path).rules) {
+      const selector = rule.selector.replace(/\[[^\]]*\]/g, '');
+      for (const m of selector.matchAll(/\.(-?[a-zA-Z_][\w-]*)/g)) {
+        defined.add(m[1]);
+      }
+    }
+  }
+
+  const code = [
+    ...files('src/components', '.tsx'),
+    ...files('src/dev', '.tsx'),
+    'src/App.tsx',
+  ];
+  const allowlist = new Set(NON_CSS_CLASS_HOOKS);
+  const usedHooks = new Set<string>();
+  const offenders: string[] = [];
+
+  for (const path of code) {
+    for (const m of read(path).matchAll(
+      /\bclassName=(?:"([^"]*)"|'([^']*)')/g,
+    )) {
+      const raw = m[1] ?? m[2] ?? '';
+      for (const token of raw.trim().split(/\s+/).filter(Boolean)) {
+        if (token.startsWith('is-')) continue;
+        if (defined.has(token)) continue;
+        if (allowlist.has(token)) {
+          usedHooks.add(token);
+          continue;
+        }
+        offenders.push(`${path}: ${token}`);
+      }
+    }
+  }
+
+  expect([...new Set(offenders)]).toEqual([]);
+  expect(NON_CSS_CLASS_HOOKS.filter((hook) => !usedHooks.has(hook))).toEqual(
+    [],
+  );
 });

@@ -7,6 +7,7 @@ import type {
   ArchiveExportSource,
   PreparedExport,
 } from '../shared/archive-export';
+import { isRecord } from '../shared/guards';
 import { removeFileIfExists } from './fs';
 
 const maxArtifacts = 2;
@@ -18,9 +19,8 @@ const artifactName =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.json$/;
 
 function filtersFrom(input: unknown): ArchiveExportFilters {
-  if (!input || typeof input !== 'object' || Array.isArray(input))
-    throw new Error('Export options must be an object.');
-  const fields = input as Record<string, unknown>;
+  if (!isRecord(input)) throw new Error('Export options must be an object.');
+  const fields = input;
   if (
     Object.keys(fields).some(
       (key) => !['source', 'from', 'to', 'incremental'].includes(key),

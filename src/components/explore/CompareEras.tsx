@@ -1,6 +1,6 @@
 import { QueryFeedback } from '../QueryFeedback';
-import { useRef, useState, type CSSProperties } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useId, useRef, useState, type CSSProperties } from 'react';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { ArrowRight, TrendingDown, TrendingUp } from 'lucide-react';
 import { api, number } from '../../api';
 import { Artwork } from '../Artwork';
@@ -20,9 +20,21 @@ import { date, measured, sentence, yearOf } from './format';
 import './compare.css';
 
 type Which = 'earlier' | 'later';
+type EraIssue = 'incomplete' | 'inverted' | null;
 type Leader = EraSummary['leaders'][number];
 /** A deck's grooves: its era's top artists, eight at most. */
 const GROOVES = 8;
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+const eraIssueOf = (from: string, to: string): EraIssue => {
+  if (!ISO_DATE.test(from) || !ISO_DATE.test(to)) return 'incomplete';
+  if (from > to) return 'inverted';
+  return null;
+};
+
+const validComparePeriods = (periods: ComparePeriods) =>
+  eraIssueOf(periods.earlier_from, periods.earlier_to) === null &&
+  eraIssueOf(periods.later_from, periods.later_to) === null;
 
 /**
  * The era's top artists by its own rank, first first. The comparison lists
@@ -70,31 +82,40 @@ export function CompareEras({
   const lastBound = archive?.last_day ?? null;
   const archiveYear = yearOf(lastBound);
   const last = date(lastBound);
+  const id = useId();
   const [swapped, setSwapped] = useState(false);
   const order: Which[] = swapped ? ['later', 'earlier'] : ['earlier', 'later'];
   const [showAll, setShowAll] = useState(false);
-  const [periods, setPeriods] = useState<ComparePeriods>(
-    () =>
-      seed ?? {
-        earlier_from: `${archiveYear - 1}-01-01`,
-        earlier_to: `${archiveYear - 1}-12-31`,
-        later_from: `${archiveYear}-01-01`,
-        later_to: last || `${archiveYear}-12-31`,
-      },
-  );
+  const initialPeriods = (): ComparePeriods =>
+    seed ?? {
+      earlier_from: `${archiveYear - 1}-01-01`,
+      earlier_to: `${archiveYear - 1}-12-31`,
+      later_from: `${archiveYear}-01-01`,
+      later_to: last || `${archiveYear}-12-31`,
+    };
+  const [draftPeriods, setDraftPeriods] =
+    useState<ComparePeriods>(initialPeriods);
+  const [committedPeriods, setCommittedPeriods] =
+    useState<ComparePeriods>(initialPeriods);
+  const updateDraft = (next: ComparePeriods) => {
+    setDraftPeriods(next);
+    if (validComparePeriods(next)) {
+      setCommittedPeriods(next);
+    }
+  };
+  const eraIssues: Record<Which, EraIssue> = {
+    earlier: eraIssueOf(draftPeriods.earlier_from, draftPeriods.earlier_to),
+    later: eraIssueOf(draftPeriods.later_from, draftPeriods.later_to),
+  };
   const compareQuery = new URLSearchParams(query);
-  for (const [key, value] of Object.entries(periods))
+  for (const [key, value] of Object.entries(committedPeriods))
     compareQuery.set(key, value);
-  const validPeriods =
-    Object.entries(periods).every(([, value]) =>
-      /^\d{4}-\d{2}-\d{2}$/.test(value),
-    ) &&
-    periods.earlier_from <= periods.earlier_to &&
-    periods.later_from <= periods.later_to;
+  const validCommitted = validComparePeriods(committedPeriods);
   const comparison = useQuery({
     queryKey: ['explore-compare', compareQuery.toString()],
     queryFn: () => api<EraSummary>('/api/explore/compare?' + compareQuery),
-    enabled: active && validPeriods,
+    enabled: active && validCommitted,
+    placeholderData: keepPreviousData,
   });
   const root = useRef<HTMLElement>(null);
   const moment = useMoment('explore-compare', root, {
@@ -126,7 +147,7 @@ export function CompareEras({
         query={comparison}
         label="Reading your archive…"
         layout="table"
-        enabled={validPeriods}
+        enabled={validCommitted}
       />
       <section
         ref={root}
@@ -161,6 +182,9 @@ export function CompareEras({
           {order.map((which) => {
             const era = comparison.data?.[which];
             const top = tops[which];
+            const issue = eraIssues[which];
+            const eraName = which === 'earlier' ? 'Earlier era' : 'Later era';
+            const errorId = `${id}-${which}-error`;
             // Named on top only when the era's own number one is listed.
             const lead = top[0]?.[`${which}_rank`] === 1 ? top[0] : undefined;
             return (
@@ -194,18 +218,19 @@ export function CompareEras({
                   />
                 </div>
                 <fieldset className={`explore-period explore-period-${which}`}>
-                  <legend>
-                    {which === 'earlier' ? 'Earlier era' : 'Later era'}
-                  </legend>
+                  <legend>{eraName}</legend>
                   <div className="explore-period-inputs">
                     <label>
                       From{' '}
                       <input
+                        className="duo-period-input"
                         type="date"
-                        value={periods[`${which}_from`]}
+                        value={draftPeriods[`${which}_from`]}
+                        aria-invalid={issue !== null || undefined}
+                        aria-describedby={issue !== null ? errorId : undefined}
                         onChange={(event) =>
-                          setPeriods({
-                            ...periods,
+                          updateDraft({
+                            ...draftPeriods,
                             [`${which}_from`]: event.target.value,
                           })
                         }
@@ -214,21 +239,53 @@ export function CompareEras({
                     <label>
                       Through{' '}
                       <input
+                        className="duo-period-input"
                         type="date"
-                        value={periods[`${which}_to`]}
+                        value={draftPeriods[`${which}_to`]}
+                        aria-invalid={issue !== null || undefined}
+                        aria-describedby={issue !== null ? errorId : undefined}
                         onChange={(event) =>
-                          setPeriods({
-                            ...periods,
+                          updateDraft({
+                            ...draftPeriods,
                             [`${which}_to`]: event.target.value,
                           })
                         }
                       />
                     </label>
                   </div>
+                  {issue !== null && (
+                    <div className="duo-period-validation">
+                      <span
+                        id={errorId}
+                        role="alert"
+                        className="duo-period-validation-text"
+                      >
+                        {issue === 'inverted'
+                          ? `${eraName} start date must be on or before its end date.`
+                          : `${eraName} needs both a start and end date.`}
+                      </span>
+                      {issue === 'inverted' && (
+                        <Button
+                          type="button"
+                          size="compact"
+                          className="duo-period-swap"
+                          onClick={() =>
+                            updateDraft({
+                              ...draftPeriods,
+                              [`${which}_from`]: draftPeriods[`${which}_to`],
+                              [`${which}_to`]: draftPeriods[`${which}_from`],
+                            })
+                          }
+                        >
+                          Swap dates
+                        </Button>
+                      )}
+                    </div>
+                  )}
                 </fieldset>
                 {era && (
                   <div className="duo-readout">
-                    <span className="explore-card-label">
+                    <span className="ui-kicker is-accent">
                       {which === 'later' ? 'LATER' : 'EARLIER'} · {era.from} to{' '}
                       {era.to}
                     </span>
@@ -251,14 +308,11 @@ export function CompareEras({
             );
           })}
         </div>
-        {!validPeriods && (
-          <p role="alert">Choose valid start and end dates for both eras.</p>
-        )}
         {comparison.data && (
           <>
             {comparison.data.relationship && (
               <div
-                className="explore-relationship duo-thread"
+                className="explore-relationship"
                 aria-label="Artist overlap between eras"
               >
                 <div className="explore-relationship-art" aria-hidden="true">
@@ -266,7 +320,7 @@ export function CompareEras({
                   <span />
                 </div>
                 <div className="explore-relationship-main">
-                  <span className="explore-card-label">
+                  <span className="ui-kicker is-accent">
                     THE THREAD BETWEEN ERAS
                   </span>
                   <strong>
@@ -302,7 +356,7 @@ export function CompareEras({
             )}
             <div className="explore-list-heading">
               <div>
-                <span className="explore-kicker">ARTIST CONNECTIONS</span>
+                <span className="ui-kicker is-accent">ARTIST CONNECTIONS</span>
                 <h3>Artists that changed most</h3>
               </div>
               <span>
@@ -313,7 +367,7 @@ export function CompareEras({
               <div className="explore-leader-grid">
                 {leaders.slice(0, showAll ? undefined : 8).map((item) => (
                   <article
-                    className="explore-leader duo-leader"
+                    className="explore-leader"
                     key={item.key}
                     style={{ '--c': identityColor(item.key) } as CSSProperties}
                   >
@@ -325,7 +379,7 @@ export function CompareEras({
                     <div className="explore-leader-content">
                       <button
                         type="button"
-                        className="name-button"
+                        className="ui-button is-text"
                         onClick={() =>
                           openEntity
                             ? openEntity({

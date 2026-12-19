@@ -42,8 +42,8 @@ export function WeeklyPulse({
   const cell = heatmap[selectedCell ?? peakIndex];
 
   return (
-    <section className="panel">
-      <div className="section-heading">
+    <section className="ui-panel">
+      <div className="ui-panel-heading is-section">
         <div>
           <h2>Your weekly pulse</h2>
           <p>
@@ -51,7 +51,7 @@ export function WeeklyPulse({
             timestamps · {timezone}.
           </p>
         </div>
-        <span className="badge">Brighter = more events</span>
+        <span className="ui-badge">Brighter = more events</span>
       </div>
       <div className="heatmap-scroll">
         <div
@@ -99,7 +99,7 @@ export function WeeklyPulse({
       {cell && (
         <div className="pulse-detail" aria-live="polite">
           <div>
-            <span className="eyebrow">
+            <span className="ui-kicker is-row">
               {selectedCell === null ? 'YOUR PEAK HOUR' : 'SELECTED HOUR'}
             </span>
             <h3>
@@ -116,7 +116,9 @@ export function WeeklyPulse({
               cell.artists.map((artist) => (
                 <p key={`${artist.entity.content_type}:${artist.entity.key}`}>
                   {name(artist.entity)}{' '}
-                  <span className="subtext">{number(artist.count)} events</span>
+                  <span className="ui-table-subtext">
+                    {number(artist.count)} events
+                  </span>
                 </p>
               ))
             ) : (

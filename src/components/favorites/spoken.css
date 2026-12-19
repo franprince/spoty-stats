@@ -56,7 +56,7 @@
     min-width: 0;
     overflow-wrap: anywhere;
   }
-  .spoken-block > .muted {
+  .spoken-block > .ui-muted {
     max-width: 700px;
     color: var(--muted);
     line-height: 1.6;
@@ -148,11 +148,11 @@
     border-radius: var(--radius-card);
     background: var(--surface-soft);
   }
-  .spoken-episodes .muted {
+  .spoken-episodes .ui-muted {
     color: var(--muted);
     line-height: 1.55;
   }
-  .spoken-episodes .muted::first-letter {
+  .spoken-episodes .ui-muted::first-letter {
     text-transform: uppercase;
   }
   .spoken-episodes li,

@@ -7,9 +7,15 @@ import {
   type RecordedSpan,
 } from './period-years';
 import './filters.css';
-import { Chip, Field, Input, Select } from '../ui';
+import { Button, Chip, Input, Select } from '../ui';
 
 type Update = <K extends keyof Filters>(key: K, value: Filters[K]) => void;
+export type CustomDateDraftSeed = {
+  from: string;
+  to: string;
+  nonce: number;
+};
+
 const choices: [Filters['range'], string][] = [
   ['all', 'All history'],
   ['12m', 'Last 12 months'],
@@ -22,23 +28,107 @@ export function PeriodPicker({
   filters,
   update,
   archive,
+  onApplyCustom,
+  onClose,
+  initialDraft,
+  open = true,
 }: {
   filters: Filters;
   update: Update;
   /** Recorded span of the whole archive; the year list waits for it. */
   archive?: RecordedSpan;
+  /** Atomic commit for a validated custom date range. */
+  onApplyCustom?: (from: string, to: string) => void;
+  /** Optional callback to close the enclosing popover after applying or cancelling. */
+  onClose?: () => void;
+  /** Optional external seed to open Custom dates editing with specific values. */
+  initialDraft?: CustomDateDraftSeed | null;
+  /** Whether the enclosing popover is open; closing clears uncommitted draft edits. */
+  open?: boolean;
 }) {
   const noteId = useId();
-  // Custom dates stay open while they are being edited, even on a full year.
-  const [editingDates, setEditingDates] = useState(false);
+  const errorId = useId();
+  // Local uncommitted custom date draft; null means no active draft edits.
+  const [draft, setDraft] = useState<{ from: string; to: string } | null>(null);
   // Keep the last known span while a timezone change reloads it.
   const [span, setSpan] = useState(archive);
   if (archive && archive !== span) setSpan(archive);
+
+  // Reset local draft when the committed period changes externally.
+  const periodKey = `${filters.range}:${filters.from}:${filters.to}`;
+  const [prevPeriodKey, setPrevPeriodKey] = useState(periodKey);
+  if (periodKey !== prevPeriodKey) {
+    setPrevPeriodKey(periodKey);
+    setDraft(null);
+  }
+
+  // Open custom date editing when seeded externally (e.g. from URL recovery notice).
+  const seedNonce = initialDraft?.nonce ?? 0;
+  const [prevSeedNonce, setPrevSeedNonce] = useState(seedNonce);
+  if (seedNonce !== prevSeedNonce) {
+    setPrevSeedNonce(seedNonce);
+    if (initialDraft) {
+      setDraft({ from: initialDraft.from, to: initialDraft.to });
+    }
+  }
+
+  // Clear uncommitted draft edits when the enclosing popover closes.
+  const [prevOpen, setPrevOpen] = useState(open);
+  if (open !== prevOpen) {
+    setPrevOpen(open);
+    if (prevOpen && !open) {
+      setDraft(null);
+    }
+  }
+
+  const editingDates = draft !== null;
   const year = editingDates ? null : selectedYear(filters);
   const years = yearChoices(archive ?? span, year);
   const note = years.find((choice) => choice.year === year)?.note;
+  const showDates =
+    editingDates || (filters.range === 'custom' && year === null);
+
+  const effectiveFrom = draft ? draft.from : filters.from;
+  const effectiveTo = draft ? draft.to : filters.to;
+  const inverted = Boolean(
+    effectiveFrom && effectiveTo && effectiveFrom > effectiveTo,
+  );
+  const canApply = Boolean(effectiveFrom && effectiveTo && !inverted);
+
   const pressed = (value: Filters['range']) =>
-    filters.range === value && (value !== 'custom' || year === null);
+    editingDates
+      ? value === 'custom'
+      : filters.range === value && (value !== 'custom' || year === null);
+
+  const openCustomDraft = () => {
+    const knownSpan = archive ?? span;
+    const hasExisting = Boolean(filters.from || filters.to);
+    setDraft({
+      from: hasExisting ? filters.from : (knownSpan?.first_day ?? ''),
+      to: hasExisting ? filters.to : (knownSpan?.last_day ?? ''),
+    });
+  };
+
+  const commitCustomDates = () => {
+    if (!canApply) return;
+    setDraft(null);
+    if (onApplyCustom) {
+      onApplyCustom(effectiveFrom, effectiveTo);
+    } else {
+      update('from', effectiveFrom);
+      update('to', effectiveTo);
+      update('range', 'custom');
+    }
+    onClose?.();
+  };
+
+  const cancelCustomDates = () => {
+    setDraft(null);
+    if (filters.range === 'custom' && selectedYear(filters) === null) {
+      onClose?.();
+    }
+  };
+
   return (
     <div className="period-picker" role="group" aria-label="Period">
       <div className="ui-chips is-segmented period-chips">
@@ -47,7 +137,11 @@ export function PeriodPicker({
             key={value}
             selected={pressed(value)}
             onClick={() => {
-              setEditingDates(value === 'custom');
+              if (value === 'custom') {
+                openCustomDraft();
+                return;
+              }
+              setDraft(null);
               update('range', value);
             }}
           >
@@ -63,7 +157,7 @@ export function PeriodPicker({
         disabled={!years.length}
         onChange={(e) => {
           const dates = yearDates(Number(e.target.value));
-          setEditingDates(false);
+          setDraft(null);
           update('from', dates.from);
           update('to', dates.to);
           update('range', 'custom');
@@ -78,23 +172,80 @@ export function PeriodPicker({
           </option>
         ))}
       </Select>
-      {filters.range === 'custom' && year === null && (
-        <div className="period-dates">
-          <Field label="From">
-            <Input
-              type="date"
-              value={filters.from}
-              onChange={(e) => update('from', e.target.value)}
-            />
-          </Field>
-          <Field label="Through">
-            <Input
-              type="date"
-              value={filters.to}
-              onChange={(e) => update('to', e.target.value)}
-            />
-          </Field>
-        </div>
+      {showDates && (
+        <form
+          className="period-custom"
+          onSubmit={(e) => {
+            e.preventDefault();
+            commitCustomDates();
+          }}
+        >
+          <div className="period-dates">
+            <label className="period-date-field">
+              <span className="period-date-label">From</span>
+              <Input
+                className="period-date-input"
+                type="date"
+                value={effectiveFrom}
+                aria-invalid={inverted || undefined}
+                aria-describedby={inverted ? errorId : undefined}
+                onChange={(e) =>
+                  setDraft({ from: e.target.value, to: effectiveTo })
+                }
+              />
+            </label>
+            <label
+              className={`period-date-field${inverted ? ' is-invalid' : ''}`}
+            >
+              <span className="period-date-label">Through</span>
+              <Input
+                className="period-date-input"
+                type="date"
+                value={effectiveTo}
+                aria-invalid={inverted || undefined}
+                aria-describedby={inverted ? errorId : undefined}
+                onChange={(e) =>
+                  setDraft({ from: effectiveFrom, to: e.target.value })
+                }
+              />
+            </label>
+            <div className="period-actions">
+              <Button type="submit" size="compact" disabled={!canApply}>
+                Apply
+              </Button>
+              <Button
+                type="button"
+                variant="quiet"
+                size="compact"
+                className="period-cancel"
+                onClick={cancelCustomDates}
+              >
+                Cancel
+              </Button>
+            </div>
+          </div>
+          {inverted && (
+            <div className="period-validation">
+              <span
+                className="period-validation-text"
+                id={errorId}
+                role="alert"
+              >
+                Start date must be on or before end date.
+              </span>
+              <Button
+                type="button"
+                size="compact"
+                className="period-swap"
+                onClick={() =>
+                  setDraft({ from: effectiveTo, to: effectiveFrom })
+                }
+              >
+                Swap dates
+              </Button>
+            </div>
+          )}
+        </form>
       )}
       {note && (
         <p className="period-note" id={noteId}>

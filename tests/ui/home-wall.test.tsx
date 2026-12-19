@@ -22,65 +22,35 @@ import type {
   HomeTimeline,
 } from '../../src/shared/home-timeline';
 import { homeReply } from './fixtures/home-panels';
+import {
+  leader,
+  month as baseMonth,
+  silent,
+  summary as baseSummary,
+  timeline as baseTimeline,
+} from './fixtures/home-timeline';
 
-const leader = (key: string, events: number, share: number) => ({
-  key,
-  name: key.toUpperCase(),
-  events,
-  measured_ms: 0,
-  share,
-  time_share: 0,
-});
-const month = (m: string, extra: Partial<HomeMonth> = {}): HomeMonth => ({
-  month: m,
-  events: 50,
-  measured_ms: 3600000,
-  measured_events: 50,
-  active_days: 9,
-  partial: false,
-  supported: true,
-  leaders: [leader('alpha', 20, 0.4)],
-  songs: [],
-  albums: [],
-  ...extra,
-});
-const silent = (m: string) =>
-  month(m, {
-    events: 0,
-    measured_ms: 0,
-    measured_events: 0,
-    active_days: 0,
-    supported: false,
-    leaders: [],
-  });
+const month = (m: string, extra: Partial<HomeMonth> = {}): HomeMonth =>
+  baseMonth(m, { leaders: [leader('alpha', 20, 0.4)], ...extra });
 const summary = (months: HomeMonth[]): HomeSummary => {
   const events = months.reduce((sum, m) => sum + m.events, 0);
-  return {
+  return baseSummary({
     events,
-    measured_ms: 0,
-    measured_events: 0,
-    active_days: 0,
     months: months.filter((m) => m.events > 0).length,
     leaders: events ? [leader('alpha', Math.round(events / 3), 1 / 3)] : [],
-    songs: [],
-    albums: [],
-  };
+  });
 };
 const timeline = (
   months: HomeMonth[],
   period: HomeTimeline['period'] = { from: null, to: null },
 ): HomeTimeline => {
   const listened = months.filter((m) => m.events > 0);
-  return {
-    revision: '1:1',
+  return baseTimeline(months, {
     period,
     from: listened.length ? listened[0].month + '-01' : null,
     to: listened.length ? listened.at(-1)!.month + '-28' : null,
-    truncated: false,
     summary: summary(months),
-    months,
-    media: {},
-  };
+  });
 };
 /** Every month from `from` to `to`, both included. */
 function monthsBetween(from: string, to: string) {

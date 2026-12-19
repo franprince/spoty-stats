@@ -8,6 +8,7 @@ import type { createCatalog } from '../catalog';
 import type { createArtists } from '../artists';
 import { deleteChapter, listChapters, saveChapter } from '../chapters';
 import { json } from './response';
+import { findArtistCatalog } from './ranking-decoration';
 import { contextView } from '../../shared/explore-context';
 
 export function routeExploreReports(
@@ -20,9 +21,11 @@ export function routeExploreReports(
   const path = url.pathname;
   const artistArtwork = (key: string, name: string, musicArtist: boolean) =>
     musicArtist
-      ? artists.has(key)
-        ? artists.find(key)
-        : catalog.find('artist', name, name)
+      ? findArtistCatalog(
+          { key, name, artist: name, music_artist: true },
+          catalog,
+          artists,
+        )
       : null;
   if (path === '/api/explore/compare' && req.method === 'GET') {
     const filters = parseFilters(url.searchParams);

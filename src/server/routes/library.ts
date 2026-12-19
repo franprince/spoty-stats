@@ -45,53 +45,57 @@ export async function routeLibrary(
   ) => Promise<TrackGroupReviewSnapshot>,
 ) {
   const path = url.pathname;
-  if (path === '/api/track-groups' && req.method === 'POST') {
-    const body = await req.json();
-    let snapshot: TrackGroupReviewSnapshot | undefined;
-    trackGroups.validateJoin(body);
-    if (preloadTrackGroupReview) {
-      try {
-        snapshot = await preloadTrackGroupReview(req.signal);
-      } catch (error) {
-        // A busy or failed worker must not fail the save: without a snapshot
-        // the write computes on the main thread, as it always did.
-        if (req.signal.aborted) throw error;
-        trackGroups.validateJoin(body);
-      }
-    }
-    return json(trackGroups.join(body, snapshot));
-  }
-  if (path === '/api/track-groups' && req.method === 'DELETE')
-    return json(trackGroups.undo(await req.json()));
-  async function preloadForMutation(body: unknown) {
-    artists.validate(body);
-    if (!preloadArtistEntries) return undefined;
+  async function preloadForMutation<T>(
+    validate: () => void,
+    preload?: (signal: AbortSignal) => Promise<T>,
+  ): Promise<T | undefined> {
+    validate();
+    if (!preload) return undefined;
     try {
-      return await preloadArtistEntries(req.signal);
+      return await preload(req.signal);
     } catch (error) {
       // A busy or failed worker must not fail the save: without a snapshot
       // the write computes on the main thread, as it always did.
       if (req.signal.aborted) throw error;
-      artists.validate(body);
+      validate();
       return undefined;
     }
   }
+  if (path === '/api/track-groups' && req.method === 'POST') {
+    const body = await req.json();
+    const snapshot = await preloadForMutation(
+      () => trackGroups.validateJoin(body),
+      preloadTrackGroupReview,
+    );
+    return json(trackGroups.join(body, snapshot));
+  }
+  if (path === '/api/track-groups' && req.method === 'DELETE')
+    return json(trackGroups.undo(await req.json()));
   if (
     path === '/api/artists/profile' &&
     ['POST', 'DELETE'].includes(req.method)
   ) {
     const body = await req.json();
-    const snapshot = await preloadForMutation(body);
+    const snapshot = await preloadForMutation(
+      () => artists.validate(body),
+      preloadArtistEntries,
+    );
     return json(artists.profile(body, req.method === 'DELETE', snapshot));
   }
   if (path === '/api/artist-groups' && req.method === 'POST') {
     const body = await req.json();
-    const snapshot = await preloadForMutation(body);
+    const snapshot = await preloadForMutation(
+      () => artists.validate(body),
+      preloadArtistEntries,
+    );
     return json(artists.group(body, snapshot));
   }
   if (path === '/api/artist-groups' && req.method === 'DELETE') {
     const body = await req.json();
-    const snapshot = await preloadForMutation(body);
+    const snapshot = await preloadForMutation(
+      () => artists.validate(body),
+      preloadArtistEntries,
+    );
     return json(artists.undo(body, snapshot));
   }
 

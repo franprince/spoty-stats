@@ -85,7 +85,7 @@ export function MetadataPanel() {
     }
   }
   return (
-    <section className="panel">
+    <section className="ui-panel">
       <h2>Complete missing metadata</h2>
       <p>
         Start with your most-played tracks missing artwork or catalog details.
@@ -129,14 +129,16 @@ export function MetadataPanel() {
             · {data.budget?.used || 0} / {data.budget?.limit || 50} catalog
             requests today (UTC)
           </p>
-          {data.pause_reason && <p className="notice">{data.pause_reason}</p>}
+          {data.pause_reason && (
+            <p className="ui-notice">{data.pause_reason}</p>
+          )}
           {data.cooldown_until > Date.now() && (
             <p>
               Spotify cooldown until{' '}
               {new Date(data.cooldown_until).toLocaleString()}.
             </p>
           )}
-          <div className="actions">
+          <div className="ui-actions">
             <button
               disabled={busy || !data.connected}
               onClick={() =>
@@ -178,7 +180,7 @@ export function MetadataPanel() {
           >
             Save request limit
           </button>
-          <p className="muted">
+          <p className="ui-muted">
             This is your application budget, not Spotify’s quota. Retries and
             related artist requests count too. Quota exhaustion pauses requests
             until you explicitly resume after the cooldown. Browsing a ranking
@@ -193,7 +195,7 @@ export function MetadataPanel() {
           )}
           <details>
             <summary>Recent metadata jobs</summary>
-            <ul className="results">
+            <ul className="ui-results">
               {data.recent?.map((j) => (
                 <li key={j.job_key}>
                   <a

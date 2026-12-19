@@ -10,6 +10,15 @@ import {
   type EmptySelectionRecoveryActionId,
 } from './empty-selection-diagnostics';
 
+export interface FilterRecoveryActions {
+  onAllHistory?: () => void;
+  onAnchorLatest?: () => void;
+  onClearMinimumMs?: () => void;
+  onShowAllMusic?: () => void;
+  onResetFilters?: () => void;
+  onOpenData?: () => void;
+}
+
 export interface EmptySelectionStateProps {
   filters: Filters;
   capabilities?: FilterCapabilities;
@@ -27,12 +36,7 @@ export interface EmptySelectionStateProps {
   /** Shown above the title of an `inset` panel. */
   icon?: ReactNode;
   className?: string;
-  onAllHistory?: () => void;
-  onAnchorLatest?: () => void;
-  onClearMinimumMs?: () => void;
-  onShowAllMusic?: () => void;
-  onResetFilters?: () => void;
-  onOpenData?: () => void;
+  recovery?: FilterRecoveryActions;
 }
 
 const ACTION_LABELS: Record<EmptySelectionRecoveryActionId, string> = {
@@ -59,12 +63,7 @@ export function EmptySelectionState({
   variant = 'panel',
   icon,
   className,
-  onAllHistory,
-  onAnchorLatest,
-  onClearMinimumMs,
-  onShowAllMusic,
-  onResetFilters,
-  onOpenData,
+  recovery,
 }: EmptySelectionStateProps) {
   const titleId = useId();
   const root = useRef<HTMLElement>(null);
@@ -80,11 +79,11 @@ export function EmptySelectionState({
     EmptySelectionRecoveryActionId,
     (() => void) | undefined
   > = {
-    'all-history': onAllHistory,
-    'anchor-latest': onAnchorLatest,
-    'clear-minimum-ms': onClearMinimumMs,
-    'show-all-music': onShowAllMusic,
-    'reset-filters': onResetFilters,
+    'all-history': recovery?.onAllHistory,
+    'anchor-latest': recovery?.onAnchorLatest,
+    'clear-minimum-ms': recovery?.onClearMinimumMs,
+    'show-all-music': recovery?.onShowAllMusic,
+    'reset-filters': recovery?.onResetFilters,
   };
 
   const actions = diagnostics.recommendedActions
@@ -115,6 +114,7 @@ export function EmptySelectionState({
     }
   };
 
+  const onOpenData = recovery?.onOpenData;
   const showOpenData = !readOnly && !!onOpenData;
   const Heading = headingLevel === 3 ? 'h3' : 'h2';
 
@@ -125,7 +125,7 @@ export function EmptySelectionState({
       className={cx(
         'ui-empty-selection',
         variant === 'panel' && 'ui-empty',
-        variant === 'inset' && 'explore-empty',
+        variant === 'inset' && 'ui-empty is-inset',
         variant === 'poster' && 'home-empty',
         className,
       )}
@@ -140,7 +140,7 @@ export function EmptySelectionState({
       >
         {title}
       </Heading>
-      <p className="ui-empty-selection-lead">{diagnostics.description}</p>
+      <p>{diagnostics.description}</p>
 
       {diagnostics.summaryRows.length > 0 && (
         <ul

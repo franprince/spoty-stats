@@ -10,12 +10,8 @@
     box-shadow: var(--shadow-none);
     color: var(--text);
   }
-  .ui-panel.is-roomy {
-    padding: var(--space-40);
-  }
   @media (max-width: 750px) {
-    .ui-panel,
-    .ui-panel.is-roomy {
+    .ui-panel {
       padding: var(--space-20) var(--space-16);
     }
   }
@@ -63,63 +59,51 @@
     color: var(--text);
   }
 
-  /* The older panel classes, still in most pages' markup. */
-  .panel {
-    min-width: 0;
-    margin-bottom: var(--space-24);
-    padding: var(--space-24);
-    border: 0;
-    border-radius: var(--radius-panel);
-    background: var(--surface);
-    box-shadow: var(--shadow-none);
-  }
-  .panel > h2 {
+  .ui-panel > h2 {
     font-size: var(--fs-panel);
     line-height: 1.08;
   }
-  .section-heading {
-    display: flex;
-    justify-content: space-between;
+  .ui-panel.ui-section-body {
+    padding: 0;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+  }
+  .ui-panel-heading.is-section {
     align-items: center;
     gap: var(--space-16);
-    margin: 0 0 var(--space-20);
   }
-  .section-heading h2 {
+  .ui-panel-heading.is-section h2 {
     font-size: var(--fs-title);
     line-height: 1.05;
     letter-spacing: -0.5px;
   }
-  .section-heading p {
+  .ui-panel-heading.is-section p {
     margin-bottom: 0;
     font-size: var(--fs-meta);
   }
-  .section-heading .eyebrow {
-    margin-bottom: var(--space-8);
+  .ui-section-body .ui-panel-heading {
+    flex-wrap: wrap;
   }
 
-  /* A page of tools: each tool is a roomy panel that rises in. */
-  .explore-layout {
+  /* A vertical stack of panels that keeps wide tools scrolling inside. */
+  .ui-panel-stack {
     display: grid;
-    /* Let wide tools such as the heatmap scroll inside instead of the page. */
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-24);
   }
-  .explore-panel {
+  .ui-panel.is-tool {
     display: grid;
     gap: var(--space-24);
-    margin: 0;
     padding: var(--space-40);
-    border: 0;
-    border-radius: var(--radius-panel);
-    box-shadow: var(--shadow-none);
-    animation: explore-rise 360ms ease both;
+    animation: ui-panel-rise 360ms ease both;
   }
-  .explore-panel h2,
-  .explore-panel h3,
-  .explore-panel p {
+  .ui-panel.is-tool h2,
+  .ui-panel.is-tool h3,
+  .ui-panel.is-tool p {
     margin: 0;
   }
-  .explore-panel label {
+  .ui-panel.is-tool label {
     display: grid;
     gap: var(--space-8);
     min-width: 0;
@@ -127,54 +111,58 @@
     font-size: var(--fs-meta);
     font-weight: 650;
   }
-  .explore-panel input,
-  .explore-panel select,
-  .explore-panel textarea {
+  .ui-panel.is-tool input,
+  .ui-panel.is-tool select,
+  .ui-panel.is-tool textarea {
     width: 100%;
     min-width: 0;
   }
-  .explore-panel button:focus-visible {
+  .ui-panel.is-tool button:focus-visible {
     outline: 3px solid var(--accent);
     outline-offset: 2px;
   }
-  .explore-panel-heading {
+  .ui-panel-tool-head {
     display: grid;
     justify-items: start;
     gap: var(--space-12);
   }
-  .explore-panel-heading h2 {
+  .ui-panel-tool-head h2 {
     font-size: var(--fs-tool);
     font-weight: 800;
     line-height: 1.15;
     letter-spacing: -0.045em;
   }
-  .explore-panel-heading p {
+  .ui-panel-tool-head p {
     max-width: 66ch;
     color: var(--muted);
     font-size: var(--fs-body);
     line-height: 1.65;
   }
-  .explore-heading-action {
+  .ui-panel-tool-head.is-action {
     display: flex;
     justify-content: space-between;
     align-items: center;
     gap: var(--space-24);
   }
-  .explore-heading-action > div {
+  .ui-panel-tool-head.is-action > div {
     display: grid;
     gap: var(--space-12);
   }
-  .explore-heading-action > svg {
+  .ui-panel-tool-head.is-action > svg {
     flex: 0 0 auto;
     color: var(--accent);
     opacity: 0.65;
   }
-  .explore-summary {
+  .ui-section-body .ui-panel-tool-head.is-action {
+    flex-wrap: wrap;
+    gap: var(--space-12);
+  }
+  .ui-summary-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
     gap: var(--space-12);
   }
-  .explore-summary article {
+  .ui-summary-grid article {
     display: grid;
     gap: var(--space-8);
     min-width: 0;
@@ -183,42 +171,22 @@
     background: var(--surface-soft);
     box-shadow: var(--shadow-none);
   }
-  .explore-empty {
-    display: grid;
-    place-items: center;
-    gap: var(--space-8);
-    min-height: 180px;
-    padding: var(--space-32);
-    border: 1px dashed var(--line);
-    border-radius: var(--radius-panel);
-    text-align: center;
-  }
-  .explore-empty svg {
-    color: var(--accent);
-  }
-  .explore-empty h3 {
-    font-size: var(--fs-lead);
-  }
-  .explore-empty p {
-    color: var(--muted);
-    font-size: var(--fs-meta);
-  }
-  .explore-context-track {
+  .ui-meter {
     display: block;
     overflow: hidden;
     height: 7px;
     border-radius: var(--radius-pill);
     background: var(--line);
   }
-  .explore-context-track > span {
+  .ui-meter > span {
     display: block;
     height: 100%;
     border-radius: inherit;
     background: var(--accent);
     transform-origin: left;
-    animation: explore-grow 550ms ease both;
+    animation: ui-meter-grow 550ms ease both;
   }
-  @keyframes explore-rise {
+  @keyframes ui-panel-rise {
     from {
       opacity: 0;
       transform: translateY(10px);
@@ -228,7 +196,7 @@
       transform: translateY(0);
     }
   }
-  @keyframes explore-grow {
+  @keyframes ui-meter-grow {
     from {
       transform: scaleX(0);
     }
@@ -236,66 +204,44 @@
       transform: scaleX(1);
     }
   }
-  @media (max-width: 750px) {
-    .panel {
-      padding: var(--space-20);
-    }
-    .section-heading {
-      gap: var(--space-12);
-    }
-    .section-heading h2 {
-      font-size: var(--fs-h2);
-    }
-    .section-heading > .badge {
-      white-space: normal;
-    }
-    .explore-heading-action {
-      flex-direction: column;
-      align-items: stretch;
-    }
-    .explore-heading-action > div {
-      min-width: 0;
-    }
-    .explore-heading-action > svg {
-      display: none;
-    }
-  }
-  @media (max-width: 480px) {
-    .panel {
-      padding: var(--space-20) var(--space-16);
-    }
-    .section-heading {
-      flex-wrap: wrap;
-      align-items: flex-start;
-    }
-  }
-  /* After the plain panel's steps: a tool's panel keeps its own room. */
   @media (max-width: 1280px) {
-    .explore-panel {
+    .ui-panel.is-tool {
       padding: var(--space-32);
     }
   }
   @media (max-width: 1000px) {
-    .explore-panel {
+    .ui-panel.is-tool {
       padding: var(--space-24);
     }
   }
   @media (max-width: 750px) {
-    .explore-panel {
+    .ui-panel.is-tool {
       padding: var(--space-20);
     }
+    .ui-panel-heading.is-section {
+      gap: var(--space-12);
+    }
+    .ui-panel-heading.is-section h2 {
+      font-size: var(--fs-h2);
+    }
+    .ui-panel-heading > .ui-badge {
+      white-space: normal;
+    }
+    .ui-panel-tool-head.is-action {
+      flex-direction: column;
+      align-items: stretch;
+    }
+    .ui-panel-tool-head.is-action > div {
+      min-width: 0;
+    }
+    .ui-panel-tool-head.is-action > svg {
+      display: none;
+    }
   }
-  .panel.ui-section-body {
-    padding: 0;
-    background: transparent;
-    border: 0;
-    border-radius: 0;
-  }
-  .ui-section-body .section-heading {
-    flex-wrap: wrap;
-  }
-  .ui-section-body .explore-heading-action {
-    flex-wrap: wrap;
-    gap: var(--space-12);
+  @media (max-width: 480px) {
+    .ui-panel-heading.is-section {
+      flex-wrap: wrap;
+      align-items: flex-start;
+    }
   }
 }

@@ -133,7 +133,7 @@ export function RediscoveryQueue({
         aria-labelledby="crate-title"
         data-moment={moment.state}
       >
-        <div className="crate-head">
+        <div>
           <h2 className="sr-only" id="crate-title">
             Rediscovery queue
           </h2>

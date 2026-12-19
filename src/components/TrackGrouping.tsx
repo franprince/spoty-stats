@@ -209,7 +209,7 @@ export function TrackGrouping({ uri }: { uri?: string }) {
               </p>
             )}
           {data && mode === 'suggestions' && (
-            <div className="ui-actions group-actions">
+            <div className="ui-actions">
               <button
                 disabled={busy || query.isPlaceholderData || !shown.length}
                 onClick={() =>

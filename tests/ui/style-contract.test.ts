@@ -1361,3 +1361,57 @@ it('gives the frame editor tokenized top and mobile bottom-bar scroll margins', 
       .replace(/\s+\)/g, ')'),
   ).toBe(expectedBottom);
 });
+
+// Intentional non-CSS class hooks queried by tests or visual capture scripts.
+// Every entry must remain live in JSX and absent from non-video CSS.
+const NON_CSS_CLASS_HOOKS = [
+  'explore-context',
+  'explore-journeys',
+  'home-cert',
+  'moments',
+  'story-genre-room',
+];
+
+it('renders no static JSX className token without a matching CSS selector', () => {
+  const sheets = cssFiles.filter((path) => !path.startsWith('src/video/'));
+  const defined = new Set<string>();
+  for (const path of sheets) {
+    for (const rule of sheet(path).rules) {
+      const selector = rule.selector.replace(/\[[^\]]*\]/g, '');
+      for (const m of selector.matchAll(/\.(-?[a-zA-Z_][\w-]*)/g)) {
+        defined.add(m[1]);
+      }
+    }
+  }
+
+  const code = [
+    ...files('src/components', '.tsx'),
+    ...files('src/dev', '.tsx'),
+    'src/App.tsx',
+  ];
+  const allowlist = new Set(NON_CSS_CLASS_HOOKS);
+  const usedHooks = new Set<string>();
+  const offenders: string[] = [];
+
+  for (const path of code) {
+    for (const m of read(path).matchAll(
+      /\bclassName=(?:"([^"]*)"|'([^']*)')/g,
+    )) {
+      const raw = m[1] ?? m[2] ?? '';
+      for (const token of raw.trim().split(/\s+/).filter(Boolean)) {
+        if (token.startsWith('is-')) continue;
+        if (defined.has(token)) continue;
+        if (allowlist.has(token)) {
+          usedHooks.add(token);
+          continue;
+        }
+        offenders.push(`${path}: ${token}`);
+      }
+    }
+  }
+
+  expect([...new Set(offenders)]).toEqual([]);
+  expect(NON_CSS_CLASS_HOOKS.filter((hook) => !usedHooks.has(hook))).toEqual(
+    [],
+  );
+});

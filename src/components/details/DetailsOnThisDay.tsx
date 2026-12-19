@@ -60,7 +60,7 @@ export function DetailsOnThisDay({
   if (!places.length) return null;
   const day = dayName.format(new Date(dayIso + 'T00:00:00Z'));
   return (
-    <section className="details-day" aria-labelledby={headingId}>
+    <section aria-labelledby={headingId}>
       <h3 id={headingId}>On this day</h3>
       <p>
         On {day} in past years, {name} was in your top three{' '}

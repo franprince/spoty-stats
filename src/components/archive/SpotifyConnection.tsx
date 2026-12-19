@@ -24,7 +24,7 @@ export function SpotifyConnection({
   const now = Date.now();
   const coolingDown = !!spotify?.cooldown_until && spotify.cooldown_until > now;
   return (
-    <section className="ui-panel connection-panel">
+    <section className="ui-panel">
       <div className="ui-panel-heading is-section">
         <div>
           <h2>Spotify connection</h2>

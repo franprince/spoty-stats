@@ -113,7 +113,6 @@ export function SignIn({
           <>
             <Button
               size="large"
-              className="passkey-login"
               disabled={loggingIn || !!passkeyBrowserIssue(session.passkeys)}
               onClick={() => void passkeyLogin()}
             >

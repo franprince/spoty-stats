@@ -140,7 +140,7 @@ export function EmptySelectionState({
       >
         {title}
       </Heading>
-      <p className="ui-empty-selection-lead">{diagnostics.description}</p>
+      <p>{diagnostics.description}</p>
 
       {diagnostics.summaryRows.length > 0 && (
         <ul

@@ -15,11 +15,11 @@ if (import.meta.main) {
       throw new Error('Invalid backup worker arguments.');
     db = new Database(databasePath, { readonly: true, strict: true });
     // The first read pins one WAL snapshot for the marker and the whole backup.
-    db.exec('PRAGMA query_only=ON; PRAGMA busy_timeout=5000; BEGIN');
+    db.run('PRAGMA query_only=ON; PRAGMA busy_timeout=5000; BEGIN');
     const { revision, marker } = readBackupMarker(db);
     // The same builder as Download archive backup: one serialization path.
     const backup = exportBackup(db);
-    db.exec('COMMIT');
+    db.run('COMMIT');
     db.close();
     db = undefined;
     // Exclusive creation: never follow or overwrite an existing entry.

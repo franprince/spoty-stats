@@ -1,5 +1,6 @@
 import type { Database } from 'bun:sqlite';
 import { readState, writeState } from './database';
+import { isRecord } from '../shared/guards';
 import {
   applyPreference,
   mats,
@@ -18,9 +19,6 @@ export function readPreferences(db: Database): Preferences {
 function invalid(): never {
   throw new Error('Invalid display preference.');
 }
-function object(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
 function choice<T extends string>(list: readonly T[], value: unknown): T {
   return list.find((option) => option === value) ?? invalid();
 }
@@ -33,7 +31,7 @@ function integer(value: unknown, min: number, max: number) {
     : invalid();
 }
 function finish(value: unknown): Finish {
-  if (!object(value)) invalid();
+  if (!isRecord(value)) invalid();
   return {
     style: choice(styles, value.style),
     mat: choice(mats, value.mat),
@@ -52,7 +50,7 @@ function parse(data: Record<string, unknown>): PreferenceChange {
       invalid();
     if (
       defaultFrame !== undefined &&
-      (!object(defaultFrame) || Object.keys(defaultFrame).length !== 4)
+      (!isRecord(defaultFrame) || Object.keys(defaultFrame).length !== 4)
     )
       invalid();
     if (
@@ -61,7 +59,7 @@ function parse(data: Record<string, unknown>): PreferenceChange {
       artistKey.length > 1024
     )
       invalid();
-    if (frame !== null && (!object(frame) || Object.keys(frame).length !== 5))
+    if (frame !== null && (!isRecord(frame) || Object.keys(frame).length !== 5))
       invalid();
     return {
       artistKey,

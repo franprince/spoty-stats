@@ -95,7 +95,7 @@ if (args[0] === '--import-catalog') {
     { busy: () => importJobs.busy() || (app?.backgroundBusy() ?? false) },
   );
   // Unexpected competing writers fail promptly instead of blocking HTTP health checks.
-  db.exec('PRAGMA busy_timeout=0');
+  db.run('PRAGMA busy_timeout=0');
   const configuredZone = process.env.ANALYTICS_WARM_TIMEZONE?.trim();
   const fallbackZone = configuredZone || 'America/Argentina/Buenos_Aires';
   const homeZone = () => readPreferences(db).timezone ?? fallbackZone;

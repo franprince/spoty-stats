@@ -57,6 +57,10 @@ const CREATE_INVALIDATE_OBSERVATION_CONTEXT_TRIGGER_SQL = `
 `;
 
 const CREATE_DELETE_OBSERVATION_CONTEXT_TRIGGER_SQL = `
+  CREATE TRIGGER IF NOT EXISTS replace_observation_context AFTER INSERT ON observations
+    BEGIN
+      DELETE FROM observation_context WHERE observation_id=NEW.id;
+    END;
   CREATE TRIGGER IF NOT EXISTS delete_observation_context BEFORE DELETE ON observations
     BEGIN
       DELETE FROM observation_context WHERE observation_id=OLD.id;
@@ -64,16 +68,17 @@ const CREATE_DELETE_OBSERVATION_CONTEXT_TRIGGER_SQL = `
 `;
 
 export function dropArchiveTriggers(db: Database) {
-  db.exec(`
+  db.run(`
     DROP TRIGGER IF EXISTS record_observation_arrival;
     DROP TRIGGER IF EXISTS record_import_coverage;
     DROP TRIGGER IF EXISTS invalidate_observation_context;
     DROP TRIGGER IF EXISTS delete_observation_context;
+    DROP TRIGGER IF EXISTS replace_observation_context;
   `);
 }
 
 export function createArchiveTriggers(db: Database) {
-  db.exec(`
+  db.run(`
     ${CREATE_RECORD_OBSERVATION_ARRIVAL_TRIGGER_SQL}
     ${CREATE_RECORD_IMPORT_COVERAGE_TRIGGER_SQL}
     ${CREATE_INVALIDATE_OBSERVATION_CONTEXT_TRIGGER_SQL}
@@ -107,7 +112,7 @@ export function syncObservationContext(db: Database): number {
 
   return db.transaction(() => {
     if (counts.actual > counts.expected) {
-      db.exec(
+      db.run(
         `DELETE FROM observation_context
          WHERE observation_id NOT IN (SELECT id FROM observations WHERE source='extended')`,
       );
@@ -160,7 +165,7 @@ export function backfillObservationContext(db: Database) {
 }
 
 export function backfillObservationArrivals(db: Database) {
-  db.exec(BACKFILL_OBSERVATION_ARRIVALS_SQL);
+  db.run(BACKFILL_OBSERVATION_ARRIVALS_SQL);
 }
 
 export function backfillImportCoverage(db: Database, importId?: string) {
@@ -170,7 +175,7 @@ export function backfillImportCoverage(db: Database, importId?: string) {
     );
     return;
   }
-  db.exec(backfillImportCoverageSql(false));
+  db.run(backfillImportCoverageSql(false));
 }
 
 /** The new archive never opens the old application's database. */
@@ -224,7 +229,7 @@ export function openDatabase(
       );
     }
   }
-  db.exec(`
+  db.run(`
     PRAGMA journal_mode=WAL;
     PRAGMA foreign_keys=ON;
     PRAGMA busy_timeout=5000;
@@ -406,7 +411,7 @@ export function writeState(db: Database, key: string, value: string) {
   ).run(key, value);
 }
 export function bumpRevision(db: Database) {
-  db.exec(
+  db.run(
     "UPDATE state SET value=CAST(value AS INTEGER)+1 WHERE key='revision'",
   );
 }

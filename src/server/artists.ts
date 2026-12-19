@@ -5,14 +5,13 @@ import type {
   ArtistGroup,
   ArtistProfile,
 } from '../shared/artists';
+import { isRecord } from '../shared/guards';
 import type { Observation } from '../shared/types';
 import { createCatalog, getCatalog, mergeCatalog, validId } from './catalog';
 import { bumpRevision, readState } from './database';
 import { normalize } from './importer';
 import { statisticalEvents } from './activity-estimates';
 
-const object = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === 'object' && !Array.isArray(value);
 const validName = (value: unknown): value is string =>
   typeof value === 'string' &&
   !!value.trim() &&
@@ -152,7 +151,7 @@ export function restoreArtistSettings(
     let added = 0;
     for (const value of groups) {
       if (
-        !object(value) ||
+        !isRecord(value) ||
         !groupKey(value.key) ||
         seenGroups.has(value.key) ||
         !validName(value.name) ||
@@ -197,7 +196,7 @@ export function restoreArtistSettings(
     const seenProfiles = new Set<string>();
     for (const value of profiles) {
       if (
-        !object(value) ||
+        !isRecord(value) ||
         !(
           memberKey(value.artist_key) ||
           (groupKey(value.artist_key) && groupKeys.has(value.artist_key))
@@ -366,7 +365,7 @@ export function createArtists(db: Database, options: ArtistsOptions = {}) {
   function check(
     input: unknown,
   ): asserts input is Record<string, unknown> & { key: string } {
-    if (!object(input) || typeof input.key !== 'string')
+    if (!isRecord(input) || typeof input.key !== 'string')
       throw new Error('An artist entry is required.');
     if (input.revision !== Number(readState(db, 'revision')))
       throw new Error(

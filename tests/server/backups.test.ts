@@ -423,7 +423,7 @@ test('leftovers of a crash are cleaned up and a failing worker process leaves no
     expect((await backups.status()).files).toEqual({ count: 0, bytes: 0 });
 
     // The real worker process fails on an unreadable archive and exits non-zero.
-    f.db.exec('DROP TABLE life_chapters');
+    f.db.run('DROP TABLE life_chapters');
     await backups.tick();
     const status = await backups.status();
     expect(status.last_success).toBeNull();
@@ -468,16 +468,16 @@ test('status that cannot be saved while a writer holds the archive is kept and s
   const { worker } = fakeWorker(f);
   const backups = await f.controller({ worker });
   // As in the running server: competing writers fail promptly.
-  f.db.exec('PRAGMA busy_timeout=0');
+  f.db.run('PRAGMA busy_timeout=0');
   const writer = new Database(f.path);
   try {
-    writer.exec('BEGIN IMMEDIATE');
+    writer.run('BEGIN IMMEDIATE');
     await backups.runNow();
     await backups.idle();
     const status = await backups.status();
     expect(status.last_success!.file).toBe(names(f.folder)[0]);
     expect(readState(f.db, 'scheduled_backup')).toBeNull();
-    writer.exec('COMMIT');
+    writer.run('COMMIT');
     await backups.tick();
     expect(
       JSON.parse(readState(f.db, 'scheduled_backup')!).last_success.file,

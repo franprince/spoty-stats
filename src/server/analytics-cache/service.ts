@@ -343,6 +343,27 @@ export function createAnalyticsService(
       return true;
     },
   });
+  async function loadSnapshot<T>(
+    kind: Calculation['kind'],
+    signal: AbortSignal,
+  ) {
+    const request: Calculation = {
+      kind,
+      query: 'all=1',
+      timezone: 'UTC',
+      catalog: false,
+      clock: false,
+    };
+    const result = await join(request, signal);
+    const bytes =
+      result.bytes ?? new Uint8Array(await decompress(result.gzip!));
+    const payload = JSON.parse(new TextDecoder().decode(bytes)) as T;
+    return {
+      revision: result.stamp.revision,
+      revision_lineage: result.stamp.revision_lineage,
+      payload,
+    };
+  }
   return {
     stats,
     startWarmup(isBusy: () => boolean = () => false) {
@@ -405,46 +426,26 @@ export function createAnalyticsService(
     async artistEntries(
       signal: AbortSignal = new AbortController().signal,
     ): Promise<ArtistEntriesSnapshot> {
-      const request: Calculation = {
-        kind: '/api/artists',
-        query: 'all=1',
-        timezone: 'UTC',
-        catalog: false,
-        clock: false,
-      };
-      const result = await join(request, signal);
-      const bytes =
-        result.bytes ?? new Uint8Array(await decompress(result.gzip!));
-      const payload = JSON.parse(new TextDecoder().decode(bytes)) as {
+      const { revision, revision_lineage, payload } = await loadSnapshot<{
         revision: number;
         entries: ArtistEntry[];
-      };
+      }>('/api/artists', signal);
       return {
-        revision: result.stamp.revision,
-        revision_lineage: result.stamp.revision_lineage,
+        revision,
+        revision_lineage,
         entries: payload.entries,
       };
     },
     async trackGroupReview(
       signal: AbortSignal = new AbortController().signal,
     ): Promise<TrackGroupReviewSnapshot> {
-      const request: Calculation = {
-        kind: '/api/track-groups',
-        query: 'all=1',
-        timezone: 'UTC',
-        catalog: false,
-        clock: false,
-      };
-      const result = await join(request, signal);
-      const bytes =
-        result.bytes ?? new Uint8Array(await decompress(result.gzip!));
-      const payload = JSON.parse(new TextDecoder().decode(bytes)) as {
+      const { revision, revision_lineage, payload } = await loadSnapshot<{
         revision: number;
         suggestions: TrackGroupSet[];
-      };
+      }>('/api/track-groups', signal);
       return {
-        revision: result.stamp.revision,
-        revision_lineage: result.stamp.revision_lineage,
+        revision,
+        revision_lineage,
         suggestions: payload.suggestions,
       };
     },

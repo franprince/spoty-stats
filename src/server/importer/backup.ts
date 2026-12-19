@@ -7,6 +7,7 @@ import {
 import { exportExclusions, restoreExclusions } from '../exclusions';
 import { listEraNames, restoreEraNames } from '../listening-stories-eras';
 import type { Database } from 'bun:sqlite';
+import { isRecord } from '../../shared/guards';
 import type { ImportProgress } from '../../shared/import-jobs';
 import type { ImportResult, Observation, Source } from '../../shared/types';
 import { exportTrackGroups, restoreTrackGroups } from '../track-groups';
@@ -30,7 +31,7 @@ import {
 } from './observations';
 import { allowedLabelsFromObject, type ContextLabels } from '../context-fields';
 import { reconcile } from './reconciliation';
-import { object, type Row } from './values';
+import type { Row } from './values';
 
 export function exportBackup(db: Database) {
   // A background importer can commit between SELECTs; pin one read snapshot.
@@ -118,7 +119,7 @@ export function restoreBackup(
     for (const row of manifests) {
       progress();
       if (
-        !object(row) ||
+        !isRecord(row) ||
         typeof row.id !== 'string' ||
         typeof row.name !== 'string' ||
         typeof row.source !== 'string' ||
@@ -163,7 +164,7 @@ export function restoreBackup(
     for (const value of observations) {
       progress();
       if (
-        !object(value) ||
+        !isRecord(value) ||
         !['extended', 'standard', 'recent'].includes(String(value.source)) ||
         typeof value.raw_json !== 'string' ||
         !Number.isSafeInteger(value.occurrence) ||
@@ -182,7 +183,7 @@ export function restoreBackup(
         );
       if (
         value.source === 'extended' &&
-        object(rawRecord) &&
+        isRecord(rawRecord) &&
         !contextBatch.has(parsed.id)
       ) {
         contextBatch.set(parsed.id, allowedLabelsFromObject(rawRecord));
@@ -196,7 +197,7 @@ export function restoreBackup(
     for (const row of links) {
       progress();
       if (
-        !object(row) ||
+        !isRecord(row) ||
         typeof row.import_id !== 'string' ||
         typeof row.observation_id !== 'string'
       )
@@ -208,7 +209,7 @@ export function restoreBackup(
     for (const row of rejects) {
       progress();
       if (
-        !object(row) ||
+        !isRecord(row) ||
         typeof row.import_id !== 'string' ||
         typeof row.raw_json !== 'string' ||
         typeof row.reason !== 'string' ||
@@ -235,7 +236,7 @@ export function restoreBackup(
     for (const row of sourceRecords) {
       progress();
       if (
-        !object(row) ||
+        !isRecord(row) ||
         typeof row.import_id !== 'string' ||
         (row.raw_json !== null && typeof row.raw_json !== 'string') ||
         !Number.isSafeInteger(row.row_number) ||

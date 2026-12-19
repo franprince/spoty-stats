@@ -1,5 +1,6 @@
 import { basename } from 'node:path';
 import type { Database } from 'bun:sqlite';
+import { isRecord } from '../../shared/guards';
 import type { ImportProgress } from '../../shared/import-jobs';
 import type { ImportResult, Observation, Source } from '../../shared/types';
 import { ingestSpotifyCatalog } from '../catalog';
@@ -19,7 +20,7 @@ import {
   parseObservation,
 } from './observations';
 import { reconcile, reconcileRecent } from './reconciliation';
-import { hash, object, stable } from './values';
+import { hash, stable } from './values';
 
 export function importHistory(
   db: Database,
@@ -28,7 +29,7 @@ export function importHistory(
   forcedSource?: Source,
   onProgress?: (progress: ImportProgress) => void,
 ): ImportResult {
-  if (object(input) && input.format === 'spoty-stats-archive')
+  if (isRecord(input) && input.format === 'spoty-stats-archive')
     return restoreBackup(db, name, input, onProgress);
   if (!Array.isArray(input))
     throw new Error('Expected an array of Spotify history records.');
@@ -59,7 +60,7 @@ export function importHistory(
   return db.transaction(() => {
     if (source === 'recent')
       for (const value of input) {
-        if (object(value))
+        if (isRecord(value))
           ingestSpotifyCatalog(db, 'track', value.track, 'recent-api');
       }
     db.query('INSERT OR IGNORE INTO imports VALUES (?,?,?,?,?,?)').run(
@@ -123,7 +124,7 @@ export function importHistory(
           const row = occurrence
             ? parseObservation(value, source, occurrence)
             : initial;
-          if (contextBatch && object(value) && !contextBatch.has(row.id)) {
+          if (contextBatch && isRecord(value) && !contextBatch.has(row.id)) {
             contextBatch.set(row.id, allowedLabelsFromObject(value));
           }
           observationBatch.push(row);

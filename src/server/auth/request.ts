@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { isRecord } from '../../shared/guards';
 
 export const digest = (value: string) =>
   createHash('sha256').update(value).digest();
@@ -57,7 +58,6 @@ export async function input(
   } catch {
     throw new AuthError('Invalid authentication request.');
   }
-  if (!body || typeof body !== 'object' || Array.isArray(body))
-    throw new AuthError('Invalid authentication request.');
-  return body as Record<string, unknown>;
+  if (!isRecord(body)) throw new AuthError('Invalid authentication request.');
+  return body;
 }

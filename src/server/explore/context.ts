@@ -25,16 +25,14 @@ export function createContext(
     if (scan) {
       let eligible = 0;
       const counts = scan.dicts.map((dict) => new Uint32Array(dict.length));
-      const [c0, c1, c2, c3, c4, c5] = scan.columns;
-      const [k0, k1, k2, k3, k4, k5] = counts;
+      // Preserve the order in which values first occur inside this filter.
+      const seen = scan.dicts.map(() => [] as number[]);
       scan.forEachRow(data.rows, (_row, slot) => {
         eligible++;
-        k0[c0[slot]]++;
-        k1[c1[slot]]++;
-        k2[c2[slot]]++;
-        k3[c3[slot]]++;
-        k4[c4[slot]]++;
-        k5[c5[slot]]++;
+        for (let i = 0; i < names.length; i++) {
+          const code = scan.columns[i][slot];
+          if (counts[i][code]++ === 0 && code !== 0) seen[i].push(code);
+        }
       });
       for (let i = 0; i < names.length; i++) {
         const name = names[i];
@@ -42,7 +40,7 @@ export function createContext(
         const fieldCounts = counts[i];
         fields[name].supplied = eligible - fieldCounts[0];
         const entries: [string, number][] = [];
-        for (let code = 1; code < dict.length; code++) {
+        for (const code of seen[i]) {
           const count = fieldCounts[code];
           if (count > 0) entries.push([dict[code], count]);
         }

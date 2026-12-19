@@ -31,6 +31,7 @@ export function PeriodPicker({
   onApplyCustom,
   onClose,
   initialDraft,
+  open = true,
 }: {
   filters: Filters;
   update: Update;
@@ -38,10 +39,12 @@ export function PeriodPicker({
   archive?: RecordedSpan;
   /** Atomic commit for a validated custom date range. */
   onApplyCustom?: (from: string, to: string) => void;
-  /** Optional callback to close the enclosing popover after applying. */
+  /** Optional callback to close the enclosing popover after applying or cancelling. */
   onClose?: () => void;
   /** Optional external seed to open Custom dates editing with specific values. */
   initialDraft?: CustomDateDraftSeed | null;
+  /** Whether the enclosing popover is open; closing clears uncommitted draft edits. */
+  open?: boolean;
 }) {
   const noteId = useId();
   const errorId = useId();
@@ -66,6 +69,15 @@ export function PeriodPicker({
     setPrevSeedNonce(seedNonce);
     if (initialDraft) {
       setDraft({ from: initialDraft.from, to: initialDraft.to });
+    }
+  }
+
+  // Clear uncommitted draft edits when the enclosing popover closes.
+  const [prevOpen, setPrevOpen] = useState(open);
+  if (open !== prevOpen) {
+    setPrevOpen(open);
+    if (prevOpen && !open) {
+      setDraft(null);
     }
   }
 
@@ -108,6 +120,13 @@ export function PeriodPicker({
       update('range', 'custom');
     }
     onClose?.();
+  };
+
+  const cancelCustomDates = () => {
+    setDraft(null);
+    if (filters.range === 'custom' && selectedYear(filters) === null) {
+      onClose?.();
+    }
   };
 
   return (
@@ -190,23 +209,20 @@ export function PeriodPicker({
                 }
               />
             </label>
-            <Button
-              type="submit"
-              size="compact"
-              className="period-apply"
-              disabled={!canApply}
-            >
-              Apply
-            </Button>
-            <Button
-              type="button"
-              variant="quiet"
-              size="compact"
-              className="period-cancel"
-              onClick={() => setDraft(null)}
-            >
-              Cancel
-            </Button>
+            <div className="period-actions">
+              <Button type="submit" size="compact" disabled={!canApply}>
+                Apply
+              </Button>
+              <Button
+                type="button"
+                variant="quiet"
+                size="compact"
+                className="period-cancel"
+                onClick={cancelCustomDates}
+              >
+                Cancel
+              </Button>
+            </div>
           </div>
           {inverted && (
             <div className="period-validation">

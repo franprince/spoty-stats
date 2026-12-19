@@ -1,3 +1,4 @@
+import { Database } from 'bun:sqlite';
 import { afterEach, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -97,7 +98,7 @@ test('retains a 100k-event extended archive under 8 MiB (< 3 MiB) and serves all
   const originalQuery = db.query.bind(db);
   db.query = ((sql: string, ...args: unknown[]) => {
     if (sql.includes('effective_events')) effectiveEventQueries++;
-    if (sql.includes('FROM observation_context') && !sql.includes('COUNT(*)'))
+    if (sql.includes('JOIN observation_context') && !sql.includes('COUNT(*)'))
       contextTableScans++;
     return originalQuery(sql, ...(args as []));
   }) as typeof db.query;
@@ -387,7 +388,7 @@ test('observation_context stays in sync across imports, reopen backfill, direct 
       });
 
       // 3. Simulate an existing v2 archive before observation_context existed.
-      db1.exec('DELETE FROM observation_context');
+      db1.run('DELETE FROM observation_context');
       expect(
         db1
           .query<{ n: number }, []>(
@@ -467,6 +468,20 @@ test('observation_context stays in sync across imports, reopen backfill, direct 
     db2.run(
       "UPDATE state SET value = CAST(value AS INTEGER) + 1 WHERE key = 'revision'",
     );
+    const reader = trackDatabase(
+      new Database(dbPath, { readonly: true, strict: true }),
+    );
+    reader.run('PRAGMA query_only=ON');
+    for (const budget of [0, CONTEXT_INDEX_BYTES]) {
+      const report = createContext(
+        reader,
+        createAnalytics(reader),
+        createContextIndex(reader, budget),
+      );
+      expect(
+        report(filters('timezone=UTC')).fields.platform.values,
+      ).toContainEqual({ name: 'macOS', count: 1 });
+    }
     const afterValidUpdate = createContext(
       db2,
       analytics,
@@ -478,6 +493,12 @@ test('observation_context stays in sync across imports, reopen backfill, direct 
         { name: 'macOS', count: 1 },
       ]),
     );
+
+    // SQLite REPLACE may skip delete triggers on the old row.
+    backfillObservationContext(db2);
+    db2.run(`INSERT OR REPLACE INTO observations
+      SELECT * FROM observations WHERE id = 'direct-1'`);
+    expect(db2.query("SELECT 1 FROM observation_context WHERE observation_id='direct-1'").get()).toBeNull();
 
     // 6. Malformed raw_json update clears all six context fields to ''.
     db2.run(

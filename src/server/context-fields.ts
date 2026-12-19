@@ -1,3 +1,5 @@
+import { isRecord } from '../shared/guards';
+
 /** The only raw export values any Listening context view may read. */
 export const contextFields = [
   'platform',
@@ -46,6 +48,6 @@ export function allowedLabels(raw: string): string[] {
   } catch {
     return [];
   }
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
-  return allowedLabelsFromObject(value as Record<string, unknown>);
+  if (!isRecord(value)) return [];
+  return allowedLabelsFromObject(value);
 }

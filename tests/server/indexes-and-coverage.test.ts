@@ -92,7 +92,7 @@ describe('targeted indexes and import_coverage', () => {
 
     // Create a pre-upgrade v2 database with observations_match and no import_coverage.
     const legacyV2 = new Database(dbPath, { create: true, strict: true });
-    legacyV2.exec(`
+    legacyV2.run(`
       CREATE TABLE schema_info (version INTEGER PRIMARY KEY CHECK(version=2));
       INSERT INTO schema_info VALUES (2);
       CREATE TABLE state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -518,7 +518,7 @@ describe('metadata indexes, coverage cache, and batched backlog writes', () => {
         .query<{ version: number }, []>('SELECT version FROM schema_info')
         .all(),
     ).toEqual([{ version: 2 }]);
-    first.exec(`
+    first.run(`
       DROP INDEX observations_uri;
       DROP INDEX observations_content_uri;
       DROP INDEX metadata_jobs_recent;
@@ -1180,7 +1180,7 @@ describe('reconciliation status index, deduplicated coverage, and archive stats 
     const dbPath = join(dir, 'archive.db');
 
     const first = openDatabase(dbPath);
-    first.exec('DROP INDEX reconciliation_status');
+    first.run('DROP INDEX reconciliation_status');
     first.close();
 
     const db = openDatabase(dbPath);
@@ -1552,7 +1552,7 @@ describe('exclusion lookup indexes and query plans', () => {
         .query<{ version: number }, []>('SELECT version FROM schema_info')
         .all(),
     ).toEqual([{ version: 2 }]);
-    first.exec('DROP INDEX observations_music_artist');
+    first.run('DROP INDEX observations_music_artist');
     first.close();
 
     const reopened = openDatabase(dbPath);

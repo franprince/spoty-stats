@@ -7,7 +7,6 @@ import {
   type ContextFieldName,
   type ContextLabels,
 } from '../context-fields';
-import { syncObservationContext } from '../database';
 
 export {
   allowedLabels,
@@ -62,18 +61,47 @@ type ContextDbRow = {
   country: string;
 };
 
-function queryContextRows(db: Database) {
-  const hasReconciliation =
-    db
-      .query<{ n: number }, []>('SELECT 1 AS n FROM reconciliation LIMIT 1')
-      .get() !== null;
-  return db
-    .query<ContextDbRow, []>(
-      hasReconciliation
-        ? 'SELECT c.observation_id, c.platform, c.shuffle, c.offline, c.reason_start, c.reason_end, c.country FROM observation_context c LEFT JOIN reconciliation r ON r.observation_id=c.observation_id WHERE r.observation_id IS NULL'
-        : 'SELECT observation_id, platform, shuffle, offline, reason_start, reason_end, country FROM observation_context',
+// Readers include the query-only analytics worker. A direct write can invalidate
+// an entry between writer-side backfills. Only parse JSON for those missing rows.
+function* queryContextRows(db: Database): Generator<ContextDbRow> {
+  const rows = db
+    .query<ContextDbRow & { missing: string | null }, []>(
+      `
+    SELECT o.id AS observation_id, c.platform, c.shuffle, c.offline,
+           c.reason_start, c.reason_end, c.country,
+           CASE WHEN c.observation_id IS NULL THEN o.raw_json END AS missing
+    FROM observations o
+    LEFT JOIN observation_context c ON c.observation_id = o.id
+    WHERE o.source = 'extended' AND NOT EXISTS (
+      SELECT 1 FROM reconciliation r WHERE r.observation_id = o.id
+    )
+    ORDER BY o.occurred_at, o.id
+  `,
     )
     .iterate();
+  for (const row of rows) {
+    if (row.missing === null) {
+      yield row;
+      continue;
+    }
+    const [
+      platform = '',
+      shuffle = '',
+      offline = '',
+      reason_start = '',
+      reason_end = '',
+      country = '',
+    ] = allowedLabels(row.missing);
+    yield {
+      observation_id: row.observation_id,
+      platform,
+      shuffle,
+      offline,
+      reason_start,
+      reason_end,
+      country,
+    };
+  }
 }
 
 function compareObs(a: Observation, b: Observation): number {
@@ -279,7 +307,6 @@ export function createContextIndex(db: Database, limit = CONTEXT_INDEX_BYTES) {
         cachedScan = createScan(cached);
         return cachedScan;
       }
-      syncObservationContext(db);
       for (const row of queryContextRows(db)) {
         if (!writeRowToBuilder(builder, row, limit)) {
           return undefined;
@@ -298,7 +325,7 @@ export function createContextIndex(db: Database, limit = CONTEXT_INDEX_BYTES) {
     },
     /**
      * Uncached fallback: streams matching extended rows from `observation_context`
-     * without parsing `raw_json`.
+     * using `raw_json` only when a normalized row is missing.
      */
     streamFiltered(
       rows: readonly Observation[],
@@ -310,7 +337,6 @@ export function createContextIndex(db: Database, limit = CONTEXT_INDEX_BYTES) {
         if (row.source === 'extended') rowById.set(row.id, row);
       }
       if (rowById.size === 0) return;
-      syncObservationContext(db);
       const labels = new Array<string>(FIELD_COUNT);
       for (const row of queryContextRows(db)) {
         const obs = rowById.get(row.observation_id);
@@ -343,7 +369,6 @@ export function createContextIndex(db: Database, limit = CONTEXT_INDEX_BYTES) {
       cached = undefined;
       cachedScan = undefined;
       let builder = initBuilder(source, limit);
-      syncObservationContext(db);
       const labels = new Array<string>(FIELD_COUNT);
       for (const row of queryContextRows(db)) {
         labels[0] = row.platform;

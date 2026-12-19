@@ -84,6 +84,61 @@
     margin-left: auto;
     text-align: end;
   }
+  .kit-spine-count {
+    color: var(--muted);
+    font-size: var(--fs-meta);
+    line-height: 1.1;
+    white-space: nowrap;
+  }
+  .kit-spine-count :is(b, strong) {
+    display: block;
+    color: var(--text);
+    font-family: var(--font-display);
+    font-size: var(--fs-h2);
+    font-variant-numeric: tabular-nums;
+    font-weight: 800;
+    line-height: 1;
+  }
+  .kit-spine-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-6);
+    padding: 2px var(--space-8);
+    border-radius: var(--radius-pill);
+    background: var(--accent);
+    color: var(--on-accent);
+    font-size: var(--fs-meta);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .kit-spine-tag svg {
+    width: 10px;
+    height: 10px;
+    fill: currentColor;
+  }
+  /* A bare button wrapping a tape spine, overriding base.css pill button styles. */
+  .kit-spine-button {
+    position: relative;
+    display: block;
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-control);
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+  }
+  .kit-spine-button:hover {
+    border: 0;
+    background: none;
+  }
+  .kit-spine-button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+  }
   /* The level: a bar along the bottom from the stripe, in its colour. */
   .kit-spine-level {
     position: absolute;

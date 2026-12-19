@@ -349,49 +349,24 @@
     --wave-accent: var(--deck-color);
   }
   .details-clock {
-    display: flex;
     flex-wrap: wrap;
-    align-items: flex-end;
     gap: var(--space-16) var(--space-40);
-    margin-top: var(--space-20);
   }
-  .entity-dialog .details-clock p {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-4);
-    min-width: 0;
-    margin: 0;
-    color: var(--muted);
-    font-size: var(--fs-meta);
+  .entity-dialog .details-clock p,
+  .entity-dialog .details-wave-key {
     line-height: 1.5;
   }
   .entity-dialog .details-clock .details-clock-peak {
-    margin-left: auto;
     max-width: 30ch;
-    text-align: right;
-    align-items: flex-end;
   }
   .details-clock-figure {
-    color: var(--text);
-    font-family: var(--font-display);
     font-size: clamp(24px, 3.4cqi, 36px);
-    font-weight: 400;
-    letter-spacing: -0.03em;
-    line-height: 1;
-    font-variant-numeric: tabular-nums;
   }
   .details-clock-peak .details-clock-figure {
     color: var(--deck-color);
   }
   :root[data-theme='light'] .details-clock-peak .details-clock-figure {
     color: var(--text);
-  }
-  .entity-dialog .details-wave-key {
-    margin: var(--space-16) 0 0;
-    max-width: 70ch;
-    color: var(--muted);
-    font-size: var(--fs-meta);
-    line-height: 1.5;
   }
 
   /* The kept sections, each a tile under the deck. */

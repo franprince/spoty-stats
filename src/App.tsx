@@ -676,6 +676,7 @@ function Workspace({
               </Notice>
             )}
             {view.filters.period &&
+              openHeaderPanel !== 'period' &&
               (!customValid || invalidUrlPeriod) &&
               (() => {
                 const bad = !customValid

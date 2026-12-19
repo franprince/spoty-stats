@@ -120,7 +120,7 @@ export function PeriodControl({
         )}
         <ChevronDown size={14} aria-hidden="true" />
       </Button>
-      {/* Stays mounted while closed so date editing survives a toggle. */}
+      {/* Stays mounted while closed so MoreFilters state and aria-controls stay intact. */}
       <div
         ref={panelRef}
         id={id}
@@ -135,6 +135,7 @@ export function PeriodControl({
             onClose={close}
             initialDraft={initialDraft}
             archive={archive}
+            open={open}
           />
         )}
         <MoreFilters

@@ -29,6 +29,7 @@ import {
   insertObservations,
   parseObservation,
 } from './observations';
+import { allowedLabelsFromObject, type ContextLabels } from '../context-fields';
 import { reconcile } from './reconciliation';
 import type { Row } from './values';
 
@@ -144,13 +145,20 @@ export function restoreBackup(
     const observationRawJson = new Map<string, string>();
     const observationBatch: Observation[] = [];
     const batchInsertedIds = new Set<string>();
+    const contextBatch = new Map<string, ContextLabels>();
     const flushObservations = () => {
       if (observationBatch.length === 0) return;
-      inserted += insertObservations(db, observationBatch, batchInsertedIds);
+      inserted += insertObservations(
+        db,
+        observationBatch,
+        batchInsertedIds,
+        contextBatch,
+      );
       for (const row of observationBatch)
         if (batchInsertedIds.has(row.id) && !observationRawJson.has(row.id))
           observationRawJson.set(row.id, row.raw_json);
       batchInsertedIds.clear();
+      contextBatch.clear();
       observationBatch.length = 0;
     };
     for (const value of observations) {
@@ -163,8 +171,9 @@ export function restoreBackup(
         Number(value.occurrence) < 0
       )
         throw new Error('Invalid backup observation.');
+      const rawRecord = JSON.parse(value.raw_json);
       const parsed = parseObservation(
-        JSON.parse(value.raw_json),
+        rawRecord,
         value.source as Source,
         value.occurrence as number,
       );
@@ -172,6 +181,13 @@ export function restoreBackup(
         throw new Error(
           'Backup observation identity does not match its raw record.',
         );
+      if (
+        value.source === 'extended' &&
+        isRecord(rawRecord) &&
+        !contextBatch.has(parsed.id)
+      ) {
+        contextBatch.set(parsed.id, allowedLabelsFromObject(rawRecord));
+      }
       observationBatch.push(parsed);
       if (observationBatch.length >= OBSERVATION_BATCH_SIZE)
         flushObservations();

@@ -44,6 +44,10 @@
     padding: 0 0 0 var(--space-8);
     list-style: none;
   }
+  /* The kit spine button rings in the accent; this rack keeps its text ring. */
+  .repeat-tapes .repeat-tape:focus-visible {
+    outline-color: var(--text);
+  }
   .repeat-empty {
     color: var(--muted);
   }

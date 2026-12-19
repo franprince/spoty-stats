@@ -295,7 +295,7 @@
     font-size: clamp(30px, 3.4vw, 46px);
   }
   /* The next listens mark is gold, as its flag is. */
-  .home-clock-gap {
+  .home-clock-goal .home-clock-gap {
     color: var(--tier-gold);
   }
 

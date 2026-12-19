@@ -110,7 +110,7 @@ export function MonthScrubber({
           </p>
         )}
       </div>
-      <p id={keyId} className="ui-wave-key home-wave-key">
+      <p id={keyId} className="ui-wave-key">
         Each bar is one month, as tall as its counted listens and coloured by
         the artist who led it. Hollow bars are partial months, faded bars had
         few listens, and a gap had none. A band runs under the months one artist

@@ -6,7 +6,7 @@ const COVERED_REASON =
 
 /** Only cross-source matches suppress observations. Repeated listens within a source survive. */
 export function reconcile(db: Database) {
-  db.exec(`
+  db.run(`
     DELETE FROM reconciliation;
     INSERT INTO reconciliation
     WITH extended AS (

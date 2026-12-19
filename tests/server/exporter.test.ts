@@ -589,7 +589,7 @@ test('reports a failed child and frees its slot; restart cleanup only removes UU
   );
   expect(checkpoints(f.db)).toEqual([]);
   expect(readdirSync(join(f.directory, 'exports'))).toEqual([]);
-  f.db.exec('DELETE FROM catalog');
+  f.db.run('DELETE FROM catalog');
   const prepared = await f.exports.prepare({});
   await f.exports.close();
   writeFileSync(

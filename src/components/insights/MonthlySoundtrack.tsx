@@ -52,7 +52,7 @@ export function MonthlySoundtrack({
           Previously recorded identity
         </span>
       </div>
-      <div className="month-list">
+      <div>
         {months.map((month) => (
           <article className="insight-month" key={month.month}>
             <strong>{month.month}</strong>

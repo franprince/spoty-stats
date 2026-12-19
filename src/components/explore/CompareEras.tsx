@@ -312,7 +312,7 @@ export function CompareEras({
           <>
             {comparison.data.relationship && (
               <div
-                className="explore-relationship duo-thread"
+                className="explore-relationship"
                 aria-label="Artist overlap between eras"
               >
                 <div className="explore-relationship-art" aria-hidden="true">
@@ -367,7 +367,7 @@ export function CompareEras({
               <div className="explore-leader-grid">
                 {leaders.slice(0, showAll ? undefined : 8).map((item) => (
                   <article
-                    className="explore-leader duo-leader"
+                    className="explore-leader"
                     key={item.key}
                     style={{ '--c': identityColor(item.key) } as CSSProperties}
                   >

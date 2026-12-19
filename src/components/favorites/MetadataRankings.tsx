@@ -228,7 +228,7 @@ export function MetadataRankings({
               ref={tableRef}
               aria-busy={stale}
             >
-              <table className="metadata-table">
+              <table>
                 <thead>
                   <tr>
                     <th>Rank</th>

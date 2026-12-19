@@ -152,10 +152,7 @@ export function ArtistClock({
           </p>
           <div className="pattern-legend">
             <span>
-              <i
-                className="artist-key"
-                style={{ background: identityColor(clock.entity.key) }}
-              />
+              <i style={{ background: identityColor(clock.entity.key) }} />
               Artist
             </span>
             <span>

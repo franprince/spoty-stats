@@ -210,12 +210,7 @@ export function PeriodPicker({
               />
             </label>
             <div className="period-actions">
-              <Button
-                type="submit"
-                size="compact"
-                className="period-apply"
-                disabled={!canApply}
-              >
+              <Button type="submit" size="compact" disabled={!canApply}>
                 Apply
               </Button>
               <Button

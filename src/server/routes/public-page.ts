@@ -1,3 +1,4 @@
+import { isRecord } from '../../shared/guards';
 import type { PublicPageState } from '../../shared/public-page';
 import { PublicPageError } from '../public-page';
 import { json } from './response';
@@ -49,17 +50,14 @@ export async function routePublicPage(
     }
   }
   const body: unknown = await req.json().catch(() => null);
-  const keys =
-    body && typeof body === 'object' && !Array.isArray(body)
-      ? Object.keys(body)
-      : [];
+  if (!isRecord(body))
+    return json({ error: 'Send { "enabled": true or false }.' }, 400);
+  const keys = Object.keys(body);
   if (
     keys.length !== 1 ||
     keys[0] !== 'enabled' ||
-    typeof (body as { enabled: unknown }).enabled !== 'boolean'
+    typeof body.enabled !== 'boolean'
   )
     return json({ error: 'Send { "enabled": true or false }.' }, 400);
-  return json(
-    await publicPage.setEnabled((body as { enabled: boolean }).enabled),
-  );
+  return json(await publicPage.setEnabled(body.enabled));
 }

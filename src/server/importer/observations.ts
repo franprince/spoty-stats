@@ -1,6 +1,7 @@
 import type { Database } from 'bun:sqlite';
+import { isRecord } from '../../shared/guards';
 import type { ContentType, Observation, Source } from '../../shared/types';
-import { hash, normalize, object, str } from './values';
+import { hash, normalize, str } from './values';
 
 function duration(value: unknown, required = true): number | null {
   if (value == null && !required) return null;
@@ -31,7 +32,7 @@ export function parseObservation(
   source: Source,
   occurrence = 0,
 ): Observation {
-  if (!object(value)) throw new Error('Record must be an object.');
+  if (!isRecord(value)) throw new Error('Record must be an object.');
   const row = value;
   const standard = source === 'standard';
   const recent = source === 'recent';
@@ -43,13 +44,13 @@ export function parseObservation(
   let trackDuration: number | null = null;
   if (recent) {
     const track = row.track;
-    if (!object(track)) throw new Error('Missing recently played track.');
+    if (!isRecord(track)) throw new Error('Missing recently played track.');
     title = str(track.name);
     const artists = Array.isArray(track.artists)
-      ? track.artists.filter(object)
+      ? track.artists.filter(isRecord)
       : [];
     artist = str(artists[0]?.name);
-    album = object(track.album) ? str(track.album.name) : null;
+    album = isRecord(track.album) ? str(track.album.name) : null;
     uri = str(track.uri);
     trackDuration = duration(track.duration_ms, false);
     content = 'music';
@@ -217,7 +218,7 @@ export function insertObservations(
 export function detectSource(rows: unknown[]): Source {
   const first = rows.find(
     (row) =>
-      object(row) &&
+      isRecord(row) &&
       (('ts' in row && 'ms_played' in row) ||
         ('endTime' in row && 'msPlayed' in row) ||
         ('played_at' in row && 'track' in row)),
@@ -226,10 +227,11 @@ export function detectSource(rows: unknown[]): Source {
     throw new Error(
       'No history records found. Select a Spotify streaming-history JSON file.',
     );
-  if (object(first) && 'ts' in first && 'ms_played' in first) return 'extended';
-  if (object(first) && 'endTime' in first && 'msPlayed' in first)
+  if (isRecord(first) && 'ts' in first && 'ms_played' in first)
+    return 'extended';
+  if (isRecord(first) && 'endTime' in first && 'msPlayed' in first)
     return 'standard';
-  if (object(first) && 'played_at' in first && 'track' in first)
+  if (isRecord(first) && 'played_at' in first && 'track' in first)
     return 'recent';
   throw new Error(
     'Unsupported history format. Account, payment, library and playlist files are not listening history.',

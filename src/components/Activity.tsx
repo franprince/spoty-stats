@@ -129,7 +129,7 @@ export function Activity({
     timeStyle: 'short',
   });
   return (
-    <section className="ui-panel ui-section-body activity-panel">
+    <section className="ui-panel ui-section-body">
       <div className="ui-panel-heading is-section">
         <div>
           <h2 className="sr-only">Listening history</h2>

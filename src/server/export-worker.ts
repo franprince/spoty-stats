@@ -185,7 +185,7 @@ if (import.meta.main) {
     if (!Number.isSafeInteger(maxBytes) || maxBytes < 1)
       throw new Error('The export storage limit has been reached.');
     db = new Database(databasePath, { readonly: true, strict: true });
-    db.exec('PRAGMA query_only=ON; PRAGMA busy_timeout=5000; BEGIN');
+    db.run('PRAGMA query_only=ON; PRAGMA busy_timeout=5000; BEGIN');
     const { backup, watermark } = snapshot(
       db,
       JSON.parse(encodedFilters) as ArchiveExportFilters,
@@ -193,7 +193,7 @@ if (import.meta.main) {
     );
     // All selection and JSON serialization stay in this child process.
     const json = JSON.stringify(backup);
-    db.exec('COMMIT');
+    db.run('COMMIT');
     const bytes = Buffer.byteLength(json);
     if (bytes > maxBytes)
       throw new Error('The export would exceed the 1 GiB total storage limit.');

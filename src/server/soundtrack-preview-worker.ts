@@ -18,7 +18,7 @@ self.onmessage = (
   try {
     if (!db) {
       db = new Database(path, { readonly: true, strict: true });
-      db.exec('PRAGMA query_only=ON; PRAGMA busy_timeout=0;');
+      db.run('PRAGMA query_only=ON; PRAGMA busy_timeout=0;');
     }
     const result = buildSoundtrackPreviewSnapshot(db, input);
     self.postMessage({ id, result });

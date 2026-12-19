@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Database } from 'bun:sqlite';
+import { isRecord } from '../shared/guards';
 import type {
   Observation,
   TrackGroupMember,
@@ -12,8 +13,6 @@ import { statisticalEvents } from './activity-estimates';
 
 const validUri = (uri: unknown): uri is string =>
   typeof uri === 'string' && /^spotify:track:[a-zA-Z0-9]{22}$/.test(uri);
-const object = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === 'object' && !Array.isArray(value);
 interface SavedGroup {
   key: string;
   members: string[];
@@ -71,7 +70,7 @@ export function restoreTrackGroups(db: Database, input: unknown): number {
     let inserted = 0;
     for (const value of input) {
       if (
-        !object(value) ||
+        !isRecord(value) ||
         !validUri(value.key) ||
         !Array.isArray(value.members) ||
         value.members.length < 2 ||
@@ -410,7 +409,7 @@ export function createTrackGroups(
   }
   function validateJoin(input: unknown) {
     if (
-      !object(input) ||
+      !isRecord(input) ||
       !Array.isArray(input.groups) ||
       !input.groups.length ||
       input.groups.length > 1000
@@ -420,7 +419,7 @@ export function createTrackGroups(
   }
   function join(input: unknown, preloaded?: TrackGroupReviewSnapshot) {
     if (
-      !object(input) ||
+      !isRecord(input) ||
       !Array.isArray(input.groups) ||
       !input.groups.length ||
       input.groups.length > 1000
@@ -441,7 +440,7 @@ export function createTrackGroups(
       const seen = new Set<string>();
       const groups = selected.map((value) => {
         if (
-          !object(value) ||
+          !isRecord(value) ||
           typeof value.key !== 'string' ||
           !Array.isArray(value.members)
         )
@@ -478,7 +477,7 @@ export function createTrackGroups(
   }
   function undo(input: unknown) {
     if (
-      !object(input) ||
+      !isRecord(input) ||
       !validUri(input.key) ||
       (input.uri !== undefined && !validUri(input.uri))
     )

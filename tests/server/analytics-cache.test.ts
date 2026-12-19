@@ -227,7 +227,7 @@ test('a restored archive with equal revisions never reuses the replaced results'
   const { db, path } = database(true);
   importHistory(db, 'one.json', [row(1)]);
   const backup = path + '.restore';
-  db.exec('VACUUM INTO ' + JSON.stringify(backup).replaceAll('"', "'"));
+  db.run('VACUUM INTO ' + JSON.stringify(backup).replaceAll('"', "'"));
   importHistory(db, 'two.json', [row(2)]);
   const store = sharedStore();
   const original = service(db, { store });
@@ -521,7 +521,7 @@ test('LRU byte/entry limits, expiry, and oversized bypass are enforced', async (
 
 test('origin and era writes roll back when revision publication fails', () => {
   const { db } = database();
-  db.exec(
+  db.run(
     "CREATE TRIGGER fail_revision BEFORE UPDATE ON state WHEN NEW.key='revision' BEGIN SELECT RAISE(ABORT,'test failure'); END;",
   );
   expect(() =>

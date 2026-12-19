@@ -1,3 +1,4 @@
+import { isRecord } from '../shared/guards';
 import { soundtrackLanguages, soundtrackThemes } from '../shared/soundtrack';
 import type { Database } from 'bun:sqlite';
 import type {
@@ -74,9 +75,9 @@ export function soundtrackOptions(
   input: unknown,
   bounds: SoundtrackBounds,
 ): SoundtrackOptions {
-  if (!input || typeof input !== 'object' || Array.isArray(input))
+  if (!isRecord(input))
     throw new SoundtrackValidationError('Video options are required.');
-  const value = input as Record<string, unknown>;
+  const value = input;
   if (
     Object.keys(value).some(
       (k) =>

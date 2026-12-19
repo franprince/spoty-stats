@@ -20,7 +20,7 @@ export function TurningEvidence({
   });
   const shown = turn.checkpoints[playback.index];
   return (
-    <article ref={attachRef} className="story-evidence">
+    <article ref={attachRef}>
       <div className="turning-share-cards">
         {turn.contributors
           .filter((item) => item.key !== 'other')

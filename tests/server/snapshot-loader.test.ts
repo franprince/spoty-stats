@@ -402,7 +402,7 @@ describe('snapshot loader optimization', () => {
     ]);
     // The analytics worker reads on its own read-only connection.
     const reader = new Database(path, { readonly: true, strict: true });
-    reader.exec('PRAGMA query_only=ON; PRAGMA busy_timeout=0;');
+    reader.run('PRAGMA query_only=ON; PRAGMA busy_timeout=0;');
     dbs.push(reader);
     let committed = false;
     const spy = spyOn(reader, 'query').mockImplementation(((

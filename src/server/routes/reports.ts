@@ -5,7 +5,7 @@ import {
 } from '../analytics/filters';
 import type { TrackGroupSet, WeeklyFavorite } from '../../shared/types';
 import { parseFilters, type createAnalytics } from '../analytics';
-import type { createCatalog } from '../catalog';
+import { isImageHidden, type createCatalog } from '../catalog';
 import type { createArtists } from '../artists';
 import type { createTrackGroups } from '../track-groups';
 import { parseRankingRequest } from '../analytics/rankings';
@@ -38,14 +38,13 @@ export function decorateWeeklyFavorites(
     const artist = artists.has(week.artist_key)
       ? artists.find(week.artist_key)
       : catalog.find('artist', week.artist, week.artist);
-    const hidden = track?.overrides?.image === null;
-    const albumImage =
-      album?.overrides?.image === null
-        ? null
-        : album?.image ||
-          (week.album
-            ? catalog.albumArtwork(week.album, week.artist)?.image
-            : null);
+    const hidden = isImageHidden(track);
+    const albumImage = isImageHidden(album)
+      ? null
+      : album?.image ||
+        (week.album
+          ? catalog.albumArtwork(week.album, week.artist)?.image
+          : null);
     const image = hidden
       ? null
       : track?.image || albumImage || artist?.image || null;

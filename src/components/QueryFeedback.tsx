@@ -1,7 +1,8 @@
 import { Button } from './ui';
 import './query-feedback.css';
 
-type SkeletonLayout = 'dashboard' | 'chart' | 'table' | 'cards' | 'story';
+export type SkeletonLayout =
+  'dashboard' | 'chart' | 'table' | 'cards' | 'story';
 
 export function AnalyticsSkeleton({
   label = 'Calculating your listening statistics…',

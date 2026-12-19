@@ -1,5 +1,5 @@
 import { Component, Fragment, type ReactNode } from 'react';
-import { AlertCircle } from 'lucide-react';
+import { CircleAlert } from 'lucide-react';
 import { Brand } from '../Brand';
 import { Button } from './Button';
 import { cx } from './classes';
@@ -81,7 +81,7 @@ export function AppErrorFallback({
       </header>
       <section className="ui-error-app-poster" role="alert">
         <div className="ui-error-icon" aria-hidden="true">
-          <AlertCircle size={24} />
+          <CircleAlert size={24} />
         </div>
         <h1 className="ui-error-title">{title}</h1>
         <p className="ui-error-body">{description}</p>
@@ -244,7 +244,7 @@ export class ErrorBoundary extends Component<
       <section className={cx('ui-error-recovery', className)}>
         <div className="ui-error-card" role="alert">
           <div className="ui-error-icon" aria-hidden="true">
-            <AlertCircle size={24} />
+            <CircleAlert size={24} />
           </div>
           <h2 className="ui-error-title">{headingText}</h2>
           <p className="ui-error-body">{bodyText}</p>

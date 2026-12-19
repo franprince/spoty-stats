@@ -12,8 +12,10 @@ import {
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import * as format from '../../src/components/home/format';
 import { RecordWall } from '../../src/components/home/RecordWall';
 import type { TimelineNames } from '../../src/components/home/names-types';
+import * as wallData from '../../src/components/home/wall-data';
 import { identityColor } from '../../src/components/motion/identityColor';
 import type { HomeTimeline } from '../../src/shared/home-timeline';
 import { leader, month, silent, timeline } from './fixtures/home-timeline';
@@ -36,6 +38,7 @@ const QUERY = 'range=all&timezone=UTC';
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -603,6 +606,54 @@ it('says when the timeline is cut', async () => {
   expect(
     within(wall()).getByText('The wall shows the latest 240 months.'),
   ).toBeInTheDocument();
+});
+
+it('skips wallYears, tileLabel, and unchanged WallSlot renders on arrow-key focus moves', async () => {
+  const user = userEvent.setup();
+  const wallYearsSpy = vi.spyOn(wallData, 'wallYears');
+  const tileLabelSpy = vi.spyOn(format, 'tileLabel');
+  const monthShortSpy = vi.spyOn(format, 'monthShort');
+  const { rerender } = mountWall();
+  await findWall();
+
+  expect(wallYearsSpy).toHaveBeenCalledTimes(1);
+  expect(tileLabelSpy).toHaveBeenCalledTimes(archive.months.length);
+  expect(monthShortSpy).toHaveBeenCalledTimes(archive.months.length);
+
+  wallYearsSpy.mockClear();
+  tileLabelSpy.mockClear();
+  monthShortSpy.mockClear();
+
+  await user.tab();
+  expect(tile(/^April 2025:/)).toHaveFocus();
+  expect(tile(/^April 2025:/)).toHaveAttribute('tabindex', '0');
+
+  await user.keyboard('{ArrowLeft}');
+  expect(tile(/^March 2025:/)).toHaveFocus();
+  expect(tile(/^March 2025:/)).toHaveAttribute('tabindex', '0');
+  expect(tile(/^April 2025:/)).toHaveAttribute('tabindex', '-1');
+  // Only the two tiles whose tabbable prop flipped should re-render.
+  expect(monthShortSpy).toHaveBeenCalledTimes(2);
+
+  await user.keyboard('{ArrowLeft}{ArrowLeft}');
+  expect(tile(/^December 2024:/)).toHaveFocus();
+  expect(tile(/^December 2024:/)).toHaveAttribute('tabindex', '0');
+  expect(tile(/^March 2025:/)).toHaveAttribute('tabindex', '-1');
+
+  expect(wallYearsSpy).not.toHaveBeenCalled();
+  expect(tileLabelSpy).not.toHaveBeenCalled();
+  // Two additional moves (March->Feb, Feb->Dec), 2 WallSlot renders each.
+  expect(monthShortSpy).toHaveBeenCalledTimes(6);
+
+  // Async chapter names still update tile labels when they arrive.
+  const names = {
+    label: (m: string) => (m === '2024-12' ? ', chapter: Year end' : ''),
+  } as TimelineNames;
+  rerender({ names });
+  expect(tile(/^December 2024:/)).toHaveAccessibleName(
+    'December 2024: artist unknown, 5 listens, chapter: Year end',
+  );
+  expect(wallYearsSpy).not.toHaveBeenCalled();
 });
 
 it('holds the layout rules the spec fixes', () => {

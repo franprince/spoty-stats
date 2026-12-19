@@ -11,7 +11,7 @@ import {
   History,
   House,
   KeyRound,
-  Layers3,
+  Layers,
   Film,
   Library,
   Medal,
@@ -256,7 +256,7 @@ export const navigation: {
         view: views.compare,
         label: 'Compare eras',
         hint: 'See what changed',
-        icon: Layers3,
+        icon: Layers,
       },
       {
         id: 'habits',

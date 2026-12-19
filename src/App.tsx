@@ -677,6 +677,7 @@ function Workspace({
               </Notice>
             )}
             {view.filters.period &&
+              openHeaderPanel !== 'period' &&
               (!customValid || invalidUrlPeriod) &&
               (() => {
                 const bad = !customValid
@@ -910,11 +911,13 @@ function Workspace({
                     <YourData
                       section={section}
                       query={query}
+                      filters={filters}
                       timezone={filters.timezone}
                       report={reportReady}
-                      archive={freshness.data}
+                      archive={archiveSpan}
                       archiveSettled={!freshness.isPending}
                       archiveEmpty={archiveEmpty}
+                      recovery={filterRecovery}
                       onOpenImport={openImport}
                       onSection={(id) => navigate({ tab: 'data', section: id })}
                     />

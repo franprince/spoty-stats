@@ -7,7 +7,13 @@ import type {
 } from '../../shared/types';
 import { readState } from '../database';
 import { displayCatalog, exportCatalog } from './storage';
-import { candidateName, normalize, safeImage, validId } from './validation';
+import {
+  candidateName,
+  isImageHidden,
+  normalize,
+  safeImage,
+  validId,
+} from './validation';
 
 export type CatalogSnapshot = {
   find: (
@@ -36,7 +42,7 @@ export function createCatalog(db: Database) {
     { track_id: string; selected_at: string }
   >();
   const hasTrackArtworkOrOverride = (item: CatalogItem) =>
-    safeImage(item.image) !== null || item.overrides?.image === null;
+    safeImage(item.image) !== null || isImageHidden(item);
   const albumKey = (name: string, artist: string) =>
     JSON.stringify([normalize(artist), normalize(name)]);
   const associationKey = (name: string, artist: string) =>
@@ -316,7 +322,7 @@ export function createCatalog(db: Database) {
     if (albumArtworkCache.has(key)) return albumArtworkCache.get(key)!;
     const album = find('album', name, artist);
     const covers = new Map<string, { count: number; track: string }>();
-    if (!album?.image && album?.overrides?.image !== null) {
+    if (!album?.image && !isImageHidden(album)) {
       for (const track of albumTracks.get(key) ?? []) {
         if (album && track.album_id !== album.id) continue;
         // A track-specific manual image must not become an album-wide override.
@@ -324,7 +330,7 @@ export function createCatalog(db: Database) {
         const saved = track.album_id
           ? byId.get('album:' + track.album_id)
           : null;
-        if (saved?.overrides?.image === null) continue;
+        if (isImageHidden(saved)) continue;
         const image = saved?.image ?? track.image;
         if (!image) continue;
         const cover = covers.get(image) ?? { count: 0, track: track.id };

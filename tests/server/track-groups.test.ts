@@ -1573,3 +1573,213 @@ test('suggestion buckets sort mixed-case URIs with localeCompare, filter invalid
     .digest('hex');
   expect(suggestion.key).toBe(expectedKey);
 });
+
+test('findGroup caches saved groups per revision across multiple groups, reuses warm review(), and keeps ungrouped lookups scan-free', () => {
+  const db = memory();
+  importHistory(db, 'multi-groups.json', [
+    event('a', 0, {
+      ms_played: 60000,
+      master_metadata_track_name: 'Fatal',
+      master_metadata_album_artist_name: 'Pearl Jam',
+      master_metadata_album_album_name: 'Lost Dogs',
+    }),
+    event('b', 1, {
+      ms_played: 45000,
+      master_metadata_track_name: 'Fatal',
+      master_metadata_album_artist_name: 'Pearl Jam',
+      master_metadata_album_album_name: 'Lost Dogs',
+    }),
+    event('d', 2, {
+      ms_played: 30000,
+      master_metadata_track_name: 'Black',
+      master_metadata_album_artist_name: 'Pearl Jam',
+      master_metadata_album_album_name: 'Ten',
+    }),
+    event('e', 3, {
+      ms_played: 50000,
+      master_metadata_track_name: 'Black',
+      master_metadata_album_artist_name: 'Pearl Jam',
+      master_metadata_album_album_name: 'Ten',
+    }),
+    event('z', 4, {
+      ms_played: 20000,
+      master_metadata_track_name: 'Solo',
+      master_metadata_album_artist_name: 'Other Artist',
+      master_metadata_album_album_name: 'Other Album',
+    }),
+  ]);
+
+  // Empty saved groups: repeated ungrouped lookups cache empty map and never scan.
+  let emptyCalls = 0;
+  const emptyAnalytics = createAnalytics(db);
+  const emptyGroups = createTrackGroups(db, {
+    statisticalEvents: () => {
+      emptyCalls++;
+      return emptyAnalytics.statisticalEvents();
+    },
+  });
+  expect(emptyGroups.findGroup(uri('z'))).toBeNull();
+  expect(emptyGroups.findGroup(uri('a'))).toBeNull();
+  expect(emptyCalls).toBe(0);
+
+  // Join both suggested groups using a separate instance so `groups` starts cold.
+  const setup = createTrackGroups(db);
+  setup.join(selection(setup));
+
+  let providerCalls = 0;
+  const analytics = createAnalytics(db);
+  const groups = createTrackGroups(db, {
+    statisticalEvents: () => {
+      providerCalls++;
+      return analytics.statisticalEvents();
+    },
+  });
+
+  // Ungrouped lookup before first grouped lookup must remain scan-free even when saved groups exist.
+  expect(groups.findGroup(uri('z'))).toBeNull();
+  expect(providerCalls).toBe(0);
+
+  // First grouped lookup scans once and caches all saved groups for this revision.
+  const firstGroup = groups.findGroup(uri('a'));
+  expect(providerCalls).toBe(1);
+  expect(firstGroup).toMatchObject({
+    key: uri('a'),
+    name: 'Fatal',
+    artist: 'Pearl Jam',
+  });
+  expect(firstGroup!.members.map((m) => m.uri)).toEqual([uri('a'), uri('b')]);
+
+  // Repeated lookups for the same group, another saved group, and an ungrouped track incur zero extra scans.
+  expect(groups.findGroup(uri('a'))).toEqual(firstGroup);
+  const secondGroup = groups.findGroup(uri('d'));
+  expect(secondGroup).toMatchObject({
+    key: uri('d'),
+    name: 'Black',
+    artist: 'Pearl Jam',
+  });
+  expect(secondGroup!.members.map((m) => m.uri)).toEqual([uri('d'), uri('e')]);
+  expect(groups.findGroup(uri('z'))).toBeNull();
+  expect(providerCalls).toBe(1);
+
+  // Warm review() populates cachedGroups so subsequent findGroup() calls incur zero extra scans.
+  let warmCalls = 0;
+  const warmGroups = createTrackGroups(db, {
+    statisticalEvents: () => {
+      warmCalls++;
+      return analytics.statisticalEvents();
+    },
+  });
+  const warmReview = warmGroups.review();
+  expect(warmCalls).toBe(1);
+  expect(warmGroups.findGroup(uri('a'))).toEqual(
+    warmReview.groups.find((g) => g.key === uri('a')) ?? null,
+  );
+  expect(warmGroups.findGroup(uri('d'))).toEqual(
+    warmReview.groups.find((g) => g.key === uri('d')) ?? null,
+  );
+  expect(warmGroups.findGroup(uri('z'))).toBeNull();
+  expect(warmCalls).toBe(1);
+});
+
+test('findGroup and review caches invalidate after join(), undo(), addExclusion(), importHistory(), and revision_lineage rotation', () => {
+  const db = memory();
+  importHistory(db, 'invalidation.json', [
+    event('a', 0, {
+      ms_played: 60000,
+      master_metadata_track_name: 'Fatal',
+      master_metadata_album_artist_name: 'Pearl Jam',
+      master_metadata_album_album_name: 'Lost Dogs',
+    }),
+    event('b', 1, {
+      ms_played: 45000,
+      master_metadata_track_name: 'Fatal',
+      master_metadata_album_artist_name: 'Pearl Jam',
+      master_metadata_album_album_name: 'Lost Dogs',
+    }),
+    event('d', 2, {
+      ms_played: 30000,
+      master_metadata_track_name: 'Black',
+      master_metadata_album_artist_name: 'Pearl Jam',
+      master_metadata_album_album_name: 'Ten',
+    }),
+    event('e', 3, {
+      ms_played: 50000,
+      master_metadata_track_name: 'Black',
+      master_metadata_album_artist_name: 'Pearl Jam',
+      master_metadata_album_album_name: 'Ten',
+    }),
+  ]);
+
+  let providerCalls = 0;
+  const analytics = createAnalytics(db);
+  const groups = createTrackGroups(db, {
+    statisticalEvents: () => {
+      providerCalls++;
+      return analytics.statisticalEvents();
+    },
+  });
+
+  // Cache empty groups first, then invalidate via join().
+  expect(groups.findGroup(uri('a'))).toBeNull();
+  expect(providerCalls).toBe(0);
+  const initialReview = groups.review();
+  const fatalSuggestion = initialReview.suggestions.find((group) =>
+    group.members.some((m) => m.key === uri('a')),
+  )!;
+  groups.join({
+    revision: initialReview.revision,
+    groups: [
+      {
+        key: fatalSuggestion.key,
+        members: fatalSuggestion.members.map((m) => m.key),
+      },
+    ],
+  });
+  providerCalls = 0;
+
+  const joined = groups.findGroup(uri('a'));
+  expect(providerCalls).toBe(1);
+  expect(joined!.members.map((m) => m.uri)).toEqual([uri('a'), uri('b')]);
+  expect(joined!.members[0].count).toBe(1);
+
+  // Invalidate via importHistory() adding another play for member a.
+  importHistory(db, 'more-plays.json', [
+    event('a', 10, {
+      ms_played: 70000,
+      master_metadata_track_name: 'Fatal',
+      master_metadata_album_artist_name: 'Pearl Jam',
+      master_metadata_album_album_name: 'Lost Dogs',
+    }),
+  ]);
+  const afterImport = groups.findGroup(uri('a'));
+  expect(providerCalls).toBe(2);
+  expect(afterImport!.members[0].count).toBe(2);
+  expect(afterImport!.members[0].measured_ms).toBe(130000);
+
+  // Invalidate via addExclusion() excluding member b (falls back to zero stats).
+  addExclusion(db, { kind: 'track', key: uri('b') });
+  const afterExclusion = groups.findGroup(uri('a'));
+  expect(providerCalls).toBe(3);
+  expect(afterExclusion!.members[1].count).toBe(0);
+  expect(afterExclusion!.members[1].first_observed).toBe('');
+
+  // Invalidate via revision_lineage change with the same revision number (e.g. archive restore).
+  const warmReview = groups.review();
+  expect(providerCalls).toBe(4);
+  expect(groups.findGroup(uri('a'))).toEqual(warmReview.groups[0]);
+  expect(providerCalls).toBe(4);
+  writeState(db, 'revision_lineage', 'restored-archive-lineage');
+  expect(groups.findGroup(uri('a'))).toEqual(afterExclusion);
+  expect(providerCalls).toBe(5);
+  expect(groups.review().revision).toBe(warmReview.revision);
+  expect(providerCalls).toBe(6);
+
+  // Invalidate via undo() removing the group completely.
+  groups.undo({
+    revision: Number(readState(db, 'revision')),
+    key: uri('a'),
+  });
+  expect(groups.findGroup(uri('a'))).toBeNull();
+  // No saved groups remain, so undo invalidation caches empty map with zero scans.
+  expect(providerCalls).toBe(6);
+});

@@ -122,7 +122,12 @@ export function wallYears(months: HomeMonth[]): WallYear[] {
         state: stateOf(data, lead),
       };
       const year = data.month.slice(0, 4);
-      byYear.set(year, [...(byYear.get(year) ?? []), entry]);
+      let bucket = byYear.get(year);
+      if (!bucket) {
+        bucket = [];
+        byYear.set(year, bucket);
+      }
+      bucket.push(entry);
     });
   return [...byYear]
     .sort(([a], [b]) => b.localeCompare(a))

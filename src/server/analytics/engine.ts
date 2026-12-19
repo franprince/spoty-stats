@@ -470,6 +470,7 @@ export function createAnalytics(db: Database, clock = Date.now) {
     exploreData: (filters: Filters) => {
       const selected = select(filters);
       return {
+        key: selected.key,
         rows: selected.rows,
         from: selected.from,
         to: selected.to,

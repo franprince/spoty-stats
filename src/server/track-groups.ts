@@ -132,7 +132,25 @@ export function createTrackGroups(
 ) {
   const loadStatisticalEvents =
     options.statisticalEvents ?? (() => statisticalEvents(db));
-  let cached: TrackGroupReview | undefined;
+  const readRevisionStamp = (): { revision: number; lineage: string } => {
+    const rows = db
+      .query<{ key: string; value: string }, []>(
+        "SELECT key,value FROM state WHERE key IN ('revision','revision_lineage')",
+      )
+      .all();
+    let revision = '';
+    let lineage = '';
+    for (const row of rows) {
+      if (row.key === 'revision') revision = row.value;
+      else if (row.key === 'revision_lineage') lineage = row.value;
+    }
+    return { revision: Number(revision), lineage };
+  };
+  let cached:
+    { revision: number; lineage: string; review: TrackGroupReview } | undefined;
+  let cachedGroups:
+    | { revision: number; lineage: string; byKey: Map<string, TrackGroupSet> }
+    | undefined;
   type MetadataTuple = {
     title: string;
     artist: string;
@@ -283,22 +301,50 @@ export function createTrackGroups(
     return { members, identities };
   }
   function findGroup(groupKey: string): TrackGroupSet | null {
-    const uris = db
-      .query<{ uri: string }, [string]>(
-        'SELECT uri FROM track_group_members WHERE group_key=? ORDER BY uri',
-      )
-      .all(groupKey)
-      .map((row) => row.uri);
-    if (!uris.length) return null;
-    const { members } = collectMembers(new Set(uris));
-    return set(
-      groupKey,
-      uris.map((uri) => members.get(uri) ?? fallback(uri)),
-    );
+    const { revision, lineage } = readRevisionStamp();
+    if (
+      cachedGroups?.revision === revision &&
+      cachedGroups.lineage === lineage
+    ) {
+      return cachedGroups.byKey.get(groupKey) ?? null;
+    }
+    if (cached?.revision === revision && cached.lineage === lineage) {
+      cachedGroups = {
+        revision,
+        lineage,
+        byKey: new Map(cached.review.groups.map((group) => [group.key, group])),
+      };
+      return cachedGroups.byKey.get(groupKey) ?? null;
+    }
+    const saved = exportTrackGroups(db);
+    if (!saved.length) {
+      cachedGroups = { revision, lineage, byKey: new Map() };
+      return null;
+    }
+    if (!saved.some((group) => group.key === groupKey)) return null;
+    const uris = new Set<string>();
+    for (const group of saved) {
+      for (const uri of group.members) uris.add(uri);
+    }
+    const { members } = collectMembers(uris);
+    const byKey = new Map<string, TrackGroupSet>();
+    for (const group of saved) {
+      byKey.set(
+        group.key,
+        set(
+          group.key,
+          group.members.map((uri) => members.get(uri) ?? fallback(uri)),
+        ),
+      );
+    }
+    cachedGroups = { revision, lineage, byKey };
+    return byKey.get(groupKey) ?? null;
   }
   function review(): TrackGroupReview {
-    const revision = Number(readState(db, 'revision'));
-    if (cached?.revision === revision) return cached;
+    const { revision, lineage } = readRevisionStamp();
+    if (cached?.revision === revision && cached.lineage === lineage) {
+      return cached.review;
+    }
     const { members, identities } = collectMembers();
     const saved = exportTrackGroups(db);
     const aliases = trackGroupAliases(db);
@@ -343,12 +389,18 @@ export function createTrackGroups(
       b.members.reduce((sum, m) => sum + m.count, 0) -
         a.members.reduce((sum, m) => sum + m.count, 0) ||
       a.key.localeCompare(b.key);
-    cached = {
+    const result: TrackGroupReview = {
       revision,
       suggestions: suggestions.sort(order),
       groups: groups.sort(order),
     };
-    return cached;
+    cached = { revision, lineage, review: result };
+    cachedGroups = {
+      revision,
+      lineage,
+      byKey: new Map(result.groups.map((group) => [group.key, group])),
+    };
+    return result;
   }
   function checkRevision(input: Record<string, unknown>) {
     if (input.revision !== Number(readState(db, 'revision')))

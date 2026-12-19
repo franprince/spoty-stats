@@ -1,5 +1,6 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { AnalyticsSkeleton, QueryFeedback } from './components/QueryFeedback';
+import { QueryFeedback } from './components/QueryFeedback';
+import { SectionShell } from './components/SectionShell';
 import { refreshDependentAnalytics } from './analytics-queries';
 import { useAnalyticsFreshness } from './analytics-freshness';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -765,8 +766,7 @@ function Workspace({
               )
             ) : (
               <SectionTabsSlot value={false}>
-                <ErrorBoundary
-                  tier="section"
+                <SectionShell
                   name={currentSection ? currentSection.label : current.label}
                   subject="this section"
                   hint={
@@ -775,160 +775,151 @@ function Workspace({
                       : 'You can also switch to another tab from the top navigation.'
                   }
                   resetKey={`${tab}:${section}:${query}`}
+                  loadingLabel={`Loading ${current.label.toLowerCase()}…`}
+                  loadingLayout={view.layout}
                 >
-                  <Suspense
-                    fallback={
-                      <AnalyticsSkeleton
-                        label={`Loading ${current.label.toLowerCase()}…`}
-                        layout={view.layout}
-                      />
-                    }
-                  >
-                    {tab === 'home' && customValid && (
-                      <Home
-                        query={query}
-                        filters={filters}
-                        archive={archiveSpan}
-                        timezone={filters.timezone}
-                        month={month}
-                        onMonthChange={setHomeMonth}
-                        archiveEmpty={archiveEmpty}
-                        onOpenData={openImport}
-                        onOpenConnections={openConnections}
-                        onOpenChapters={() =>
-                          navigate({ tab: 'explore', section: 'chapters' })
-                        }
-                        onOpenWeekly={() =>
-                          navigate({ tab: 'favorites', section: 'weekly' })
-                        }
-                        recovery={filterRecovery}
-                        onSelectPeriod={(from, to) => {
-                          setBeforeSpan(
-                            (was) =>
-                              was ?? {
-                                range: filters.range,
-                                anchor: filters.anchor,
-                                from: filters.from,
-                                to: filters.to,
+                  {tab === 'home' && customValid && (
+                    <Home
+                      query={query}
+                      filters={filters}
+                      archive={archiveSpan}
+                      timezone={filters.timezone}
+                      month={month}
+                      onMonthChange={setHomeMonth}
+                      archiveEmpty={archiveEmpty}
+                      onOpenData={openImport}
+                      onOpenConnections={openConnections}
+                      onOpenChapters={() =>
+                        navigate({ tab: 'explore', section: 'chapters' })
+                      }
+                      onOpenWeekly={() =>
+                        navigate({ tab: 'favorites', section: 'weekly' })
+                      }
+                      recovery={filterRecovery}
+                      onSelectPeriod={(from, to) => {
+                        setBeforeSpan(
+                          (was) =>
+                            was ?? {
+                              range: filters.range,
+                              anchor: filters.anchor,
+                              from: filters.from,
+                              to: filters.to,
+                            },
+                        );
+                        setInvalidUrlPeriod(null);
+                        // One change, so Home redraws and asks once.
+                        applyFilters({
+                          ...localFiltersRef.current,
+                          range: 'custom',
+                          from,
+                          to,
+                        });
+                      }}
+                      periodBack={
+                        beforeSpan
+                          ? {
+                              label: selectionLabel(
+                                new URLSearchParams(beforeSpan).toString(),
+                              ),
+                              onBack: () => {
+                                applyFilters({
+                                  ...localFiltersRef.current,
+                                  ...beforeSpan,
+                                });
+                                setBeforeSpan(null);
                               },
-                          );
-                          setInvalidUrlPeriod(null);
-                          // One change, so Home redraws and asks once.
-                          applyFilters({
-                            ...localFiltersRef.current,
-                            range: 'custom',
-                            from,
-                            to,
-                          });
-                        }}
-                        periodBack={
-                          beforeSpan
-                            ? {
-                                label: selectionLabel(
-                                  new URLSearchParams(beforeSpan).toString(),
-                                ),
-                                onBack: () => {
-                                  applyFilters({
-                                    ...localFiltersRef.current,
-                                    ...beforeSpan,
-                                  });
-                                  setBeforeSpan(null);
-                                },
-                              }
-                            : undefined
-                        }
-                        onPlayStory={(storyMonth) =>
-                          navigate({
-                            tab: 'explore',
-                            section: 'stories',
-                            month: storyMonth,
-                          })
-                        }
-                      />
-                    )}
-                    {tab === 'moments' && customValid && (
-                      <Moments
-                        section={section}
-                        query={query}
-                        filters={filters}
-                        archive={archiveSpan}
-                        timezone={filters.timezone}
-                        archiveEmpty={archiveEmpty}
-                        recovery={filterRecovery}
-                        onSection={(id) =>
-                          navigate({ tab: 'moments', section: id })
-                        }
-                      />
-                    )}
-                    {tab === 'favorites' &&
-                      customValid &&
-                      (!needsReport || !!reportReady) && (
-                        <Favorites
-                          report={reportReady}
-                          query={query}
-                          filters={filters}
-                          archive={archiveSpan}
-                          timezone={filters.timezone}
-                          revision={
-                            freshness.data?.revision ??
-                            reportReady?.coverage.revision
-                          }
-                          section={section}
-                          rankingKind={rankingKind}
-                          recovery={filterRecovery}
-                          onSection={(id) =>
-                            navigate({ tab: 'favorites', section: id })
-                          }
-                          onKindChange={(kind) => {
-                            const next = { ...location, rankingKind: kind };
-                            const search = locationSearch({
-                              ...next,
-                              filters: localFiltersRef.current,
-                            });
-                            if (search !== window.location.search)
-                              history.replaceState(null, '', search);
-                            setLocation(next);
-                          }}
-                        />
-                      )}
-                    {tab === 'explore' && customValid && (
-                      <Explore
-                        archive={archiveSpan}
-                        archiveSettled={!freshness.isPending}
-                        query={query}
-                        filters={filters}
-                        timezone={filters.timezone}
-                        section={section}
-                        month={month}
-                        archiveEmpty={archiveEmpty}
-                        journeyLaunch={journeyLaunch}
-                        onReturnFromJourney={(from) => {
-                          setJourneyLaunch(null);
-                          navigate({ tab: from.tab, section: from.section });
-                        }}
-                        recovery={filterRecovery}
-                        onSection={(id) =>
-                          navigate({ tab: 'explore', section: id })
-                        }
-                      />
-                    )}
-                    {tab === 'data' && (
-                      <YourData
-                        section={section}
-                        query={query}
-                        timezone={filters.timezone}
+                            }
+                          : undefined
+                      }
+                      onPlayStory={(storyMonth) =>
+                        navigate({
+                          tab: 'explore',
+                          section: 'stories',
+                          month: storyMonth,
+                        })
+                      }
+                    />
+                  )}
+                  {tab === 'moments' && customValid && (
+                    <Moments
+                      section={section}
+                      query={query}
+                      filters={filters}
+                      archive={archiveSpan}
+                      timezone={filters.timezone}
+                      archiveEmpty={archiveEmpty}
+                      recovery={filterRecovery}
+                      onSection={(id) =>
+                        navigate({ tab: 'moments', section: id })
+                      }
+                    />
+                  )}
+                  {tab === 'favorites' &&
+                    customValid &&
+                    (!needsReport || !!reportReady) && (
+                      <Favorites
                         report={reportReady}
-                        archive={freshness.data}
-                        archiveSettled={!freshness.isPending}
-                        archiveEmpty={archiveEmpty}
-                        onOpenImport={openImport}
-                        onSection={(id) =>
-                          navigate({ tab: 'data', section: id })
+                        query={query}
+                        filters={filters}
+                        archive={archiveSpan}
+                        timezone={filters.timezone}
+                        revision={
+                          freshness.data?.revision ??
+                          reportReady?.coverage.revision
                         }
+                        section={section}
+                        rankingKind={rankingKind}
+                        recovery={filterRecovery}
+                        onSection={(id) =>
+                          navigate({ tab: 'favorites', section: id })
+                        }
+                        onKindChange={(kind) => {
+                          const next = { ...location, rankingKind: kind };
+                          const search = locationSearch({
+                            ...next,
+                            filters: localFiltersRef.current,
+                          });
+                          if (search !== window.location.search)
+                            history.replaceState(null, '', search);
+                          setLocation(next);
+                        }}
                       />
                     )}
-                  </Suspense>
-                </ErrorBoundary>
+                  {tab === 'explore' && customValid && (
+                    <Explore
+                      archive={archiveSpan}
+                      archiveSettled={!freshness.isPending}
+                      query={query}
+                      filters={filters}
+                      timezone={filters.timezone}
+                      section={section}
+                      month={month}
+                      archiveEmpty={archiveEmpty}
+                      journeyLaunch={journeyLaunch}
+                      onReturnFromJourney={(from) => {
+                        setJourneyLaunch(null);
+                        navigate({ tab: from.tab, section: from.section });
+                      }}
+                      recovery={filterRecovery}
+                      onSection={(id) =>
+                        navigate({ tab: 'explore', section: id })
+                      }
+                    />
+                  )}
+                  {tab === 'data' && (
+                    <YourData
+                      section={section}
+                      query={query}
+                      timezone={filters.timezone}
+                      report={reportReady}
+                      archive={freshness.data}
+                      archiveSettled={!freshness.isPending}
+                      archiveEmpty={archiveEmpty}
+                      onOpenImport={openImport}
+                      onSection={(id) => navigate({ tab: 'data', section: id })}
+                    />
+                  )}
+                </SectionShell>
               </SectionTabsSlot>
             )}
             {preferences?.failed && (

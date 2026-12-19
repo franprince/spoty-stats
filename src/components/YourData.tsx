@@ -1,13 +1,13 @@
-import { Suspense } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../api';
 import type { DashboardReport } from '../shared/types';
 import type { ArchiveData } from './archive/types';
 import type { RecordedSpan } from './filters/period-years';
 import { navigation } from '../navigation';
+import { SectionShell } from './SectionShell';
 import { SectionTabs } from './SectionTabs';
 import { AnalyticsSkeleton } from './QueryFeedback';
-import { ErrorBoundary, InlineError } from './ui';
+import { InlineError } from './ui';
 import { lazyWithRetry } from '../lib/lazy-recovery';
 import {
   AccessSection,
@@ -75,55 +75,53 @@ export function YourData({
         current={section}
         onSelect={onSection}
       />
-      <ErrorBoundary
-        tier="section"
+      <SectionShell
         name={currentLabel}
         subject="this section"
         resetKey={`${section}:${query}`}
+        loadingLabel="Loading your data…"
       >
-        <Suspense fallback={<AnalyticsSkeleton label="Loading your data…" />}>
-          {section === 'activity' && (
-            <Activity
-              key={query}
-              query={query}
-              timezone={timezone}
-              archiveEmpty={archiveEmpty}
-              onOpenImport={onOpenImport}
-            />
-          )}
-          {section === 'coverage' &&
-            (coverageReady ? (
-              <div className="archive-group">
-                <CoverageCalendar
-                  active
-                  report={report}
-                  archive={archive}
-                  timezone={timezone}
-                  sources={archiveCoverage?.sources}
+        {section === 'activity' && (
+          <Activity
+            key={query}
+            query={query}
+            timezone={timezone}
+            archiveEmpty={archiveEmpty}
+            onOpenImport={onOpenImport}
+          />
+        )}
+        {section === 'coverage' &&
+          (coverageReady ? (
+            <div className="archive-group">
+              <CoverageCalendar
+                active
+                report={report}
+                archive={archive}
+                timezone={timezone}
+                sources={archiveCoverage?.sources}
+              />
+              {archiveCoverage ? (
+                <ArchiveCoverage coverage={archiveCoverage} />
+              ) : !report && archiveQuery.isPending ? (
+                <p role="status">Loading archive coverage…</p>
+              ) : !report && archiveQuery.error ? (
+                <InlineError
+                  className="archive-wide"
+                  title="Couldn't load archive coverage."
+                  message={archiveQuery.error.message}
+                  onRetry={() => void archiveQuery.refetch()}
+                  retryDisabled={archiveQuery.isFetching}
                 />
-                {archiveCoverage ? (
-                  <ArchiveCoverage coverage={archiveCoverage} />
-                ) : !report && archiveQuery.isPending ? (
-                  <p role="status">Loading archive coverage…</p>
-                ) : !report && archiveQuery.error ? (
-                  <InlineError
-                    className="archive-wide"
-                    title="Couldn't load archive coverage."
-                    message={archiveQuery.error.message}
-                    onRetry={() => void archiveQuery.refetch()}
-                    retryDisabled={archiveQuery.isFetching}
-                  />
-                ) : null}
-              </div>
-            ) : (
-              <AnalyticsSkeleton label="Loading coverage…" />
-            ))}
-          {section === 'import' && <ImportSection query={query} />}
-          {section === 'library' && <LibrarySection />}
-          {section === 'connections' && <ConnectionsSection />}
-          {section === 'access' && <AccessSection />}
-        </Suspense>
-      </ErrorBoundary>
+              ) : null}
+            </div>
+          ) : (
+            <AnalyticsSkeleton label="Loading coverage…" />
+          ))}
+        {section === 'import' && <ImportSection query={query} />}
+        {section === 'library' && <LibrarySection />}
+        {section === 'connections' && <ConnectionsSection />}
+        {section === 'access' && <AccessSection />}
+      </SectionShell>
     </div>
   );
 }

@@ -8,6 +8,10 @@ type ArtistEvents = {
   music_artist: boolean;
 };
 
+type SortedChoice = JourneyChoice & {
+  lowerName: string;
+};
+
 export function normalizeJourneySearch(search: string) {
   if (search.length > 100) throw new Error('Artist search is too long.');
   return search.trim().toLocaleLowerCase();
@@ -26,6 +30,7 @@ export function createJourneys(analytics: Analytics) {
         source: Observation[];
         content: string;
         groups: Map<string, ArtistEvents>;
+        sortedChoices: SortedChoice[];
       }
     | undefined;
   return (
@@ -38,43 +43,78 @@ export function createJourneys(analytics: Analytics) {
   } => {
     const term = normalizeJourneySearch(search);
     const data = analytics.exploreData({ ...filters, range: 'all' });
-    const rows = data.statisticalAll.filter(
-      (row) =>
-        filters.content === 'all' || row.content_type === filters.content,
-    );
     const reuse =
       cached?.source === data.statisticalAll &&
       cached.content === filters.content;
-    const groups = reuse ? cached!.groups : new Map<string, ArtistEvents>();
-    for (const row of reuse ? [] : rows) {
-      const artist = data.resolveArtist(row);
-      const entry = groups.get(artist.key) ?? {
-        name: artist.name,
-        rows: [],
-        music_artist: row.content_type === 'music',
-      };
-      entry.rows.push(row);
-      entry.music_artist &&= row.content_type === 'music';
-      groups.set(artist.key, entry);
-    }
-    if (!reuse)
+    let groups: Map<string, ArtistEvents>;
+    let sortedChoices: SortedChoice[];
+    if (reuse) {
+      groups = cached!.groups;
+      sortedChoices = cached!.sortedChoices;
+    } else {
+      groups = new Map<string, ArtistEvents>();
+      let matchedRows = 0;
+      for (const row of data.statisticalAll) {
+        if (filters.content !== 'all' && row.content_type !== filters.content)
+          continue;
+        matchedRows++;
+        const artist = data.resolveArtist(row);
+        const entry = groups.get(artist.key) ?? {
+          name: artist.name,
+          rows: [],
+          music_artist: row.content_type === 'music',
+        };
+        entry.rows.push(row);
+        entry.music_artist &&= row.content_type === 'music';
+        groups.set(artist.key, entry);
+      }
+      sortedChoices = [];
+      for (const [id, item] of groups) {
+        sortedChoices.push({
+          key: id,
+          name: item.name,
+          lowerName: item.name.toLocaleLowerCase(),
+          events: item.rows.length,
+          music_artist: item.music_artist,
+        });
+      }
+      sortedChoices.sort(
+        (a, b) => b.events - a.events || a.key.localeCompare(b.key),
+      );
       cached =
-        rows.length * 8 + groups.size * 512 <= 8 * 1024 * 1024
-          ? { source: data.statisticalAll, content: filters.content, groups }
+        matchedRows * 8 + groups.size * 512 <= 8 * 1024 * 1024
+          ? {
+              source: data.statisticalAll,
+              content: filters.content,
+              groups,
+              sortedChoices,
+            }
           : undefined;
-    const choices = [...groups.entries()]
-      .sort(
-        (a, b) =>
-          b[1].rows.length - a[1].rows.length || a[0].localeCompare(b[0]),
-      )
-      .filter(([, item]) => item.name.toLocaleLowerCase().includes(term))
-      .slice(0, 100)
-      .map(([id, item]) => ({
-        key: id,
-        name: item.name,
-        events: item.rows.length,
-        music_artist: item.music_artist,
-      }));
+    }
+    const choices: JourneyChoice[] = [];
+    if (!term) {
+      const limit = Math.min(100, sortedChoices.length);
+      for (let i = 0; i < limit; i++) {
+        const item = sortedChoices[i];
+        choices.push({
+          key: item.key,
+          name: item.name,
+          events: item.events,
+          music_artist: item.music_artist,
+        });
+      }
+    } else {
+      for (const item of sortedChoices) {
+        if (!item.lowerName.includes(term)) continue;
+        choices.push({
+          key: item.key,
+          name: item.name,
+          events: item.events,
+          music_artist: item.music_artist,
+        });
+        if (choices.length === 100) break;
+      }
+    }
     const selectedKey = key && groups.has(key) ? key : choices[0]?.key;
     const selected = selectedKey ? groups.get(selectedKey) : null;
     if (!selected) return { choices, journey: null };

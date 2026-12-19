@@ -24,6 +24,18 @@ const kinds = new Map<string, StartKind>([
 export const startKind = (reason: string): StartKind =>
   kinds.get(reason) ?? 'other';
 
+const KIND_CHOSEN = 0;
+const KIND_CONTINUED = 1;
+const KIND_SKIPPED = 2;
+const KIND_OTHER = 3;
+
+function kindCodeOf(kind: StartKind): number {
+  if (kind === 'chosen') return KIND_CHOSEN;
+  if (kind === 'continued') return KIND_CONTINUED;
+  if (kind === 'skipped') return KIND_SKIPPED;
+  return KIND_OTHER;
+}
+
 type Tally = StartEntity & { at: number; id: string };
 
 function lists(tallies: Map<string, Tally>, minimum: number): StartLists {
@@ -65,41 +77,78 @@ function lists(tallies: Map<string, Tally>, minimum: number): StartLists {
   };
 }
 
+function incrementTallyKind(item: Tally, kindCode: number) {
+  item.starts++;
+  if (kindCode === KIND_CHOSEN) item.chosen++;
+  else if (kindCode === KIND_CONTINUED) item.continued++;
+  else if (kindCode === KIND_SKIPPED) item.skipped++;
+  else item.other++;
+}
+
 /** How counted music events started, according to `reason_start` in extended exports. */
 export function createContextStarts(analytics: Analytics, index: ContextIndex) {
   const field = fieldAt('reason_start');
   return (filters: Filters): ContextStarts => {
     const data = analytics.exploreData(filters);
-    const rows = new Map<string, Observation>();
     let selection = 0;
-    for (const row of data.rows) {
-      if (row.content_type !== 'music') continue;
-      selection++;
-      if (row.source === 'extended') rows.set(row.id, row);
+    for (let i = 0; i < data.rows.length; i++) {
+      if (data.rows[i].content_type === 'music') selection++;
     }
     const split = { chosen: 0, continued: 0, skipped: 0, other: 0 };
-    const reasons = new Map<string, number>();
     const songs = new Map<string, Tally>();
     const artists = new Map<string, Tally>();
+    let eligible = 0;
     let supplied = 0;
-    function tally(
-      map: Map<string, Tally>,
+
+    function tallySong(
       key: string,
       row: Observation,
-      kind: StartKind,
-      describe: () => Pick<StartEntity, 'name' | 'artist' | 'uri'>,
+      kindCode: number,
+      ordered: boolean,
     ) {
-      let item = map.get(key);
-      // The index has no order, so the earliest event names the entity.
-      const earlier =
-        !item ||
-        row.occurred_at < item.at ||
-        (row.occurred_at === item.at && row.id < item.id);
+      let item = songs.get(key);
       if (!item) {
         item = {
           key,
-          name: '',
-          artist: '',
+          name: row.title,
+          artist: row.artist,
+          uri: key.startsWith('spotify:track:') ? key : row.uri,
+          starts: 0,
+          chosen: 0,
+          continued: 0,
+          skipped: 0,
+          other: 0,
+          at: row.occurred_at,
+          id: row.id,
+        };
+        songs.set(key, item);
+      } else if (
+        !ordered &&
+        (row.occurred_at < item.at ||
+          (row.occurred_at === item.at && row.id < item.id))
+      ) {
+        item.name = row.title;
+        item.artist = row.artist;
+        item.uri = key.startsWith('spotify:track:') ? key : row.uri;
+        item.at = row.occurred_at;
+        item.id = row.id;
+      }
+      incrementTallyKind(item, kindCode);
+    }
+
+    function tallyArtist(
+      key: string,
+      name: string,
+      row: Observation,
+      kindCode: number,
+      ordered: boolean,
+    ) {
+      let item = artists.get(key);
+      if (!item) {
+        item = {
+          key,
+          name,
+          artist: name,
           uri: null,
           starts: 0,
           chosen: 0,
@@ -109,35 +158,77 @@ export function createContextStarts(analytics: Analytics, index: ContextIndex) {
           at: row.occurred_at,
           id: row.id,
         };
-        map.set(key, item);
+        artists.set(key, item);
+      } else if (
+        !ordered &&
+        (row.occurred_at < item.at ||
+          (row.occurred_at === item.at && row.id < item.id))
+      ) {
+        item.name = name;
+        item.artist = name;
+        item.uri = null;
+        item.at = row.occurred_at;
+        item.id = row.id;
       }
-      if (earlier)
-        Object.assign(item, describe(), { at: row.occurred_at, id: row.id });
-      item.starts++;
-      item[kind]++;
+      incrementTallyKind(item, kindCode);
     }
-    index.each(data.statisticalAll, (id, labels) => {
-      const row = rows.get(id);
-      const reason = labels[field];
-      if (!row || !reason) return;
-      const kind = startKind(reason);
-      supplied++;
-      split[kind]++;
-      reasons.set(reason, (reasons.get(reason) ?? 0) + 1);
-      const song = data.keyForTrack(row);
-      tally(songs, song, row, kind, () => ({
-        name: row.title,
-        artist: row.artist,
-        uri: song.startsWith('spotify:track:') ? song : row.uri,
-      }));
-      const artist = data.resolveArtist(row);
-      tally(artists, artist.key, row, kind, () => ({
-        name: artist.name,
-        artist: artist.name,
-        uri: null,
-      }));
-    });
-    const ordered = [...reasons].sort(
+
+    const reasonEntries: [string, number][] = [];
+    if (selection > 0) {
+      const scan = index.prepare(data.statisticalAll);
+      if (scan) {
+        const reasonDict = scan.dicts[field];
+        const reasonCol = scan.columns[field];
+        const kindByCode = new Uint8Array(reasonDict.length);
+        for (let code = 1; code < reasonDict.length; code++) {
+          kindByCode[code] = kindCodeOf(startKind(reasonDict[code]));
+        }
+        const reasonCounts = new Uint32Array(reasonDict.length);
+        const splitCounts = new Uint32Array(4);
+        scan.forEachRow(data.rows, (row, slot) => {
+          if (row.content_type !== 'music') return;
+          eligible++;
+          const code = reasonCol[slot];
+          if (code === 0) return;
+          const kindCode = kindByCode[code];
+          supplied++;
+          splitCounts[kindCode]++;
+          reasonCounts[code]++;
+          const song = data.keyForTrack(row);
+          tallySong(song, row, kindCode, true);
+          const artist = data.resolveArtist(row);
+          tallyArtist(artist.key, artist.name, row, kindCode, true);
+        });
+        split.chosen = splitCounts[KIND_CHOSEN];
+        split.continued = splitCounts[KIND_CONTINUED];
+        split.skipped = splitCounts[KIND_SKIPPED];
+        split.other = splitCounts[KIND_OTHER];
+        for (let code = 1; code < reasonDict.length; code++) {
+          const count = reasonCounts[code];
+          if (count > 0) reasonEntries.push([reasonDict[code], count]);
+        }
+      } else {
+        const reasons = new Map<string, number>();
+        index.streamFiltered(data.rows, (row, labels) => {
+          if (row.content_type !== 'music') return;
+          eligible++;
+          const reason = labels[field];
+          if (!reason) return;
+          const kind = startKind(reason);
+          const kindCode = kindCodeOf(kind);
+          supplied++;
+          split[kind]++;
+          reasons.set(reason, (reasons.get(reason) ?? 0) + 1);
+          const song = data.keyForTrack(row);
+          tallySong(song, row, kindCode, false);
+          const artist = data.resolveArtist(row);
+          tallyArtist(artist.key, artist.name, row, kindCode, false);
+        });
+        for (const entry of reasons) reasonEntries.push(entry);
+      }
+    }
+
+    const ordered = reasonEntries.sort(
       (a, b) => b[1] - a[1] || a[0].localeCompare(b[0]),
     );
     // Classified values are always listed; only rarer Other values are summed.
@@ -150,7 +241,7 @@ export function createContextStarts(analytics: Analytics, index: ContextIndex) {
     });
     return {
       selection,
-      eligible: rows.size,
+      eligible,
       supplied,
       split,
       reasons: shown.map(([name, count]) => ({

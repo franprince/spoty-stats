@@ -270,7 +270,7 @@ export function DetailsDeck({
                   </b>
                 )}
                 {cert.next !== null && (
-                  <span className="details-cert-next">
+                  <span>
                     <span aria-hidden="true">
                       {number(cert.next - data.events)} more to{' '}
                       {pillText({ kind: cert.rule, threshold: cert.next })}

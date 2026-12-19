@@ -24,7 +24,8 @@
     line-height: 1;
     font-variant-numeric: tabular-nums;
   }
-  .ui-deck-clock-callout {
+  /* Two classes: its auto margin beats the `margin: 0` above. */
+  .ui-deck-clock .ui-deck-clock-callout {
     align-items: flex-end;
     margin-left: auto;
     text-align: right;

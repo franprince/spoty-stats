@@ -2,6 +2,7 @@ import { Suspense, useState } from 'react';
 import type { DashboardReport, Filters } from '../../shared/types';
 import type { RecordedSpan } from '../filters/period-years';
 import { navigation, viewQuery, type RankingKind } from '../../navigation';
+import { SectionShell } from '../SectionShell';
 import { SectionTabs } from '../SectionTabs';
 import { AnalyticsSkeleton } from '../QueryFeedback';
 import { ErrorBoundary, type FilterRecoveryActions } from '../ui';
@@ -71,7 +72,7 @@ export function Favorites({
   return (
     <EntityDetailsProvider query={query} timezone={activeTimezone}>
       {/* `explore-layout` reuses the Explore tab styles scoped to that wrapper. */}
-      <div className="ui-panel-stack favorites-layout">
+      <div className="ui-panel-stack">
         <SectionTabs
           label="Favorites sections"
           sections={sections}
@@ -120,22 +121,18 @@ export function Favorites({
         {/* Its own boundary, so a fault elsewhere keeps the studio's unsaved settings. */}
         {videoVisited && (
           <div hidden={section !== 'video'}>
-            <ErrorBoundary
-              tier="section"
+            <SectionShell
               name="Soundtrack video"
               subject="this section"
               active={section === 'video'}
+              loadingLabel="Loading favorites…"
             >
-              <Suspense
-                fallback={<AnalyticsSkeleton label="Loading favorites…" />}
-              >
-                <SoundtrackStudio
-                  timezone={activeTimezone}
-                  revision={activeRevision}
-                  active={section === 'video'}
-                />
-              </Suspense>
-            </ErrorBoundary>
+              <SoundtrackStudio
+                timezone={activeTimezone}
+                revision={activeRevision}
+                active={section === 'video'}
+              />
+            </SectionShell>
           </div>
         )}
       </div>

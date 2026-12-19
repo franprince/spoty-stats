@@ -1,5 +1,5 @@
 /** Public catalog API; metadata remains separate from listening observations. */
-export { safeImage, validId } from './catalog/validation';
+export { isImageHidden, safeImage, validId } from './catalog/validation';
 export {
   catalogStats,
   displayCatalog,

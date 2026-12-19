@@ -1,19 +1,14 @@
 import type { Database } from 'bun:sqlite';
 import { createHash, randomUUID } from 'node:crypto';
-import {
-  chmod,
-  lstat,
-  mkdir,
-  readdir,
-  realpath,
-  unlink,
-} from 'node:fs/promises';
+import { chmod, lstat, mkdir, readdir, realpath } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type {
   ArchiveExportFilters,
   ArchiveExportSource,
   PreparedExport,
 } from '../shared/archive-export';
+import { isRecord } from '../shared/guards';
+import { removeFileIfExists } from './fs';
 
 const maxArtifacts = 2;
 const maxBytes = 1024 ** 3;
@@ -24,9 +19,8 @@ const artifactName =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.json$/;
 
 function filtersFrom(input: unknown): ArchiveExportFilters {
-  if (!input || typeof input !== 'object' || Array.isArray(input))
-    throw new Error('Export options must be an object.');
-  const fields = input as Record<string, unknown>;
+  if (!isRecord(input)) throw new Error('Export options must be an object.');
+  const fields = input;
   if (
     Object.keys(fields).some(
       (key) => !['source', 'from', 'to', 'incremental'].includes(key),
@@ -80,14 +74,6 @@ interface Artifact {
   discarded: boolean;
 }
 
-async function removeFile(path: string) {
-  try {
-    await unlink(path);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-  }
-}
-
 /** Prepared artifacts are process-local; only explicit confirmations persist. */
 export async function createExports(db: Database, databasePath: string) {
   if (databasePath === ':memory:' || db.filename === ':memory:')
@@ -110,7 +96,7 @@ export async function createExports(db: Database, databasePath: string) {
   // A restart invalidates old IDs. Never recurse or remove non-artifact entries.
   for (const entry of await readdir(directory, { withFileTypes: true }))
     if (entry.isFile() && artifactName.test(entry.name))
-      await removeFile(join(directory, entry.name));
+      await removeFileIfExists(join(directory, entry.name));
 
   const artifacts = new Map<string, Artifact>();
   let closed = false;
@@ -124,7 +110,7 @@ export async function createExports(db: Database, databasePath: string) {
     artifact.child?.kill();
     // Running files are removed by their preparation's finally/catch after exit.
     if (artifact.child) return;
-    await removeFile(artifact.path);
+    await removeFileIfExists(artifact.path);
     artifacts.delete(artifact.id);
   }
   async function expire() {
@@ -245,7 +231,7 @@ export async function createExports(db: Database, databasePath: string) {
         artifact.child?.kill();
         await artifact.child?.exited;
         artifact.child = undefined;
-        await removeFile(artifact.path);
+        await removeFileIfExists(artifact.path);
         artifacts.delete(id);
         throw error;
       }

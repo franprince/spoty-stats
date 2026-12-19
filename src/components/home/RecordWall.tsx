@@ -1,6 +1,9 @@
 import {
+  memo,
+  useCallback,
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -95,6 +98,56 @@ export function RecordWall({
       ?.focus();
   }, [opened, ref]);
   const data = timeline.data;
+  const months = data?.months;
+  const hasListening = useMemo(
+    () => !!months?.some((m) => m.events > 0),
+    [months],
+  );
+  const years = useMemo(
+    () => (months && hasListening ? wallYears(months) : []),
+    [months, hasListening],
+  );
+  const shownYears = useMemo(
+    () => (opened ? years : years.slice(0, FIRST_YEARS)),
+    [opened, years],
+  );
+  // The drawn months with listening, in time order: the arrow keys' path.
+  const drawn = useMemo(
+    () =>
+      shownYears
+        .flatMap((year) => year.months)
+        .filter((m) => m.data.events > 0)
+        .map((m) => m.month)
+        .sort(),
+    [shownYears],
+  );
+  const lane = useMemo(
+    () => new Set(period ? (deck ?? []).map((m) => m.month) : []),
+    [period, deck],
+  );
+  // The key names the lane only while some drawn month stands on it.
+  const laneShown = useMemo(
+    () => shownYears.some((year) => year.months.some((m) => lane.has(m.month))),
+    [shownYears, lane],
+  );
+  const labels = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const year of shownYears) {
+      for (const m of year.months) {
+        map.set(m.month, tileLabel(m.data) + (names?.label(m.month) ?? ''));
+      }
+    }
+    return map;
+  }, [shownYears, names]);
+  const handleFocus = useCallback((month: string) => {
+    setFocused(month);
+  }, []);
+  const handleChoose = useCallback(
+    (month: HomeMonth) => {
+      onChoose(month.month, coversWhole(deck, month));
+    },
+    [deck, onChoose],
+  );
   // On the deck's own answer, the deck's loading and error states speak for
   // it: the wall adds no second skeleton and no second alert.
   if (!data && shared) return null;
@@ -104,25 +157,12 @@ export function RecordWall({
         <QueryFeedback query={timeline} label="Hanging the record wall…" />
       </section>
     );
-  if (!data.months.some((m) => m.events > 0)) return null;
+  if (!hasListening) return null;
 
-  const years = wallYears(data.months);
-  const shownYears = opened ? years : years.slice(0, FIRST_YEARS);
-  // The drawn months with listening, in time order: the arrow keys' path.
-  const drawn = shownYears
-    .flatMap((year) => year.months)
-    .filter((m) => m.data.events > 0)
-    .map((m) => m.month)
-    .sort();
   const stop =
     (focused && drawn.includes(focused) && focused) ||
     (selected && drawn.includes(selected) && selected) ||
     drawn.at(-1);
-  const lane = new Set(period ? (deck ?? []).map((m) => m.month) : []);
-  // The key names the lane only while some drawn month stands on it.
-  const laneShown = shownYears.some((year) =>
-    year.months.some((m) => lane.has(m.month)),
-  );
   const move = (event: KeyboardEvent<HTMLElement>) => {
     // Held with a modifier, the keys are the browser's (Alt+Left is Back).
     if (event.altKey || event.metaKey || event.ctrlKey) return;
@@ -193,26 +233,28 @@ export function RecordWall({
                 )}
               </div>
               <div className="home-wall-grid">
-                {year.months.map((m) => (
-                  <WallSlot
-                    key={m.month}
-                    month={m}
-                    media={data.media}
-                    label={tileLabel(m.data) + (names?.label(m.month) ?? '')}
-                    pressed={m.month === selected}
-                    tabbable={m.month === stop}
-                    lane={
-                      lane.has(m.month) && {
-                        start: !lane.has(monthAt(year.year, m.column - 1)),
-                        end: !lane.has(monthAt(year.year, m.column + 1)),
+                {year.months.map((m) => {
+                  const onLane = lane.has(m.month);
+                  return (
+                    <WallSlot
+                      key={m.month}
+                      month={m}
+                      media={data.media}
+                      label={labels.get(m.month) ?? ''}
+                      pressed={m.month === selected}
+                      tabbable={m.month === stop}
+                      onLane={onLane}
+                      laneStart={
+                        onLane && !lane.has(monthAt(year.year, m.column - 1))
                       }
-                    }
-                    onFocus={() => setFocused(m.month)}
-                    onChoose={() =>
-                      onChoose(m.month, coversWhole(deck, m.data))
-                    }
-                  />
-                ))}
+                      laneEnd={
+                        onLane && !lane.has(monthAt(year.year, m.column + 1))
+                      }
+                      onFocus={handleFocus}
+                      onChoose={handleChoose}
+                    />
+                  );
+                })}
                 {year.bands.map((band) => (
                   <span
                     key={band.start}
@@ -283,13 +325,15 @@ export function RecordWall({
  * or, with no listening, the same shape as an image. A month without a known
  * leader has an empty case and no record.
  */
-function WallSlot({
+const WallSlot = memo(function WallSlot({
   month: m,
   media,
   label,
   pressed,
   tabbable,
-  lane,
+  onLane,
+  laneStart,
+  laneEnd,
   onFocus,
   onChoose,
 }: {
@@ -299,9 +343,11 @@ function WallSlot({
   pressed: boolean;
   tabbable: boolean;
   /** On the period's lane, and whether it starts or ends a run there. */
-  lane: { start: boolean; end: boolean } | false;
-  onFocus: () => void;
-  onChoose: () => void;
+  onLane: boolean;
+  laneStart: boolean;
+  laneEnd: boolean;
+  onFocus: (month: string) => void;
+  onChoose: (month: HomeMonth) => void;
 }) {
   const body = (
     <>
@@ -336,9 +382,9 @@ function WallSlot({
   return (
     <div
       className="home-wall-slot"
-      data-lane={lane ? '' : undefined}
-      data-lane-start={lane && lane.start ? '' : undefined}
-      data-lane-end={lane && lane.end ? '' : undefined}
+      data-lane={onLane ? '' : undefined}
+      data-lane-start={onLane && laneStart ? '' : undefined}
+      data-lane-end={onLane && laneEnd ? '' : undefined}
       style={
         {
           '--wall-column': m.column,
@@ -356,8 +402,8 @@ function WallSlot({
           aria-label={label}
           aria-pressed={pressed}
           tabIndex={tabbable ? 0 : -1}
-          onFocus={onFocus}
-          onClick={onChoose}
+          onFocus={() => onFocus(m.month)}
+          onClick={() => onChoose(m.data)}
         >
           {body}
         </button>
@@ -373,4 +419,4 @@ function WallSlot({
       )}
     </div>
   );
-}
+});

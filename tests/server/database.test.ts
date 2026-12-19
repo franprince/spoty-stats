@@ -48,7 +48,7 @@ describe('readRevisionState', () => {
 
   test('omits missing keys without coercing absent rows', () => {
     const db = database();
-    db.exec(
+    db.run(
       "DELETE FROM state WHERE key IN ('revision_lineage','catalog_lineage')",
     );
     expect(readRevisionState(db)).toEqual({
@@ -56,13 +56,13 @@ describe('readRevisionState', () => {
       catalog_revision: '0',
     });
 
-    db.exec("DELETE FROM state WHERE key IN ('revision','catalog_revision')");
+    db.run("DELETE FROM state WHERE key IN ('revision','catalog_revision')");
     expect(readRevisionState(db)).toEqual({});
   });
 
   test('preserves caller-specific missing-key semantics across stamp readers', () => {
     const db = database();
-    db.exec(
+    db.run(
       "DELETE FROM state WHERE key IN ('revision_lineage','catalog_lineage')",
     );
 
@@ -85,7 +85,7 @@ describe('readRevisionState', () => {
       '',
     ]);
 
-    db.exec("DELETE FROM state WHERE key IN ('revision','catalog_revision')");
+    db.run("DELETE FROM state WHERE key IN ('revision','catalog_revision')");
 
     const stampMissingAll = readStamp(db);
     expect(Number.isNaN(stampMissingAll.revision)).toBe(true);

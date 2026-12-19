@@ -34,40 +34,29 @@ export function genreAllocator(
   // and those shares must add up exactly as they always have.
   if ('isEmpty' in source && source.isEmpty) return () => unknownAllocation;
   const cache = new Map<string, Map<string, number>>();
-  const artistFallback = new Map<string, CatalogItem | null>();
-  return (
-    row: Pick<Observation, 'content_type' | 'title' | 'artist' | 'uri'>,
-    artist: { key: string; name: string },
+  const artistIdAllocations = new Map<string, Map<string, number>>();
+  const fallbackAllocations = new Map<string, Map<string, number>>();
+  const creditSetAllocations = new Map<string, Map<string, number>>();
+  const singleIdentityAllocation = (
+    item: CatalogItem | null,
   ): Map<string, number> => {
-    const cacheKey =
-      row.content_type + ':' + artist.key + ':' + (row.uri ?? row.title);
-    let allocations = cache.get(cacheKey);
-    if (allocations) return allocations;
-    allocations = new Map<string, number>();
-    const id = profiles.get(artist.key);
-    const track =
-      row.content_type === 'music' && !id
-        ? source.find('track', row.title, row.artist, row.uri)
-        : null;
-    let identities: (CatalogItem | null)[];
-    if (row.content_type !== 'music') {
-      identities = [];
-    } else if (id) {
-      identities = [source.artistById(id)];
-    } else if (track?.artists?.length) {
-      identities = [
-        ...new Map(track.artists.map((a) => [a.id, a])).values(),
-      ].map((a) => source.artistById(a.id));
-    } else {
-      let fallback = artistFallback.get(artist.key);
-      if (!artistFallback.has(artist.key)) {
-        fallback =
-          source.find('artist', artist.name, artist.name, null) ?? null;
-        artistFallback.set(artist.key, fallback);
-      }
-      identities = [fallback ?? null];
-    }
-    for (const item of identities.length ? identities : [null]) {
+    const tags = [
+      ...new Set(
+        item?.genres.map((g) => g.trim().toLocaleLowerCase()).filter(Boolean) ??
+          [],
+      ),
+    ];
+    if (!tags.length) return unknownAllocation;
+    const allocations = new Map<string, number>();
+    const weight = 1 / tags.length;
+    for (const tag of tags) allocations.set(tag, weight);
+    return allocations;
+  };
+  const computeAllocation = (
+    identities: (CatalogItem | null)[],
+  ): Map<string, number> => {
+    const allocations = new Map<string, number>();
+    for (const item of identities) {
       const tags = [
         ...new Set(
           item?.genres
@@ -79,8 +68,60 @@ export function genreAllocator(
         allocations.set(
           tag,
           (allocations.get(tag) ?? 0) +
-            1 / (identities.length || 1) / (tags.length || 1),
+            1 / identities.length / (tags.length || 1),
         );
+    }
+    return allocations;
+  };
+  const allocationForArtistId = (id: string): Map<string, number> => {
+    let allocations = artistIdAllocations.get(id);
+    if (!allocations) {
+      allocations = singleIdentityAllocation(source.artistById(id));
+      artistIdAllocations.set(id, allocations);
+    }
+    return allocations;
+  };
+  return (
+    row: Pick<Observation, 'content_type' | 'title' | 'artist' | 'uri'>,
+    artist: { key: string; name: string },
+  ): Map<string, number> => {
+    if (row.content_type !== 'music') return unknownAllocation;
+    const id = profiles.get(artist.key);
+    if (id) return allocationForArtistId(id);
+    const cacheKey = artist.key + ':' + (row.uri ?? row.title);
+    let allocations = cache.get(cacheKey);
+    if (allocations) return allocations;
+    const track = source.find('track', row.title, row.artist, row.uri);
+    if (track?.artists?.length) {
+      const seen = new Set<string>();
+      const creditIds: string[] = [];
+      for (let i = 0; i < track.artists.length; i++) {
+        const creditId = track.artists[i].id;
+        if (!seen.has(creditId)) {
+          seen.add(creditId);
+          creditIds.push(creditId);
+        }
+      }
+      if (creditIds.length === 1) {
+        allocations = allocationForArtistId(creditIds[0]);
+      } else {
+        const creditKey = creditIds.join('\0');
+        allocations = creditSetAllocations.get(creditKey);
+        if (!allocations) {
+          allocations = computeAllocation(
+            creditIds.map((creditId) => source.artistById(creditId)),
+          );
+          creditSetAllocations.set(creditKey, allocations);
+        }
+      }
+    } else {
+      allocations = fallbackAllocations.get(artist.key);
+      if (!allocations) {
+        const fallback =
+          source.find('artist', artist.name, artist.name, null) ?? null;
+        allocations = singleIdentityAllocation(fallback);
+        fallbackAllocations.set(artist.key, allocations);
+      }
     }
     cache.set(cacheKey, allocations);
     return allocations;

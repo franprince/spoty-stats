@@ -17,12 +17,12 @@ import {
   type BackupStatus,
 } from '../../shared/backups';
 import { readState, writeState } from '../database';
+import { removeFileIfExists } from '../fs';
 import type { BackupConfig } from './config';
 import {
   backupFileName,
   listBackups,
   pruneBackups,
-  removeFile,
   removeTemporaryBackups,
   syncDirectory,
   temporaryBackupName,
@@ -337,7 +337,7 @@ export async function createBackups(
         persist();
       }
     } catch (error) {
-      await removeFile(temporary).catch(() => {});
+      await removeFileIfExists(temporary).catch(() => {});
       // A shutdown is not a failure of the backup; the next start retries if due.
       if (closed) return;
       saved = {

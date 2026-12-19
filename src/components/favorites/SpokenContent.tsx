@@ -393,7 +393,7 @@ function Side({ side, query }: { side: SpokenSide; query: string }) {
                   </small>
                 </>
               ) : (
-                <small className="spoken-month-empty">No record</small>
+                <small>No record</small>
               )}
             </li>
           ))}

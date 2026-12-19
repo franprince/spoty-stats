@@ -4,7 +4,7 @@ import {
   Clock,
   Eye,
   EyeOff,
-  Fingerprint,
+  FingerprintPattern,
   KeyRound,
   LockKeyhole,
   LogOut,
@@ -113,11 +113,10 @@ export function SignIn({
           <>
             <Button
               size="large"
-              className="passkey-login"
               disabled={loggingIn || !!passkeyBrowserIssue(session.passkeys)}
               onClick={() => void passkeyLogin()}
             >
-              <Fingerprint size={20} aria-hidden="true" /> Sign in with a
+              <FingerprintPattern size={20} aria-hidden="true" /> Sign in with a
               passkey
             </Button>
             {passkeyBrowserIssue(session.passkeys) ? (

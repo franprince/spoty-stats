@@ -11,7 +11,8 @@ import {
 } from '../shared/rankings';
 import { hours, number } from '../api';
 import { Artwork, SpotifyLink } from './Artwork';
-import { AnalyticsSkeleton, QueryFeedback } from './QueryFeedback';
+import { QueryFeedback } from './QueryFeedback';
+import { SectionShell } from './SectionShell';
 import { ErrorBoundary } from './ui';
 import { lazyWithRetry } from '../lib/lazy-recovery';
 import { TimeListened } from './favorites/TimeListened';
@@ -135,21 +136,19 @@ export function Rankings({
     return (
       <section className="ui-panel rankings-panel">
         {heading}
-        <ErrorBoundary
-          tier="section"
+        <SectionShell
           name={`Your most recorded ${kind}`}
           subject="these rankings"
           resetKey={`${kind}:${query}`}
+          loadingLabel="Loading rankings…"
         >
-          <Suspense fallback={<AnalyticsSkeleton label="Loading rankings…" />}>
-            <MetadataRankings
-              key={kind}
-              kind={kind}
-              query={query}
-              filters={report.filters}
-            />
-          </Suspense>
-        </ErrorBoundary>
+          <MetadataRankings
+            key={kind}
+            kind={kind}
+            query={query}
+            filters={report.filters}
+          />
+        </SectionShell>
       </section>
     );
   return (

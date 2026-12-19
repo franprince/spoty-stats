@@ -221,7 +221,7 @@ describe('incremental reconciliation for recent Spotify syncs', () => {
     expect(beforeRowids).toHaveLength(1);
 
     // Guardrail trigger: fails immediately if DELETE FROM reconciliation runs on the recent path.
-    db.exec(`
+    db.run(`
       CREATE TRIGGER forbid_reconciliation_delete
       BEFORE DELETE ON reconciliation
       BEGIN
@@ -292,7 +292,7 @@ describe('incremental reconciliation for recent Spotify syncs', () => {
     );
 
     // Drop the guardrail trigger and verify subsequent extended import still runs full reconcile.
-    db.exec('DROP TRIGGER forbid_reconciliation_delete;');
+    db.run('DROP TRIGGER forbid_reconciliation_delete;');
     importHistory(
       db,
       'extended-later.json',

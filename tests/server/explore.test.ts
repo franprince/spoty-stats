@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { openDatabase } from '../../src/server/database';
 import { createAnalytics, parseFilters } from '../../src/server/analytics';
 import { createExplore } from '../../src/server/explore';
+import { createJourneys } from '../../src/server/explore/journeys';
 import {
   deleteChapter,
   listChapters,
@@ -464,4 +465,214 @@ test('Explore artwork follows chosen artist groups and never decorates a podcast
     app.close();
     db.close();
   }
+});
+
+test('journeys caches sorted choices, skips archive scans on warm hits, and preserves tie-break and search semantics', () => {
+  const db = openDatabase(':memory:');
+  try {
+    importHistory(db, 'journeys-cache.json', [
+      ext('2025-01-01T10:00:00Z', 'S1', 'Éclair'),
+      ext('2025-01-02T10:00:00Z', 'S2', 'Éclair'),
+      ext('2025-01-03T10:00:00Z', 'S3', 'delta'),
+      ext('2025-01-04T10:00:00Z', 'S4', 'Alpha'),
+      ext('2025-01-05T10:00:00Z', 'S5', 'Beta'),
+      ext('2025-01-06T10:00:00Z', 'S6', 'Gamma'),
+      {
+        ts: '2025-01-07T10:00:00Z',
+        ms_played: 60000,
+        episode_name: 'Ep 1',
+        episode_show_name: 'Pod Show',
+        spotify_episode_uri: 'spotify:episode:' + 'Q'.repeat(22),
+      },
+    ]);
+    const analytics = createAnalytics(db);
+    let resolveCalls = 0;
+    let iterCalls = 0;
+    const wrappedArrays = new WeakMap<object, unknown>();
+    const wrappedAnalytics = {
+      ...analytics,
+      exploreData(f: ReturnType<typeof filters>) {
+        const data = analytics.exploreData(f);
+        let proxied = wrappedArrays.get(data.statisticalAll) as
+          typeof data.statisticalAll | undefined;
+        if (!proxied) {
+          proxied = new Proxy(data.statisticalAll, {
+            get(target, prop, receiver) {
+              if (prop === Symbol.iterator) {
+                return () => {
+                  iterCalls++;
+                  return target[Symbol.iterator]();
+                };
+              }
+              if (prop === 'filter') {
+                return (...args: Parameters<typeof target.filter>) => {
+                  iterCalls++;
+                  return target.filter(...args);
+                };
+              }
+              return Reflect.get(target, prop, receiver);
+            },
+          });
+          wrappedArrays.set(data.statisticalAll, proxied);
+        }
+        return {
+          ...data,
+          statisticalAll: proxied,
+          resolveArtist(row: (typeof data.statisticalAll)[number]) {
+            resolveCalls++;
+            return data.resolveArtist(row);
+          },
+        };
+      },
+    } as typeof analytics;
+
+    const journeys = createJourneys(wrappedAnalytics);
+
+    // Cold call populates cache.
+    const initial = journeys(filters('content=all'));
+    expect(iterCalls).toBe(1);
+    expect(resolveCalls).toBe(7);
+    expect(initial.choices.map((c) => c.key)).toEqual([
+      'éclair',
+      'alpha',
+      'beta',
+      'delta',
+      'gamma',
+      'pod show',
+    ]);
+
+    // Warm search hits reuse cache without scanning statisticalAll or resolving artists.
+    const upperSearch = journeys(
+      filters('content=all'),
+      undefined,
+      '  ÉCLAIR  ',
+    );
+    expect(iterCalls).toBe(1);
+    expect(resolveCalls).toBe(7);
+    expect(upperSearch.choices.map((c) => c.key)).toEqual(['éclair']);
+    expect(upperSearch.journey?.key).toBe('éclair');
+
+    const partialSearch = journeys(filters('content=all'), undefined, 'A');
+    expect(iterCalls).toBe(1);
+    expect(resolveCalls).toBe(7);
+    expect(partialSearch.choices.map((c) => c.key)).toEqual([
+      'éclair',
+      'alpha',
+      'beta',
+      'delta',
+      'gamma',
+    ]);
+
+    // Warm artist switch also avoids scanning.
+    const switched = journeys(filters('content=all'), 'beta', '');
+    expect(iterCalls).toBe(1);
+    expect(resolveCalls).toBe(7);
+    expect(switched.journey?.key).toBe('beta');
+    expect(switched.choices.map((c) => c.key)).toEqual(
+      initial.choices.map((c) => c.key),
+    );
+
+    // Content-type change invalidates cache.
+    const podcastOnly = journeys(filters('content=podcast'));
+    expect(iterCalls).toBe(2);
+    expect(podcastOnly.choices.map((c) => c.key)).toEqual(['pod show']);
+    expect(podcastOnly.journey?.music_artist).toBe(false);
+
+    // Warm hit on podcast content.
+    const podcastWarm = journeys(filters('content=podcast'), undefined, 'pod');
+    expect(iterCalls).toBe(2);
+    expect(podcastWarm.choices.map((c) => c.key)).toEqual(['pod show']);
+
+    // Switching back to music rebuilds cache for music only.
+    const musicOnly = journeys(filters('content=music'));
+    expect(iterCalls).toBe(3);
+    expect(musicOnly.choices.some((c) => c.key === 'pod show')).toBe(false);
+
+    // Importing new history creates a new statisticalAll snapshot and invalidates cache.
+    importHistory(db, 'journeys-more.json', [
+      ext('2025-01-08T10:00:00Z', 'S7', 'Zeta'),
+    ]);
+    const afterImport = journeys(filters('content=music'));
+    expect(iterCalls).toBe(4);
+    expect(afterImport.choices.some((c) => c.key === 'zeta')).toBe(true);
+  } finally {
+    db.close();
+  }
+});
+
+test('journeys never mutates cached choices when unshifting out-of-window or search-excluded keys', () => {
+  const db = openDatabase(':memory:');
+  try {
+    importHistory(
+      db,
+      'many-artists-immutability.json',
+      Array.from({ length: 105 }, (_, i) =>
+        ext(
+          '2025-01-01T10:00:00Z',
+          `Song ${i}`,
+          `Artist ${String(i).padStart(3, '0')}`,
+        ),
+      ),
+    );
+    const explore = createExplore(db, createAnalytics(db));
+
+    const baseline = explore.journeys(filters());
+    expect(baseline.choices).toHaveLength(100);
+    expect(baseline.choices[0].key).toBe('artist 000');
+    expect(baseline.choices[99].key).toBe('artist 099');
+
+    // Out-of-window key is prepended and choices remain capped at 100.
+    const outOfWindow = explore.journeys(filters(), 'artist 104');
+    expect(outOfWindow.choices).toHaveLength(100);
+    expect(outOfWindow.choices[0].key).toBe('artist 104');
+    expect(outOfWindow.choices[1].key).toBe('artist 000');
+    expect(outOfWindow.choices[99].key).toBe('artist 098');
+
+    // Search-excluded key is prepended without polluting cached choices.
+    const excludedBySearch = explore.journeys(
+      filters(),
+      'artist 103',
+      'artist 000',
+    );
+    expect(excludedBySearch.choices.map((c) => c.key)).toEqual([
+      'artist 103',
+      'artist 000',
+    ]);
+    expect(excludedBySearch.journey?.key).toBe('artist 103');
+
+    // Subsequent default call must still match baseline exactly.
+    const afterMutations = explore.journeys(filters());
+    expect(afterMutations.choices).toEqual(baseline.choices);
+    expect(afterMutations.journey?.key).toBe('artist 000');
+  } finally {
+    db.close();
+  }
+});
+
+test('journeys still returns results when archive exceeds the 8 MiB cache budget', () => {
+  const count = 16500;
+  const rows = Array.from({ length: count }, (_, i) => ({
+    occurred_at: '2025-01-01T10:00:00Z',
+    ms_played: 1000,
+    content_type: 'music' as const,
+    artist_key: `artist ${String(i).padStart(5, '0')}`,
+    artist_name: `Artist ${String(i).padStart(5, '0')}`,
+  }));
+  const mockAnalytics = {
+    exploreData: () => ({
+      statisticalAll: rows,
+      resolveArtist: (row: (typeof rows)[number]) => ({
+        key: row.artist_key,
+        name: row.artist_name,
+      }),
+      local: (ts: string) => ({ day: ts.slice(0, 10) }),
+    }),
+  } as unknown as ReturnType<typeof createAnalytics>;
+
+  const journeys = createJourneys(mockAnalytics);
+  const res = journeys(filters(), 'artist 16499', 'artist 000');
+  expect(res.choices).toHaveLength(100);
+  expect(res.choices[0].key).toBe('artist 16499');
+  expect(res.choices[1].key).toBe('artist 00000');
+  expect(res.journey?.key).toBe('artist 16499');
 });

@@ -17,6 +17,11 @@ const MAX_MONTHS = 600;
 const UNKNOWN = 'unknown';
 const UNRECOGNIZED = 'unrecognized';
 
+const COUNTRY_MISSING = 0;
+const COUNTRY_PLACEHOLDER = 1;
+const COUNTRY_UNRECOGNIZED = 2;
+const COUNTRY_RECOGNIZED = 3;
+
 let regions: Intl.DisplayNames | undefined;
 try {
   regions = new Intl.DisplayNames(['en'], { type: 'region' });
@@ -45,28 +50,67 @@ type Tally = {
   events: number;
   first: string;
   last: string;
+  lastDay: string;
+  lastMonth: string;
+  lastMonthCount: number;
   days: Set<string>;
   months: Map<string, number>;
 };
-function add(map: Map<string, Tally>, key: string, day: string) {
-  let item = map.get(key);
-  if (!item) {
-    item = {
-      events: 0,
-      first: day,
-      last: day,
-      days: new Set(),
-      months: new Map(),
-    };
-    map.set(key, item);
-  }
-  const month = day.slice(0, 7);
-  item.events++;
-  if (day < item.first) item.first = day;
-  if (day > item.last) item.last = day;
-  item.days.add(day);
-  item.months.set(month, (item.months.get(month) ?? 0) + 1);
+
+function createTally(day: string, month: string): Tally {
+  const days = new Set<string>();
+  days.add(day);
+  return {
+    events: 1,
+    first: day,
+    last: day,
+    lastDay: day,
+    lastMonth: month,
+    lastMonthCount: 1,
+    days,
+    months: new Map(),
+  };
 }
+
+function addTally(item: Tally, day: string, month: string) {
+  item.events++;
+  if (day !== item.lastDay) {
+    if (day < item.first) item.first = day;
+    if (day > item.last) item.last = day;
+    item.lastDay = day;
+    item.days.add(day);
+  }
+  if (month === item.lastMonth) {
+    item.lastMonthCount++;
+  } else {
+    item.months.set(
+      item.lastMonth,
+      (item.months.get(item.lastMonth) ?? 0) + item.lastMonthCount,
+    );
+    item.lastMonth = month;
+    item.lastMonthCount = 1;
+  }
+}
+
+function flushTally(item: Tally) {
+  if (item.lastMonthCount > 0) {
+    item.months.set(
+      item.lastMonth,
+      (item.months.get(item.lastMonth) ?? 0) + item.lastMonthCount,
+    );
+    item.lastMonthCount = 0;
+  }
+}
+
+function add(map: Map<string, Tally>, key: string, day: string, month: string) {
+  const item = map.get(key);
+  if (!item) {
+    map.set(key, createTally(day, month));
+    return;
+  }
+  addTally(item, day, month);
+}
+
 const series = (key: string, name: string, item: Tally): ContextSeries => ({
   key,
   name,
@@ -85,49 +129,181 @@ const mix = (
     return count ? [{ key, count }] : [];
   });
 
+const familyIndexByKey = new Map<PlatformFamily, number>(
+  platformFamilies.map(({ key }, i) => [key, i]),
+);
+
 /** Device families and connection countries of counted extended events, by local month. */
 export function createContextPlaces(analytics: Analytics, index: ContextIndex) {
   const platformField = fieldAt('platform');
   const countryField = fieldAt('country');
   return (filters: Filters): ContextPlaces => {
     const data = analytics.exploreData(filters);
-    const times = new Map<string, number>();
-    for (const row of data.rows)
-      if (row.source === 'extended') times.set(row.id, row.occurred_at);
     const eligible = new Map<string, number>();
     const families = new Map<string, Tally>();
     const countries = new Map<string, Tally>();
-    const raw = new Map<string, number>();
-    const known = new Map<string, PlatformFamily>();
-    let supplied = 0,
+    let eligibleTotal = 0,
+      supplied = 0,
       recognized = 0,
       placeholder = 0,
       missing = 0,
       first = '',
       last = '';
-    index.each(data.statisticalAll, (id, labels) => {
-      const at = times.get(id);
-      if (at === undefined) return;
-      const day = data.local(at).day;
-      const month = day.slice(0, 7);
-      eligible.set(month, (eligible.get(month) ?? 0) + 1);
-      if (!first || month < first) first = month;
-      if (month > last) last = month;
-      const platform = labels[platformField];
-      if (platform) {
-        supplied++;
-        raw.set(platform, (raw.get(platform) ?? 0) + 1);
-        let family = known.get(platform);
-        if (!family) known.set(platform, (family = platformFamily(platform)));
-        add(families, family, day);
+
+    let prevDay = '';
+    let prevMonth = '';
+    let curMonthEligible = 0;
+
+    const flushEligibleMonth = () => {
+      if (curMonthEligible > 0 && prevMonth) {
+        eligible.set(
+          prevMonth,
+          (eligible.get(prevMonth) ?? 0) + curMonthEligible,
+        );
+        curMonthEligible = 0;
       }
-      const country = labels[countryField];
-      const code = countryKey(country);
-      if (!country) missing++;
-      else if (code === UNKNOWN) placeholder++;
-      else if (code !== UNRECOGNIZED) recognized++;
-      add(countries, code, day);
-    });
+    };
+
+    const recordMonth = (day: string) => {
+      if (day !== prevDay) {
+        prevDay = day;
+        const nextM = day.slice(0, 7);
+        if (nextM !== prevMonth) {
+          flushEligibleMonth();
+          prevMonth = nextM;
+          if (!first || prevMonth < first) first = prevMonth;
+          if (prevMonth > last) last = prevMonth;
+        }
+      }
+      curMonthEligible++;
+      return prevMonth;
+    };
+
+    const rawEntries: [string, PlatformFamily, number][] = [];
+    const scan = index.prepare(data.statisticalAll);
+    if (scan) {
+      const platformDict = scan.dicts[platformField];
+      const countryDict = scan.dicts[countryField];
+      const platformCol = scan.columns[platformField];
+      const countryCol = scan.columns[countryField];
+
+      const platformFamilyByCode = new Array<PlatformFamily>(
+        platformDict.length,
+      );
+      const platformFamilyIdxByCode = new Uint8Array(platformDict.length);
+      for (let code = 1; code < platformDict.length; code++) {
+        const fam = platformFamily(platformDict[code]);
+        platformFamilyByCode[code] = fam;
+        platformFamilyIdxByCode[code] = familyIndexByKey.get(fam)!;
+      }
+      const rawCounts = new Uint32Array(platformDict.length);
+      const familyTallies = new Array<Tally | undefined>(
+        platformFamilies.length,
+      );
+
+      const countryKeys: string[] = [];
+      const countryIdByKey = new Map<string, number>();
+      const countryIdByCode = new Uint32Array(countryDict.length);
+      const countryKindByCode = new Uint8Array(countryDict.length);
+      for (let code = 0; code < countryDict.length; code++) {
+        const rawCountry = countryDict[code];
+        const key = countryKey(rawCountry);
+        let cid = countryIdByKey.get(key);
+        if (cid === undefined) {
+          cid = countryKeys.length;
+          countryKeys.push(key);
+          countryIdByKey.set(key, cid);
+        }
+        countryIdByCode[code] = cid;
+        if (!rawCountry) countryKindByCode[code] = COUNTRY_MISSING;
+        else if (key === UNKNOWN) countryKindByCode[code] = COUNTRY_PLACEHOLDER;
+        else if (key === UNRECOGNIZED)
+          countryKindByCode[code] = COUNTRY_UNRECOGNIZED;
+        else countryKindByCode[code] = COUNTRY_RECOGNIZED;
+      }
+      const countryTallies = new Array<Tally | undefined>(countryKeys.length);
+
+      scan.forEachRow(data.rows, (row, slot) => {
+        eligibleTotal++;
+        const day = data.local(row.occurred_at).day;
+        const month = recordMonth(day);
+
+        const pCode = platformCol[slot];
+        if (pCode !== 0) {
+          supplied++;
+          rawCounts[pCode]++;
+          const fIdx = platformFamilyIdxByCode[pCode];
+          const existing = familyTallies[fIdx];
+          if (existing) addTally(existing, day, month);
+          else familyTallies[fIdx] = createTally(day, month);
+        }
+
+        const cCode = countryCol[slot];
+        const cKind = countryKindByCode[cCode];
+        if (cKind === COUNTRY_MISSING) missing++;
+        else if (cKind === COUNTRY_PLACEHOLDER) placeholder++;
+        else if (cKind === COUNTRY_RECOGNIZED) recognized++;
+        const cId = countryIdByCode[cCode];
+        const existingCountry = countryTallies[cId];
+        if (existingCountry) addTally(existingCountry, day, month);
+        else countryTallies[cId] = createTally(day, month);
+      });
+
+      flushEligibleMonth();
+      for (let i = 0; i < platformFamilies.length; i++) {
+        const item = familyTallies[i];
+        if (item) {
+          flushTally(item);
+          families.set(platformFamilies[i].key, item);
+        }
+      }
+      for (let i = 0; i < countryKeys.length; i++) {
+        const item = countryTallies[i];
+        if (item) {
+          flushTally(item);
+          countries.set(countryKeys[i], item);
+        }
+      }
+      for (let code = 1; code < platformDict.length; code++) {
+        const count = rawCounts[code];
+        if (count > 0) {
+          rawEntries.push([
+            platformDict[code],
+            platformFamilyByCode[code],
+            count,
+          ]);
+        }
+      }
+    } else {
+      const raw = new Map<string, number>();
+      const known = new Map<string, PlatformFamily>();
+      index.streamFiltered(data.rows, (row, labels) => {
+        eligibleTotal++;
+        const day = data.local(row.occurred_at).day;
+        const month = recordMonth(day);
+        const platform = labels[platformField];
+        if (platform) {
+          supplied++;
+          raw.set(platform, (raw.get(platform) ?? 0) + 1);
+          let family = known.get(platform);
+          if (!family) known.set(platform, (family = platformFamily(platform)));
+          add(families, family, day, month);
+        }
+        const country = labels[countryField];
+        const code = countryKey(country);
+        if (!country) missing++;
+        else if (code === UNKNOWN) placeholder++;
+        else if (code !== UNRECOGNIZED) recognized++;
+        add(countries, code, day, month);
+      });
+      flushEligibleMonth();
+      for (const item of families.values()) flushTally(item);
+      for (const item of countries.values()) flushTally(item);
+      for (const [name, count] of raw) {
+        rawEntries.push([name, known.get(name)!, count]);
+      }
+    }
+
     const familyOrder = platformFamilies.flatMap(({ key, name }) => {
       const item = families.get(key);
       return item ? [series(key, name, item)] : [];
@@ -156,24 +332,26 @@ export function createContextPlaces(analytics: Analytics, index: ContextIndex) {
           devices: mix(familyOrder, families, month),
           places: mix(countryOrder, countries, month),
         });
-    const ordered = [...raw].sort(
-      (a, b) => b[1] - a[1] || a[0].localeCompare(b[0]),
+    const ordered = rawEntries.sort(
+      (a, b) => b[2] - a[2] || a[0].localeCompare(b[0]),
     );
     return {
       selection: data.rows.length,
-      eligible: times.size,
+      eligible: eligibleTotal,
       months,
       devices: {
         supplied,
         families: familyOrder,
-        raw: ordered.slice(0, RAW).map(([name, count]) => ({
+        raw: ordered.slice(0, RAW).map(([name, family, count]) => ({
           name,
-          family: known.get(name)!,
+          family,
           count,
         })),
         raw_more: {
           values: Math.max(0, ordered.length - RAW),
-          events: ordered.slice(RAW).reduce((sum, [, count]) => sum + count, 0),
+          events: ordered
+            .slice(RAW)
+            .reduce((sum, [, , count]) => sum + count, 0),
         },
       },
       places: {

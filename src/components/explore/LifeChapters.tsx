@@ -338,7 +338,7 @@ export function LifeChapters({
               )}
             </p>
             {outside.length > 0 && (
-              <p className="disco-outside">
+              <p>
                 Not on this shelf, outside these months:{' '}
                 {outside.map((item, k) => (
                   <span key={item.id}>

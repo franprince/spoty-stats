@@ -298,19 +298,25 @@ export function createAnalytics(db: Database, clock = Date.now) {
     }
     return { selected, entry };
   }
-  function dashboard(filters: Filters, now?: number) {
+  function buildReportInput(filters: Filters, now?: number) {
     const { selected, entry } = ranked(filters, now);
-    return buildDashboardReport({
-      filters,
-      coverage: archiveCoverage,
-      rankings: entry.lists,
-      rows: selected.rows,
-      local: selected.local,
-      from: selected.from,
-      to: selected.to,
-      keyForTrack,
-      resolveArtist,
-    });
+    return {
+      selected,
+      input: {
+        filters,
+        coverage: archiveCoverage,
+        rankings: entry.lists,
+        rows: selected.rows,
+        local: selected.local,
+        from: selected.from,
+        to: selected.to,
+        keyForTrack,
+        resolveArtist,
+      },
+    };
+  }
+  function dashboard(filters: Filters, now?: number) {
+    return buildDashboardReport(buildReportInput(filters, now).input);
   }
   function habits(filters: Filters, now?: number): HabitsReport {
     const selected = select(filters, now);
@@ -425,18 +431,8 @@ export function createAnalytics(db: Database, clock = Date.now) {
     weeklyFavorites,
     chapterSummary,
     report: (filters: Filters, now?: number): Report => {
-      const { selected, entry } = ranked(filters, now);
-      const report = buildReport({
-        filters,
-        coverage: archiveCoverage,
-        rankings: entry.lists,
-        rows: selected.rows,
-        local: selected.local,
-        from: selected.from,
-        to: selected.to,
-        keyForTrack,
-        resolveArtist,
-      });
+      const { selected, input } = buildReportInput(filters, now);
+      const report = buildReport(input);
       return {
         ...report,
         insights: buildInsights(
@@ -470,6 +466,7 @@ export function createAnalytics(db: Database, clock = Date.now) {
     exploreData: (filters: Filters) => {
       const selected = select(filters);
       return {
+        key: selected.key,
         rows: selected.rows,
         from: selected.from,
         to: selected.to,

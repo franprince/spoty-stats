@@ -6,7 +6,6 @@ import {
   mkdir,
   readdir,
   realpath,
-  unlink,
   writeFile,
 } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -16,6 +15,7 @@ import type {
   SoundtrackJob,
 } from '../shared/soundtrack';
 import { listExclusions } from './exclusions';
+import { removeFileIfExists } from './fs';
 import { resolveRemotionBundle, spawnRemotionWorker } from './remotion-spawn';
 import { buildSoundtrackPreviewSnapshot } from './soundtrack';
 
@@ -94,11 +94,6 @@ async function render({ input, output, signal, progress }: RenderInput) {
     clearTimeout(killTimer);
   }
 }
-const remove = async (path: string) => {
-  await unlink(path).catch((error: NodeJS.ErrnoException) => {
-    if (error.code !== 'ENOENT') throw error;
-  });
-};
 
 type PreviewSnapshot = { data: SoundtrackData; exclusions: string };
 type PreviewJob = {
@@ -255,7 +250,7 @@ export async function createVideos(
     throw new Error('Video directory cannot be a symbolic link.');
   await chmod(directory, 0o700);
   for (const file of await readdir(directory))
-    if (owned.test(file)) await remove(join(directory, file));
+    if (owned.test(file)) await removeFileIfExists(join(directory, file));
   const previews = new Map<
     string,
     { preview: SoundtrackPreview; exclusions: string }
@@ -275,8 +270,8 @@ export async function createVideos(
     new Date(Date.now() + (settings.lifetime ?? lifetime)).toISOString();
   let closed = false;
   async function discard(id: string) {
-    await remove(path(id, 'json'));
-    await remove(path(id, 'mp4'));
+    await removeFileIfExists(path(id, 'json'));
+    await removeFileIfExists(path(id, 'mp4'));
   }
   async function sweep() {
     for (const [id, preview] of previews)
@@ -428,11 +423,11 @@ export async function createVideos(
                 ? error.message.slice(0, 2000)
                 : 'Video rendering failed.';
           }
-          await remove(path(id, 'mp4'));
+          await removeFileIfExists(path(id, 'mp4'));
         } finally {
           clearTimeout(timeout);
           clearInterval(monitor);
-          await remove(path(id, 'json'));
+          await removeFileIfExists(path(id, 'json'));
           job.settled = true;
         }
       })();

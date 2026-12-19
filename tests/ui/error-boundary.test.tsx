@@ -1,4 +1,4 @@
-import { Suspense, useState, type ReactElement } from 'react';
+import { lazy, Suspense, useState, type ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   cleanup,
@@ -12,6 +12,7 @@ import '@testing-library/jest-dom/vitest';
 import { QueryClientProvider } from '@tanstack/react-query';
 import App from '../../src/App';
 import { Explore } from '../../src/components/Explore';
+import { SectionShell } from '../../src/components/SectionShell';
 import { ErrorBoundary } from '../../src/components/ui';
 import {
   installChunkRecovery,
@@ -143,6 +144,177 @@ describe('ErrorBoundary tiers and reset behavior', () => {
     expect(alert).toHaveTextContent('Listening details couldn’t load.');
     await user.click(within(alert).getByRole('button', { name: 'Close' }));
     expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('SectionShell', () => {
+  it('renders AnalyticsSkeleton with loadingLabel and loadingLayout while suspended', async () => {
+    let resolveModule!: (mod: { default: () => ReactElement }) => void;
+    const LazyContent = lazy(
+      () =>
+        new Promise<{ default: () => ReactElement }>((resolve) => {
+          resolveModule = resolve;
+        }),
+    );
+
+    render(
+      <SectionShell
+        name="Home"
+        loadingLabel="Loading home…"
+        loadingLayout="dashboard"
+      >
+        <LazyContent />
+      </SectionShell>,
+    );
+
+    const status = screen.getByRole('status');
+    expect(status).toHaveTextContent('Loading home…');
+    expect(status).toHaveClass('analytics-loading-dashboard');
+
+    resolveModule({ default: () => <p>Home loaded</p> });
+    expect(await screen.findByText('Home loaded')).toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('recovers via Try again and resetKey changes while forwarding subject and hint', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const user = userEvent.setup();
+    let shouldFail = true;
+
+    function Flaky() {
+      if (shouldFail) throw new Error('section boom');
+      return <p>Tool ready</p>;
+    }
+
+    function Harness() {
+      const [key, setKey] = useState('era-1');
+      return (
+        <div>
+          <button type="button" onClick={() => setKey('era-2')}>
+            Change resetKey
+          </button>
+          <SectionShell
+            name="Compare eras"
+            subject="this tool"
+            hint="Switch to another tab."
+            resetKey={key}
+            loadingLabel="Loading compare eras…"
+          >
+            <Flaky />
+          </SectionShell>
+        </div>
+      );
+    }
+
+    render(<Harness />);
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('Compare eras couldn’t load');
+    expect(alert).toHaveTextContent(
+      'Something went wrong while loading this tool.',
+    );
+    expect(alert).toHaveTextContent('Switch to another tab.');
+
+    shouldFail = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(screen.getByText('Tool ready')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    cleanup();
+    shouldFail = true;
+    render(<Harness />);
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+
+    shouldFail = false;
+    await user.click(screen.getByRole('button', { name: 'Change resetKey' }));
+    expect(screen.getByText('Tool ready')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('hides fallback when inactive and resets automatically when re-activated', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const user = userEvent.setup();
+    let shouldFail = true;
+
+    function Flaky() {
+      if (shouldFail) throw new Error('inactive boom');
+      return <p>Stories ready</p>;
+    }
+
+    function Harness() {
+      const [active, setActive] = useState(true);
+      return (
+        <div>
+          <button type="button" onClick={() => setActive((value) => !value)}>
+            Toggle active
+          </button>
+          <SectionShell
+            name="Stories"
+            subject="this tool"
+            active={active}
+            loadingLabel="Loading stories…"
+          >
+            <Flaky />
+          </SectionShell>
+        </div>
+      );
+    }
+
+    render(<Harness />);
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Stories couldn’t load',
+    );
+
+    // Deactivating hides the error fallback.
+    await user.click(screen.getByRole('button', { name: 'Toggle active' }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    // Re-activating automatically resets the boundary.
+    shouldFail = false;
+    await user.click(screen.getByRole('button', { name: 'Toggle active' }));
+    expect(screen.getByText('Stories ready')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('remounts keyed children when their React key changes inside SectionShell', async () => {
+    const user = userEvent.setup();
+
+    function StatefulChild({ label }: { label: string }) {
+      const [draft, setDraft] = useState('');
+      return (
+        <input
+          aria-label={label}
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+        />
+      );
+    }
+
+    function Harness() {
+      const [kind, setKind] = useState('genres');
+      return (
+        <div>
+          <button type="button" onClick={() => setKind('decades')}>
+            Switch kind
+          </button>
+          <SectionShell
+            name={`Your most recorded ${kind}`}
+            subject="these rankings"
+            resetKey={kind}
+            loadingLabel="Loading rankings…"
+          >
+            <StatefulChild key={kind} label="Draft filter" />
+          </SectionShell>
+        </div>
+      );
+    }
+
+    render(<Harness />);
+    const input = screen.getByLabelText('Draft filter');
+    await user.type(input, 'ambient');
+    expect(input).toHaveValue('ambient');
+
+    await user.click(screen.getByRole('button', { name: 'Switch kind' }));
+    expect(screen.getByLabelText('Draft filter')).toHaveValue('');
   });
 });
 

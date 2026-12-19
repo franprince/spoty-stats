@@ -35,9 +35,16 @@ export function decorateWeeklyFavorites(
     const album = week.album
       ? catalog.find('album', week.album, week.artist)
       : null;
-    const artist = artists.has(week.artist_key)
-      ? artists.find(week.artist_key)
-      : catalog.find('artist', week.artist, week.artist);
+    const artist = findArtistCatalog(
+      {
+        key: week.artist_key,
+        name: week.artist,
+        artist: week.artist,
+        music_artist: true,
+      },
+      catalog,
+      artists,
+    );
     const hidden = track?.overrides?.image === null;
     const albumImage =
       album?.overrides?.image === null
@@ -152,14 +159,15 @@ export function routeReports(
               return group ? decorateGroup(group) : null;
             })()
           : null,
-      catalog: artistConfig
-        ? artists.find(detail.key)
-        : catalog.find(
-            detail.kind,
-            detail.name,
-            detail.artist,
-            detail.kind === 'track' ? detail.key : null,
-          ),
+      catalog:
+        detail.kind === 'artist'
+          ? findArtistCatalog(detail, catalog, artists)
+          : catalog.find(
+              detail.kind,
+              detail.name,
+              detail.artist,
+              detail.kind === 'track' ? detail.key : null,
+            ),
       candidates:
         detail.kind === 'track' && detail.key.startsWith('local:music:')
           ? catalog.candidates(detail.name, detail.artist)

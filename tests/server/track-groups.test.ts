@@ -1023,7 +1023,40 @@ test('POST /api/track-groups falls back to main-thread review on worker failure,
   ).rejects.toThrow('cancelled');
   expect(exportTrackGroups(db)).toHaveLength(0);
 
-  // 3. Busy/failed worker falls back cleanly to main-thread review() and succeeds.
+  // 3. Revision change during a failed preload re-validates before falling back to join().
+  let joinCalls = 0;
+  const originalJoin = library.trackGroups.join;
+  const spiedLibrary = {
+    ...library,
+    trackGroups: {
+      ...library.trackGroups,
+      join: (...args: Parameters<typeof originalJoin>) => {
+        joinCalls++;
+        return originalJoin(...args);
+      },
+    },
+  };
+  const staleAfterPreload = async () => {
+    writeState(db, 'revision', String(input.revision + 1));
+    throw new AnalyticsError('Analytics is busy. Retry shortly.');
+  };
+  await expect(
+    routeLibrary(
+      new Request(base + '/api/track-groups', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      }),
+      new URL(base + '/api/track-groups'),
+      spiedLibrary,
+      undefined,
+      staleAfterPreload,
+    ),
+  ).rejects.toThrow('The archive changed');
+  expect(joinCalls).toBe(0);
+  expect(exportTrackGroups(db)).toHaveLength(0);
+  writeState(db, 'revision', String(input.revision));
+
+  // 4. Busy/failed worker falls back cleanly to main-thread review() and succeeds.
   const busy = async () => {
     throw new AnalyticsError('Analytics is busy. Retry shortly.');
   };

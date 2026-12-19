@@ -705,7 +705,9 @@ it('reports truncation, unknown measured time and empty selections', async () =>
     ),
   ).toHaveTextContent(/unknown$/);
   // The summary has no listens, so no next mark is drawn.
-  expect(document.querySelector('.home-clock-goal')).toBeNull();
+  expect(
+    document.querySelector('.home-clock .ui-deck-clock-callout'),
+  ).toBeNull();
   cleanup();
   mount(vi.fn(), { ...timeline, months: [] });
   expect(
@@ -791,7 +793,9 @@ it('puts the waveform inside the deck, under the leader and above Up next', asyn
 it('draws the way to the next listens mark over All history only', async () => {
   const { rerender } = mount();
   const view = await screen.findByRole('region', { name: 'All history' });
-  expect(view.querySelector('.home-clock-goal')).toHaveTextContent(
+  expect(
+    view.querySelector('.home-clock .ui-deck-clock-callout'),
+  ).toHaveTextContent(
     '−888 to 1,000 listens: about 74 months at the pace of your last month. 98 hours to 100 hours.',
   );
   // From the last listen, half way through February, to a flag held at the end of its room.
@@ -805,7 +809,9 @@ it('draws the way to the next listens mark over All history only', async () => {
   );
   rerender('range=12m&timezone=UTC');
   await screen.findByRole('heading', { name: 'Now playing · Last 12 months' });
-  expect(document.querySelector('.home-clock-goal')).toBeNull();
+  expect(
+    document.querySelector('.home-clock .ui-deck-clock-callout'),
+  ).toBeNull();
   expect(strip().querySelector('.kit-wave-goal')).toBeNull();
   expect(document.querySelector('.home-footnote')).not.toHaveTextContent(
     /pace/,

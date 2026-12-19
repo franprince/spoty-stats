@@ -156,7 +156,6 @@ function RepeatTapes({
   return (
     <section
       ref={root}
-      className="repeat-tapes"
       data-moment={moment.state}
       aria-labelledby="repeat-heading"
     >
@@ -226,7 +225,7 @@ function RepeatTapes({
               <li key={item.key}>
                 <button
                   type="button"
-                  className="repeat-tape"
+                  className="kit-spine-button"
                   aria-current={index === at ? 'true' : undefined}
                   onClick={() => setPicked(index)}
                 >

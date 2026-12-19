@@ -341,18 +341,22 @@ export function DetailsDeck({
               />
             </>
           )}
-          <div className="details-clock">
+          <div className="ui-deck-clock details-clock">
             <p>
-              <span className="details-clock-figure">{date(data.first)}</span>
+              <span className="ui-deck-clock-figure details-clock-figure">
+                {date(data.first)}
+              </span>
               <span>first recorded</span>
             </p>
             <p>
-              <span className="details-clock-figure">{date(data.last)}</span>
+              <span className="ui-deck-clock-figure details-clock-figure">
+                {date(data.last)}
+              </span>
               <span>last recorded</span>
             </p>
             {peak && (
-              <p className="details-clock-peak">
-                <span className="details-clock-figure">
+              <p className="ui-deck-clock-callout details-clock-peak">
+                <span className="ui-deck-clock-figure details-clock-figure">
                   {ordinal(peak.rank)}
                 </span>
                 <span>
@@ -365,7 +369,7 @@ export function DetailsDeck({
             )}
           </div>
           {months.length >= WAVE_MONTHS && (
-            <p id={keyId} className="details-wave-key">
+            <p id={keyId} className="ui-wave-key details-wave-key">
               Each bar is one month, as tall as its counted listens; a gap had
               none. A band runs under its months at number one among your{' '}
               {KIND_PLURAL[kind]}.

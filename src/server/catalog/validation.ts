@@ -36,6 +36,9 @@ export function safeImage(value: unknown): string | null {
     return null;
   }
 }
+export const isImageHidden = (
+  item: Pick<CatalogItem, 'overrides'> | null | undefined,
+): boolean => item?.overrides?.image === null;
 export function validate(value: unknown): CatalogItem {
   if (
     !record(value) ||

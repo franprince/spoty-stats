@@ -77,7 +77,7 @@ export function DetailsEras({
   // Only with nothing to show: a failed refresh keeps the eras it has.
   const failed = read === null && (stories.isError || stories.isSuccess);
   return (
-    <section className="details-eras" aria-labelledby={headingId}>
+    <section aria-labelledby={headingId}>
       <h3 id={headingId}>Eras it led on the shelf</h3>
       {!asked ? (
         <>

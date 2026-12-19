@@ -44,7 +44,7 @@ export function MonthDetail({
   const [card, setCard] = useState(false);
   return (
     <>
-      <div className="home-actions home-month-actions">
+      <div className="home-actions">
         {onPlayStory && (
           <button
             type="button"

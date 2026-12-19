@@ -863,3 +863,256 @@ it('spaces Discovery journeys results on the panel rhythm while they can dim', a
   );
   client.clear();
 });
+
+it('buffers invalid Compare eras dates inline, keeps previous data mounted, and recovers via Swap dates', async () => {
+  const user = userEvent.setup();
+  const requests: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string) => {
+      requests.push(input);
+      const params = new URLSearchParams(input.split('?')[1] ?? '');
+      return Response.json({
+        earlier: {
+          from: params.get('earlier_from') ?? '2025-01-01',
+          to: params.get('earlier_to') ?? '2025-12-31',
+          events: 2890,
+          measured_ms: 120000,
+          measured_events: 100,
+          active_days: 300,
+        },
+        later: {
+          from: params.get('later_from') ?? '2026-01-01',
+          to: params.get('later_to') ?? '2026-06-01',
+          events: 2578,
+          measured_ms: 90000,
+          measured_events: 80,
+          active_days: 150,
+        },
+        relationship: {
+          earlier_artists: 10,
+          later_artists: 12,
+          shared_artists: 5,
+          new_artists: 7,
+          past_artists: 5,
+          overlap_percent: 42,
+        },
+        leaders: [
+          {
+            key: 'artist',
+            name: 'Artist',
+            earlier: 20,
+            later: 30,
+            change: 10,
+            earlier_rank: 1,
+            later_rank: 1,
+            music_artist: true,
+          },
+        ],
+      });
+    }),
+  );
+  mount();
+
+  expect(
+    await screen.findByText('Artists that changed most'),
+  ).toBeInTheDocument();
+  expect(requests).toHaveLength(1);
+
+  const earlierFieldset = screen.getByRole('group', { name: 'Earlier era' });
+  const laterFieldset = screen.getByRole('group', { name: 'Later era' });
+  const earlierFrom = within(earlierFieldset).getByLabelText('From');
+  const earlierThrough = within(earlierFieldset).getByLabelText('Through');
+  const laterFrom = within(laterFieldset).getByLabelText('From');
+  const laterThrough = within(laterFieldset).getByLabelText('Through');
+
+  // Invert Earlier era: From past Through.
+  fireEvent.change(earlierFrom, { target: { value: '2026-06-01' } });
+
+  // No invalid request is fired and previous data stays mounted.
+  expect(requests).toHaveLength(1);
+  expect(document.querySelectorAll('.duo-tt')).toHaveLength(2);
+  expect(screen.getByRole('button', { name: 'Replay' })).toBeInTheDocument();
+  expect(
+    screen.getByText('EARLIER · 2025-01-01 to 2025-12-31'),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText('LATER · 2026-01-01 to 2026-06-01'),
+  ).toBeInTheDocument();
+  expect(screen.getByText('42% artist overlap')).toBeInTheDocument();
+  expect(screen.getByText('Artists that changed most')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Artist' })).toBeInTheDocument();
+
+  // Earlier era fieldset exposes an inline alert + Swap dates + aria attributes.
+  const earlierAlert = within(earlierFieldset).getByRole('alert');
+  expect(earlierAlert).toHaveTextContent(/Earlier era/i);
+  expect(earlierAlert.id).toBeTruthy();
+  expect(earlierFrom).toHaveAttribute('aria-invalid', 'true');
+  expect(earlierFrom).toHaveAttribute('aria-describedby', earlierAlert.id);
+  expect(earlierThrough).toHaveAttribute('aria-invalid', 'true');
+  expect(earlierThrough).toHaveAttribute('aria-describedby', earlierAlert.id);
+  const swapButton = within(earlierFieldset).getByRole('button', {
+    name: 'Swap dates',
+  });
+  expect(swapButton).toBeInTheDocument();
+
+  // Later era fieldset stays clean.
+  expect(within(laterFieldset).queryByRole('alert')).not.toBeInTheDocument();
+  expect(laterFrom).not.toHaveAttribute('aria-invalid');
+  expect(laterThrough).not.toHaveAttribute('aria-invalid');
+
+  // Clicking Swap dates fixes the order, clears the alert, and queries the new valid range.
+  await user.click(swapButton);
+  expect(earlierFrom).toHaveValue('2025-12-31');
+  expect(earlierThrough).toHaveValue('2026-06-01');
+  expect(within(earlierFieldset).queryByRole('alert')).not.toBeInTheDocument();
+  expect(earlierFrom).not.toHaveAttribute('aria-invalid');
+  expect(earlierThrough).not.toHaveAttribute('aria-invalid');
+  await waitFor(() =>
+    expect(
+      requests.some(
+        (url) =>
+          url.includes('earlier_from=2025-12-31') &&
+          url.includes('earlier_to=2026-06-01'),
+      ),
+    ).toBe(true),
+  );
+  expect(
+    await screen.findByText('EARLIER · 2025-12-31 to 2026-06-01'),
+  ).toBeInTheDocument();
+});
+
+it('commits sequential cross-year edits automatically and keeps previous data while fetching or incomplete', async () => {
+  const requests: string[] = [];
+  let resolveSecond!: (value: Response) => void;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((input: string) => {
+      requests.push(input);
+      const params = new URLSearchParams(input.split('?')[1] ?? '');
+      const body = {
+        earlier: {
+          from: params.get('earlier_from') ?? '2025-01-01',
+          to: params.get('earlier_to') ?? '2025-12-31',
+          events: 100,
+          measured_ms: 60000,
+          measured_events: 50,
+          active_days: 30,
+        },
+        later: {
+          from: params.get('later_from') ?? '2026-01-01',
+          to: params.get('later_to') ?? '2026-06-01',
+          events: 120,
+          measured_ms: 70000,
+          measured_events: 60,
+          active_days: 40,
+        },
+        relationship: {
+          earlier_artists: 4,
+          later_artists: 5,
+          shared_artists: 2,
+          new_artists: 3,
+          past_artists: 2,
+          overlap_percent: 29,
+        },
+        leaders: [
+          {
+            key: 'artist',
+            name: 'Artist',
+            earlier: 10,
+            later: 15,
+            change: 5,
+            earlier_rank: 1,
+            later_rank: 1,
+            music_artist: true,
+          },
+        ],
+      };
+      if (requests.length === 2) {
+        return new Promise<Response>((resolve) => {
+          resolveSecond = resolve;
+        });
+      }
+      return Promise.resolve(Response.json(body));
+    }),
+  );
+  mount();
+
+  expect(
+    await screen.findByText('EARLIER · 2025-01-01 to 2025-12-31'),
+  ).toBeInTheDocument();
+
+  const earlierFieldset = screen.getByRole('group', { name: 'Earlier era' });
+  const earlierFrom = within(earlierFieldset).getByLabelText('From');
+  const earlierThrough = within(earlierFieldset).getByLabelText('Through');
+
+  // Clearing a date shows incomplete alert without a Swap dates button and keeps previous data.
+  fireEvent.change(earlierFrom, { target: { value: '' } });
+  const incompleteAlert = within(earlierFieldset).getByRole('alert');
+  expect(incompleteAlert).toHaveTextContent(/Earlier era/i);
+  expect(
+    within(earlierFieldset).queryByRole('button', { name: 'Swap dates' }),
+  ).not.toBeInTheDocument();
+  expect(screen.getByText('29% artist overlap')).toBeInTheDocument();
+  expect(requests).toHaveLength(1);
+
+  // Move From past Through, then move Through past From across the year boundary.
+  fireEvent.change(earlierFrom, { target: { value: '2026-06-01' } });
+  expect(requests).toHaveLength(1);
+  fireEvent.change(earlierThrough, { target: { value: '2026-12-31' } });
+  expect(within(earlierFieldset).queryByRole('alert')).not.toBeInTheDocument();
+
+  // New valid query is in flight; keepPreviousData keeps previous comparison mounted.
+  await waitFor(() => expect(requests).toHaveLength(2));
+  expect(requests[1]).toContain('earlier_from=2026-06-01');
+  expect(requests[1]).toContain('earlier_to=2026-12-31');
+  expect(
+    screen.getByText('EARLIER · 2025-01-01 to 2025-12-31'),
+  ).toBeInTheDocument();
+  expect(screen.getByText('29% artist overlap')).toBeInTheDocument();
+
+  resolveSecond(
+    Response.json({
+      earlier: {
+        from: '2026-06-01',
+        to: '2026-12-31',
+        events: 200,
+        measured_ms: 80000,
+        measured_events: 80,
+        active_days: 50,
+      },
+      later: {
+        from: '2026-01-01',
+        to: '2026-06-01',
+        events: 120,
+        measured_ms: 70000,
+        measured_events: 60,
+        active_days: 40,
+      },
+      relationship: {
+        earlier_artists: 4,
+        later_artists: 5,
+        shared_artists: 3,
+        new_artists: 2,
+        past_artists: 1,
+        overlap_percent: 50,
+      },
+      leaders: [
+        {
+          key: 'artist',
+          name: 'Artist',
+          earlier: 20,
+          later: 15,
+          change: -5,
+          earlier_rank: 1,
+          later_rank: 1,
+          music_artist: true,
+        },
+      ],
+    }),
+  );
+  expect(
+    await screen.findByText('EARLIER · 2026-06-01 to 2026-12-31'),
+  ).toBeInTheDocument();
+  expect(screen.getByText('50% artist overlap')).toBeInTheDocument();
+});

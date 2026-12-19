@@ -502,6 +502,14 @@ function Workspace({
     onResetFilters,
     onOpenData: openImport,
   };
+  const filterRecovery: FilterRecoveryActions = {
+    onAllHistory,
+    onAnchorLatest,
+    onClearMinimumMs,
+    onShowAllMusic,
+    onResetFilters,
+    onOpenData: openImport,
+  };
   const archiveSpan =
     freshness.data?.first_day || freshness.data?.last_day
       ? freshness.data

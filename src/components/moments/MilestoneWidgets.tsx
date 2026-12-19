@@ -153,7 +153,7 @@ export function ArchiveWidgets({
           </span>
         </div>
       )}
-      <div className="ms-widget ms-widget-clock">
+      <div className="ms-widget">
         <span className="ms-widget-label">Measured time</span>
         {data.measured_events ? (
           <>

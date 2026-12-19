@@ -165,7 +165,7 @@ export function LeaderDetail({
           </ol>
         </div>
       )}
-      <div className="home-block home-records">
+      <div className="home-block">
         <div className="home-section-head">
           <h3>
             {oneMonth
@@ -175,7 +175,7 @@ export function LeaderDetail({
           <div className="home-section-notes">
             <p>Albums and songs by counted listens in {inName}.</p>
             {!oneMonth && counts.albums.length > 0 && (
-              <p className="home-records-note">
+              <p>
                 An album is certified at 1,000, 5,000 and 10,000 counted
                 listens, the marks an artist passes.
               </p>

@@ -160,7 +160,7 @@ export default function ImportSummary({
     >
       <div className="import-summary-top">
         <p className="import-summary-kicker">Import certified</p>
-        <MomentReplay moment={moment} className="import-summary-replay" />
+        <MomentReplay moment={moment} />
       </div>
       <Plaque
         className="import-summary-plaque"

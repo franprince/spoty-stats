@@ -518,7 +518,7 @@ function StoryWorkspace({
           )}
         </details>
       </section>
-      <section className="ui-panel story-panel story-turning-room">
+      <section className="ui-panel story-panel">
         <div className="story-section-title">
           <div>
             <span className="story-eyebrow">WHEN THE SOUNDTRACK CHANGED</span>

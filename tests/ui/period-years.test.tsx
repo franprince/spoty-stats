@@ -465,13 +465,20 @@ it('shows actionable recovery controls for a malformed deep-linked custom date U
   expect(openBtn).toBeEnabled();
   expect(resetBtn).toBeEnabled();
 
-  // Open date picker opens the panel pre-populated with the inverted dates.
+  // Open date picker opens the panel pre-populated with the inverted dates
+  // and hides the page-level recovery notice while the picker is open.
   await user.click(openBtn);
   expect(screen.getByLabelText('From')).toHaveValue('2026-06-01');
   expect(screen.getByLabelText('Through')).toHaveValue('2025-01-01');
+  expect(screen.getAllByRole('alert')).toHaveLength(1);
+  expect(screen.getAllByRole('button', { name: 'Swap dates' })).toHaveLength(1);
 
-  // Swap dates in the recovery notice applies the valid swapped range and clears the alert.
-  await user.click(swapBtn);
+  // Closing the popover without fixing restores the recovery notice, where Swap dates applies the valid range.
+  await user.keyboard('{Escape}');
+  const restoredAlert = screen.getByRole('alert');
+  await user.click(
+    within(restoredAlert).getByRole('button', { name: 'Swap dates' }),
+  );
   expect(
     screen.queryByRole('button', { name: 'Reset to All history' }),
   ).not.toBeInTheDocument();

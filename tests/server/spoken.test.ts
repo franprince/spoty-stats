@@ -492,3 +492,221 @@ test('the HTTP routes serve both views and reject invalid requests', async () =>
   );
   expect(invalid.status).toBe(400);
 });
+
+test('reuses cached spoken aggregates across overview() and episodes() without rescanning rows', () => {
+  const db = database();
+  importHistory(db, 'a.json', [
+    episode('2025-01-01T10:00:00Z', 'Show A', 'Ep 1', 1200000),
+    episode('2025-01-02T10:00:00Z', 'Show A', 'Ep 2', 900000),
+    episode('2025-01-03T10:00:00Z', 'Show A', 'Ep 3', 900000),
+    episode('2025-01-04T10:00:00Z', 'Show B', 'Ep 1', 600000),
+    chapter('2025-01-05T10:00:00Z', 'Book A', 'Ch 1', 1500000),
+    song('2025-01-06T10:00:00Z', 'Band', 'Track 1'),
+    song('2025-01-07T10:00:00Z', 'Band', 'Track 2'),
+  ]);
+  const baseAnalytics = createAnalytics(db);
+  let resolveArtistCalls = 0;
+  let keyForTrackCalls = 0;
+  const instrumented = {
+    ...baseAnalytics,
+    exploreData(f: ReturnType<typeof parseFilters>) {
+      const data = baseAnalytics.exploreData(f);
+      return {
+        ...data,
+        resolveArtist(row: (typeof data.rows)[number]) {
+          resolveArtistCalls++;
+          return data.resolveArtist(row);
+        },
+        keyForTrack(row: (typeof data.rows)[number]) {
+          keyForTrackCalls++;
+          return data.keyForTrack(row);
+        },
+      };
+    },
+  };
+  const service = createSpoken(instrumented);
+
+  const ov1 = service.overview(filters());
+  expect(ov1.podcast.events).toBe(4);
+  expect(ov1.audiobook.events).toBe(1);
+  // Only the 5 spoken rows are resolved during the initial collect().
+  expect(resolveArtistCalls).toBe(5);
+  expect(keyForTrackCalls).toBe(5);
+
+  // Subsequent overview() and episodes() calls (including different content
+  // filters, multiple shows, pages, unknown shows, and opposite kinds) reuse
+  // the cached spoken index without rescanning rows.
+  expect(service.overview(filters('&content=music'))).toEqual(ov1);
+  const page1 = service.episodes(
+    filters('&content=podcast'),
+    'podcast',
+    'show a',
+    0,
+    2,
+  );
+  const page2 = service.episodes(
+    filters('&content=all'),
+    'podcast',
+    'show a',
+    2,
+    2,
+  );
+  const showB = service.episodes(filters(), 'podcast', 'show b', 0, 25);
+  const bookA = service.episodes(filters(), 'audiobook', 'book a', 0, 25);
+  const missing = service.episodes(
+    filters(),
+    'podcast',
+    'does not exist',
+    0,
+    25,
+  );
+  const opposite = service.episodes(filters(), 'audiobook', 'show a', 0, 25);
+
+  expect(resolveArtistCalls).toBe(5);
+  expect(keyForTrackCalls).toBe(5);
+
+  expect(page1.total).toBe(3);
+  expect(page1.items.map((item) => item.title)).toEqual(['Ep 1', 'Ep 2']);
+  expect(page2.items.map((item) => item.title)).toEqual(['Ep 3']);
+  expect(showB.items.map((item) => item.title)).toEqual(['Ep 1']);
+  expect(bookA.items.map((item) => item.title)).toEqual(['Ch 1']);
+  expect(missing).toMatchObject({ total: 0, items: [] });
+  expect(opposite).toMatchObject({ total: 0, items: [] });
+
+  // Mutating a returned page array must not corrupt the cached sortedEpisodes.
+  page1.items.reverse();
+  const page1Again = service.episodes(filters(), 'podcast', 'show a', 0, 2);
+  expect(page1Again.items.map((item) => item.title)).toEqual(['Ep 1', 'Ep 2']);
+  expect(resolveArtistCalls).toBe(5);
+});
+
+test('lazy-sorted episodes match uncached tie-breaking and pagination across slices', () => {
+  const db = database();
+  importHistory(db, 'a.json', [
+    // Highest measured_ms
+    episode('2025-02-01T10:00:00Z', 'Cast', 'Top Time', 1800000),
+    // Tied measured_ms (1200000), higher events wins (2 vs 1)
+    episode('2025-02-02T10:00:00Z', 'Cast', 'More Events', 600000),
+    episode('2025-02-03T10:00:00Z', 'Cast', 'More Events', 600000),
+    episode('2025-02-04T10:00:00Z', 'Cast', 'Single Event', 1200000),
+    // Tied measured_ms (600000) and events (1), key decides (Alpha before Beta)
+    episode('2025-02-05T10:00:00Z', 'Cast', 'Tie Beta', 600000),
+    episode('2025-02-06T10:00:00Z', 'Cast', 'Tie Alpha', 600000),
+  ]);
+  const cachedService = spoken(db);
+  // Warm via second page first, then request first, overlapping, and past-end pages.
+  for (const [offset, limit] of [
+    [2, 2],
+    [0, 2],
+    [1, 3],
+    [4, 2],
+    [10, 5],
+  ]) {
+    const freshService = spoken(db);
+    expect(
+      cachedService.episodes(filters(), 'podcast', 'cast', offset, limit),
+    ).toEqual(
+      freshService.episodes(filters(), 'podcast', 'cast', offset, limit),
+    );
+  }
+  const full = cachedService.episodes(filters(), 'podcast', 'cast', 0, 10);
+  expect(full.items.map((item) => item.title)).toEqual([
+    'Top Time',
+    'More Events',
+    'Single Event',
+    'Tie Alpha',
+    'Tie Beta',
+  ]);
+});
+
+test('invalidates cached spoken aggregates on importHistory, bumpRevision, timezone, filters, and clock changes', () => {
+  const db = database();
+  importHistory(db, 'a.json', [
+    // 2025-02-01T01:30:00Z is 2025-02-01 in UTC and 2025-01-31 in Buenos Aires.
+    episode('2025-02-01T01:30:00Z', 'Boundary Show', 'First', 20000),
+    episode('2025-02-10T12:00:00Z', 'Boundary Show', 'Second', 600000),
+  ]);
+  let now = Date.parse('2025-02-10T12:00:00Z');
+  const baseAnalytics = createAnalytics(db, () => now);
+  let resolveArtistCalls = 0;
+  const instrumented = {
+    ...baseAnalytics,
+    exploreData(f: ReturnType<typeof parseFilters>) {
+      const data = baseAnalytics.exploreData(f);
+      return {
+        ...data,
+        resolveArtist(row: (typeof data.rows)[number]) {
+          resolveArtistCalls++;
+          return data.resolveArtist(row);
+        },
+      };
+    },
+  };
+  const service = createSpoken(instrumented);
+
+  // Initial UTC selection.
+  const utc = service.episodes(filters(), 'podcast', 'boundary show');
+  expect(utc.total).toBe(2);
+  expect(utc.items.find((e) => e.title === 'First')?.first_day).toBe(
+    '2025-02-01',
+  );
+  const callsAfterUtc = resolveArtistCalls;
+  expect(callsAfterUtc).toBe(2);
+
+  // Timezone change invalidates and computes local day boundaries accurately.
+  const ba = service.episodes(
+    filters('&timezone=America/Argentina/Buenos_Aires'),
+    'podcast',
+    'boundary show',
+  );
+  expect(ba.items.find((e) => e.title === 'First')?.first_day).toBe(
+    '2025-01-31',
+  );
+  expect(resolveArtistCalls).toBe(callsAfterUtc + 2);
+
+  // Filter change (minimum_ms) invalidates.
+  const min30s = service.episodes(
+    filters('&minimum_ms=30000'),
+    'podcast',
+    'boundary show',
+  );
+  expect(min30s.total).toBe(1);
+  expect(min30s.items[0].title).toBe('Second');
+
+  // Filter change (custom range) invalidates.
+  const custom = service.episodes(
+    filters('&range=custom&from=2025-02-05&to=2025-02-28'),
+    'podcast',
+    'boundary show',
+  );
+  expect(custom.total).toBe(1);
+  expect(custom.items[0].title).toBe('Second');
+
+  // Returning to the original UTC selection hits the cache.
+  const beforeHit = resolveArtistCalls;
+  expect(service.episodes(filters(), 'podcast', 'boundary show').total).toBe(2);
+  expect(resolveArtistCalls).toBe(beforeHit);
+
+  // bumpRevision() invalidates even without new rows.
+  bumpRevision(db);
+  expect(service.episodes(filters(), 'podcast', 'boundary show').total).toBe(2);
+  expect(resolveArtistCalls).toBe(beforeHit + 2);
+
+  // importHistory() invalidates and exposes new episodes immediately.
+  importHistory(db, 'b.json', [
+    episode('2025-02-11T12:00:00Z', 'Boundary Show', 'Third', 900000),
+  ]);
+  const afterImport = service.episodes(filters(), 'podcast', 'boundary show');
+  expect(afterImport.total).toBe(3);
+  expect(afterImport.items[0].title).toBe('Third');
+
+  // Local midnight rollover invalidates rolling today-anchored selections.
+  const rollingToday = filters('&range=28d&anchor=today');
+  expect(service.episodes(rollingToday, 'podcast', 'boundary show').total).toBe(
+    2,
+  );
+  now = Date.parse('2025-02-11T15:00:00Z');
+  expect(service.episodes(rollingToday, 'podcast', 'boundary show').total).toBe(
+    3,
+  );
+});

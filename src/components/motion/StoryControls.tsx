@@ -78,7 +78,7 @@ export function StoryControls({
         </label>
         <span className="story-controls-value">{valueLabel}</span>
       </div>
-      <span className="story-announcement" role="status">
+      <span className="sr-only" role="status">
         {!p.playing && valueLabel
           ? `Selected ${valueLabel}${p.index === p.count - 1 ? ' · Complete' : ''}`
           : ''}

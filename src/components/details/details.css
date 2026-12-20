@@ -8,28 +8,10 @@
     container: details / inline-size;
   }
 
-  /* The close button stays at hand while the dialog scrolls, over the deck's
-   corner. */
-  .details-close-row {
-    position: sticky;
-    top: 0;
-    z-index: 3;
-    display: flex;
-    justify-content: flex-end;
-    height: 0;
-  }
-  .details-dialog .dialog-close {
-    margin: var(--space-12) var(--space-12) 0 0;
-    background: color-mix(in srgb, var(--surface-soft) 86%, transparent);
-    backdrop-filter: blur(6px);
-  }
   /* Drilled in: a header bar with the Back pill and breadcrumb trail carries
      the same round close button, in the same corner. */
   .details-dialog .ui-dialog-header {
     padding: var(--space-12) var(--space-12) 0 0;
-  }
-  .details-dialog .ui-dialog-header .dialog-close {
-    margin: 0;
   }
   /* Focus lands on the title after Back; it is not a control to outline. */
   .entity-dialog .details-name:focus {
@@ -559,12 +541,6 @@
   .text-button:hover {
     background: transparent;
     text-decoration: underline;
-  }
-  .dialog-close {
-    margin: 0 0 var(--space-20) auto;
-    display: flex;
-    padding: var(--space-8);
-    background: var(--surface-soft);
   }
   .catalog-note {
     padding: var(--space-6) 0 var(--space-16);

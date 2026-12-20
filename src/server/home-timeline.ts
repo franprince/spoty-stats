@@ -11,7 +11,7 @@ import type { Analytics } from './explore/shared';
 import { formatLocalDay } from './analytics/calendar';
 import { createCatalog } from './catalog';
 import { artistProfileMap } from './artists';
-import { readState } from './database';
+import { readArchiveCatalogStamp } from './database';
 import { createAlbumKeyMemoizer } from './importer';
 import {
   add,
@@ -52,10 +52,7 @@ export function createHomeTimeline(
   let cacheKey = '';
   let cached: HomeTimeline | null = null;
   return (filters: Filters): HomeTimeline => {
-    const revision = [
-      readState(db, 'revision'),
-      readState(db, 'catalog_revision'),
-    ].join(':');
+    const revision = readArchiveCatalogStamp(db);
     // Rolling ranges move with the local date, as in Listening stories.
     const key = JSON.stringify([
       revision,

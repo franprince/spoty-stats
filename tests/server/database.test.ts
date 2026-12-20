@@ -3,6 +3,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import {
   bumpRevision,
   openDatabase,
+  readArchiveCatalogStamp,
   readRevisionState,
   writeState,
 } from '../../src/server/database';
@@ -107,5 +108,24 @@ describe('readRevisionState', () => {
       tracks_with_artwork: null,
       events_with_artwork: null,
     });
+  });
+
+  test('readArchiveCatalogStamp formats revision and catalog_revision including missing keys', () => {
+    const db = database();
+    expect(readArchiveCatalogStamp(db)).toBe('0:0');
+
+    bumpRevision(db);
+    writeState(db, 'catalog_revision', '4');
+    expect(readArchiveCatalogStamp(db)).toBe('1:4');
+
+    db.run("DELETE FROM state WHERE key='revision'");
+    expect(readArchiveCatalogStamp(db)).toBe(':4');
+
+    writeState(db, 'revision', '2');
+    db.run("DELETE FROM state WHERE key='catalog_revision'");
+    expect(readArchiveCatalogStamp(db)).toBe('2:');
+
+    db.run("DELETE FROM state WHERE key='revision'");
+    expect(readArchiveCatalogStamp(db)).toBe(':');
   });
 });

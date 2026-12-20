@@ -1,5 +1,6 @@
 import type { Database } from 'bun:sqlite';
 import type { Coverage, Observation, Source } from '../../shared/types';
+import { readRevisionState } from '../database';
 
 export type CoverageOptions = {
   effectiveEvents?: readonly Pick<Observation, 'source' | 'occurred_at'>[];
@@ -7,21 +8,6 @@ export type CoverageOptions = {
 };
 
 const coverageCache = new WeakMap<Database, { key: string; value: Coverage }>();
-
-function readRevisionStamp(db: Database): { key: string; revision: number } {
-  const rows = db
-    .query<{ key: string; value: string }, []>(
-      "SELECT key,value FROM state WHERE key IN ('revision','revision_lineage')",
-    )
-    .all();
-  let revision = '';
-  let lineage = '';
-  for (const row of rows) {
-    if (row.key === 'revision') revision = row.value;
-    else if (row.key === 'revision_lineage') lineage = row.value;
-  }
-  return { key: `${revision}\0${lineage}`, revision: Number(revision) };
-}
 
 function cloneCoverage(coverage: Coverage): Coverage {
   return {
@@ -74,7 +60,10 @@ function summarizeEffectiveEvents(
 }
 
 export function getCoverage(db: Database, options?: CoverageOptions): Coverage {
-  const { key, revision } = readRevisionStamp(db);
+  const state = readRevisionState(db);
+  const revisionText = state.revision ?? '';
+  const key = `${revisionText}\0${state.revision_lineage ?? ''}`;
+  const revision = Number(revisionText);
   const cached = coverageCache.get(db);
   if (cached && cached.key === key) return cloneCoverage(cached.value);
 

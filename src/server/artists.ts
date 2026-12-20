@@ -14,7 +14,7 @@ import {
   validId,
   type CatalogSnapshot,
 } from './catalog';
-import { bumpRevision, readState } from './database';
+import { bumpRevision, readRevisionState, readState } from './database';
 import { normalize } from './importer';
 import { statisticalEvents } from './activity-estimates';
 
@@ -276,8 +276,9 @@ export function createArtists(db: Database, options: ArtistsOptions = {}) {
     cachedLineage = lineage;
   }
   function load(preloaded?: ArtistEntriesSnapshot) {
-    const revision = Number(readState(db, 'revision'));
-    const lineage = readState(db, 'revision_lineage') ?? undefined;
+    const state = readRevisionState(db);
+    const revision = Number(state.revision ?? '');
+    const lineage = state.revision_lineage;
     if (cachedRevision === revision && cachedLineage === lineage) return;
     if (
       preloaded &&

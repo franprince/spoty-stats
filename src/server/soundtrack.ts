@@ -14,7 +14,7 @@ import { sharedCalendar } from './analytics';
 import { artistResolver, exportArtistSettings } from './artists';
 import { createCatalog } from './catalog';
 import { genreAllocator, unknownGenre } from './genre-attribution';
-import { readState } from './database';
+import { readArchiveCatalogStamp, readState } from './database';
 import { listExclusions } from './exclusions';
 import { statisticalEvents } from './activity-estimates';
 
@@ -213,10 +213,7 @@ function choicesFromMusic(
   music: readonly SoundtrackEvent[],
   catalog?: ReturnType<typeof createCatalog>,
 ): Choices {
-  const stamp = [
-    readState(db, 'revision'),
-    readState(db, 'catalog_revision'),
-  ].join(':');
+  const stamp = readArchiveCatalogStamp(db);
   const kept = choiceLists.get(db);
   if (kept?.stamp === stamp)
     return { genres: kept.genres, artists: kept.artists };

@@ -430,11 +430,20 @@ it('with no listening months the add form still saves a chapter', async () => {
   const calls = stub({ stories: { summary: { events: 0 } } });
   mount();
   expect(
-    await screen.findByRole('heading', { name: 'Add a chapter' }),
+    await screen.findByRole('heading', {
+      name: 'No listening events in this selection',
+    }),
   ).toBeInTheDocument();
+  expect(
+    screen.queryByRole('heading', { name: 'Add a chapter' }),
+  ).not.toBeInTheDocument();
   expect(
     screen.queryByRole('list', { name: 'Records, oldest first' }),
   ).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Add a chapter' }));
+  expect(
+    screen.getByRole('heading', { name: 'Add a chapter' }),
+  ).toBeInTheDocument();
   await user.type(screen.getByLabelText('Chapter name'), 'Trip');
   await user.type(screen.getByLabelText('From'), '2025-02-01');
   await user.type(screen.getByLabelText('Through'), '2025-03-31');
@@ -452,7 +461,10 @@ it('refuses a chapter that ends before it starts', async () => {
   const user = userEvent.setup();
   const calls = stub({ stories: {} });
   mount();
-  await screen.findByRole('heading', { name: 'Add a chapter' });
+  await screen.findByRole('heading', {
+    name: 'No listening events in this selection',
+  });
+  await user.click(screen.getByRole('button', { name: 'Add a chapter' }));
   await user.type(screen.getByLabelText('Chapter name'), 'Backwards');
   await user.type(screen.getByLabelText('From'), '2025-03-01');
   await user.type(screen.getByLabelText('Through'), '2025-02-01');
@@ -1031,28 +1043,67 @@ it('focuses and scrolls the add panel when opening or switching outside chapters
   }
 });
 
-it('does not steal focus or auto-scroll when the add panel mounts for an empty selection', async () => {
-  const scrollIntoView = vi.fn();
-  const originalScroll = Element.prototype.scrollIntoView;
-  Element.prototype.scrollIntoView = scrollIntoView;
-  try {
-    stub({ stories: { summary: { events: 0 } } });
-    mount();
-    const heading = await screen.findByRole('heading', {
-      name: 'Add a chapter',
-    });
-    expect(heading).not.toHaveFocus();
-    expect(scrollIntoView).not.toHaveBeenCalled();
-  } finally {
-    Element.prototype.scrollIntoView = originalScroll;
-  }
+it('shows EmptySelectionState on an empty selection without auto-opening ChapterForm, while keeping Add a chapter accessible', async () => {
+  const user = userEvent.setup();
+  const onAllHistory = vi.fn();
+  const onResetFilters = vi.fn();
+  const onOpenData = vi.fn();
+  stub({
+    stories: { from: '2020-01-01', to: '2020-01-31', months: [] },
+    chapters: [],
+  });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <LifeChapters
+        active
+        query="timezone=UTC&range=custom&from=2020-01-01&to=2020-01-31&content=music&minimum_ms=0"
+        archive={{ first_day: '2023-01-01', last_day: '2026-12-16' }}
+        recovery={{ onAllHistory, onResetFilters, onOpenData }}
+      />
+    </QueryClientProvider>,
+  );
+
+  expect(
+    await screen.findByRole('heading', {
+      level: 3,
+      name: 'No listening events in this selection',
+    }),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole('heading', { name: 'Add a chapter' }),
+  ).not.toBeInTheDocument();
+
+  await user.click(
+    screen.getByRole('button', { name: 'Switch to All history' }),
+  );
+  await user.click(screen.getByRole('button', { name: 'Reset filters' }));
+  await user.click(screen.getByRole('button', { name: 'Open your data' }));
+  expect(onAllHistory).toHaveBeenCalledOnce();
+  expect(onResetFilters).toHaveBeenCalledOnce();
+  expect(onOpenData).toHaveBeenCalledOnce();
+
+  // Opening Add a chapter on demand works, and Cancel closes it again.
+  await user.click(screen.getByRole('button', { name: 'Add a chapter' }));
+  expect(
+    screen.getByRole('heading', { name: 'Add a chapter' }),
+  ).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(
+    screen.queryByRole('heading', { name: 'Add a chapter' }),
+  ).not.toBeInTheDocument();
 });
 
 it('validates inverted chapter dates live with ARIA links and clears immediately on edit', async () => {
   const user = userEvent.setup();
   stub({ stories: {} });
   mount();
-  await screen.findByRole('heading', { name: 'Add a chapter' });
+  await screen.findByRole('heading', {
+    name: 'No listening events in this selection',
+  });
+  await user.click(screen.getByRole('button', { name: 'Add a chapter' }));
 
   const name = screen.getByLabelText('Chapter name');
   const from = screen.getByLabelText('From');
@@ -1110,7 +1161,10 @@ it('marks required chapter fields and links disabled-submit helper text until fi
   const user = userEvent.setup();
   stub({ stories: {} });
   mount();
-  await screen.findByRole('heading', { name: 'Add a chapter' });
+  await screen.findByRole('heading', {
+    name: 'No listening events in this selection',
+  });
+  await user.click(screen.getByRole('button', { name: 'Add a chapter' }));
 
   const name = screen.getByLabelText('Chapter name');
   const from = screen.getByLabelText('From');

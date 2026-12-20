@@ -287,6 +287,7 @@ it('opens chapters, saves a private note and shows the saved period', async () =
   mount();
   await user.click(screen.getByRole('button', { name: 'Life chapters' }));
   expect(await screen.findByText(/No chapters yet/)).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Add a chapter' }));
   await user.clear(screen.getByLabelText('Chapter name'));
   await user.type(screen.getByLabelText('Chapter name'), 'New city');
   await user.clear(screen.getByLabelText('Private note'));
@@ -1115,4 +1116,125 @@ it('commits sequential cross-year edits automatically and keeps previous data wh
     await screen.findByText('EARLIER · 2026-06-01 to 2026-12-31'),
   ).toBeInTheDocument();
   expect(screen.getByText('50% artist overlap')).toBeInTheDocument();
+});
+
+it('shows EmptySelectionState inset with content-only diagnostics in DiscoveryJourneys', async () => {
+  const user = userEvent.setup();
+  const onShowAllMusic = vi.fn();
+  const onOpenData = vi.fn();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () =>
+      Response.json({
+        choices: [],
+        journey: null,
+      }),
+    ),
+  );
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <DiscoveryJourneys
+        active
+        query="timezone=UTC&content=audiobook"
+        archive={{ first_day: '2022-01-15', last_day: '2026-12-18' }}
+        recovery={{ onShowAllMusic, onOpenData }}
+        selectedKey=""
+        onSelectKey={vi.fn()}
+      />
+    </QueryClientProvider>,
+  );
+
+  const heading = await screen.findByRole('heading', {
+    level: 3,
+    name: 'No artists in this selection',
+  });
+  expect(heading.closest('section')).toHaveClass(
+    'ui-empty-selection',
+    'ui-empty',
+    'is-inset',
+  );
+  const summary = screen.getByRole('list', { name: 'Active filter summary' });
+  expect(within(summary).getByText('Content: Audiobooks')).toBeInTheDocument();
+  expect(within(summary).queryByText(/Selected period:/)).toBeNull();
+  expect(within(summary).queryByText(/Count:/)).toBeNull();
+
+  await user.click(screen.getByRole('button', { name: 'Show all music' }));
+  await user.click(screen.getByRole('button', { name: 'Open your data' }));
+  expect(onShowAllMusic).toHaveBeenCalledOnce();
+  expect(onOpenData).toHaveBeenCalledOnce();
+});
+
+it('separates artist search misses in DiscoveryJourneys and restores choices via Clear search', async () => {
+  const user = userEvent.setup();
+  const onShowAllMusic = vi.fn();
+  const artistJourney = {
+    key: 'alpha',
+    name: 'Alpha',
+    first_day: '2025-01-01',
+    last_day: '2026-01-01',
+    events: 12,
+    measured_ms: 240000,
+    months: [{ month: '2025-01', events: 12 }],
+    returns: [],
+    music_artist: true,
+    catalog: null,
+  };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string) => {
+      const url = new URL(input, 'http://localhost');
+      if (url.searchParams.get('search')) {
+        return Response.json({ choices: [], journey: null });
+      }
+      return Response.json({
+        choices: [
+          { key: 'alpha', name: 'Alpha', events: 12, music_artist: true },
+        ],
+        journey: artistJourney,
+      });
+    }),
+  );
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <DiscoveryJourneys
+        active
+        query="timezone=UTC&content=podcast"
+        recovery={{ onShowAllMusic }}
+        selectedKey=""
+        onSelectKey={vi.fn()}
+      />
+    </QueryClientProvider>,
+  );
+
+  expect(await screen.findByText('A LISTENING HISTORY')).toBeInTheDocument();
+
+  const searchInput = screen.getByLabelText('Find an artist');
+  await user.type(searchInput, 'zzzz');
+
+  expect(
+    await screen.findByRole(
+      'heading',
+      { level: 3, name: 'No artists match “zzzz”' },
+      { timeout: searchDelayMs + 1500 },
+    ),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole('button', { name: 'Show all music' }),
+  ).toBeInTheDocument();
+
+  await user.click(screen.getByRole('button', { name: 'Clear search' }));
+  expect(searchInput).toHaveValue('');
+  expect(
+    await screen.findByText(
+      'A LISTENING HISTORY',
+      {},
+      { timeout: searchDelayMs + 1500 },
+    ),
+  ).toBeInTheDocument();
 });

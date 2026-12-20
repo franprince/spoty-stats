@@ -4,20 +4,36 @@ import { QueryFeedback } from '../QueryFeedback';
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, CalendarHeart, ChevronLeft, Search } from 'lucide-react';
 import { number } from '../../api';
+import { navigation } from '../../navigation';
 import { useDebouncedValue, useRetainedQuery } from '../../retained-query';
 import { Artwork } from '../Artwork';
-import { Button } from '../ui';
+import {
+  Button,
+  EmptySelectionState,
+  diagnoseEmptySelection,
+  filtersFromQuery,
+  type FilterRecoveryActions,
+} from '../ui';
+import type { RecordedSpan } from '../filters/period-years';
 import { useEntityDetails } from '../entity-details-context';
 import type { EntityDetailTarget } from '../EntityDetailsDialog';
 import type { Journey, JourneyChoice } from '../../shared/explore';
+import type { Filters } from '../../shared/types';
 import { ArtworkLookup } from './ArtworkLookup';
 import { measured } from './format';
 
 type Journeys = { choices: JourneyChoice[]; journey: Journey | null };
 
+const journeysCapabilities = navigation
+  .find((item) => item.id === 'explore')!
+  .sections.find((item) => item.id === 'journeys')!.view.filters;
+
 export function DiscoveryJourneys({
   active,
   query,
+  filters,
+  archive,
+  recovery,
   selectedKey,
   onSelectKey,
   returnLabel,
@@ -26,6 +42,9 @@ export function DiscoveryJourneys({
 }: {
   active: boolean;
   query: string;
+  filters?: Filters;
+  archive?: RecordedSpan;
+  recovery?: FilterRecoveryActions;
   selectedKey: string;
   onSelectKey: (key: string) => void;
   returnLabel?: string;
@@ -54,6 +73,18 @@ export function DiscoveryJourneys({
     enabled: active,
   });
   const journey = journeys.data?.journey;
+  const activeFilters = filters ?? filtersFromQuery(query);
+  const isEmpty = Boolean(
+    journeys.data && !journeys.isPlaceholderData && !journey,
+  );
+  const searchDiagnostics =
+    isEmpty && debouncedSearch
+      ? diagnoseEmptySelection({
+          filters: activeFilters,
+          capabilities: journeysCapabilities,
+          archive,
+        })
+      : null;
   const months = useMemo(
     () => calendarJourney(journey?.months ?? []),
     [journey],
@@ -154,13 +185,52 @@ export function DiscoveryJourneys({
             ))}
           </div>
         )}
-        {journeys.data && !journeys.isPlaceholderData && !journey && (
-          <div className="ui-empty is-inset">
-            <Search size={30} aria-hidden="true" />
-            <h3>No artists in this selection.</h3>
-            <p>Try a different name or content filter.</p>
-          </div>
-        )}
+        {isEmpty &&
+          (debouncedSearch ? (
+            <section className="ui-empty is-inset">
+              <Search size={30} aria-hidden="true" />
+              <h3>No artists match “{debouncedSearch}”</h3>
+              <p>
+                {searchDiagnostics?.contentNarrowed
+                  ? 'No recorded artists match your search for the active Content filter. Clear the search or broaden your content filter.'
+                  : 'No recorded artists match your search. Try a different name or clear the search.'}
+              </p>
+              <div className="ui-empty-selection-actions">
+                <Button variant="primary" onClick={() => setJourneySearch('')}>
+                  Clear search
+                </Button>
+                {searchDiagnostics?.contentNarrowed &&
+                  (recovery?.onShowAllMusic ? (
+                    <Button
+                      variant="secondary"
+                      onClick={recovery.onShowAllMusic}
+                    >
+                      Show all music
+                    </Button>
+                  ) : (
+                    recovery?.onResetFilters && (
+                      <Button
+                        variant="secondary"
+                        onClick={recovery.onResetFilters}
+                      >
+                        Reset filters
+                      </Button>
+                    )
+                  ))}
+              </div>
+            </section>
+          ) : (
+            <EmptySelectionState
+              variant="inset"
+              icon={<Search size={30} aria-hidden="true" />}
+              headingLevel={3}
+              title="No artists in this selection"
+              filters={activeFilters}
+              capabilities={journeysCapabilities}
+              archive={archive}
+              recovery={recovery}
+            />
+          ))}
         {journey && (
           <>
             <div className="explore-journey-hero">

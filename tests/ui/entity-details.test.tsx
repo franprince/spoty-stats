@@ -1148,8 +1148,8 @@ it('opens with no header bar, and the round close button in its row', async () =
   const dialog = await screen.findByRole('dialog', { name: 'Beta' });
   expect(dialog.querySelector('.ui-dialog-header')).toBeNull();
   const close = within(dialog).getByRole('button', { name: 'Close details' });
-  expect(close).toHaveClass('dialog-close');
-  expect(close.parentElement).toHaveClass('details-close-row');
+  expect(close).toHaveClass('ui-dialog-close-floating');
+  expect(close.parentElement).toHaveClass('ui-dialog-close-row');
   expect(close.querySelector('svg')).toHaveAttribute('width', '20');
 
   // Drilled in, the header bar carries Back and the same close button.
@@ -1158,7 +1158,7 @@ it('opens with no header bar, and the round close button in its row', async () =
   expect(within(header).getByRole('button', { name: 'Back' })).toBeVisible();
   expect(
     within(header).getByRole('button', { name: 'Close details' }),
-  ).toHaveClass('dialog-close');
+  ).toHaveClass('ui-dialog-close-floating');
 });
 
 it('keeps focus in the dialog: on Back after drilling, on the title after Back reaches the top', async () => {

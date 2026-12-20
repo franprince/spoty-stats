@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { openDatabase } from '../../src/server/database';
-import { createAnalytics, parseFilters } from '../../src/server/analytics';
+import { createAnalytics } from '../../src/server/analytics';
 import {
   createListeningStories,
   createListeningStoriesGenreArtists,
@@ -24,6 +24,7 @@ import {
 import { mergeCatalog } from '../../src/server/catalog';
 import { createApp } from '../../src/server/http';
 import { calculationFor } from '../../src/server/analytics-cache/request';
+import { filters as filter } from './fixtures/database';
 const event = (day: string, artist = 'Alpha', minute = 0) => ({
   ts: day + `T10:${String(minute).padStart(2, '0')}:00Z`,
   ms_played: 120000,
@@ -33,8 +34,6 @@ const event = (day: string, artist = 'Alpha', minute = 0) => ({
   skipped: false,
   conn_country: 'JP',
 });
-const filter = () =>
-  parseFilters(new URLSearchParams('range=all&timezone=UTC'));
 test('landscapes expand missing calendar months and conserve events; origins never use listener country', () => {
   const db = openDatabase(':memory:');
   try {

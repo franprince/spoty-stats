@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { openDatabase, readState } from '../../src/server/database';
-import { createAnalytics, parseFilters } from '../../src/server/analytics';
+import { createAnalytics } from '../../src/server/analytics';
 import { rankSelection } from '../../src/server/analytics/rankings';
 import { createArtists } from '../../src/server/artists';
 import {
@@ -22,11 +22,9 @@ import {
 import { saveArtistOrigin } from '../../src/server/listening-stories-origins';
 import { createStoryArtwork } from '../../src/server/story-artwork';
 import { seedArtworkEdgeCases } from './fixtures/artwork-dataset';
+import { filters, uri } from './fixtures/database';
 
-const uri = (n: number) => 'spotify:track:' + String(n).padStart(22, '0');
 const id = (n: number) => String(n).padStart(22, '0');
-const filters = (query = '') =>
-  parseFilters(new URLSearchParams('range=all&timezone=UTC' + query));
 
 test('deferred artwork resolves hidden overrides, aliased tracks, grouped artists, and pre-window vs in-window fallbacks identically', () => {
   const db = openDatabase(':memory:');

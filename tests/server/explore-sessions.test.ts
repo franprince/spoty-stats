@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from 'bun:test';
-import { openDatabase } from '../../src/server/database';
-import { createAnalytics, parseFilters } from '../../src/server/analytics';
+import type { openDatabase } from '../../src/server/database';
+import { createAnalytics } from '../../src/server/analytics';
 import { createExplore } from '../../src/server/explore';
 import { estimatedSessions } from '../../src/server/explore/sessions';
 import { importHistory } from '../../src/server/importer';
@@ -8,17 +8,13 @@ import { addExclusion } from '../../src/server/exclusions';
 import { createArtists } from '../../src/server/artists';
 import { createApp } from '../../src/server/http';
 import type { Observation } from '../../src/shared/types';
+import {
+  closeDatabases,
+  filters,
+  memory as database,
+} from './fixtures/database';
 
-const dbs: ReturnType<typeof openDatabase>[] = [];
-const database = () => {
-  const db = openDatabase(':memory:');
-  dbs.push(db);
-  return db;
-};
-afterEach(() => {
-  for (const db of dbs.splice(0)) db.close();
-});
-const filters = (query = '') => parseFilters(new URLSearchParams(query));
+afterEach(closeDatabases);
 const MIN = 60000;
 /** An extended-export play that ENDS at `ts` after `ms` of measured listening. */
 const play = (

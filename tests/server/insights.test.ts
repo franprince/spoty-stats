@@ -17,6 +17,8 @@ afterEach(closeDatabases);
 const event = (ts: string, title = 'A', artist = 'Alpha', ms = 60000) =>
   baseEvent(ts, title, artist, {
     ms_played: ms,
+    skipped: undefined,
+    master_metadata_album_album_name: undefined,
     spotify_track_uri: `spotify:track:${title}`,
   });
 

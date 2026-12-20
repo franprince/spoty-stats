@@ -57,6 +57,13 @@
     text-decoration: underline;
     text-underline-offset: 2px;
   }
+  .ui-poster {
+    width: 100%;
+    height: auto;
+    display: block;
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-raised);
+  }
   @media (max-width: 480px) {
     .artwork-large {
       flex-basis: 80px;

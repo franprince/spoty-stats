@@ -42,6 +42,7 @@ const event = (
 ) =>
   baseEvent(Date.UTC(2026, 0, 1, 12, minute), 'Fatal', 'Pearl Jam', {
     ms_played: 60000,
+    skipped: undefined,
     master_metadata_album_album_name: 'Lost Dogs',
     spotify_track_uri: uri(id),
     ...patch,

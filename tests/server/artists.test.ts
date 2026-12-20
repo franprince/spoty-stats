@@ -81,6 +81,7 @@ const id = (letter: string) => letter.repeat(22);
 const event = (artist: string, day: number, ms = 60000) =>
   baseEvent(`2026-01-${String(day).padStart(2, '0')}`, 'Song', artist, {
     ms_played: ms,
+    skipped: undefined,
     master_metadata_album_album_name: 'Album',
     spotify_track_uri: `spotify:track:${id(day === 1 ? 't' : 'u')}`,
   });

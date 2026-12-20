@@ -7,6 +7,7 @@ import { event as baseEvent } from './fixtures/database';
 
 const event = (day: string, artist = 'Alpha') =>
   baseEvent(day + 'T10:00:00Z', artist + ' song', artist, {
+    master_metadata_album_album_name: undefined,
     spotify_track_uri: 'spotify:track:' + artist,
   });
 

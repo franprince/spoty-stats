@@ -62,6 +62,7 @@ const event = (
 ) =>
   baseEvent(day, name, artist, {
     ms_played: ms,
+    skipped: undefined,
     master_metadata_album_album_name: 'Album',
     spotify_track_uri: `spotify:track:${name === 'Song' ? id : name}`,
   });

@@ -31,6 +31,7 @@ afterEach(closeDatabases);
 const event = (ts: string, id = 'a', title = 'Favorite') =>
   baseEvent(ts, title, 'Artist', {
     ms_played: 60000,
+    skipped: undefined,
     master_metadata_album_album_name: 'Album',
     spotify_track_uri: `spotify:track:${id.repeat(22).slice(0, 22)}`,
   });

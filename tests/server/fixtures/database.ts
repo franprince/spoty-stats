@@ -41,6 +41,10 @@ export const uri = (id: string | number) =>
     ? String(id).padStart(22, '0')
     : id.replace(/\W/g, '').padEnd(22, '0').slice(0, 22));
 
+/**
+ * Pass `skipped: undefined` or an undefined album in `extra` to leave that
+ * source field unset, as raw rows without it are imported.
+ */
 export const event = (
   ts: string | number,
   title = 'One',
@@ -69,6 +73,7 @@ export const soundtrackEvent = (
 ) =>
   event(day, 'Song', artist, {
     ms_played: ms,
+    skipped: undefined,
     master_metadata_album_album_name: 'Album',
     spotify_track_uri: 'spotify:track:' + 'a'.repeat(22),
   });

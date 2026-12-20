@@ -9,9 +9,9 @@ import {
   createPatternCollector,
   distinctDays,
   recordDay,
-  topK,
   type DayTracker,
 } from './patterns';
+import { topK } from './top-k';
 
 const DAY = 86400000;
 const NEARBY = 30 * 60000;

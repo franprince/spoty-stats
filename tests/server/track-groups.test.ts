@@ -1314,6 +1314,16 @@ test('GET /api/track-groups slices before decorating so catalog.find and payload
           catalogFindCalls++;
           return catalog.find(...args);
         },
+        snapshot() {
+          const snap = catalog.snapshot();
+          return {
+            ...snap,
+            find(...args: Parameters<typeof snap.find>) {
+              catalogFindCalls++;
+              return snap.find(...args);
+            },
+          };
+        },
       };
     },
   );

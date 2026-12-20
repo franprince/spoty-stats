@@ -24,6 +24,7 @@ import {
   Table,
   Tabs,
 } from '../../src/components/ui';
+import { stubResizeObserver } from './fixtures/observer';
 
 afterEach(() => {
   cleanup();
@@ -162,17 +163,7 @@ it('Tabs leaves the row alone when the current tab is already in view', () => {
 });
 
 it('Tabs fades the edge that hides more tabs', () => {
-  let report: () => void = () => {};
-  vi.stubGlobal(
-    'ResizeObserver',
-    class {
-      constructor(callback: () => void) {
-        report = callback;
-      }
-      observe() {}
-      disconnect() {}
-    },
-  );
+  const ro = stubResizeObserver();
   render(<TabsExample />);
   const row = screen.getByRole('navigation', { name: 'Explore sections' });
   const measure = (scrollLeft: number) => {
@@ -181,7 +172,7 @@ it('Tabs fades the edge that hides more tabs', () => {
       clientWidth: { configurable: true, value: 344 },
       scrollWidth: { configurable: true, value: 803 },
     });
-    act(() => report());
+    ro.trigger();
   };
   measure(0);
   expect(row).not.toHaveAttribute('data-more-start');

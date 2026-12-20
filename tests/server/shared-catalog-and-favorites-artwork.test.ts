@@ -329,6 +329,16 @@ test('createFavoriteStories resolves artwork only for ranked keys rather than al
           counts[kind]++;
           return base.find(kind, name, artist, trackUri);
         }) as typeof base.find,
+        snapshot: () => {
+          const snap = base.snapshot();
+          return {
+            ...snap,
+            find: ((kind, name, artist, trackUri) => {
+              counts[kind]++;
+              return snap.find(kind, name, artist, trackUri);
+            }) as typeof snap.find,
+          };
+        },
       };
       return { wrapped, counts };
     };

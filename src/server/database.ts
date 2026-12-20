@@ -2,7 +2,7 @@ import { Database } from 'bun:sqlite';
 import { existsSync, mkdirSync, realpathSync } from 'node:fs';
 import { basename, dirname, resolve, sep } from 'node:path';
 import { tmpdir } from 'node:os';
-import { allowedLabels } from './context-fields';
+import { allowedLabels, contextFields } from './context-fields';
 
 const BACKFILL_OBSERVATION_ARRIVALS_SQL = `
   INSERT OR IGNORE INTO observation_arrivals(observation_id)
@@ -87,13 +87,63 @@ export function createArchiveTriggers(db: Database) {
 }
 
 const CONTEXT_BACKFILL_BATCH_SIZE = 100;
-const CONTEXT_ROW_PLACEHOLDERS = '(?,?,?,?,?,?,?)';
+const CONTEXT_COLUMNS = ['observation_id', ...contextFields] as const;
+const CONTEXT_WIDTH = CONTEXT_COLUMNS.length;
+const CONTEXT_ROW_PLACEHOLDERS = `(${CONTEXT_COLUMNS.map(() => '?').join(',')})`;
 
 function observationContextInsertSql(rowCount: number) {
-  return `INSERT OR REPLACE INTO observation_context (observation_id, platform, shuffle, offline, reason_start, reason_end, country) VALUES ${Array.from(
+  return `INSERT OR REPLACE INTO observation_context (${CONTEXT_COLUMNS.join(', ')}) VALUES ${Array.from(
     { length: rowCount },
     () => CONTEXT_ROW_PLACEHOLDERS,
   ).join(',')}`;
+}
+
+function packContextRow(
+  target: string[],
+  id: string,
+  labels: readonly string[],
+) {
+  target.push(id);
+  for (let i = 0; i < contextFields.length; i++) target.push(labels[i] ?? '');
+}
+
+export function upsertObservationContext(
+  db: Database,
+  id: string,
+  labels: readonly string[],
+) {
+  const params: string[] = [];
+  packContextRow(params, id, labels);
+  db.query(observationContextInsertSql(1)).run(...params);
+}
+
+export function createObservationContextWriter(
+  db: Database,
+  batchSize = CONTEXT_BACKFILL_BATCH_SIZE,
+) {
+  let fullBatchStmt: ReturnType<typeof db.query> | null = null;
+  const params: string[] = [];
+  const maxParams = batchSize * CONTEXT_WIDTH;
+  let written = 0;
+  const flush = () => {
+    if (params.length === 0) return written;
+    const count = params.length / CONTEXT_WIDTH;
+    const stmt =
+      count === batchSize
+        ? (fullBatchStmt ??= db.query(observationContextInsertSql(batchSize)))
+        : db.query(observationContextInsertSql(count));
+    stmt.run(...params);
+    written += count;
+    params.length = 0;
+    return written;
+  };
+  return {
+    add(id: string, labels: readonly string[]) {
+      packContextRow(params, id, labels);
+      if (params.length >= maxParams) flush();
+    },
+    flush,
+  };
 }
 
 /**
@@ -125,38 +175,9 @@ export function syncObservationContext(db: Database): number {
            AND NOT EXISTS (SELECT 1 FROM observation_context c WHERE c.observation_id=o.id)`,
       )
       .iterate();
-    let fullBatchStmt: ReturnType<typeof db.query> | null = null;
-    const params: string[] = [];
-    const maxParams = CONTEXT_BACKFILL_BATCH_SIZE * 7;
-    let synced = 0;
-    const flush = () => {
-      if (params.length === 0) return;
-      const count = params.length / 7;
-      const stmt =
-        count === CONTEXT_BACKFILL_BATCH_SIZE
-          ? (fullBatchStmt ??= db.query(
-              observationContextInsertSql(CONTEXT_BACKFILL_BATCH_SIZE),
-            ))
-          : db.query(observationContextInsertSql(count));
-      stmt.run(...params);
-      synced += count;
-      params.length = 0;
-    };
-    for (const row of missing) {
-      const labels = allowedLabels(row.raw_json);
-      params.push(
-        row.id,
-        labels[0] ?? '',
-        labels[1] ?? '',
-        labels[2] ?? '',
-        labels[3] ?? '',
-        labels[4] ?? '',
-        labels[5] ?? '',
-      );
-      if (params.length >= maxParams) flush();
-    }
-    flush();
-    return synced;
+    const writer = createObservationContextWriter(db);
+    for (const row of missing) writer.add(row.id, allowedLabels(row.raw_json));
+    return writer.flush();
   })();
 }
 

@@ -1047,3 +1047,103 @@ it('does not steal focus or auto-scroll when the add panel mounts for an empty s
     Element.prototype.scrollIntoView = originalScroll;
   }
 });
+
+it('validates inverted chapter dates live with ARIA links and clears immediately on edit', async () => {
+  const user = userEvent.setup();
+  stub({ stories: {} });
+  mount();
+  await screen.findByRole('heading', { name: 'Add a chapter' });
+
+  const name = screen.getByLabelText('Chapter name');
+  const from = screen.getByLabelText('From');
+  const through = screen.getByLabelText('Through');
+  const submit = screen.getByRole('button', { name: 'Add chapter' });
+
+  await user.type(name, 'Summer in Lisbon');
+  await user.type(from, '2025-06-15');
+  await user.type(through, '2025-05-01');
+
+  const alert = screen.getByRole('alert');
+  expect(alert).toHaveTextContent(
+    'Choose a start date on or before the end date.',
+  );
+  expect(alert).toHaveAttribute('id');
+  const alertId = alert.getAttribute('id')!;
+
+  expect(from).toHaveAttribute('aria-invalid', 'true');
+  expect(from).toHaveAttribute('aria-describedby', alertId);
+  expect(through).toHaveAttribute('aria-invalid', 'true');
+  expect(through).toHaveAttribute('aria-describedby', alertId);
+  expect(submit).toBeDisabled();
+  expect(
+    screen.queryByText('Add a chapter name and both dates to continue.'),
+  ).not.toBeInTheDocument();
+
+  // Fixing the end date clears the alert and ARIA attributes immediately.
+  await user.clear(through);
+  await user.type(through, '2025-07-01');
+
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(from).not.toHaveAttribute('aria-invalid');
+  expect(from).not.toHaveAttribute('aria-describedby');
+  expect(through).not.toHaveAttribute('aria-invalid');
+  expect(through).not.toHaveAttribute('aria-describedby');
+  expect(submit).toBeEnabled();
+
+  // Inverting again and then clearing a date hides the alert and restores the helper text.
+  await user.clear(from);
+  await user.type(from, '2025-08-01');
+  expect(screen.getByRole('alert')).toBeInTheDocument();
+
+  await user.clear(through);
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(from).not.toHaveAttribute('aria-invalid');
+  expect(through).not.toHaveAttribute('aria-invalid');
+  const hint = screen.getByText(
+    'Add a chapter name and both dates to continue.',
+  );
+  expect(submit).toBeDisabled();
+  expect(submit).toHaveAttribute('aria-describedby', hint.getAttribute('id'));
+});
+
+it('marks required chapter fields and links disabled-submit helper text until filled', async () => {
+  const user = userEvent.setup();
+  stub({ stories: {} });
+  mount();
+  await screen.findByRole('heading', { name: 'Add a chapter' });
+
+  const name = screen.getByLabelText('Chapter name');
+  const from = screen.getByLabelText('From');
+  const through = screen.getByLabelText('Through');
+  const note = screen.getByLabelText('Private note');
+  const submit = screen.getByRole('button', { name: 'Add chapter' });
+
+  expect(name).toBeRequired();
+  expect(from).toBeRequired();
+  expect(through).toBeRequired();
+  expect(note).not.toBeRequired();
+
+  const indicators = document.querySelectorAll('.disco-required');
+  expect(indicators).toHaveLength(3);
+  for (const indicator of indicators) {
+    expect(indicator).toHaveAttribute('aria-hidden', 'true');
+    expect(indicator).toHaveTextContent('*');
+  }
+
+  const hint = screen.getByText(
+    'Add a chapter name and both dates to continue.',
+  );
+  expect(hint).toHaveAttribute('id');
+  expect(submit).toBeDisabled();
+  expect(submit).toHaveAttribute('aria-describedby', hint.getAttribute('id'));
+
+  await user.type(name, 'Autumn in Kyoto');
+  await user.type(from, '2025-10-01');
+  await user.type(through, '2025-10-31');
+
+  expect(
+    screen.queryByText('Add a chapter name and both dates to continue.'),
+  ).not.toBeInTheDocument();
+  expect(submit).toBeEnabled();
+  expect(submit).not.toHaveAttribute('aria-describedby');
+});

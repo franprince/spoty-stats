@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { openDatabase } from './database';
 import { importHistory } from './importer';
+import { isRecord } from '../shared/guards';
 import type { ImportProgress } from '../shared/import-jobs';
 
 const [databasePath, uploadPath, name, mode] = process.argv.slice(2);
@@ -26,9 +27,9 @@ try {
   }
   let filename = name;
   if (mode === 'envelope') {
-    if (!input || typeof input !== 'object' || Array.isArray(input))
+    if (!isRecord(input))
       throw new Error('A filename and history data are required.');
-    const envelope = input as { name?: unknown; data?: unknown };
+    const envelope = input;
     if (
       typeof envelope.name !== 'string' ||
       !envelope.name.trim() ||

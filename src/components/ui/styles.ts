@@ -14,3 +14,4 @@ import './empty-archive.css';
 import './metric.css';
 import './dialog.css';
 import './artwork.css';
+import './deck-clock.css';

@@ -615,3 +615,217 @@ it('initializes search input and query from ?search= on mount', async () => {
     expect.objectContaining({ signal: expect.any(AbortSignal) }),
   );
 });
+
+it('renders EmptySelectionState with recovery actions and hides empty table/pagination for zero-event global filters', async () => {
+  const user = userEvent.setup();
+  const onAllHistory = vi.fn();
+  const onResetFilters = vi.fn();
+  const onOpenData = vi.fn();
+  const fetcher = vi.fn(async () => Response.json({ total: 0, items: [] }));
+  vi.stubGlobal('fetch', fetcher);
+
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: 0 } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <Activity
+        query="range=custom&from=2020-01-01&to=2020-01-31&content=music&minimum_ms=0"
+        timezone="UTC"
+        archive={{ first_day: '2022-11-01', last_day: '2026-11-19' }}
+        recovery={{ onAllHistory, onResetFilters, onOpenData }}
+      />
+    </QueryClientProvider>,
+  );
+
+  expect(
+    await screen.findByRole('heading', {
+      name: 'No listening events in this selection',
+    }),
+  ).toBeVisible();
+  expect(screen.getByText('0 events')).toBeVisible();
+  expect(screen.getByLabelText('Search history')).toBeVisible();
+  expect(
+    screen.getByText(
+      'Your active filters fall outside your recorded listening history.',
+    ),
+  ).toBeVisible();
+  expect(screen.getByText('Selected period: Jan 1 – 31, 2020')).toBeVisible();
+  expect(
+    screen.getByText('Recorded history: Nov 1, 2022 – Nov 19, 2026'),
+  ).toBeVisible();
+  expect(screen.getByText('Content: Music · Count: Every event')).toBeVisible();
+  expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: 'Previous' }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: 'Next' }),
+  ).not.toBeInTheDocument();
+  expect(screen.queryByText('0 results')).not.toBeInTheDocument();
+
+  await user.click(
+    screen.getByRole('button', { name: 'Switch to All history' }),
+  );
+  await user.click(screen.getByRole('button', { name: 'Reset filters' }));
+  await user.click(screen.getByRole('button', { name: 'Open your data' }));
+  expect(onAllHistory).toHaveBeenCalledOnce();
+  expect(onResetFilters).toHaveBeenCalledOnce();
+  expect(onOpenData).toHaveBeenCalledOnce();
+});
+
+it('renders Clear search recovery for zero-event local search, hides empty table/pagination, and clears URL search', async () => {
+  const user = userEvent.setup();
+  window.history.replaceState(
+    null,
+    '',
+    '/?tab=data&section=activity&range=all&search=nonexistent',
+  );
+  const onAllHistory = vi.fn();
+  const onResetFilters = vi.fn();
+  const fetcher = vi.fn(async (input: string) => {
+    const params = new URLSearchParams(input.split('?')[1]);
+    if (params.get('search')) {
+      return Response.json({ total: 0, items: [] });
+    }
+    return Response.json({ total: 1, items: [observation] });
+  });
+  vi.stubGlobal('fetch', fetcher);
+
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: 0 } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <Activity
+        query="range=all"
+        timezone="UTC"
+        recovery={{ onAllHistory, onResetFilters }}
+      />
+    </QueryClientProvider>,
+  );
+
+  expect(
+    await screen.findByRole('heading', {
+      name: 'No events match “nonexistent”',
+    }),
+  ).toBeVisible();
+  expect(screen.getByLabelText('Search history')).toHaveValue('nonexistent');
+  expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: 'Previous' }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: 'Switch to All history' }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: 'Reset filters' }),
+  ).not.toBeInTheDocument();
+
+  await user.click(screen.getByRole('button', { name: 'Clear search' }));
+  expect(screen.getByLabelText('Search history')).toHaveValue('');
+  expect(window.location.search).toBe('?tab=data&section=activity&range=all');
+  expect(
+    await screen.findByRole('button', { name: 'Fixture song' }),
+  ).toBeVisible();
+});
+
+it('includes secondary global filter recovery actions when zero-event local search also has narrowed filters', async () => {
+  const user = userEvent.setup();
+  window.history.replaceState(
+    null,
+    '',
+    '/?tab=data&section=activity&range=custom&from=2020-01-01&to=2020-01-31&search=radiohead',
+  );
+  const onAllHistory = vi.fn();
+  const onResetFilters = vi.fn();
+  const fetcher = vi.fn(async () => Response.json({ total: 0, items: [] }));
+  vi.stubGlobal('fetch', fetcher);
+
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: 0 } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <Activity
+        query="range=custom&from=2020-01-01&to=2020-01-31"
+        filters={{
+          timezone: 'UTC',
+          range: 'custom',
+          anchor: 'latest',
+          from: '2020-01-01',
+          to: '2020-01-31',
+          content: 'music',
+          minimum_ms: 0,
+        }}
+        archive={{ first_day: '2022-11-01', last_day: '2026-11-19' }}
+        timezone="UTC"
+        recovery={{ onAllHistory, onResetFilters }}
+      />
+    </QueryClientProvider>,
+  );
+
+  expect(
+    await screen.findByRole('heading', {
+      name: 'No events match “radiohead”',
+    }),
+  ).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Clear search' })).toBeVisible();
+  await user.click(
+    screen.getByRole('button', { name: 'Switch to All history' }),
+  );
+  await user.click(screen.getByRole('button', { name: 'Reset filters' }));
+  expect(onAllHistory).toHaveBeenCalledOnce();
+  expect(onResetFilters).toHaveBeenCalledOnce();
+});
+
+it('does not show empty recovery state while placeholder rows are retained during refetch', async () => {
+  vi.useFakeTimers();
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  let resolveSearch!: (res: Response) => void;
+  const fetcher = vi.fn((input: string) => {
+    if (input.includes('search=missing')) {
+      return new Promise<Response>((resolve) => {
+        resolveSearch = resolve;
+      });
+    }
+    return Promise.resolve(Response.json({ total: 1, items: [observation] }));
+  });
+  vi.stubGlobal('fetch', fetcher);
+
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <Activity query="range=all" timezone="UTC" />
+    </QueryClientProvider>,
+  );
+
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(screen.getByText('Fixture song')).toBeVisible();
+
+  await user.type(screen.getByLabelText('Search history'), 'missing');
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(searchDelayMs);
+  });
+  expect(screen.getByText('Fixture song')).toBeVisible();
+  expect(document.querySelector('.query-results')).toHaveAttribute(
+    'aria-busy',
+    'true',
+  );
+  expect(
+    screen.queryByRole('heading', { name: /No events match/ }),
+  ).not.toBeInTheDocument();
+
+  await act(async () => {
+    resolveSearch(Response.json({ total: 0, items: [] }));
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(
+    screen.getByRole('heading', { name: 'No events match “missing”' }),
+  ).toBeVisible();
+  expect(screen.queryByRole('table')).not.toBeInTheDocument();
+});

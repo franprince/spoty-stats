@@ -1,6 +1,7 @@
 import type { Database } from 'bun:sqlite';
+import { isRecord } from '../../shared/guards';
 import { getCatalog } from './storage';
-import { normalize, record, validId } from './validation';
+import { normalize, validId } from './validation';
 
 export function exportAssociations(db: Database) {
   return db
@@ -13,7 +14,7 @@ export function restoreAssociations(db: Database, input: unknown) {
   let inserted = 0;
   for (const row of input) {
     if (
-      !record(row) ||
+      !isRecord(row) ||
       typeof row.name !== 'string' ||
       !row.name.trim() ||
       typeof row.artist !== 'string' ||

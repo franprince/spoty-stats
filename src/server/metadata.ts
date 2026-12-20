@@ -1,4 +1,5 @@
 import type { Database } from 'bun:sqlite';
+import { isRecord } from '../shared/guards';
 import type { CatalogKind, CatalogItem } from '../shared/types';
 import {
   getCatalog,
@@ -37,8 +38,6 @@ interface MetadataCoverage {
   events_with_artwork: number | null;
 }
 const day = 86400000;
-const object = (v: unknown): v is Record<string, unknown> =>
-  !!v && typeof v === 'object' && !Array.isArray(v);
 export function createMetadata(
   db: Database,
   spotify: ReturnType<typeof createSpotify>,
@@ -185,7 +184,7 @@ export function createMetadata(
           );
         const body: unknown = await response.json();
         if (
-          !object(body) ||
+          !isRecord(body) ||
           body.provider_name !== 'Spotify' ||
           body.type !== 'rich' ||
           typeof body.title !== 'string'
@@ -229,9 +228,9 @@ export function createMetadata(
         const data = await spotify.catalogGet(job.kind, job.entity_id, () =>
           countAttempt(job.provider, key),
         );
-        if (!object(data) || data.id !== job.entity_id) {
+        if (!isRecord(data) || data.id !== job.entity_id) {
           const returned =
-            object(data) && typeof data.id === 'string' ? data.id : 'unknown';
+            isRecord(data) && typeof data.id === 'string' ? data.id : 'unknown';
           finish(
             key,
             'review',

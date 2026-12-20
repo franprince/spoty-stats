@@ -16,7 +16,7 @@ self.onmessage = async (
   try {
     if (!calculate) {
       const db = new Database(path, { readonly: true, strict: true });
-      db.exec('PRAGMA query_only=ON; PRAGMA busy_timeout=0;');
+      db.run('PRAGMA query_only=ON; PRAGMA busy_timeout=0;');
       calculate = createCalculator(db);
     }
     const result = await calculate(request, now);

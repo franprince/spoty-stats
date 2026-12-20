@@ -282,7 +282,7 @@ function Side({ side, query }: { side: SpokenSide; query: string }) {
               <li key={show.key}>
                 <button
                   type="button"
-                  className="spoken-tape"
+                  className="kit-spine-button spoken-tape"
                   aria-expanded={expanded}
                   aria-controls={panel}
                   aria-label={`${expanded ? 'Hide' : 'Show'} ${noun.episode}s of ${name}`}
@@ -393,7 +393,7 @@ function Side({ side, query }: { side: SpokenSide; query: string }) {
                   </small>
                 </>
               ) : (
-                <small className="spoken-month-empty">No record</small>
+                <small>No record</small>
               )}
             </li>
           ))}

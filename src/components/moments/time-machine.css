@@ -179,38 +179,6 @@
     font-size: var(--fs-lead);
     font-weight: 600;
   }
-  .otd-spine-count {
-    color: var(--muted);
-    font-size: var(--fs-meta);
-    line-height: 1.1;
-    white-space: nowrap;
-  }
-  .otd-spine-count b {
-    display: block;
-    color: var(--text);
-    font-family: var(--font-display);
-    font-size: var(--fs-h2);
-    font-variant-numeric: tabular-nums;
-    font-weight: 800;
-    line-height: 1;
-  }
-  .otd-spine-tag {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-6);
-    padding: 2px var(--space-8) 2px var(--space-8);
-    border-radius: var(--radius-pill);
-    background: var(--accent);
-    color: var(--on-accent);
-    font-size: var(--fs-meta);
-    font-weight: 600;
-    white-space: nowrap;
-  }
-  .otd-spine-tag svg {
-    width: 10px;
-    height: 10px;
-    fill: currentColor;
-  }
   .moments-panel .otd-tower-foot {
     max-width: 64ch;
     color: var(--muted);

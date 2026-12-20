@@ -11,6 +11,7 @@ import type {
 } from '../shared/spoken';
 import type { Analytics } from './explore/shared';
 import { parsePagination } from './analytics';
+import { MemoryCache } from './analytics-cache/memory';
 import { nextMonth } from './story-values';
 
 export const SPOKEN_SHOW_LIMIT = 200,
@@ -31,6 +32,7 @@ type Show = {
   name: string;
   tally: Tally;
   episodes: Map<string, { key: string; title: string; tally: Tally }>;
+  sortedEpisodes?: SpokenEpisode[];
 };
 type Month = {
   events: number;
@@ -54,6 +56,26 @@ type Side = {
   months: Map<string, Month>;
   rows: Observation[];
 };
+type Collected = {
+  from: string | null;
+  to: string | null;
+  local: (timestamp: number) => { day: string };
+  sides: Record<SpokenKind, Side>;
+};
+
+function estimateCollectedBytes(sides: Record<SpokenKind, Side>) {
+  let bytes = 512;
+  for (const side of [sides.podcast, sides.audiobook]) {
+    bytes += side.rows.length * 8 + side.episodes.size * 64;
+    for (const show of side.shows.values()) {
+      bytes += 160 + show.tally.days.size * 32 + show.episodes.size * 256;
+    }
+    for (const month of side.months.values()) {
+      bytes += 96 + month.shows.size * 128;
+    }
+  }
+  return bytes;
+}
 
 const isSpoken = (kind: string): kind is SpokenKind =>
   kind === 'podcast' || kind === 'audiobook';
@@ -97,8 +119,13 @@ const ranked = <T extends { key: string; events: number; measured_ms: number }>(
  * unidentified records are dropped here.
  */
 export function createSpoken(analytics: Analytics) {
-  function collect(filters: Filters) {
+  // Spoken aggregates are collected once per selection key, then reused across
+  // overview() and every episodes() show click and page turn.
+  const collectedCache = new MemoryCache<Collected>(8 * 1024 * 1024, 8);
+  function collect(filters: Filters): Collected {
     const data = analytics.exploreData({ ...filters, content: 'all' });
+    const cached = collectedCache.get(data.key);
+    if (cached) return cached;
     const sides: Record<SpokenKind, Side> = {
       podcast: {
         tally: null,
@@ -170,7 +197,14 @@ export function createSpoken(analytics: Analytics) {
       leader.measured_events += measured;
       month.shows.set(identity.key, leader);
     }
-    return { data, sides };
+    const collected: Collected = {
+      from: data.from,
+      to: data.to,
+      local: data.local,
+      sides,
+    };
+    collectedCache.set(data.key, collected, estimateCollectedBytes(sides));
+    return collected;
   }
   function side(
     kind: SpokenKind,
@@ -228,12 +262,12 @@ export function createSpoken(analytics: Analytics) {
   }
   return {
     overview(filters: Filters): SpokenReport {
-      const { data, sides } = collect(filters);
+      const { from, to, local, sides } = collect(filters);
       return {
-        period: { from: data.from, to: data.to },
+        period: { from, to },
         minimum_ms: filters.minimum_ms,
-        podcast: side('podcast', sides.podcast, data.local),
-        audiobook: side('audiobook', sides.audiobook, data.local),
+        podcast: side('podcast', sides.podcast, local),
+        audiobook: side('audiobook', sides.audiobook, local),
       };
     },
     episodes(
@@ -244,15 +278,21 @@ export function createSpoken(analytics: Analytics) {
       limit = SPOKEN_EPISODE_PAGE,
     ): SpokenEpisodes {
       const found = collect(filters).sides[kind].shows.get(show);
-      const items: SpokenEpisode[] = found
-        ? [...found.episodes.values()]
+      let items: SpokenEpisode[];
+      if (!found) {
+        items = [];
+      } else {
+        if (!found.sortedEpisodes) {
+          found.sortedEpisodes = [...found.episodes.values()]
             .map((episode) => ({
               key: episode.key,
               title: episode.title,
               ...publish(episode.tally),
             }))
-            .sort(ranked)
-        : [];
+            .sort(ranked);
+        }
+        items = found.sortedEpisodes;
+      }
       return {
         kind,
         show,

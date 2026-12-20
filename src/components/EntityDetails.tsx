@@ -271,10 +271,7 @@ export function EntityDetails({
           {tab === 'overview' && (
             <>
               {data && ((activeKind === 'track' && !uri) || data.grouping) && (
-                <section
-                  className="details-notes"
-                  aria-label="About these figures"
-                >
+                <section aria-label="About these figures">
                   {activeKind === 'track' && !uri && (
                     <p>
                       This history identity uses source names. A catalog match
@@ -467,7 +464,7 @@ export function EntityDetails({
                   catalog={catalog}
                 />
               ) : (
-                <section className="details-unmatched">
+                <section>
                   <p className="ui-muted">
                     An exact Spotify ID is needed before fetching metadata. This
                     name-only entry remains unmatched.

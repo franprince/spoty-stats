@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Database } from 'bun:sqlite';
 import type { LifeChapter } from '../shared/explore';
+import { isRecord } from '../shared/guards';
 
 const day = (value: unknown): value is string =>
   typeof value === 'string' &&
@@ -26,9 +27,8 @@ export function listChapters(db: Database): LifeChapter[] {
 }
 
 function validate(input: unknown, restoring = false): LifeChapter {
-  if (!input || typeof input !== 'object' || Array.isArray(input))
-    throw new Error('Chapter must be an object.');
-  const value = input as Record<string, unknown>;
+  if (!isRecord(input)) throw new Error('Chapter must be an object.');
+  const value = input;
   if (
     !restoring &&
     value.id !== undefined &&

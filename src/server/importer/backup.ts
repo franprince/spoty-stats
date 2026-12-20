@@ -7,6 +7,7 @@ import {
 import { exportExclusions, restoreExclusions } from '../exclusions';
 import { listEraNames, restoreEraNames } from '../listening-stories-eras';
 import type { Database } from 'bun:sqlite';
+import { isRecord } from '../../shared/guards';
 import type { ImportProgress } from '../../shared/import-jobs';
 import type { ImportResult, Observation, Source } from '../../shared/types';
 import { exportTrackGroups, restoreTrackGroups } from '../track-groups';
@@ -28,8 +29,9 @@ import {
   insertObservations,
   parseObservation,
 } from './observations';
+import { allowedLabelsFromObject, type ContextLabels } from '../context-fields';
 import { reconcile } from './reconciliation';
-import { object, type Row } from './values';
+import type { Row } from './values';
 
 export function exportBackup(db: Database) {
   // A background importer can commit between SELECTs; pin one read snapshot.
@@ -117,7 +119,7 @@ export function restoreBackup(
     for (const row of manifests) {
       progress();
       if (
-        !object(row) ||
+        !isRecord(row) ||
         typeof row.id !== 'string' ||
         typeof row.name !== 'string' ||
         typeof row.source !== 'string' ||
@@ -143,27 +145,35 @@ export function restoreBackup(
     const observationRawJson = new Map<string, string>();
     const observationBatch: Observation[] = [];
     const batchInsertedIds = new Set<string>();
+    const contextBatch = new Map<string, ContextLabels>();
     const flushObservations = () => {
       if (observationBatch.length === 0) return;
-      inserted += insertObservations(db, observationBatch, batchInsertedIds);
+      inserted += insertObservations(
+        db,
+        observationBatch,
+        batchInsertedIds,
+        contextBatch,
+      );
       for (const row of observationBatch)
         if (batchInsertedIds.has(row.id) && !observationRawJson.has(row.id))
           observationRawJson.set(row.id, row.raw_json);
       batchInsertedIds.clear();
+      contextBatch.clear();
       observationBatch.length = 0;
     };
     for (const value of observations) {
       progress();
       if (
-        !object(value) ||
+        !isRecord(value) ||
         !['extended', 'standard', 'recent'].includes(String(value.source)) ||
         typeof value.raw_json !== 'string' ||
         !Number.isSafeInteger(value.occurrence) ||
         Number(value.occurrence) < 0
       )
         throw new Error('Invalid backup observation.');
+      const rawRecord = JSON.parse(value.raw_json);
       const parsed = parseObservation(
-        JSON.parse(value.raw_json),
+        rawRecord,
         value.source as Source,
         value.occurrence as number,
       );
@@ -171,6 +181,13 @@ export function restoreBackup(
         throw new Error(
           'Backup observation identity does not match its raw record.',
         );
+      if (
+        value.source === 'extended' &&
+        isRecord(rawRecord) &&
+        !contextBatch.has(parsed.id)
+      ) {
+        contextBatch.set(parsed.id, allowedLabelsFromObject(rawRecord));
+      }
       observationBatch.push(parsed);
       if (observationBatch.length >= OBSERVATION_BATCH_SIZE)
         flushObservations();
@@ -180,7 +197,7 @@ export function restoreBackup(
     for (const row of links) {
       progress();
       if (
-        !object(row) ||
+        !isRecord(row) ||
         typeof row.import_id !== 'string' ||
         typeof row.observation_id !== 'string'
       )
@@ -192,7 +209,7 @@ export function restoreBackup(
     for (const row of rejects) {
       progress();
       if (
-        !object(row) ||
+        !isRecord(row) ||
         typeof row.import_id !== 'string' ||
         typeof row.raw_json !== 'string' ||
         typeof row.reason !== 'string' ||
@@ -219,7 +236,7 @@ export function restoreBackup(
     for (const row of sourceRecords) {
       progress();
       if (
-        !object(row) ||
+        !isRecord(row) ||
         typeof row.import_id !== 'string' ||
         (row.raw_json !== null && typeof row.raw_json !== 'string') ||
         !Number.isSafeInteger(row.row_number) ||

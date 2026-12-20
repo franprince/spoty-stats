@@ -412,7 +412,7 @@ export function CoverageCalendar({
                     <li key={item}>
                       <button
                         type="button"
-                        className="cov-year"
+                        className="kit-spine-button cov-year"
                         aria-pressed={item === shown}
                         onClick={(event) =>
                           load(item, { scroll: event.detail > 0 })
@@ -439,13 +439,13 @@ export function CoverageCalendar({
                             each?.records || current ? (
                               <>
                                 {!!each?.records && (
-                                  <span className="cov-count">
+                                  <span className="kit-spine-count">
                                     {records(each.records)}
                                   </span>
                                 )}
                                 {!!each?.records && current && ' '}
                                 {current && (
-                                  <span className="cov-tag">
+                                  <span className="kit-spine-tag">
                                     <Play aria-hidden="true" />
                                     In the deck
                                   </span>
@@ -591,7 +591,11 @@ function Month({
       blank={!month.recorded}
       index={month.month}
       level={tapeLevel(month)}
-      side={<span className="cov-count">{records(month.records)}</span>}
+      side={
+        <span className="kit-spine-count cov-count">
+          {records(month.records)}
+        </span>
+      }
     >
       <span className="cov-days">
         <span className="cov-days-grid">

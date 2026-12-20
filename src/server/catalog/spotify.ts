@@ -1,7 +1,8 @@
 import type { Database } from 'bun:sqlite';
+import { isRecord } from '../../shared/guards';
 import type { CatalogItem, CatalogKind } from '../../shared/types';
 import { mergeCatalog } from './storage';
-import { record, safeImage, str, validId } from './validation';
+import { safeImage, str, validId } from './validation';
 
 /** Project only catalog fields, without copying account state or rewriting listening observations. */
 export function ingestSpotifyCatalog(
@@ -10,10 +11,10 @@ export function ingestSpotifyCatalog(
   input: unknown,
   source: 'spotify-api' | 'recent-api' = 'spotify-api',
 ): number {
-  if (!record(input) || !validId(input.id) || !str(input.name)) return 0;
+  if (!isRecord(input) || !validId(input.id) || !str(input.name)) return 0;
   const artists = Array.isArray(input.artists)
     ? input.artists
-        .filter(record)
+        .filter(isRecord)
         .filter((a) => validId(a.id) && str(a.name))
         .map((a) => ({ id: a.id as string, name: a.name as string }))
     : [];
@@ -25,7 +26,7 @@ export function ingestSpotifyCatalog(
   if (Array.isArray(input.images))
     patch.image =
       input.images
-        .filter(record)
+        .filter(isRecord)
         .map((i) => safeImage(i.url))
         .find(Boolean) ?? null;
   if ('genres' in input)
@@ -38,15 +39,15 @@ export function ingestSpotifyCatalog(
     'duration_ms',
   ] as const)
     if (key in input) Object.assign(patch, { [key]: input[key] });
-  if (record(input.external_ids) && 'isrc' in input.external_ids)
+  if (isRecord(input.external_ids) && 'isrc' in input.external_ids)
     patch.isrc = str(input.external_ids.isrc) || null;
-  if (kind === 'track' && record(input.album)) {
+  if (kind === 'track' && isRecord(input.album)) {
     patch.album = str(input.album.name) || null;
     patch.album_id = validId(input.album.id) ? input.album.id : null;
     if (Array.isArray(input.album.images))
       patch.image =
         input.album.images
-          .filter(record)
+          .filter(isRecord)
           .map((i) => safeImage(i.url))
           .find(Boolean) ?? null;
     for (const key of ['release_date', 'release_date_precision'] as const)
@@ -54,7 +55,7 @@ export function ingestSpotifyCatalog(
   }
   return db.transaction(() => {
     let changed = mergeCatalog(db, kind, input.id as string, patch, source);
-    if (kind === 'track' && record(input.album))
+    if (kind === 'track' && isRecord(input.album))
       changed += ingestSpotifyCatalog(db, 'album', input.album, source);
     return changed;
   })();

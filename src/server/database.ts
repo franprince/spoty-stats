@@ -2,6 +2,7 @@ import { Database } from 'bun:sqlite';
 import { existsSync, mkdirSync, realpathSync } from 'node:fs';
 import { basename, dirname, resolve, sep } from 'node:path';
 import { tmpdir } from 'node:os';
+import { allowedLabels } from './context-fields';
 
 const BACKFILL_OBSERVATION_ARRIVALS_SQL = `
   INSERT OR IGNORE INTO observation_arrivals(observation_id)
@@ -47,22 +48,124 @@ const CREATE_RECORD_IMPORT_COVERAGE_TRIGGER_SQL = `
     END;
 `;
 
+const CREATE_INVALIDATE_OBSERVATION_CONTEXT_TRIGGER_SQL = `
+  CREATE TRIGGER IF NOT EXISTS invalidate_observation_context AFTER UPDATE OF raw_json, source ON observations
+    WHEN NEW.raw_json IS NOT OLD.raw_json OR NEW.source IS NOT OLD.source
+    BEGIN
+      DELETE FROM observation_context WHERE observation_id=OLD.id;
+    END;
+`;
+
+const CREATE_DELETE_OBSERVATION_CONTEXT_TRIGGER_SQL = `
+  CREATE TRIGGER IF NOT EXISTS replace_observation_context AFTER INSERT ON observations
+    BEGIN
+      DELETE FROM observation_context WHERE observation_id=NEW.id;
+    END;
+  CREATE TRIGGER IF NOT EXISTS delete_observation_context BEFORE DELETE ON observations
+    BEGIN
+      DELETE FROM observation_context WHERE observation_id=OLD.id;
+    END;
+`;
+
 export function dropArchiveTriggers(db: Database) {
-  db.exec(`
+  db.run(`
     DROP TRIGGER IF EXISTS record_observation_arrival;
     DROP TRIGGER IF EXISTS record_import_coverage;
+    DROP TRIGGER IF EXISTS invalidate_observation_context;
+    DROP TRIGGER IF EXISTS delete_observation_context;
+    DROP TRIGGER IF EXISTS replace_observation_context;
   `);
 }
 
 export function createArchiveTriggers(db: Database) {
-  db.exec(`
+  db.run(`
     ${CREATE_RECORD_OBSERVATION_ARRIVAL_TRIGGER_SQL}
     ${CREATE_RECORD_IMPORT_COVERAGE_TRIGGER_SQL}
+    ${CREATE_INVALIDATE_OBSERVATION_CONTEXT_TRIGGER_SQL}
+    ${CREATE_DELETE_OBSERVATION_CONTEXT_TRIGGER_SQL}
   `);
 }
 
+const CONTEXT_BACKFILL_BATCH_SIZE = 100;
+const CONTEXT_ROW_PLACEHOLDERS = '(?,?,?,?,?,?,?)';
+
+function observationContextInsertSql(rowCount: number) {
+  return `INSERT OR REPLACE INTO observation_context (observation_id, platform, shuffle, offline, reason_start, reason_end, country) VALUES ${Array.from(
+    { length: rowCount },
+    () => CONTEXT_ROW_PLACEHOLDERS,
+  ).join(',')}`;
+}
+
+/**
+ * Ensures `observation_context` has an up-to-date normalized row for every
+ * extended observation. Fast-paths via a count check when already in sync.
+ */
+export function syncObservationContext(db: Database): number {
+  const counts = db
+    .query<{ expected: number; actual: number }, []>(
+      `SELECT
+        (SELECT COUNT(*) FROM observations WHERE source='extended') AS expected,
+        (SELECT COUNT(*) FROM observation_context) AS actual`,
+    )
+    .get()!;
+  if (counts.expected === counts.actual) return 0;
+
+  return db.transaction(() => {
+    if (counts.actual > counts.expected) {
+      db.run(
+        `DELETE FROM observation_context
+         WHERE observation_id NOT IN (SELECT id FROM observations WHERE source='extended')`,
+      );
+    }
+    const missing = db
+      .query<{ id: string; raw_json: string }, []>(
+        `SELECT o.id, o.raw_json
+         FROM observations o
+         WHERE o.source='extended'
+           AND NOT EXISTS (SELECT 1 FROM observation_context c WHERE c.observation_id=o.id)`,
+      )
+      .iterate();
+    let fullBatchStmt: ReturnType<typeof db.query> | null = null;
+    const params: string[] = [];
+    const maxParams = CONTEXT_BACKFILL_BATCH_SIZE * 7;
+    let synced = 0;
+    const flush = () => {
+      if (params.length === 0) return;
+      const count = params.length / 7;
+      const stmt =
+        count === CONTEXT_BACKFILL_BATCH_SIZE
+          ? (fullBatchStmt ??= db.query(
+              observationContextInsertSql(CONTEXT_BACKFILL_BATCH_SIZE),
+            ))
+          : db.query(observationContextInsertSql(count));
+      stmt.run(...params);
+      synced += count;
+      params.length = 0;
+    };
+    for (const row of missing) {
+      const labels = allowedLabels(row.raw_json);
+      params.push(
+        row.id,
+        labels[0] ?? '',
+        labels[1] ?? '',
+        labels[2] ?? '',
+        labels[3] ?? '',
+        labels[4] ?? '',
+        labels[5] ?? '',
+      );
+      if (params.length >= maxParams) flush();
+    }
+    flush();
+    return synced;
+  })();
+}
+
+export function backfillObservationContext(db: Database) {
+  return syncObservationContext(db);
+}
+
 export function backfillObservationArrivals(db: Database) {
-  db.exec(BACKFILL_OBSERVATION_ARRIVALS_SQL);
+  db.run(BACKFILL_OBSERVATION_ARRIVALS_SQL);
 }
 
 export function backfillImportCoverage(db: Database, importId?: string) {
@@ -72,7 +175,7 @@ export function backfillImportCoverage(db: Database, importId?: string) {
     );
     return;
   }
-  db.exec(backfillImportCoverageSql(false));
+  db.run(backfillImportCoverageSql(false));
 }
 
 /** The new archive never opens the old application's database. */
@@ -126,7 +229,7 @@ export function openDatabase(
       );
     }
   }
-  db.exec(`
+  db.run(`
     PRAGMA journal_mode=WAL;
     PRAGMA foreign_keys=ON;
     PRAGMA busy_timeout=5000;
@@ -173,6 +276,17 @@ export function openDatabase(
     );
     ${BACKFILL_OBSERVATION_ARRIVALS_SQL}
     ${CREATE_RECORD_OBSERVATION_ARRIVAL_TRIGGER_SQL}
+    CREATE TABLE IF NOT EXISTS observation_context (
+      observation_id TEXT PRIMARY KEY REFERENCES observations(id),
+      platform TEXT NOT NULL DEFAULT '',
+      shuffle TEXT NOT NULL DEFAULT '',
+      offline TEXT NOT NULL DEFAULT '',
+      reason_start TEXT NOT NULL DEFAULT '',
+      reason_end TEXT NOT NULL DEFAULT '',
+      country TEXT NOT NULL DEFAULT ''
+    );
+    ${CREATE_INVALIDATE_OBSERVATION_CONTEXT_TRIGGER_SQL}
+    ${CREATE_DELETE_OBSERVATION_CONTEXT_TRIGGER_SQL}
     CREATE TABLE IF NOT EXISTS import_observations (
       import_id TEXT NOT NULL REFERENCES imports(id), observation_id TEXT NOT NULL REFERENCES observations(id),
       PRIMARY KEY(import_id, observation_id)
@@ -262,6 +376,7 @@ export function openDatabase(
     CREATE INDEX IF NOT EXISTS metadata_jobs_recent ON metadata_jobs(updated_at DESC, job_key);
     CREATE INDEX IF NOT EXISTS metadata_jobs_tick ON metadata_jobs(provider, status, next_attempt, priority DESC, updated_at);
   `);
+  syncObservationContext(db);
   return db;
 }
 
@@ -296,7 +411,7 @@ export function writeState(db: Database, key: string, value: string) {
   ).run(key, value);
 }
 export function bumpRevision(db: Database) {
-  db.exec(
+  db.run(
     "UPDATE state SET value=CAST(value AS INTEGER)+1 WHERE key='revision'",
   );
 }

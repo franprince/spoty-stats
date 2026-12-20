@@ -871,7 +871,7 @@ describe('lossless archive', () => {
       )
       .all();
     expect(coverageBeforeFull).toHaveLength(4); // batch1 music+podcast, batch2 music, variant music
-    db.exec('DELETE FROM import_coverage');
+    db.run('DELETE FROM import_coverage');
     backfillImportCoverage(db);
     const coverageAfterFull = db
       .query(

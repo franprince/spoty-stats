@@ -104,7 +104,7 @@ export function mergeCatalog(
     db.query(
       'INSERT INTO catalog VALUES (?,?,?) ON CONFLICT(kind,id) DO UPDATE SET data_json=excluded.data_json',
     ).run(kind, id, JSON.stringify(next));
-    db.exec(
+    db.run(
       "UPDATE state SET value=CAST(value AS INTEGER)+1 WHERE key='catalog_revision'",
     );
     return 1;
@@ -130,7 +130,7 @@ export function restoreCatalog(db: Database, values: unknown): number {
     for (const item of items)
       added += insert.run(item.kind, item.id, JSON.stringify(item)).changes;
     if (added)
-      db.exec(
+      db.run(
         "UPDATE state SET value=CAST(value AS INTEGER)+1 WHERE key='catalog_revision'",
       );
     return added;

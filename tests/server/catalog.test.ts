@@ -130,7 +130,7 @@ test('legacy catalog recovery is read-only and idempotent, and does not change h
   dirs.push(dir);
   const path = join(dir, 'legacy.db');
   const legacy = new Database(path);
-  legacy.exec(
+  legacy.run(
     'CREATE TABLE tracks (id,name,artist_names,album_name,album_id,album_image,release_date); CREATE TABLE artists (id,name,image,genres); CREATE TABLE user_settings (secret); INSERT INTO user_settings VALUES ("must-not-copy");',
   );
   legacy

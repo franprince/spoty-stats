@@ -15,4 +15,8 @@ export {
   exportAssociations,
   restoreAssociations,
 } from './catalog/associations';
-export { createCatalog, type CatalogSnapshot } from './catalog/lookup';
+export {
+  createCatalog,
+  type CatalogSnapshot,
+  type TrackArtworkIndex,
+} from './catalog/lookup';

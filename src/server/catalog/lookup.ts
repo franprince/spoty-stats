@@ -15,6 +15,15 @@ import {
   validId,
 } from './validation';
 
+export type TrackArtworkIndex = {
+  hasTrackArtwork: boolean;
+  trackWithArtwork: (
+    name: string,
+    artist: string,
+    uri?: string | null,
+  ) => CatalogItem | null;
+};
+
 export type CatalogSnapshot = {
   find: (
     kind: CatalogKind,
@@ -23,6 +32,9 @@ export type CatalogSnapshot = {
     uri?: string | null,
   ) => CatalogItem | null;
   artistById: (id: string) => CatalogItem | null;
+  artistCandidates: (names: string[]) => CatalogItem[];
+  albumArtwork: (name: string, artist: string) => AlbumArtwork | null;
+  trackArtworkIndex: () => TrackArtworkIndex;
   isEmpty: boolean;
   hasGenres: boolean;
 };
@@ -159,16 +171,23 @@ export function createCatalog(db: Database) {
       }
     }
   }
-  function artistCandidates(names: string[]) {
-    load();
+  function artistCandidatesInLoaded(
+    loadedById: Map<string, CatalogItem>,
+    loadedArtistNames: Map<string, Set<string>>,
+    names: string[],
+  ) {
     const ids = new Set(
       names.flatMap((name) => [
-        ...(artistNames.get(candidateName(name)) ?? []),
+        ...(loadedArtistNames.get(candidateName(name)) ?? []),
       ]),
     );
     return [...ids]
-      .map((id) => byId.get(`artist:${id}`)!)
+      .map((id) => loadedById.get(`artist:${id}`)!)
       .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  }
+  function artistCandidates(names: string[]) {
+    load();
+    return artistCandidatesInLoaded(byId, artistNames, names);
   }
   function artistById(id: string) {
     load();
@@ -226,15 +245,10 @@ export function createCatalog(db: Database) {
       );
     })();
   }
-  /**
-   * Saved tracks that carry artwork (or a hidden-artwork override), from one
-   * catalog read. Callers scanning many rows use the returned lookup, which
-   * never re-reads the catalog revision, so a build pays for one load.
-   */
-  function trackArtworkIndex() {
-    load();
-    const byUri = artworkTrackByUri,
-      byKey = artworkTrackByKey;
+  function trackArtworkIndexInLoaded(
+    byUri: Map<string, CatalogItem>,
+    byKey: Map<string, CatalogItem>,
+  ): TrackArtworkIndex {
     return {
       hasTrackArtwork: byUri.size > 0,
       trackWithArtwork(
@@ -249,6 +263,15 @@ export function createCatalog(db: Database) {
         return byKey.get(`${normalize(artist)}:${normalize(name)}`) ?? null;
       },
     };
+  }
+  /**
+   * Saved tracks that carry artwork (or a hidden-artwork override), from one
+   * catalog read. Callers scanning many rows use the returned lookup, which
+   * never re-reads the catalog revision, so a build pays for one load.
+   */
+  function trackArtworkIndex(): TrackArtworkIndex {
+    load();
+    return trackArtworkIndexInLoaded(artworkTrackByUri, artworkTrackByKey);
   }
   function findInLoaded(
     loadedById: Map<string, CatalogItem>,
@@ -287,11 +310,65 @@ export function createCatalog(db: Database) {
     load();
     return findInLoaded(byId, aliases, associations, kind, name, artist, uri);
   }
+  // Artwork is presentation evidence, not an edition selection. Keep ambiguous
+  // catalog identities unresolved while reusing covers from exact album credits.
+  function albumArtworkInLoaded(
+    loadedById: Map<string, CatalogItem>,
+    loadedAliases: Map<string, CatalogItem | null>,
+    loadedAssociations: Map<string, { track_id: string; selected_at: string }>,
+    loadedAlbumTracks: Map<string, CatalogItem[]>,
+    loadedAlbumArtworkCache: Map<string, AlbumArtwork | null>,
+    name: string,
+    artist: string,
+  ): AlbumArtwork | null {
+    const key = albumKey(name, artist);
+    if (loadedAlbumArtworkCache.has(key))
+      return loadedAlbumArtworkCache.get(key)!;
+    const album = findInLoaded(
+      loadedById,
+      loadedAliases,
+      loadedAssociations,
+      'album',
+      name,
+      artist,
+    );
+    const covers = new Map<string, { count: number; track: string }>();
+    if (!album?.image && !isImageHidden(album)) {
+      for (const track of loadedAlbumTracks.get(key) ?? []) {
+        if (album && track.album_id !== album.id) continue;
+        // A track-specific manual image must not become an album-wide override.
+        if (track.overrides?.image !== undefined) continue;
+        const saved = track.album_id
+          ? loadedById.get('album:' + track.album_id)
+          : null;
+        if (isImageHidden(saved)) continue;
+        const image = saved?.image ?? track.image;
+        if (!image) continue;
+        const cover = covers.get(image) ?? { count: 0, track: track.id };
+        cover.count++;
+        covers.set(image, cover);
+      }
+    }
+    // Favor the cover supported by the most saved tracks; break ties stably.
+    const best = [...covers].sort(
+      ([a, x], [b, y]) => y.count - x.count || a.localeCompare(b),
+    )[0];
+    const artwork = best
+      ? { image: best[0], source_track_id: best[1].track }
+      : null;
+    loadedAlbumArtworkCache.set(key, artwork);
+    return artwork;
+  }
   function snapshot(): CatalogSnapshot {
     load();
     const loadedById = byId;
     const loadedAliases = aliases;
     const loadedAssociations = associations;
+    const loadedArtistNames = artistNames;
+    const loadedAlbumTracks = albumTracks;
+    const loadedAlbumArtworkCache = albumArtworkCache;
+    const loadedArtworkTrackByUri = artworkTrackByUri;
+    const loadedArtworkTrackByKey = artworkTrackByKey;
     const loadedHasGenres = hasGenres;
     return {
       find: (
@@ -310,57 +387,55 @@ export function createCatalog(db: Database) {
           uri,
         ),
       artistById: (id: string) => loadedById.get(`artist:${id}`) ?? null,
+      artistCandidates: (names: string[]) =>
+        artistCandidatesInLoaded(loadedById, loadedArtistNames, names),
+      albumArtwork: (name: string, artist: string) =>
+        albumArtworkInLoaded(
+          loadedById,
+          loadedAliases,
+          loadedAssociations,
+          loadedAlbumTracks,
+          loadedAlbumArtworkCache,
+          name,
+          artist,
+        ),
+      trackArtworkIndex: () =>
+        trackArtworkIndexInLoaded(
+          loadedArtworkTrackByUri,
+          loadedArtworkTrackByKey,
+        ),
       isEmpty: loadedById.size === 0,
       hasGenres: loadedHasGenres,
     };
   }
-  // Artwork is presentation evidence, not an edition selection. Keep ambiguous
-  // catalog identities unresolved while reusing covers from exact album credits.
   function albumArtwork(name: string, artist: string): AlbumArtwork | null {
     load();
-    const key = albumKey(name, artist);
-    if (albumArtworkCache.has(key)) return albumArtworkCache.get(key)!;
-    const album = find('album', name, artist);
-    const covers = new Map<string, { count: number; track: string }>();
-    if (!album?.image && !isImageHidden(album)) {
-      for (const track of albumTracks.get(key) ?? []) {
-        if (album && track.album_id !== album.id) continue;
-        // A track-specific manual image must not become an album-wide override.
-        if (track.overrides?.image !== undefined) continue;
-        const saved = track.album_id
-          ? byId.get('album:' + track.album_id)
-          : null;
-        if (isImageHidden(saved)) continue;
-        const image = saved?.image ?? track.image;
-        if (!image) continue;
-        const cover = covers.get(image) ?? { count: 0, track: track.id };
-        cover.count++;
-        covers.set(image, cover);
-      }
-    }
-    // Favor the cover supported by the most saved tracks; break ties stably.
-    const best = [...covers].sort(
-      ([a, x], [b, y]) => y.count - x.count || a.localeCompare(b),
-    )[0];
-    const artwork = best
-      ? { image: best[0], source_track_id: best[1].track }
-      : null;
-    albumArtworkCache.set(key, artwork);
-    return artwork;
+    return albumArtworkInLoaded(
+      byId,
+      aliases,
+      associations,
+      albumTracks,
+      albumArtworkCache,
+      name,
+      artist,
+    );
   }
-  const decorate = <T extends Ranking>(kind: CatalogKind, items: T[]) =>
-    items.map((item) => ({
+  const decorate = <T extends Ranking>(kind: CatalogKind, items: T[]) => {
+    if (!items.length) return [];
+    const snap = snapshot();
+    return items.map((item) => ({
       ...item,
       ...(kind === 'album'
-        ? { album_artwork: albumArtwork(item.name, item.artist) }
+        ? { album_artwork: snap.albumArtwork(item.name, item.artist) }
         : {}),
-      catalog: find(
+      catalog: snap.find(
         kind,
         item.name,
         item.artist,
         kind === 'track' ? item.uri || item.key : null,
       ),
     }));
+  };
   return {
     find,
     trackArtworkIndex,

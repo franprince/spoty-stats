@@ -232,7 +232,7 @@ export function EntityDetails({
       labelledBy="entity-title"
       className="entity-dialog details-dialog"
       closeLabel="Close details"
-      closeRowClassName="details-close-row"
+      floatingClose
       closeOnBackdrop
       header={header}
       returnFocusTo={returnFocusTo}

@@ -1,6 +1,7 @@
 import type { StoryAlbum, StoryValue } from '../shared/listening-stories';
 import type { Filters } from '../shared/types';
 import type { Analytics } from './explore/shared';
+import { topK } from './top-k';
 
 export type Values = Map<string, StoryValue>;
 export const blank = (key: string, name: string): StoryValue => ({
@@ -36,36 +37,7 @@ export function topKByEvents<T extends { key: string; events: number }>(
   items: Iterable<T>,
   limit: number,
 ): T[] {
-  const k = Math.floor(limit);
-  if (!(k > 0)) return [];
-  const top: T[] = [];
-  for (const item of items) {
-    if (top.length < k) {
-      top.push(item);
-      if (top.length === k) top.sort(compareByEvents);
-      continue;
-    }
-    const last = top[k - 1];
-    if (item.events < last.events) continue;
-    if (item.events === last.events && item.key.localeCompare(last.key) >= 0) {
-      continue;
-    }
-    let pos = k - 1;
-    while (pos > 0) {
-      const prev = top[pos - 1];
-      if (
-        item.events < prev.events ||
-        (item.events === prev.events && item.key.localeCompare(prev.key) >= 0)
-      ) {
-        break;
-      }
-      top[pos] = prev;
-      pos--;
-    }
-    top[pos] = item;
-  }
-  if (top.length < k) top.sort(compareByEvents);
-  return top;
+  return topK(items, limit, compareByEvents);
 }
 export function topValues(
   map: Values,

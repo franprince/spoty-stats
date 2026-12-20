@@ -469,14 +469,6 @@
     width: 100%;
     justify-self: center;
   }
-  .weekly-poster {
-    width: 100%;
-    height: auto;
-    display: block;
-    border-radius: var(--radius-card);
-    box-shadow: 0 12px 28px
-      color-mix(in srgb, var(--object-shadow) 22%, transparent);
-  }
   .weekly-poster-actions {
     display: flex;
     align-items: center;

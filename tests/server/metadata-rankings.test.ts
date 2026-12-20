@@ -2,11 +2,13 @@ import { afterEach, expect, test } from 'bun:test';
 import { openDatabase, readState } from '../../src/server/database';
 import {
   closeDatabases,
+  filters,
   memory,
   onBeforeDatabaseClose,
+  uri,
 } from './fixtures/database';
 import { importHistory } from '../../src/server/importer';
-import { createAnalytics, parseFilters } from '../../src/server/analytics';
+import { createAnalytics } from '../../src/server/analytics';
 import { parseRankingRequest } from '../../src/server/analytics/rankings';
 import { calculationFor } from '../../src/server/analytics-cache/request';
 import {
@@ -32,7 +34,6 @@ afterEach(closeDatabases);
 const base = 'http://127.0.0.1:3005';
 const id = (n: number, prefix = '') =>
   prefix + String(n).padStart(22 - prefix.length, '0');
-const uri = (n: number) => 'spotify:track:' + id(n);
 let minute = 0;
 /** One counted music listen; every call lands on its own minute. */
 const play = (
@@ -56,14 +57,6 @@ const episode = {
   episode_show_name: 'Show',
   spotify_episode_uri: 'spotify:episode:' + 'e'.repeat(22),
 };
-const filters = (query = '') =>
-  parseFilters(
-    new URLSearchParams({
-      range: 'all',
-      timezone: 'UTC',
-      ...Object.fromEntries(new URLSearchParams(query)),
-    }),
-  );
 const request = <K extends MetadataRankingKind>(
   kind: K,
   search = '',

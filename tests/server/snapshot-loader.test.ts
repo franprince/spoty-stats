@@ -25,12 +25,15 @@ import {
 } from '../../src/server/exclusions';
 import { importHistory } from '../../src/server/importer';
 import type { Coverage, Observation, Source } from '../../shared/types';
+import {
+  closeDatabases,
+  memory,
+  trackDatabase,
+  untrackDatabase,
+  uri as trackUri,
+} from './fixtures/database';
 
-const dbs: Database[] = [];
-
-afterEach(() => {
-  for (const db of dbs.splice(0)) db.close();
-});
+afterEach(closeDatabases);
 
 const defaultFilters = parseFilters(new URLSearchParams('timezone=UTC'));
 
@@ -107,10 +110,6 @@ function referenceFilterSets(db: Database) {
   return { all, excludedIds, includedAll, insightArchive, statisticalAll };
 }
 
-function trackUri(n: number) {
-  return `spotify:track:${String(n).padStart(22, '0')}`;
-}
-
 function extendedRow(
   i: number,
   overrides: Record<string, unknown> = {},
@@ -149,8 +148,7 @@ function spyArchiveQueries(db: Database) {
 
 describe('snapshot loader optimization', () => {
   test('cold loadSnapshot scans observations once without LEFT JOIN when reconciliation is empty, skips effective_events in getCoverage, and reuses arrays without copying', () => {
-    const db = openDatabase(':memory:');
-    dbs.push(db);
+    const db = memory();
     importHistory(db, 'extended.json', [
       extendedRow(1),
       extendedRow(2),
@@ -201,8 +199,7 @@ describe('snapshot loader optimization', () => {
   });
 
   test('cold loadSnapshot scans effective_events once when reconciliation has rows, matches effective_events row-for-row, and performs zero effective_events scans in getCoverage', () => {
-    const db = openDatabase(':memory:');
-    dbs.push(db);
+    const db = memory();
     importHistory(db, 'extended.json', [
       extendedRow(1),
       extendedRow(2),
@@ -308,13 +305,11 @@ describe('snapshot loader optimization', () => {
     };
 
     // 1. Empty archive
-    const emptyDb = openDatabase(':memory:');
-    dbs.push(emptyDb);
+    const emptyDb = memory();
     assertMatchesReference(emptyDb, 'empty');
 
     // 2. Non-reconciled archive (no skips, no exclusions)
-    const cleanDb = openDatabase(':memory:');
-    dbs.push(cleanDb);
+    const cleanDb = memory();
     importHistory(cleanDb, 'clean.json', [
       extendedRow(1),
       extendedRow(2),
@@ -323,8 +318,7 @@ describe('snapshot loader optimization', () => {
     assertMatchesReference(cleanDb, 'non-reconciled');
 
     // 3. Skipped only (no exclusions)
-    const skippedDb = openDatabase(':memory:');
-    dbs.push(skippedDb);
+    const skippedDb = memory();
     importHistory(skippedDb, 'skipped.json', [
       extendedRow(1, { skipped: false }),
       extendedRow(2, { skipped: true, ms_played: 5000 }),
@@ -338,8 +332,7 @@ describe('snapshot loader optimization', () => {
     assertMatchesReference(skippedDb, 'skipped-only');
 
     // 4. Excluded only (no skips)
-    const excludedDb = openDatabase(':memory:');
-    dbs.push(excludedDb);
+    const excludedDb = memory();
     importHistory(excludedDb, 'excluded.json', [
       extendedRow(1),
       extendedRow(2),
@@ -349,8 +342,7 @@ describe('snapshot loader optimization', () => {
     assertMatchesReference(excludedDb, 'excluded-only');
 
     // 5. Combined: reconciled + skipped + excluded + row that is BOTH skipped and excluded + rejected record
-    const combinedDb = openDatabase(':memory:');
-    dbs.push(combinedDb);
+    const combinedDb = memory();
     importHistory(combinedDb, 'combined-ext.json', [
       extendedRow(1, { skipped: false }),
       extendedRow(2, { skipped: true, ms_played: 3000 }), // skipped only
@@ -393,17 +385,17 @@ describe('snapshot loader optimization', () => {
   test('a write committed mid-load never caches coverage from mixed snapshots', () => {
     const dir = mkdtempSync(join(tmpdir(), 'snapshot-race-'));
     const path = join(dir, 'archive.db');
-    const writer = openDatabase(path);
-    dbs.push(writer);
+    const writer = trackDatabase(openDatabase(path));
     importHistory(writer, 'extended.json', [
       extendedRow(1),
       extendedRow(2),
       extendedRow(3),
     ]);
     // The analytics worker reads on its own read-only connection.
-    const reader = new Database(path, { readonly: true, strict: true });
+    const reader = trackDatabase(
+      new Database(path, { readonly: true, strict: true }),
+    );
     reader.run('PRAGMA query_only=ON; PRAGMA busy_timeout=0;');
-    dbs.push(reader);
     let committed = false;
     const spy = spyOn(reader, 'query').mockImplementation(((
       sql: string,
@@ -448,7 +440,8 @@ describe('snapshot loader optimization', () => {
       spy.mockRestore();
       reader.close();
       writer.close();
-      dbs.splice(0);
+      untrackDatabase(reader);
+      untrackDatabase(writer);
       rmSync(dir, { recursive: true, force: true });
     }
   });

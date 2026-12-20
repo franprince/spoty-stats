@@ -27,30 +27,26 @@ import { calculationFor } from '../../src/server/analytics-cache/request';
 import { createAnalyticsService } from '../../src/server/analytics-cache/service';
 import { createResultStore } from '../../src/server/analytics-cache/store';
 import { AnalyticsError } from '../../src/server/analytics-cache/worker';
+import {
+  closeDatabases,
+  event as baseEvent,
+  memory,
+} from './fixtures/database';
 
-const dbs: ReturnType<typeof openDatabase>[] = [];
-const memory = () => {
-  const db = openDatabase(':memory:');
-  dbs.push(db);
-  return db;
-};
-afterEach(() => {
-  for (const db of dbs.splice(0)) db.close();
-});
+afterEach(closeDatabases);
 const uri = (id: string) => `spotify:track:${id.repeat(22)}`;
 const event = (
   id: string,
   minute: number,
   patch: Record<string, unknown> = {},
-) => ({
-  ts: new Date(Date.UTC(2026, 0, 1, 12, minute)).toISOString(),
-  ms_played: 60000,
-  master_metadata_track_name: 'Fatal',
-  master_metadata_album_artist_name: 'Pearl Jam',
-  master_metadata_album_album_name: 'Lost Dogs',
-  spotify_track_uri: uri(id),
-  ...patch,
-});
+) =>
+  baseEvent(Date.UTC(2026, 0, 1, 12, minute), 'Fatal', 'Pearl Jam', {
+    ms_played: 60000,
+    skipped: undefined,
+    master_metadata_album_album_name: 'Lost Dogs',
+    spotify_track_uri: uri(id),
+    ...patch,
+  });
 const filters = parseFilters(new URLSearchParams());
 const selection = (
   groups: ReturnType<typeof createTrackGroups>,

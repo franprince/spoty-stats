@@ -32,6 +32,21 @@
     z-index: 3;
     float: inline-end;
   }
+  .ui-dialog-close-row {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    display: flex;
+    justify-content: flex-end;
+    height: 0;
+  }
+  .ui-dialog-close-floating {
+    display: flex;
+    margin: var(--space-12) var(--space-12) 0 0;
+    padding: var(--space-8);
+    background: color-mix(in srgb, var(--surface-soft) 86%, transparent);
+    backdrop-filter: blur(6px);
+  }
   .ui-dialog-header {
     position: sticky;
     top: 0;
@@ -53,5 +68,8 @@
     position: static;
     float: none;
     flex: 0 0 auto;
+  }
+  .ui-dialog-header .ui-dialog-close-floating {
+    margin: 0;
   }
 }

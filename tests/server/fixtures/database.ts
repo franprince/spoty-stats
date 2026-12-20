@@ -35,9 +35,16 @@ export async function closeDatabases() {
   for (const db of databases.splice(0)) db.close();
 }
 
-export const uri = (title: string) =>
-  'spotify:track:' + title.replace(/\W/g, '').padEnd(22, '0').slice(0, 22);
+export const uri = (id: string | number) =>
+  'spotify:track:' +
+  (typeof id === 'number'
+    ? String(id).padStart(22, '0')
+    : id.replace(/\W/g, '').padEnd(22, '0').slice(0, 22));
 
+/**
+ * Pass `skipped: undefined` or an undefined album in `extra` to leave that
+ * source field unset, as raw rows without it are imported.
+ */
 export const event = (
   ts: string | number,
   title = 'One',
@@ -59,7 +66,18 @@ export const event = (
   ...extra,
 });
 
-export const filters = (query = '') =>
-  parseFilters(new URLSearchParams('timezone=UTC' + query));
+export const soundtrackEvent = (
+  day: string,
+  artist = 'Alpha',
+  ms: number | null = 3600000,
+) =>
+  event(day, 'Song', artist, {
+    ms_played: ms,
+    skipped: undefined,
+    master_metadata_album_album_name: 'Album',
+    spotify_track_uri: 'spotify:track:' + 'a'.repeat(22),
+  });
+
+export const filters = (query = '') => parseFilters(new URLSearchParams(query));
 
 export const at = (iso: string) => () => Date.parse(iso);

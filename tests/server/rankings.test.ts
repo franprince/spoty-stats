@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from 'bun:test';
 import { importHistory } from '../../src/server/importer';
-import { createAnalytics, parseFilters } from '../../src/server/analytics';
+import { createAnalytics } from '../../src/server/analytics';
 import { parseRankingRequest } from '../../src/server/analytics/rankings';
 import { calculationFor } from '../../src/server/analytics-cache/request';
 import { createArtists } from '../../src/server/artists';
@@ -11,13 +11,14 @@ import { createApp } from '../../src/server/http';
 import type { RankingKind, RankingPage } from '../../src/shared/rankings';
 import {
   closeDatabases,
+  filters,
   memory,
   onBeforeDatabaseClose,
+  uri,
 } from './fixtures/database';
 
 afterEach(closeDatabases);
 const base = 'http://127.0.0.1:3005';
-const uri = (n: number) => 'spotify:track:' + String(n).padStart(22, '0');
 let minute = 0;
 /** One counted music listen; every call lands on its own minute. */
 const play = (
@@ -34,14 +35,6 @@ const play = (
   skipped: false,
   ...extra,
 });
-const filters = (query = '') =>
-  parseFilters(
-    new URLSearchParams({
-      range: 'all',
-      timezone: 'UTC',
-      ...Object.fromEntries(new URLSearchParams(query)),
-    }),
-  );
 const request = (
   kind: RankingKind,
   offset = 0,

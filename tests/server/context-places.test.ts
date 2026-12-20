@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from 'bun:test';
 import { openDatabase } from '../../src/server/database';
-import { closeDatabases, memory } from './fixtures/database';
-import { createAnalytics, parseFilters } from '../../src/server/analytics';
+import { closeDatabases, filters, memory } from './fixtures/database';
+import { createAnalytics } from '../../src/server/analytics';
 import { createExplore } from '../../src/server/explore';
 import { createContextIndex } from '../../src/server/explore/context-index';
 import {
@@ -28,7 +28,6 @@ const play = (ts: string, extra: Record<string, unknown> = {}) => ({
   skipped: false,
   ...extra,
 });
-const filters = (options = '') => parseFilters(new URLSearchParams(options));
 const places = (db: ReturnType<typeof openDatabase>, options = '') =>
   createExplore(db, createAnalytics(db)).contextPlaces(filters(options));
 

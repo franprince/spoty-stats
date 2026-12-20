@@ -11,16 +11,13 @@ import {
   importHistory,
 } from '../../src/server/importer';
 import { restoreTrackGroups } from '../../src/server/track-groups';
+import { event as baseEvent, filters, uri } from './fixtures/database';
 
-const event = (day: string, artist: string, title = artist + ' song') => ({
-  ts: day + 'T10:00:00Z',
-  ms_played: 60000,
-  master_metadata_track_name: title,
-  master_metadata_album_artist_name: artist,
-  master_metadata_album_album_name: artist + ' album',
-  spotify_track_uri: 'spotify:track:' + (artist + title).padEnd(22, 'x'),
-  skipped: false,
-});
+const event = (day: string, artist: string, title = artist + ' song') =>
+  baseEvent(day + 'T10:00:00Z', title, artist, {
+    ms_played: 60000,
+    spotify_track_uri: 'spotify:track:' + (artist + title).padEnd(22, 'x'),
+  });
 const times = (count: number, day: string, artist: string, title?: string) =>
   Array.from({ length: count }, (_, i) =>
     event(
@@ -29,8 +26,6 @@ const times = (count: number, day: string, artist: string, title?: string) =>
       title,
     ),
   );
-const filters = (q = 'range=all') =>
-  parseFilters(new URLSearchParams('timezone=UTC&' + q));
 
 test('details carry the selection total and every month with its chart rank', () => {
   const db = openDatabase(':memory:');
@@ -157,7 +152,6 @@ test('songs chart among songs: an episode neither takes a place nor gets one', (
 test('cached entity details match uncached results across kinds, ties, aliases, groups, episodes, and 240-month windows', () => {
   const db = openDatabase(':memory:');
   try {
-    const uri = (n: number) => 'spotify:track:' + String(n).padStart(22, '0');
     const epUri = 'spotify:episode:' + 'E'.repeat(22);
     importHistory(db, 'mixed.json', [
       // Pre-window event (> 240 months before 2025-03)

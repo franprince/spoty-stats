@@ -1,9 +1,7 @@
-import type { Database } from 'bun:sqlite';
 import { afterEach, describe, expect, test } from 'bun:test';
 import {
   bumpRevision,
   createObservationContextWriter,
-  openDatabase,
   readRevisionState,
   upsertObservationContext,
   writeState,
@@ -18,17 +16,9 @@ import { readBackupMarker } from '../../src/server/backups/marker';
 import { catalogStats } from '../../src/server/catalog/storage';
 import { createMetadata } from '../../src/server/metadata';
 import { createSpotify } from '../../src/server/spotify';
+import { closeDatabases, memory as database } from './fixtures/database';
 
-const dbs: Database[] = [];
-const database = () => {
-  const db = openDatabase(':memory:');
-  dbs.push(db);
-  return db;
-};
-
-afterEach(() => {
-  for (const db of dbs.splice(0)) db.close();
-});
+afterEach(closeDatabases);
 
 describe('readRevisionState', () => {
   test('returns all four seeded revision and lineage keys and reflects updates', () => {

@@ -15,14 +15,6 @@ export function stepMs(index: number): number {
   return 2300;
 }
 
-/** The whole countdown for `length` entries, from the last one to number one. */
-export function countdownMs(length: number): number {
-  if (length < 1) return 0;
-  let total = ROLL_MS;
-  for (let index = length - 1; index >= 1; index--) total += stepMs(index);
-  return total;
-}
-
 /** The numeral's weight: light at the bottom of the list, heavy at the top. */
 export function rankWeight(rank: number, length: number): number {
   if (length <= 1) return 800;

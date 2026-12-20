@@ -27,16 +27,9 @@ import { calculationFor } from '../../src/server/analytics-cache/request';
 import { createAnalyticsService } from '../../src/server/analytics-cache/service';
 import { createResultStore } from '../../src/server/analytics-cache/store';
 import { AnalyticsError } from '../../src/server/analytics-cache/worker';
+import { closeDatabases, memory } from './fixtures/database';
 
-const dbs: ReturnType<typeof openDatabase>[] = [];
-const memory = () => {
-  const db = openDatabase(':memory:');
-  dbs.push(db);
-  return db;
-};
-afterEach(() => {
-  for (const db of dbs.splice(0)) db.close();
-});
+afterEach(closeDatabases);
 const uri = (id: string) => `spotify:track:${id.repeat(22)}`;
 const event = (
   id: string,

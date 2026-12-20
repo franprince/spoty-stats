@@ -1,23 +1,18 @@
 import { afterEach, expect, test } from 'bun:test';
 import type { Observation } from '../../src/shared/types';
-import { openDatabase } from '../../src/server/database';
 import { importHistory } from '../../src/server/importer';
-import { createAnalytics, parseFilters } from '../../src/server/analytics';
+import { createAnalytics } from '../../src/server/analytics';
 import { calendar } from '../../src/server/analytics/calendar';
 import { buildInsights } from '../../src/server/insights';
 import { createPatternCollector } from '../../src/server/patterns';
 import { createApp } from '../../src/server/http';
+import {
+  closeDatabases,
+  filters,
+  memory as database,
+} from './fixtures/database';
 
-const dbs: ReturnType<typeof openDatabase>[] = [];
-const database = () => {
-  const db = openDatabase(':memory:');
-  dbs.push(db);
-  return db;
-};
-afterEach(() => {
-  for (const db of dbs.splice(0)) db.close();
-});
-const filters = (query = '') => parseFilters(new URLSearchParams(query));
+afterEach(closeDatabases);
 const event = (ts: string, title = 'A', artist = 'Alpha', ms = 60000) => ({
   ts,
   ms_played: ms,

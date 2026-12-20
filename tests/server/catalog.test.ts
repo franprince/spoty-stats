@@ -3,7 +3,6 @@ import { Database } from 'bun:sqlite';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { openDatabase } from '../../src/server/database';
 import {
   createCatalog,
   importLegacyCatalog,
@@ -22,16 +21,11 @@ import {
 } from '../../src/server/analytics';
 import { createApp } from '../../src/server/http';
 import type { CatalogItem } from '../../src/shared/types';
+import { closeDatabases, memory } from './fixtures/database';
 
-const dbs: Database[] = [];
 const dirs: string[] = [];
-const memory = () => {
-  const db = openDatabase(':memory:');
-  dbs.push(db);
-  return db;
-};
+afterEach(closeDatabases);
 afterEach(() => {
-  for (const db of dbs.splice(0)) db.close();
   for (const dir of dirs.splice(0))
     rmSync(dir, { recursive: true, force: true });
 });

@@ -35,8 +35,11 @@ export async function closeDatabases() {
   for (const db of databases.splice(0)) db.close();
 }
 
-export const uri = (title: string) =>
-  'spotify:track:' + title.replace(/\W/g, '').padEnd(22, '0').slice(0, 22);
+export const uri = (id: string | number) =>
+  'spotify:track:' +
+  (typeof id === 'number'
+    ? String(id).padStart(22, '0')
+    : id.replace(/\W/g, '').padEnd(22, '0').slice(0, 22));
 
 export const event = (
   ts: string | number,
@@ -59,7 +62,19 @@ export const event = (
   ...extra,
 });
 
-export const filters = (query = '') =>
-  parseFilters(new URLSearchParams('timezone=UTC' + query));
+export const soundtrackEvent = (
+  day: string,
+  artist = 'Alpha',
+  ms: number | null = 3600000,
+) => ({
+  ts: day.includes('T') ? day : day + 'T12:00:00Z',
+  ms_played: ms,
+  master_metadata_track_name: 'Song',
+  master_metadata_album_artist_name: artist,
+  master_metadata_album_album_name: 'Album',
+  spotify_track_uri: 'spotify:track:' + 'a'.repeat(22),
+});
+
+export const filters = (query = '') => parseFilters(new URLSearchParams(query));
 
 export const at = (iso: string) => () => Date.parse(iso);

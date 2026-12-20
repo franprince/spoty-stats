@@ -150,7 +150,7 @@ test('profiles 100000 synthetic events for warm history search', async () => {
           expect(firstRes.ok).toBe(true);
           const firstData = (await firstRes.json()) as {
             total: number;
-            items: { occurred_at: number }[];
+            items: { id: string; occurred_at: number }[];
           };
           const firstMs = performance.now() - t0;
           expect(firstData.total).toBeGreaterThan(0);
@@ -161,7 +161,32 @@ test('profiles 100000 synthetic events for warm history search', async () => {
             );
           }
 
-          // Distinct search term exercises the warm memoized worker cache on an HTTP cache miss.
+          // Paginated offsets reuse cached match indices without rescanning all rows.
+          const pageMs: Record<number, number> = {};
+          const seenIds = new Set(firstData.items.map((item) => item.id));
+          let prevOccurredAt =
+            firstData.items[firstData.items.length - 1].occurred_at;
+          for (const offset of [50, 100, 150]) {
+            const pagePath = `/api/history?search=track+42&offset=${offset}&limit=50&timezone=${encodeURIComponent(tz)}`;
+            const tp = performance.now();
+            const pageRes = await app.handle(new Request(origin + pagePath));
+            expect(pageRes.ok).toBe(true);
+            const pageData = (await pageRes.json()) as {
+              total: number;
+              items: { id: string; occurred_at: number }[];
+            };
+            pageMs[offset] = ms(performance.now() - tp);
+            expect(pageData.total).toBe(firstData.total);
+            expect(pageData.items).toHaveLength(50);
+            for (const item of pageData.items) {
+              expect(seenIds.has(item.id)).toBe(false);
+              seenIds.add(item.id);
+              expect(prevOccurredAt).toBeGreaterThanOrEqual(item.occurred_at);
+              prevOccurredAt = item.occurred_at;
+            }
+          }
+
+          // Distinct search term exercises the warm deduplicated metadata index on an HTTP cache miss.
           const secondPath = `/api/history?search=track+43&timezone=${encodeURIComponent(tz)}`;
           const t1 = performance.now();
           const secondRes = await app.handle(new Request(origin + secondPath));
@@ -180,6 +205,7 @@ test('profiles 100000 synthetic events for warm history search', async () => {
               timezone: tz,
               first_search_ms: ms(firstMs),
               warm_search_ms: ms(secondMs),
+              page_ms: pageMs,
               total: firstData.total,
             }),
           );

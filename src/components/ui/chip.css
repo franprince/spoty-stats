@@ -40,7 +40,8 @@
   .ui-chip:hover:not(:disabled) {
     background: var(--hover);
   }
-  .ui-chip[aria-pressed='true'] {
+  .ui-chip[aria-pressed='true'],
+  .ui-chip[aria-pressed='true']:hover:not(:disabled) {
     border-color: var(--text);
     background: var(--text);
     color: var(--bg);

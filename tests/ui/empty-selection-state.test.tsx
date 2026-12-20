@@ -568,6 +568,104 @@ describe('EmptySelectionState integration across App views', () => {
           turning_points: [],
           media: {},
         };
+      } else if (url.pathname === '/api/listening-stories/eras') {
+        const isEmpty =
+          params.get('range') !== 'all' ||
+          params.get('anchor') === 'today' ||
+          Number(params.get('minimum_ms') || 0) > 0 ||
+          params.get('content') !== 'music';
+        body = {
+          from: isEmpty ? null : '2025-01-01',
+          to: isEmpty ? null : '2025-01-31',
+          months: isEmpty
+            ? []
+            : [
+                {
+                  month: '2025-01',
+                  events: 10,
+                  measured_ms: 1800000,
+                  leaders: [
+                    {
+                      key: 'artist:1',
+                      name: 'Recovered Artist',
+                      events: 10,
+                      share: 1,
+                      measured_ms: 1800000,
+                      time_share: 1,
+                    },
+                  ],
+                },
+              ],
+          turning_points: [],
+          era_names: [],
+          media: {},
+        };
+      } else if (url.pathname === '/api/chapters') {
+        body = { chapters: [] };
+      } else if (url.pathname === '/api/explore/journeys') {
+        const isEmpty =
+          params.get('content') !== 'music' || Boolean(params.get('search'));
+        body = isEmpty
+          ? { choices: [], journey: null }
+          : {
+              choices: [
+                {
+                  key: 'artist:1',
+                  name: 'Recovered Artist',
+                  events: 10,
+                  music_artist: true,
+                },
+              ],
+              journey: {
+                key: 'artist:1',
+                name: 'Recovered Artist',
+                first_day: '2025-01-01',
+                last_day: '2025-01-31',
+                events: 10,
+                measured_ms: 1800000,
+                months: [{ month: '2025-01', events: 10 }],
+                returns: [],
+                music_artist: true,
+                catalog: null,
+              },
+            };
+      } else if (url.pathname === '/api/milestones') {
+        const isEmpty =
+          params.get('range') !== 'all' ||
+          params.get('anchor') === 'today' ||
+          Number(params.get('minimum_ms') || 0) > 0 ||
+          params.get('content') !== 'music';
+        body = {
+          content: params.get('content') || 'music',
+          events: isEmpty ? 0 : 1200,
+          measured_ms: isEmpty ? 0 : 36000000,
+          measured_events: isEmpty ? 0 : 1200,
+          first_day: isEmpty ? null : '2023-01-01',
+          total: 0,
+          reached: isEmpty
+            ? []
+            : [
+                {
+                  id: 'listens:1000',
+                  kind: 'listens',
+                  threshold: 1000,
+                  day: '2025-06-01',
+                },
+              ],
+          next:
+            params.get('range') === 'all'
+              ? {
+                  listens: {
+                    from: isEmpty ? 0 : 1000,
+                    threshold: isEmpty ? 1000 : 2500,
+                    remaining: isEmpty ? 1000 : 1300,
+                  },
+                  hours: null,
+                }
+              : null,
+          upcoming: [],
+          media: {},
+        };
       } else if (url.pathname === '/api/listening-stories/favorites') {
         body = {
           kind: params.get('kind') || 'artist',
@@ -1014,5 +1112,100 @@ describe('EmptySelectionState integration across App views', () => {
     ).toBeInTheDocument();
     expect(window.location.search).not.toContain('range=28d');
     expect(window.location.search).not.toContain('content=unknown');
+  });
+
+  it('shows EmptySelectionState with one-click recovery on Moments -> Milestones', async () => {
+    const user = userEvent.setup();
+    const { requestedUrls } = setupAppMock();
+    mountApp('/?tab=moments&section=milestones&content=audiobook');
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'No listening events in this selection',
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Content: Audiobooks/)).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Open your data' }),
+    ).toBeVisible();
+    expect(screen.queryByRole('list', { name: 'Next' })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Show all music' }));
+
+    expect(
+      await screen.findByText(/1,200 counted listens recorded/),
+    ).toBeInTheDocument();
+    expect(window.location.search).not.toContain('content=audiobook');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+    expect(
+      requestedUrls.some(
+        (u) => u.startsWith('/api/milestones?') && u.includes('content=music'),
+      ),
+    ).toBe(true);
+  });
+
+  it('shows EmptySelectionState with one-click recovery on Explore -> Discovery journeys', async () => {
+    const user = userEvent.setup();
+    const { requestedUrls } = setupAppMock();
+    mountApp('/?tab=explore&section=journeys&content=audiobook');
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'No artists in this selection',
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Content: Audiobooks')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Open your data' }),
+    ).toBeVisible();
+
+    await user.click(screen.getByRole('button', { name: 'Show all music' }));
+
+    expect(await screen.findByText('A LISTENING HISTORY')).toBeInTheDocument();
+    expect(window.location.search).not.toContain('content=audiobook');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+    expect(
+      requestedUrls.some(
+        (u) =>
+          u.startsWith('/api/explore/journeys?') && u.includes('content=music'),
+      ),
+    ).toBe(true);
+  });
+
+  it('shows EmptySelectionState with one-click recovery on Explore -> Life chapters', async () => {
+    const user = userEvent.setup();
+    const { requestedUrls } = setupAppMock();
+    mountApp(
+      '/?tab=explore&section=chapters&range=custom&from=2020-01-01&to=2020-01-31',
+    );
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'No listening events in this selection',
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Add a chapter' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: 'Add a chapter' }),
+    ).not.toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Switch to All history' }),
+    );
+
+    expect(
+      await screen.findByRole('list', { name: 'Records, oldest first' }),
+    ).toBeInTheDocument();
+    expect(window.location.search).not.toContain('range=custom');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+    expect(
+      requestedUrls.some(
+        (u) =>
+          u.startsWith('/api/listening-stories/eras?') &&
+          u.includes('range=all'),
+      ),
+    ).toBe(true);
   });
 });

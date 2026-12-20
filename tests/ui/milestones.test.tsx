@@ -554,13 +554,21 @@ it('explains empty states and never reports unknown measured time as zero', asyn
   );
   const podcasts = await milestones();
   expect(
-    await within(podcasts).findByText(
-      'Nothing is recorded for this content yet.',
+    await within(podcasts).findByRole('heading', {
+      name: 'No listening events in this selection',
+    }),
+  ).toBeInTheDocument();
+  expect(
+    within(podcasts).getByText(
+      'No recorded events match the active Content filter.',
     ),
   ).toBeInTheDocument();
   expect(
     within(podcasts).getByText('All history · Podcasts'),
   ).toBeInTheDocument();
+  expect(podcasts.querySelector('.ms-widgets')).toBeNull();
+  expect(within(podcasts).queryByRole('list', { name: 'Next' })).toBeNull();
+  expect(within(podcasts).queryByRole('button', { name: /Replay/ })).toBeNull();
 });
 
 it('opens details within the selection for milestone and anniversary names', async () => {
@@ -1068,4 +1076,114 @@ it('disables Save image with Saving… while exporting and reports success or fa
   ).toBeEnabled();
   expect(status).toHaveTextContent('Canvas export blocked.');
   expect(status).toHaveClass('is-error');
+});
+
+it('renders EmptySelectionState with recovery actions on Audiobooks and hides zero-event widgets', async () => {
+  const user = userEvent.setup();
+  const onShowAllMusic = vi.fn();
+  const onOpenImport = vi.fn();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () =>
+      response({
+        ...emptyMilestones,
+        content: 'audiobook',
+        next: {
+          listens: { from: 0, threshold: 1000, remaining: 1000 },
+          hours: null,
+        },
+      }),
+    ),
+  );
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <Moments
+        section="milestones"
+        query="range=all&content=audiobook&minimum_ms=0&timezone=UTC"
+        archive={{ first_day: '2022-01-15', last_day: '2026-12-18' }}
+        timezone="UTC"
+        onOpenImport={onOpenImport}
+        recovery={{ onShowAllMusic, onOpenData: onOpenImport }}
+        onSection={vi.fn()}
+      />
+    </QueryClientProvider>,
+  );
+  const region = await milestones();
+  expect(
+    await within(region).findByRole('heading', {
+      level: 3,
+      name: 'No listening events in this selection',
+    }),
+  ).toBeInTheDocument();
+  expect(
+    within(region).getByText(
+      'No recorded events match the active Content filter.',
+    ),
+  ).toBeInTheDocument();
+  expect(region.querySelector('.ms-widgets')).toBeNull();
+  expect(within(region).queryByRole('list', { name: 'Next' })).toBeNull();
+  expect(
+    within(region).queryByRole('heading', { name: 'Coming up' }),
+  ).toBeNull();
+  expect(within(region).queryByRole('heading', { name: 'Reached' })).toBeNull();
+  expect(within(region).queryByRole('button', { name: /Replay/ })).toBeNull();
+
+  await user.click(
+    within(region).getByRole('button', { name: 'Show all music' }),
+  );
+  await user.click(
+    within(region).getByRole('button', { name: 'Open your data' }),
+  );
+  expect(onShowAllMusic).toHaveBeenCalledOnce();
+  expect(onOpenImport).toHaveBeenCalledOnce();
+});
+
+it('renders EmptySelectionState with All history and Reset filters on an out-of-range custom period', async () => {
+  const user = userEvent.setup();
+  const onAllHistory = vi.fn();
+  const onResetFilters = vi.fn();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => response({ ...emptyMilestones, events: 0 })),
+  );
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <Moments
+        section="milestones"
+        query="range=custom&from=2020-01-01&to=2020-01-31&content=music&minimum_ms=0&timezone=UTC"
+        archive={{ first_day: '2022-01-15', last_day: '2026-12-18' }}
+        timezone="UTC"
+        onAllHistory={onAllHistory}
+        recovery={{ onAllHistory, onResetFilters }}
+        onSection={vi.fn()}
+      />
+    </QueryClientProvider>,
+  );
+  const region = await milestones();
+  expect(
+    await within(region).findByRole('heading', {
+      level: 3,
+      name: 'No listening events in this selection',
+    }),
+  ).toBeInTheDocument();
+  expect(
+    within(region).getByText(
+      'Your active filters fall outside your recorded listening history.',
+    ),
+  ).toBeInTheDocument();
+
+  await user.click(
+    within(region).getByRole('button', { name: 'Switch to All history' }),
+  );
+  await user.click(
+    within(region).getByRole('button', { name: 'Reset filters' }),
+  );
+  expect(onAllHistory).toHaveBeenCalledOnce();
+  expect(onResetFilters).toHaveBeenCalledOnce();
 });

@@ -4,8 +4,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import {
-  backfillObservationContext,
   openDatabase,
+  syncObservationContext,
 } from '../../src/server/database';
 import { closeDatabases, memory, trackDatabase } from './fixtures/database';
 import { createAnalytics, parseFilters } from '../../src/server/analytics';
@@ -87,7 +87,7 @@ test('retains a 100k-event extended archive under 8 MiB (< 3 MiB) and serves all
       ip_addr: '198.51.100.1',
     }),
   );
-  backfillObservationContext(db);
+  syncObservationContext(db);
 
   const analytics = createAnalytics(db);
   // Pre-load the analytics snapshot so subsequent db.query counts isolate contextIndex.
@@ -495,7 +495,7 @@ test('observation_context stays in sync across imports, reopen backfill, direct 
     );
 
     // SQLite REPLACE may skip delete triggers on the old row.
-    backfillObservationContext(db2);
+    syncObservationContext(db2);
     db2.run(`INSERT OR REPLACE INTO observations
       SELECT * FROM observations WHERE id = 'direct-1'`);
     expect(db2.query("SELECT 1 FROM observation_context WHERE observation_id='direct-1'").get()).toBeNull();
@@ -537,7 +537,7 @@ test('narrow date filters visit only rows inside the filtered window rather than
       conn_country: countries[i % countries.length],
     }),
   );
-  backfillObservationContext(db);
+  syncObservationContext(db);
 
   const analytics = createAnalytics(db);
   const index = createContextIndex(db);
@@ -577,7 +577,7 @@ test('widens a column from Uint8Array to Uint16Array when unique labels exceed 2
       conn_country: 'US',
     }),
   );
-  backfillObservationContext(db);
+  syncObservationContext(db);
   const analytics = createAnalytics(db);
   const data = analytics.exploreData(filters('timezone=UTC'));
   const index = createContextIndex(db);

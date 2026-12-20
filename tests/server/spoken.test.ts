@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'bun:test';
-import { bumpRevision, openDatabase } from '../../src/server/database';
+import { bumpRevision, type openDatabase } from '../../src/server/database';
 import { createAnalytics, parseFilters } from '../../src/server/analytics';
 import { importHistory, parseObservation } from '../../src/server/importer';
 import { insertObservation } from '../../src/server/importer/observations';
@@ -8,17 +8,15 @@ import { createSpoken, SPOKEN_RECENT } from '../../src/server/spoken';
 import { createAnalyticsService } from '../../src/server/analytics-cache/service';
 import { calculationFor } from '../../src/server/analytics-cache/request';
 import { createApp } from '../../src/server/http';
+import {
+  closeDatabases,
+  filters,
+  memory as database,
+  onBeforeDatabaseClose,
+} from './fixtures/database';
 
 const base = 'http://localhost:3001';
-const cleanups: (() => void)[] = [];
-afterEach(() => {
-  for (const close of cleanups.splice(0).reverse()) close();
-});
-function database() {
-  const db = openDatabase(':memory:');
-  cleanups.push(() => db.close());
-  return db;
-}
+afterEach(closeDatabases);
 const slug = (text: string) => text.toLowerCase().replaceAll(' ', '-');
 const episode = (ts: string, show: string, title: string, ms = 600000) => ({
   ts,
@@ -43,14 +41,6 @@ const song = (ts: string, artist: string, title = 'Song') => ({
   spotify_track_uri: 'spotify:track:' + slug(artist + ' ' + title),
   skipped: false,
 });
-const filters = (q = '') =>
-  parseFilters(
-    new URLSearchParams({
-      range: 'all',
-      timezone: 'UTC',
-      ...Object.fromEntries(new URLSearchParams(q)),
-    }),
-  );
 const spoken = (db: ReturnType<typeof openDatabase>) =>
   createSpoken(createAnalytics(db));
 
@@ -430,7 +420,7 @@ test('the Content filter is ignored and shares one cache entry', async () => {
     ).toThrow();
 
   const cache = createAnalyticsService(db);
-  cleanups.push(() => cache.close());
+  onBeforeDatabaseClose(() => cache.close());
   const get = async (path: string) => {
     const url = new URL(path, base);
     return (await cache.handle(new Request(url), url))!;
@@ -475,7 +465,7 @@ test('the HTTP routes serve both views and reject invalid requests', async () =>
     episode('2025-01-10T12:00:00Z', 'Alpha Cast', 'One'),
   ]);
   const app = createApp(db, { publicUrl: base });
-  cleanups.push(() => app.close());
+  onBeforeDatabaseClose(() => app.close());
   const overview = await app.handle(
     new Request(base + '/api/spoken?timezone=UTC&content=music'),
   );

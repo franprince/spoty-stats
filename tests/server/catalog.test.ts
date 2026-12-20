@@ -3,7 +3,6 @@ import { Database } from 'bun:sqlite';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { openDatabase } from '../../src/server/database';
 import {
   createCatalog,
   importLegacyCatalog,
@@ -22,16 +21,15 @@ import {
 } from '../../src/server/analytics';
 import { createApp } from '../../src/server/http';
 import type { CatalogItem } from '../../src/shared/types';
+import {
+  closeDatabases,
+  event as baseEvent,
+  memory,
+} from './fixtures/database';
 
-const dbs: Database[] = [];
 const dirs: string[] = [];
-const memory = () => {
-  const db = openDatabase(':memory:');
-  dbs.push(db);
-  return db;
-};
+afterEach(closeDatabases);
 afterEach(() => {
-  for (const db of dbs.splice(0)) db.close();
   for (const dir of dirs.splice(0))
     rmSync(dir, { recursive: true, force: true });
 });
@@ -61,14 +59,13 @@ const event = (
   name = 'Song',
   artist = 'Artist',
   ms = 60000,
-) => ({
-  ts: day + 'T12:00:00Z',
-  ms_played: ms,
-  master_metadata_track_name: name,
-  master_metadata_album_artist_name: artist,
-  master_metadata_album_album_name: 'Album',
-  spotify_track_uri: `spotify:track:${name === 'Song' ? id : name}`,
-});
+) =>
+  baseEvent(day, name, artist, {
+    ms_played: ms,
+    skipped: undefined,
+    master_metadata_album_album_name: 'Album',
+    spotify_track_uri: `spotify:track:${name === 'Song' ? id : name}`,
+  });
 
 test('saved artist references enable artwork lookup without an artist record and refresh after resolution', () => {
   const db = memory();

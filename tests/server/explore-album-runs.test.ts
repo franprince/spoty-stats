@@ -1,23 +1,19 @@
 import { afterEach, expect, test } from 'bun:test';
-import { openDatabase } from '../../src/server/database';
-import { createAnalytics, parseFilters } from '../../src/server/analytics';
+import type { openDatabase } from '../../src/server/database';
+import { createAnalytics } from '../../src/server/analytics';
 import { createExplore } from '../../src/server/explore';
 import { importHistory } from '../../src/server/importer';
 import { addExclusion } from '../../src/server/exclusions';
 import { createArtists } from '../../src/server/artists';
 import { mergeCatalog } from '../../src/server/catalog';
 import { createApp } from '../../src/server/http';
+import {
+  closeDatabases,
+  filters,
+  memory as database,
+} from './fixtures/database';
 
-const dbs: ReturnType<typeof openDatabase>[] = [];
-const database = () => {
-  const db = openDatabase(':memory:');
-  dbs.push(db);
-  return db;
-};
-afterEach(() => {
-  for (const db of dbs.splice(0)) db.close();
-});
-const filters = (query = '') => parseFilters(new URLSearchParams(query));
+afterEach(closeDatabases);
 const MIN = 60000;
 /** Back-to-back three-minute plays of `titles`, the first starting at `start`. */
 const album = (

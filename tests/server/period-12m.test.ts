@@ -3,15 +3,13 @@ import { openDatabase } from '../../src/server/database';
 import { createAnalytics, parseFilters } from '../../src/server/analytics';
 import { importHistory } from '../../src/server/importer';
 import { monthsBefore } from '../../src/server/analytics/calendar';
+import { event as baseEvent } from './fixtures/database';
 
-const event = (day: string, artist = 'Alpha') => ({
-  ts: day + 'T10:00:00Z',
-  ms_played: 120000,
-  master_metadata_track_name: artist + ' song',
-  master_metadata_album_artist_name: artist,
-  spotify_track_uri: 'spotify:track:' + artist,
-  skipped: false,
-});
+const event = (day: string, artist = 'Alpha') =>
+  baseEvent(day + 'T10:00:00Z', artist + ' song', artist, {
+    master_metadata_album_album_name: undefined,
+    spotify_track_uri: 'spotify:track:' + artist,
+  });
 
 test('monthsBefore clamps to the last day of shorter months', () => {
   expect(monthsBefore('2026-03-31', 12)).toBe('2025-03-31');

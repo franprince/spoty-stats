@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'bun:test';
-import { openDatabase, readState, writeState } from '../../src/server/database';
+import { readState, writeState } from '../../src/server/database';
 import { createSpotify } from '../../src/server/spotify';
 import { createMetadata } from '../../src/server/metadata';
 import {
@@ -14,16 +14,9 @@ import {
 import { importHistory, exportBackup } from '../../src/server/importer';
 import { getCoverage } from '../../src/server/analytics';
 import { createApp } from '../../src/server/http';
+import { closeDatabases, memory as db } from './fixtures/database';
 
-const dbs: ReturnType<typeof openDatabase>[] = [];
-const db = () => {
-  const d = openDatabase(':memory:');
-  dbs.push(d);
-  return d;
-};
-afterEach(() => {
-  for (const d of dbs.splice(0)) d.close();
-});
+afterEach(closeDatabases);
 const id = '1M9TBUjYiUhtjJWAZtlddn',
   aid = 'a'.repeat(22),
   artistId = 'b'.repeat(22),

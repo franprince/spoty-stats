@@ -2,7 +2,7 @@ import {
   useCallback,
   useEffect,
   useRef,
-  type ComponentPropsWithoutRef,
+  type ComponentProps,
   type MouseEvent,
   type ReactNode,
   type RefObject,
@@ -58,8 +58,8 @@ export function Dialog({
   onClick,
   ...rest
 }: Omit<
-  ComponentPropsWithoutRef<'dialog'>,
-  'onClose' | 'aria-labelledby' | 'aria-label' | 'aria-describedby'
+  ComponentProps<'dialog'>,
+  'ref' | 'onClose' | 'aria-labelledby' | 'aria-label' | 'aria-describedby'
 > & {
   labelledBy?: string;
   label?: string;

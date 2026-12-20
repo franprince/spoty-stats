@@ -11,12 +11,22 @@ import type {
 } from '../shared/soundtrack';
 import type { Observation } from '../shared/types';
 import { sharedCalendar } from './analytics';
-import { artistResolver, exportArtistSettings } from './artists';
+import { readReconciliationCounts } from './analytics/coverage';
+import {
+  artistProfileMap,
+  artistResolver,
+  exportArtistSettings,
+} from './artists';
 import { createCatalog } from './catalog';
 import { genreAllocator, unknownGenre } from './genre-attribution';
-import { readState } from './database';
-import { listExclusions } from './exclusions';
-import { statisticalEvents } from './activity-estimates';
+import { readRevisionState, readState } from './database';
+import { exclusionMatcher, listExclusions } from './exclusions';
+import {
+  buildNeighborIntervals,
+  needsNeighborIntervalForSkip,
+  skippedMusicEventIds,
+  statisticalEvents,
+} from './activity-estimates';
 
 export class SoundtrackValidationError extends Error {}
 
@@ -25,10 +35,19 @@ type SoundtrackEvent = Pick<
   Observation,
   'content_type' | 'occurred_at' | 'title' | 'artist' | 'uri'
 >;
+type PreviewMusicEvent = Pick<
+  Observation,
+  'content_type' | 'occurred_at' | 'title' | 'artist' | 'uri' | 'ms_played'
+>;
 
 export type SoundtrackSetupOptions = {
   statisticalEvents?: () => readonly SoundtrackEvent[];
   catalog?: ReturnType<typeof createCatalog>;
+};
+
+export type SoundtrackPreviewContext = {
+  build: (input: unknown) => { data: SoundtrackData; exclusions: string };
+  reset: () => void;
 };
 
 function timezone(value: unknown): string {
@@ -58,12 +77,13 @@ function boundsFromMusic(
   db: Database,
   tz: string,
   events: readonly Pick<Observation, 'occurred_at'>[],
+  revision?: number,
 ): SoundtrackBounds {
   const first = events[0]?.occurred_at ?? null;
   const last = events.at(-1)?.occurred_at ?? null;
   const local = sharedCalendar(tz);
   return {
-    revision: Number(readState(db, 'revision')),
+    revision: revision ?? Number(readState(db, 'revision')),
     timezone: tz,
     first: first === null ? null : new Date(first).toISOString(),
     last: last === null ? null : new Date(last).toISOString(),
@@ -184,17 +204,23 @@ export function soundtrackOptions(
   };
 }
 /** The genres of one counted music listen, by the Genres ranking's allocation. */
-function genreReader(db: Database, catalog = createCatalog(db)) {
+function genreReader(
+  db: Database,
+  catalog = createCatalog(db),
+  profiles?: Map<string, string>,
+  resolveArtist?: ReturnType<typeof artistResolver>,
+) {
   const allocate = genreAllocator(
     catalog,
-    new Map(
-      exportArtistSettings(db).artist_profiles.map((profile) => [
-        profile.artist_key,
-        profile.artist_id,
-      ]),
-    ),
+    profiles ??
+      new Map(
+        exportArtistSettings(db).artist_profiles.map((profile) => [
+          profile.artist_key,
+          profile.artist_id,
+        ]),
+      ),
   );
-  const artistFor = artistResolver(db);
+  const artistFor = resolveArtist ?? artistResolver(db);
   return (
     row: Pick<Observation, 'content_type' | 'title' | 'artist' | 'uri'>,
     artist = artistFor(row),
@@ -269,18 +295,39 @@ const nextDay = (day: string) =>
     .slice(0, 10);
 const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
-function computeSoundtrack(db: Database, input: unknown): SoundtrackData {
+type ResolvedPreviewState = {
+  revision: number;
+  music: readonly PreviewMusicEvent[];
+  artistFor: ReturnType<typeof artistResolver>;
+  artistProfiles: Map<string, string>;
+  getCatalog: () => ReturnType<typeof createCatalog>;
+};
+
+function computeSoundtrack(
+  db: Database,
+  input: unknown,
+  resolved?: ResolvedPreviewState,
+): SoundtrackData {
   const tz = timezone((input as Record<string, unknown> | null)?.timezone);
-  const music = musicEvents(db);
-  const bounds = boundsFromMusic(db, tz, music);
+  const music: readonly PreviewMusicEvent[] = resolved
+    ? resolved.music
+    : musicEvents(db);
+  const bounds = boundsFromMusic(db, tz, music, resolved?.revision);
   const options = soundtrackOptions(input, bounds);
   const local = sharedCalendar(options.timezone);
-  const artistFor = artistResolver(db);
+  const artistFor = resolved ? resolved.artistFor : artistResolver(db);
   const excluded = new Set(options.exclude_genres);
   const dropped = new Set(options.exclude_artists);
-  const genresOf = excluded.size ? genreReader(db) : null;
+  const genresOf = excluded.size
+    ? genreReader(
+        db,
+        resolved ? resolved.getCatalog() : undefined,
+        resolved?.artistProfiles,
+        artistFor,
+      )
+    : null;
   const hasExcludedGenre = (
-    row: StatisticalEvent,
+    row: PreviewMusicEvent,
     artist: { key: string; name: string },
   ) => Boolean(genresOf?.(row, artist).some((genre) => excluded.has(genre)));
   const fromBound = Date.parse(options.from) - 86400000;
@@ -610,6 +657,141 @@ function computeSoundtrack(db: Database, input: unknown): SoundtrackData {
     unknown_events: totalUnknown,
     measured_ms: measuredMs,
     steps,
+  };
+}
+
+type PreviewCacheState = {
+  revisionKey: string | null;
+  revision: number;
+  music: PreviewMusicEvent[];
+  artistFor: ReturnType<typeof artistResolver> | null;
+  artistProfiles: Map<string, string> | null;
+  exclusions: string;
+  catalogLineage: string | null;
+  catalog: ReturnType<typeof createCatalog> | null;
+};
+
+function emptyPreviewCacheState(): PreviewCacheState {
+  return {
+    revisionKey: null,
+    revision: 0,
+    music: [],
+    artistFor: null,
+    artistProfiles: null,
+    exclusions: '[]',
+    catalogLineage: null,
+    catalog: null,
+  };
+}
+
+function loadPreviewMusicEvents(
+  db: Database,
+  exclusionsList: ReturnType<typeof listExclusions>,
+): PreviewMusicEvent[] {
+  const { reconciled, review } = readReconciliationCounts(db);
+  const hasReconciliation = reconciled + review > 0;
+  const events = db
+    .query<StatisticalEvent, []>(
+      hasReconciliation
+        ? 'SELECT id,source,content_type,occurred_at,timestamp_kind,title,artist,album,uri,ms_played,track_duration_ms,skipped FROM effective_events ORDER BY occurred_at,id'
+        : 'SELECT id,source,content_type,occurred_at,timestamp_kind,title,artist,album,uri,ms_played,track_duration_ms,skipped FROM observations ORDER BY occurred_at,id',
+    )
+    .all();
+  const intervals = events.some(needsNeighborIntervalForSkip)
+    ? buildNeighborIntervals(events)
+    : new Map<string, number>();
+  const skipped = skippedMusicEventIds(events, intervals);
+  const excluded = exclusionMatcher(exclusionsList);
+  const music: PreviewMusicEvent[] = [];
+  for (let i = 0; i < events.length; i++) {
+    const row = events[i];
+    if (
+      row.content_type === 'music' &&
+      !skipped.has(row.id) &&
+      !excluded(row)
+    ) {
+      music.push({
+        content_type: row.content_type,
+        occurred_at: row.occurred_at,
+        title: row.title,
+        artist: row.artist,
+        uri: row.uri,
+        ms_played: row.ms_played,
+      });
+    }
+  }
+  return music;
+}
+
+/**
+ * Stateful preview snapshot builder that caches filtered music events, artist
+ * settings, exclusions, and lazy catalog indexes by database revision and
+ * lineage tokens across preview requests on the same SQLite handle.
+ */
+export function createSoundtrackPreviewContext(
+  db: Database,
+): SoundtrackPreviewContext {
+  let state = emptyPreviewCacheState();
+  const runInTransaction = db.transaction((input: unknown) => {
+    timezone((input as Record<string, unknown> | null)?.timezone);
+    const revState = readRevisionState(db);
+    const revisionKey = `${revState.revision ?? ''}\0${revState.revision_lineage ?? ''}`;
+    const catalogLineage = revState.catalog_lineage ?? '';
+
+    if (state.catalog && state.catalogLineage !== catalogLineage) {
+      state.catalog = null;
+      state.catalogLineage = null;
+    }
+
+    if (
+      state.revisionKey !== revisionKey ||
+      !state.artistFor ||
+      !state.artistProfiles
+    ) {
+      const revision = Number(revState.revision);
+      const exclusionsList = listExclusions(db);
+      const music = loadPreviewMusicEvents(db, exclusionsList);
+      const artistFor = artistResolver(db);
+      const artistProfiles = artistProfileMap(db);
+      const exclusions = JSON.stringify(exclusionsList);
+      state.revisionKey = revisionKey;
+      state.revision = revision;
+      state.music = music;
+      state.artistFor = artistFor;
+      state.artistProfiles = artistProfiles;
+      state.exclusions = exclusions;
+    }
+
+    const data = computeSoundtrack(db, input, {
+      revision: state.revision,
+      music: state.music,
+      artistFor: state.artistFor,
+      artistProfiles: state.artistProfiles,
+      getCatalog: () => {
+        if (!state.catalog || state.catalogLineage !== catalogLineage) {
+          state.catalog = createCatalog(db);
+          state.catalogLineage = catalogLineage;
+        }
+        return state.catalog;
+      },
+    });
+    return { data, exclusions: state.exclusions };
+  });
+
+  return {
+    build(input: unknown) {
+      try {
+        return runInTransaction(input);
+      } catch (error) {
+        if (!(error instanceof SoundtrackValidationError)) {
+          state = emptyPreviewCacheState();
+        }
+        throw error;
+      }
+    },
+    reset() {
+      state = emptyPreviewCacheState();
+    },
   };
 }
 

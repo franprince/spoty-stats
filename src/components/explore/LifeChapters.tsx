@@ -399,7 +399,7 @@ export function LifeChapters({
           </div>
         </div>
 
-        {empty && (
+        {empty && !stories.isError && (
           <EmptySelectionState
             className="disco-shelf"
             headingLevel={3}

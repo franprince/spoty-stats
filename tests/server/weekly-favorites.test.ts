@@ -22,19 +22,18 @@ import type {
 } from '../../src/shared/types';
 import {
   closeDatabases,
+  event as baseEvent,
   memory,
   onBeforeDatabaseClose,
 } from './fixtures/database';
 
 afterEach(closeDatabases);
-const event = (ts: string, id = 'a', title = 'Favorite') => ({
-  ts,
-  ms_played: 60000,
-  master_metadata_track_name: title,
-  master_metadata_album_artist_name: 'Artist',
-  master_metadata_album_album_name: 'Album',
-  spotify_track_uri: `spotify:track:${id.repeat(22).slice(0, 22)}`,
-});
+const event = (ts: string, id = 'a', title = 'Favorite') =>
+  baseEvent(ts, title, 'Artist', {
+    ms_played: 60000,
+    master_metadata_album_album_name: 'Album',
+    spotify_track_uri: `spotify:track:${id.repeat(22).slice(0, 22)}`,
+  });
 
 test('weekly chart uses the winning track, selected timezone, filtered days and explicit ties', () => {
   const db = memory();

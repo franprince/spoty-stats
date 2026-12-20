@@ -4,17 +4,9 @@ import { importHistory } from '../../src/server/importer';
 import { recordedSpan } from '../../src/server/analytics/span';
 import { createAnalyticsService } from '../../src/server/analytics-cache/service';
 import { createApp } from '../../src/server/http';
+import { event } from './fixtures/database';
 
 const base = 'http://127.0.0.1:3005';
-const event = (ts: string, title = 'Song') => ({
-  ts,
-  ms_played: 120000,
-  master_metadata_track_name: title,
-  master_metadata_album_artist_name: 'Alpha',
-  master_metadata_album_album_name: 'Album',
-  spotify_track_uri: 'spotify:track:' + title,
-  skipped: false,
-});
 function archive(now = Date.UTC(2026, 10, 18, 12)) {
   const db = openDatabase(':memory:');
   const service = createAnalyticsService(db, { now: () => now });

@@ -3,7 +3,12 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDatabase, readState } from '../../src/server/database';
-import { closeDatabases, memory, trackDatabase } from './fixtures/database';
+import {
+  closeDatabases,
+  event as baseEvent,
+  memory,
+  trackDatabase,
+} from './fixtures/database';
 import {
   addExclusion,
   listExclusions,
@@ -39,16 +44,13 @@ afterEach(() => {
     rmSync(dir, { recursive: true, force: true });
 });
 const uri = (letter: string) => 'spotify:track:' + letter.repeat(22);
-const event = (day: string, letter = 'a', artist = 'Alpha', extra = {}) => ({
-  ts: day.includes('T') ? day : day + 'T12:00:00Z',
-  ms_played: 180000,
-  skipped: false,
-  master_metadata_track_name: 'Song ' + letter,
-  master_metadata_album_artist_name: artist,
-  master_metadata_album_album_name: 'Album',
-  spotify_track_uri: uri(letter),
-  ...extra,
-});
+const event = (day: string, letter = 'a', artist = 'Alpha', extra = {}) =>
+  baseEvent(day, 'Song ' + letter, artist, {
+    ms_played: 180000,
+    master_metadata_album_album_name: 'Album',
+    spotify_track_uri: uri(letter),
+    ...extra,
+  });
 const filters = parseFilters(new URLSearchParams('timezone=UTC&content=music'));
 const video = {
   period: 'full',

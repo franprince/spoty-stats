@@ -1,4 +1,3 @@
-import type { Database } from 'bun:sqlite';
 import { afterEach, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -11,12 +10,12 @@ import {
   reconcile,
   reconcileRecent,
 } from '../../src/server/importer';
+import { closeDatabases, memory, trackDatabase } from './fixtures/database';
 
-const dbs: Database[] = [];
 const dirs: string[] = [];
 
+afterEach(closeDatabases);
 afterEach(() => {
-  for (const db of dbs.splice(0)) db.close();
   for (const dir of dirs.splice(0))
     rmSync(dir, { recursive: true, force: true });
 });
@@ -97,9 +96,8 @@ function snapshotReconciliation(db: Database) {
 
 describe('incremental reconciliation for recent Spotify syncs', () => {
   test('reconcileRecent produces identical reconciliation and effective_events to full reconcile', () => {
-    const incrementalDb = openDatabase(':memory:');
-    const fullDb = openDatabase(':memory:');
-    dbs.push(incrementalDb, fullDb);
+    const incrementalDb = memory();
+    const fullDb = memory();
 
     const extendedRecords = [
       makeExtended(
@@ -194,8 +192,7 @@ describe('incremental reconciliation for recent Spotify syncs', () => {
   });
 
   test('recent import does not DELETE FROM reconciliation, scans no export observations, and preserves existing rows', () => {
-    const db = openDatabase(':memory:');
-    dbs.push(db);
+    const db = memory();
 
     importHistory(
       db,
@@ -341,8 +338,7 @@ describe('incremental reconciliation for recent Spotify syncs', () => {
   test('preserves revision bumps, already_imported short-circuiting, catalog ingestion, and backup restore', () => {
     const dir = mkdtempSync(join(tmpdir(), 'spoty-inc-reconcile-'));
     dirs.push(dir);
-    const db = openDatabase(join(dir, 'archive.db'));
-    dbs.push(db);
+    const db = trackDatabase(openDatabase(join(dir, 'archive.db')));
 
     const rev0 = Number(readState(db, 'revision'));
     const batch1 = [
@@ -416,8 +412,7 @@ describe('incremental reconciliation for recent Spotify syncs', () => {
 
     // Backup restore continues to run full reconcile.
     const backup = exportBackup(db);
-    const restored = openDatabase(':memory:');
-    dbs.push(restored);
+    const restored = memory();
     importHistory(restored, 'backup.json', backup);
     expect(snapshotReconciliation(restored)).toEqual(
       snapshotReconciliation(db),

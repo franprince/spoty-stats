@@ -9,8 +9,8 @@ import {
 } from '../../src/server/genre-attribution';
 import { soundtrackSetup } from '../../src/server/soundtrack';
 import type { CatalogItem, CatalogKind } from '../../src/shared/types';
+import { uri as trackUri } from './fixtures/database';
 
-const trackUri = (n: number) => 'spotify:track:' + String(n).padStart(22, '0');
 const spotifyId = (n: number) => String(n).padStart(22, '0');
 
 function instrumentDb(db: ReturnType<typeof openDatabase>) {

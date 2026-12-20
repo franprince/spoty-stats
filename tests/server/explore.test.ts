@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { openDatabase } from '../../src/server/database';
-import { createAnalytics, parseFilters } from '../../src/server/analytics';
+import { createAnalytics } from '../../src/server/analytics';
 import { createExplore } from '../../src/server/explore';
 import { createJourneys } from '../../src/server/explore/journeys';
 import {
@@ -12,6 +12,7 @@ import { exportBackup, importHistory } from '../../src/server/importer';
 import { createApp } from '../../src/server/http';
 import { createArtists } from '../../src/server/artists';
 import { mergeCatalog } from '../../src/server/catalog';
+import { filters } from './fixtures/database';
 
 const ext = (
   ts: string,
@@ -28,7 +29,6 @@ const ext = (
   skipped: false,
   ...extra,
 });
-const filters = (options = '') => parseFilters(new URLSearchParams(options));
 
 test('era comparisons, rediscovery, journeys and coverage follow effective events and source measurements', () => {
   const db = openDatabase(':memory:');

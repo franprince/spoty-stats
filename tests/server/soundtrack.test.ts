@@ -14,6 +14,7 @@ import {
   closeDatabases,
   memory,
   onBeforeDatabaseClose,
+  soundtrackEvent as event,
   trackDatabase,
 } from './fixtures/database';
 import { importHistory } from '../../src/server/importer';
@@ -62,14 +63,6 @@ const options: SoundtrackOptions = {
   exclude_genres: [],
   exclude_artists: [],
 };
-const event = (day: string, artist = 'Alpha', ms: number | null = 3600000) => ({
-  ts: day.includes('T') ? day : day + 'T12:00:00Z',
-  ms_played: ms,
-  master_metadata_track_name: 'Song',
-  master_metadata_album_artist_name: artist,
-  master_metadata_album_album_name: 'Album',
-  spotify_track_uri: 'spotify:track:' + 'a'.repeat(22),
-});
 function fixture(path = ':memory:') {
   const db = trackDatabase(openDatabase(path));
   for (const row of [

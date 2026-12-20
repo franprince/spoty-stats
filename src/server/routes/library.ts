@@ -23,13 +23,17 @@ export function createLibrary(
     ...options,
     catalog: options?.catalog ?? catalog,
   });
-  const decorateGroup = (group: TrackGroupSet): TrackGroupSet => ({
-    ...group,
-    members: group.members.map((member) => ({
-      ...member,
-      catalog: catalog.find('track', member.name, member.artist, member.uri),
-    })),
-  });
+  const decorateGroup = (group: TrackGroupSet): TrackGroupSet => {
+    if (!group.members.length) return { ...group, members: [] };
+    const snap = catalog.snapshot();
+    return {
+      ...group,
+      members: group.members.map((member) => ({
+        ...member,
+        catalog: snap.find('track', member.name, member.artist, member.uri),
+      })),
+    };
+  };
   return { trackGroups, artists, decorateGroup };
 }
 

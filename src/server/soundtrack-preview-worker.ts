@@ -1,11 +1,13 @@
 import { Database } from 'bun:sqlite';
 import {
-  buildSoundtrackPreviewSnapshot,
+  createSoundtrackPreviewContext,
   SoundtrackValidationError,
+  type SoundtrackPreviewContext,
 } from './soundtrack';
 
 declare const self: Worker;
 let db: Database | undefined;
+let context: SoundtrackPreviewContext | undefined;
 
 self.onmessage = (
   event: MessageEvent<{
@@ -16,11 +18,13 @@ self.onmessage = (
 ) => {
   const { id, path, input } = event.data;
   try {
-    if (!db) {
+    if (!db || !context) {
+      db?.close();
       db = new Database(path, { readonly: true, strict: true });
       db.run('PRAGMA query_only=ON; PRAGMA busy_timeout=0;');
+      context = createSoundtrackPreviewContext(db);
     }
-    const result = buildSoundtrackPreviewSnapshot(db, input);
+    const result = context.build(input);
     self.postMessage({ id, result });
   } catch (error) {
     if (error instanceof SoundtrackValidationError) {
@@ -30,6 +34,7 @@ self.onmessage = (
         status: 400,
       });
     } else {
+      context?.reset();
       self.postMessage({
         id,
         error: 'Soundtrack preview calculation failed. Retry shortly.',

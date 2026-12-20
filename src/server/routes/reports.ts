@@ -5,7 +5,11 @@ import {
 } from '../analytics/filters';
 import type { TrackGroupSet, WeeklyFavorite } from '../../shared/types';
 import { parseFilters, type createAnalytics } from '../analytics';
-import { isImageHidden, type createCatalog } from '../catalog';
+import {
+  isImageHidden,
+  type CatalogSnapshot,
+  type createCatalog,
+} from '../catalog';
 import type { createArtists } from '../artists';
 import type { createTrackGroups } from '../track-groups';
 import { parseRankingRequest } from '../analytics/rankings';
@@ -28,12 +32,15 @@ export function decorateWeeklyFavorites(
   weekly: WeeklyFavorite[],
   catalog: ReturnType<typeof createCatalog>,
   artists: ReturnType<typeof createArtists>,
+  snapshot?: CatalogSnapshot,
 ): WeeklyFavorite[] {
+  if (!weekly.some((week) => week.music)) return weekly;
+  const snap = snapshot ?? catalog.snapshot();
   return weekly.map((week) => {
     if (!week.music) return week;
-    const track = catalog.find('track', week.title, week.artist, week.key);
+    const track = snap.find('track', week.title, week.artist, week.key);
     const album = week.album
-      ? catalog.find('album', week.album, week.artist)
+      ? snap.find('album', week.album, week.artist)
       : null;
     const artist = findArtistCatalog(
       {
@@ -44,14 +51,13 @@ export function decorateWeeklyFavorites(
       },
       catalog,
       artists,
+      snap,
     );
     const hidden = isImageHidden(track);
     const albumImage = isImageHidden(album)
       ? null
       : album?.image ||
-        (week.album
-          ? catalog.albumArtwork(week.album, week.artist)?.image
-          : null);
+        (week.album ? snap.albumArtwork(week.album, week.artist)?.image : null);
     const image = hidden
       ? null
       : track?.image || albumImage || artist?.image || null;
@@ -105,12 +111,13 @@ export function routeReports(
   if (path === '/api/chapter-summary' && req.method === 'GET') {
     const filters = parseFilters(url.searchParams);
     const result = analytics.chapterSummary(filters);
+    const snap = result.artists.length ? catalog.snapshot() : undefined;
     return json({
       summary: result.summary,
       artists: result.artists.map((item) => ({
         key: item.key,
         name: item.name,
-        catalog: findArtistCatalog(item, catalog, artists),
+        catalog: findArtistCatalog(item, catalog, artists, snap),
       })),
     });
   }
@@ -125,12 +132,14 @@ export function routeReports(
     const report = includeReportInsights(url.searchParams)
       ? analytics.report(filters)
       : analytics.dashboard(filters);
+    const snap = catalog.snapshot();
+    const reportDecorate = rankingDecorators(catalog, artists, snap);
     return json({
       ...report,
-      tracks: decorate.tracks(report.tracks),
-      artists: decorate.artists(report.artists),
-      albums: decorate.albums(report.albums),
-      weekly: decorateWeeklyFavorites(report.weekly, catalog, artists),
+      tracks: reportDecorate.tracks(report.tracks),
+      artists: reportDecorate.artists(report.artists),
+      albums: reportDecorate.albums(report.albums),
+      weekly: decorateWeeklyFavorites(report.weekly, catalog, artists, snap),
     });
   }
   if (path === '/api/entity' && req.method === 'GET') {
@@ -187,13 +196,16 @@ export function routeReports(
       limit,
       search,
     );
+    const snap = history.items.some((row) => row.content_type === 'music')
+      ? catalog.snapshot()
+      : undefined;
     return json({
       ...history,
       items: history.items.map((row) => {
         const { neighbor_interval_ms, ...observation } = row;
         const trackCatalog =
           row.content_type === 'music'
-            ? catalog.find('track', row.title, row.artist, row.uri)
+            ? snap!.find('track', row.title, row.artist, row.uri)
             : null;
         const trackDuration =
           row.track_duration_ms ?? trackCatalog?.duration_ms ?? null;

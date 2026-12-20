@@ -36,6 +36,7 @@ import {
   buildReport,
 } from './report';
 import { buildWeeklyFavorites } from './weekly';
+import { createHistorySearch } from './history-search';
 import {
   buildEntityDetails,
   buildEntityDetailsIndex,
@@ -102,22 +103,8 @@ export function createAnalytics(db: Database, clock = Date.now) {
   let aliases = new Map<string, string>();
   let resolveArtist = artistResolver(db);
   let artistGroupMembers = new Map<string, string[]>();
-  const historySearchByRow = new Map<Observation, string>();
-  const normalizedMetadata = new Map<string, string>();
+  const historySearch = createHistorySearch();
   let albumKey = createAlbumKeyMemoizer();
-  const historySearchText = (row: Observation) => {
-    let text = historySearchByRow.get(row);
-    if (text === undefined) {
-      const raw = `${row.title} ${row.artist} ${row.album || ''}`;
-      text = normalizedMetadata.get(raw);
-      if (text === undefined) {
-        text = normalize(raw);
-        normalizedMetadata.set(raw, text);
-      }
-      historySearchByRow.set(row, text);
-    }
-    return text;
-  };
   const getNeighborIntervals = () => {
     if (neighborIntervals === null) {
       neighborIntervals = buildNeighborIntervals(all);
@@ -140,8 +127,7 @@ export function createAnalytics(db: Database, clock = Date.now) {
     rankedCache.clear();
     entityDetailsCache.clear();
     onThisDayCache.clear();
-    historySearchByRow.clear();
-    normalizedMetadata.clear();
+    historySearch.clear();
     albumKey = createAlbumKeyMemoizer();
     aliases = trackGroupAliases(db);
     resolveArtist = artistResolver(db);
@@ -525,7 +511,8 @@ export function createAnalytics(db: Database, clock = Date.now) {
     },
     history: (filters: Filters, offset: number, limit: number, search = '') => {
       const term = normalize(search);
-      const source = select(filters).rows;
+      const selected = select(filters);
+      const source = selected.rows;
       const start = Math.max(0, offset);
       const end = offset + limit;
       const page: Observation[] = [];
@@ -541,12 +528,23 @@ export function createAnalytics(db: Database, clock = Date.now) {
             page.push(source[i]);
           }
         }
-      } else {
-        for (let i = source.length - 1; i >= 0; i--) {
-          const row = source[i];
-          if (!historySearchText(row).includes(term)) continue;
-          if (total >= start && total < end) page.push(row);
-          total++;
+      } else if (source.length > 0) {
+        const metadataKey =
+          source.length === statisticalAll.length
+            ? `all:${lastRevision}`
+            : selected.key;
+        const matches = historySearch.matchIndices(
+          selected.key,
+          metadataKey,
+          source,
+          term,
+        );
+        total = matches.length;
+        if (end > start && start < total) {
+          const stop = Math.min(total, end);
+          for (let i = start; i < stop; i++) {
+            page.push(source[matches[i]]);
+          }
         }
       }
       const intervals = page.length > 0 ? getNeighborIntervals() : null;

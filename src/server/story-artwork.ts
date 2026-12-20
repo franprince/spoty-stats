@@ -39,9 +39,10 @@ export function createStoryArtwork(
   const hidden = new Set<string>();
   const trackCatalog = new Map<string, CatalogItem | null>();
   const albumCatalog = new Map<string, CatalogItem | null>();
-  // One catalog read per build: the candidate scan below runs for most music
-  // rows and must not re-check the catalog revision each time.
-  const artworkIndex = catalog.trackArtworkIndex();
+  // One catalog read per build: the candidate scan and per-key lookups below
+  // run across many rows and must not re-check the catalog revision each time.
+  const snapshot = catalog.snapshot();
+  const artworkIndex = snapshot.trackArtworkIndex();
   const hasTrackArtwork = artworkIndex.hasTrackArtwork;
   const artworkTracks = new Map<string, CatalogItem | null>();
   const trackWithArtwork = (row: Observation) => {
@@ -64,12 +65,12 @@ export function createStoryArtwork(
   const cachedTrack = (row: Observation, uri = row.uri) => {
     const key = uri || `${normalize(row.artist)}:${normalize(row.title)}`;
     if (!trackCatalog.has(key))
-      trackCatalog.set(key, catalog.find('track', row.title, row.artist, uri));
+      trackCatalog.set(key, snapshot.find('track', row.title, row.artist, uri));
     return trackCatalog.get(key) ?? null;
   };
   const cachedAlbum = (albumKey: string, name: string, artist: string) => {
     if (!albumCatalog.has(albumKey))
-      albumCatalog.set(albumKey, catalog.find('album', name, artist));
+      albumCatalog.set(albumKey, snapshot.find('album', name, artist));
     return albumCatalog.get(albumKey) ?? null;
   };
   const applyFallbackCover = (
@@ -94,8 +95,8 @@ export function createStoryArtwork(
     if (!media.has(artistMediaKey)) {
       const profileId = profiles.get(artistKey);
       const profile = profileId
-        ? catalog.artistById(profileId)
-        : catalog.find('artist', artistName, artistName);
+        ? snapshot.artistById(profileId)
+        : snapshot.find('artist', artistName, artistName);
       const image = safeImage(profile?.image);
       media.set(artistMediaKey, {
         kind: 'artist',
@@ -157,7 +158,7 @@ export function createStoryArtwork(
       if (!trackCatalog.has(trackKey))
         trackCatalog.set(
           trackKey,
-          catalog.find('track', title, artist, trackKey),
+          snapshot.find('track', title, artist, trackKey),
         );
       const representative = trackCatalog.get(trackKey) ?? null;
       if (isImageHidden(representative)) {

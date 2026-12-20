@@ -220,6 +220,16 @@ test('catalog.find is called only for displayed mediaKeys rather than every albu
           counts[kind]++;
           return base.find(kind, name, artist, trackUri);
         }) as typeof base.find,
+        snapshot: () => {
+          const snap = base.snapshot();
+          return {
+            ...snap,
+            find: ((kind, name, artist, trackUri) => {
+              counts[kind]++;
+              return snap.find(kind, name, artist, trackUri);
+            }) as typeof snap.find,
+          };
+        },
       };
       return { wrapped, counts };
     };
@@ -287,10 +297,16 @@ test('createStoryArtwork caches album catalog lookups and accepts a precomputed 
     let albumFindCalls = 0;
     const catalog = {
       ...base,
-      find: ((kind, name, artist, trackUri) => {
-        if (kind === 'album') albumFindCalls++;
-        return base.find(kind, name, artist, trackUri);
-      }) as typeof base.find,
+      snapshot: () => {
+        const snap = base.snapshot();
+        return {
+          ...snap,
+          find: ((kind, name, artist, trackUri) => {
+            if (kind === 'album') albumFindCalls++;
+            return snap.find(kind, name, artist, trackUri);
+          }) as typeof snap.find,
+        };
+      },
     };
     const art = createStoryArtwork(catalog, new Map());
     const row = {
@@ -405,6 +421,16 @@ test('fallback artwork resolution executes zero catalog.find("track", ...) probe
           counts[kind]++;
           return base.find(kind, name, artist, trackUri);
         }) as typeof base.find,
+        snapshot: () => {
+          const snap = base.snapshot();
+          return {
+            ...snap,
+            find: ((kind, name, artist, trackUri) => {
+              counts[kind]++;
+              return snap.find(kind, name, artist, trackUri);
+            }) as typeof snap.find,
+          };
+        },
       };
       return { wrapped, counts };
     };

@@ -6,7 +6,6 @@ import {
   type CountdownEntry,
 } from '../../src/components/motion/Countdown';
 import {
-  countdownMs,
   PULL_MS,
   rankWeight,
   ROLL_MS,
@@ -26,10 +25,6 @@ it('keeps the lower half quick and the top three slow', () => {
   expect([19, 10, 9, 3, 2, 1].map(stepMs)).toEqual([
     400, 400, 720, 720, 1400, 2300,
   ]);
-  expect(countdownMs(20)).toBe(10 * 400 + 7 * 720 + 1400 + 2300 + ROLL_MS);
-  expect(countdownMs(20)).toBe(15140);
-  expect(countdownMs(1)).toBe(ROLL_MS);
-  expect(countdownMs(0)).toBe(0);
 });
 
 it('starts finished, then counts from the last entry to number one', () => {
@@ -74,7 +69,11 @@ it('finishes on number one at once, with or without the drop', () => {
     reveal: 1,
   });
   // The clock is stopped: nothing moves on.
-  act(() => vi.advanceTimersByTime(countdownMs(5)));
+  act(() =>
+    vi.advanceTimersByTime(
+      stepMs(4) + stepMs(3) + stepMs(2) + stepMs(1) + ROLL_MS,
+    ),
+  );
   expect(result.current.reveal).toBe(1);
   act(() => result.current.finish(false));
   expect(result.current.reveal).toBe(1);

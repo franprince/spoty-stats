@@ -4,7 +4,7 @@ import type { createExplore } from '../explore';
 import { parseComparePeriods } from '../explore/compare';
 import { parseOptionalCoverageYear } from '../explore/coverage';
 import { parseJourneyRequest } from '../explore/journeys';
-import type { createCatalog } from '../catalog';
+import type { CatalogSnapshot, createCatalog } from '../catalog';
 import type { createArtists } from '../artists';
 import { deleteChapter, listChapters, saveChapter } from '../chapters';
 import { json } from './response';
@@ -19,12 +19,18 @@ export function routeExploreReports(
   artists: ReturnType<typeof createArtists>,
 ): Response | null {
   const path = url.pathname;
-  const artistArtwork = (key: string, name: string, musicArtist: boolean) =>
+  const artistArtwork = (
+    key: string,
+    name: string,
+    musicArtist: boolean,
+    snapshot?: CatalogSnapshot,
+  ) =>
     musicArtist
       ? findArtistCatalog(
           { key, name, artist: name, music_artist: true },
           catalog,
           artists,
+          snapshot,
         )
       : null;
   if (path === '/api/explore/compare' && req.method === 'GET') {
@@ -38,21 +44,25 @@ export function routeExploreReports(
       later_from,
       later_to,
     );
+    const snap = comparison.leaders.some((item) => item.music_artist)
+      ? catalog.snapshot()
+      : undefined;
     return json({
       ...comparison,
       leaders: comparison.leaders.map((item) => ({
         ...item,
-        catalog: artistArtwork(item.key, item.name, item.music_artist),
+        catalog: artistArtwork(item.key, item.name, item.music_artist, snap),
       })),
     });
   }
   if (path === '/api/explore/rediscovery' && req.method === 'GET') {
     const result = explore.rediscovery(parseFilters(url.searchParams));
+    const snap = result.items.length ? catalog.snapshot() : undefined;
     return json({
       ...result,
       items: result.items.map((item) => ({
         ...item,
-        catalog: catalog.find('track', item.title, item.artist, item.uri),
+        catalog: snap!.find('track', item.title, item.artist, item.uri),
       })),
     });
   }
@@ -69,10 +79,15 @@ export function routeExploreReports(
     const filters = parseFilters(url.searchParams);
     const { key, search } = parseJourneyRequest(url.searchParams);
     const result = explore.journeys(filters, key || undefined, search);
+    const snap =
+      result.choices.some((item) => item.music_artist) ||
+      result.journey?.music_artist
+        ? catalog.snapshot()
+        : undefined;
     return json({
       choices: result.choices.map((item) => ({
         ...item,
-        catalog: artistArtwork(item.key, item.name, item.music_artist),
+        catalog: artistArtwork(item.key, item.name, item.music_artist, snap),
       })),
       journey: result.journey
         ? {
@@ -81,6 +96,7 @@ export function routeExploreReports(
               result.journey.key,
               result.journey.name,
               result.journey.music_artist,
+              snap,
             ),
           }
         : null,
@@ -99,14 +115,15 @@ export function routeExploreReports(
   }
   if (path === '/api/explore/sessions' && req.method === 'GET') {
     const result = explore.sessions(parseFilters(url.searchParams));
+    const snap = result.album_runs.top.length ? catalog.snapshot() : undefined;
     return json({
       ...result,
       album_runs: {
         ...result.album_runs,
         top: result.album_runs.top.map((item) => ({
           ...item,
-          album_artwork: catalog.albumArtwork(item.name, item.artist),
-          catalog: catalog.find('album', item.name, item.artist),
+          album_artwork: snap!.albumArtwork(item.name, item.artist),
+          catalog: snap!.find('album', item.name, item.artist),
         })),
       },
     });

@@ -20,6 +20,7 @@ import type {
   StoryMonth,
 } from '../../src/shared/listening-stories';
 import type { FavoriteTimelinePart } from '../../src/shared/listening-stories-favorites';
+import { stubObserver } from './fixtures/observer';
 vi.mock('../../src/components/EntityDetails', () => ({
   EntityDetails: ({
     item,
@@ -1303,18 +1304,7 @@ it('keeps stories and selections through a failed refresh and extends the defaul
 
 it('requests one favorites timeline only when its stage is shown, and another when the selection changes', async () => {
   const user = userEvent.setup();
-  let show: IntersectionObserverCallback = () => {};
-  vi.stubGlobal(
-    'IntersectionObserver',
-    class {
-      constructor(callback: IntersectionObserverCallback) {
-        if (callback.toString().includes('setShown')) show = callback;
-      }
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
+  const io = stubObserver();
   const calls = mount();
   const section = (
     await screen.findByRole('heading', {
@@ -1335,12 +1325,7 @@ it('requests one favorites timeline only when its stage is shown, and another wh
   expect(calls.map((call) => call.url)).toEqual([
     '/api/listening-stories?timezone=UTC&content=music',
   ]);
-  act(() =>
-    show(
-      [{ isIntersecting: true }] as IntersectionObserverEntry[],
-      {} as IntersectionObserver,
-    ),
-  );
+  io.notify({ target: section, isIntersecting: true });
   await user.click(
     await within(section).findByText(
       'Explore rank history, numbers & listening evidence',

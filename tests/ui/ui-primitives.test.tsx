@@ -1,11 +1,12 @@
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { StrictMode, useState } from 'react';
+import { createRef, StrictMode, useState } from 'react';
 import { Library } from 'lucide-react';
 import { afterEach, expect, it, vi } from 'vitest';
 import {
   Button,
+  Card,
   Checkbox,
   Chip,
   Chips,
@@ -311,6 +312,22 @@ it('Panel, Empty, Notice and Metric carry their roles and text', () => {
   expect(screen.getByRole('status')).toHaveTextContent('Choose a valid');
   expect(screen.getByRole('alert')).toHaveTextContent('could not be loaded');
   expect(screen.getByText('11,614')).toBeInTheDocument();
+});
+
+it('Panel and Card forward refs to their rendered DOM elements', () => {
+  const panelRef = createRef<HTMLElement>();
+  const cardRef = createRef<HTMLDivElement>();
+  render(
+    <Panel ref={panelRef} aria-label="Listening summary">
+      <Card ref={cardRef}>Top song</Card>
+    </Panel>,
+  );
+  const panel = screen.getByRole('region', { name: 'Listening summary' });
+  expect(panelRef.current).toBe(panel);
+  expect(panelRef.current?.tagName).toBe('SECTION');
+  expect(cardRef.current).toBeInstanceOf(HTMLDivElement);
+  expect(cardRef.current).toHaveClass('ui-card');
+  expect(cardRef.current).toHaveTextContent('Top song');
 });
 
 it('InlineError renders role=alert with retry and dismiss actions', async () => {

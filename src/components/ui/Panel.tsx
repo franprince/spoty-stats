@@ -1,8 +1,8 @@
-import type { ComponentPropsWithoutRef, ReactNode } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import { cx } from './classes';
 import { Kicker } from './Kicker';
 
-type PanelProps = ComponentPropsWithoutRef<'section'> & {
+type PanelProps = ComponentProps<'section'> & {
   as?: 'section' | 'article' | 'div';
 };
 
@@ -43,7 +43,7 @@ export function PanelHeading({
   );
 }
 
-type CardProps = ComponentPropsWithoutRef<'div'> & {
+type CardProps = ComponentProps<'div'> & {
   as?: 'div' | 'article' | 'li';
 };
 

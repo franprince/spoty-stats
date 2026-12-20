@@ -1,6 +1,7 @@
 import type { Database } from 'bun:sqlite';
 import { rollingRanges } from '../../shared/types';
 import type {
+  ContentType,
   Coverage,
   DailyTrend,
   Filters,
@@ -53,6 +54,30 @@ import {
   type RankingRequest,
 } from './rankings';
 
+const MS_PER_DAY = 86_400_000;
+
+function lowerBound(rows: readonly Observation[], target: number): number {
+  let lo = 0;
+  let hi = rows.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (rows[mid].occurred_at < target) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+function upperBound(rows: readonly Observation[], target: number): number {
+  let lo = 0;
+  let hi = rows.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (rows[mid].occurred_at <= target) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
 export function createAnalytics(db: Database, clock = Date.now) {
   type Selection = {
     rows: Observation[];
@@ -95,6 +120,7 @@ export function createAnalytics(db: Database, clock = Date.now) {
   let lastRevision = -1;
   let all: Observation[] = [];
   let statisticalAll: Observation[] = [];
+  const contentSlices = new Map<ContentType, Observation[]>();
   let insightArchive: Observation[] = [];
   let includedAll: Observation[] = [];
   let excludedIds = new Set<string>();
@@ -124,6 +150,7 @@ export function createAnalytics(db: Database, clock = Date.now) {
   const reloadSnapshot = db.transaction(() => {
     const revision = Number(readState(db, 'revision'));
     cache.clear();
+    contentSlices.clear();
     rankedCache.clear();
     entityDetailsCache.clear();
     onThisDayCache.clear();
@@ -223,6 +250,15 @@ export function createAnalytics(db: Database, clock = Date.now) {
     lastRevision = revision;
     return revision;
   });
+  function rowsForContent(content: Filters['content']): Observation[] {
+    if (content === 'all') return statisticalAll;
+    let slice = contentSlices.get(content);
+    if (slice === undefined) {
+      slice = statisticalAll.filter((r) => r.content_type === content);
+      contentSlices.set(content, slice);
+    }
+    return slice;
+  }
   function select(filters: Filters, now = clock()) {
     const revision = loadSnapshot();
     const local = localCalendar(filters.timezone);
@@ -230,9 +266,7 @@ export function createAnalytics(db: Database, clock = Date.now) {
     const key = JSON.stringify([revision, filters, today]);
     const cached = cache.get(key);
     if (cached) return { ...cached, local, key, today };
-    const contentRows = statisticalAll.filter(
-      (r) => filters.content === 'all' || r.content_type === filters.content,
-    );
+    const contentRows = rowsForContent(filters.content);
     const last = contentRows.at(-1)?.occurred_at;
     const end =
       filters.anchor === 'latest' && last !== undefined
@@ -254,18 +288,40 @@ export function createAnalytics(db: Database, clock = Date.now) {
         : filters.range === 'all'
           ? null
           : end;
-    const rows = contentRows.filter((row) => {
-      if (
-        filters.minimum_ms !== 0 &&
-        (row.ms_played === null || row.ms_played < filters.minimum_ms)
-      )
-        return false;
-      if (!from && !to) return true;
-      const day = local(row.occurred_at).day;
-      return (!from || day >= from) && (!to || day <= to);
-    });
+    let rows: Observation[];
+    if (!from && !to) {
+      rows =
+        filters.minimum_ms === 0
+          ? contentRows
+          : contentRows.filter(
+              (row) =>
+                row.ms_played !== null && row.ms_played >= filters.minimum_ms,
+            );
+    } else if (from && to && from > to) {
+      rows = [];
+    } else {
+      let lo = 0;
+      let hi = contentRows.length;
+      const fromMs = from ? Date.parse(from + 'T00:00:00Z') : Number.NaN;
+      const toMs = to ? Date.parse(to + 'T00:00:00Z') : Number.NaN;
+      if ((!from || !Number.isNaN(fromMs)) && (!to || !Number.isNaN(toMs))) {
+        if (from) lo = lowerBound(contentRows, fromMs - MS_PER_DAY);
+        if (to) hi = upperBound(contentRows, toMs + 2 * MS_PER_DAY);
+      }
+      rows = [];
+      for (let i = lo; i < hi; i++) {
+        const row = contentRows[i];
+        if (
+          filters.minimum_ms !== 0 &&
+          (row.ms_played === null || row.ms_played < filters.minimum_ms)
+        )
+          continue;
+        const day = local(row.occurred_at).day;
+        if ((!from || day >= from) && (!to || day <= to)) rows.push(row);
+      }
+    }
     const result = { rows, contentRows, from, to };
-    cache.set(key, result, (rows.length + contentRows.length) * 8 + 256);
+    cache.set(key, result, (rows === contentRows ? 0 : rows.length * 8) + 256);
     return { ...result, local, key, today };
   }
   function ranked(filters: Filters, now?: number) {

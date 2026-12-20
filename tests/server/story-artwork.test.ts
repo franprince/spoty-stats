@@ -10,9 +10,9 @@ import {
 import { openDatabase, readState } from '../../src/server/database';
 import { importHistory } from '../../src/server/importer';
 import { createStoryArtwork } from '../../src/server/story-artwork';
+import { uri } from './fixtures/database';
 
 const id = (n: number) => String(n).padStart(22, '0');
-const uri = (n: number) => 'spotify:track:' + id(n);
 
 function makeRow(n: number, overrides: Partial<Observation> = {}): Observation {
   return {

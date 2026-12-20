@@ -3,7 +3,11 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDatabase, readState } from '../../src/server/database';
-import { closeDatabases, memory } from './fixtures/database';
+import {
+  closeDatabases,
+  event as baseEvent,
+  memory,
+} from './fixtures/database';
 import { exportBackup, importHistory } from '../../src/server/importer';
 import { createAnalytics, parseFilters } from '../../src/server/analytics';
 import {
@@ -74,14 +78,13 @@ test('an explicit artwork lookup replaces an owner-supplied name with provider e
 });
 
 const id = (letter: string) => letter.repeat(22);
-const event = (artist: string, day: number, ms = 60000) => ({
-  ts: `2026-01-${String(day).padStart(2, '0')}T12:00:00Z`,
-  ms_played: ms,
-  master_metadata_track_name: 'Song',
-  master_metadata_album_artist_name: artist,
-  master_metadata_album_album_name: 'Album',
-  spotify_track_uri: `spotify:track:${id(day === 1 ? 't' : 'u')}`,
-});
+const event = (artist: string, day: number, ms = 60000) =>
+  baseEvent(`2026-01-${String(day).padStart(2, '0')}`, 'Song', artist, {
+    ms_played: ms,
+    skipped: undefined,
+    master_metadata_album_album_name: 'Album',
+    spotify_track_uri: `spotify:track:${id(day === 1 ? 't' : 'u')}`,
+  });
 const filters = parseFilters(new URLSearchParams());
 function fixture() {
   const db = memory();

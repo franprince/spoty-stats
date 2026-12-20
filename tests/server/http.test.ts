@@ -1,20 +1,13 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { openDatabase, writeState } from '../../src/server/database';
+import { writeState } from '../../src/server/database';
 import { createApp } from '../../src/server/http';
 import { createFetch } from '../../src/server/fetch';
 import { createSessions } from '../../src/server/auth/sessions';
 import { createSpotify } from '../../src/server/spotify';
 import { getCoverage } from '../../src/server/analytics';
+import { closeDatabases, memory as database } from './fixtures/database';
 
-const dbs: ReturnType<typeof openDatabase>[] = [];
-const database = () => {
-  const db = openDatabase(':memory:');
-  dbs.push(db);
-  return db;
-};
-afterEach(() => {
-  for (const db of dbs.splice(0)) db.close();
-});
+afterEach(closeDatabases);
 const base = 'http://127.0.0.1:3005';
 const row = {
   ts: '2026-01-01T12:00:00Z',

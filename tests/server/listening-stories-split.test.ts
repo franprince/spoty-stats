@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { openDatabase } from '../../src/server/database';
-import { createAnalytics, parseFilters } from '../../src/server/analytics';
+import { createAnalytics } from '../../src/server/analytics';
 import {
   createListeningStories,
   createListeningStoriesEras,
@@ -17,25 +17,25 @@ import {
   pressRecords,
   readStories,
 } from '../../src/components/explore/discography/eras';
-
-const filter = () =>
-  parseFilters(new URLSearchParams('range=all&timezone=UTC'));
+import { event, filters as filter } from './fixtures/database';
 
 const makeEvent = (
   day: string,
   artist: string,
   minute: number,
   album = `${artist} Album`,
-) => ({
-  ts: `${day}T10:${String(minute % 60).padStart(2, '0')}:00Z`,
-  ms_played: 180000,
-  master_metadata_track_name: `${artist} Track ${minute}`,
-  master_metadata_album_artist_name: artist,
-  master_metadata_album_album_name: album,
-  spotify_track_uri: `spotify:track:${artist.replace(/\s+/g, '')}${minute}`,
-  skipped: false,
-  conn_country: 'US',
-});
+) =>
+  event(
+    `${day}T10:${String(minute % 60).padStart(2, '0')}:00Z`,
+    `${artist} Track ${minute}`,
+    artist,
+    {
+      ms_played: 180000,
+      master_metadata_album_album_name: album,
+      spotify_track_uri: `spotify:track:${artist.replace(/\s+/g, '')}${minute}`,
+      conn_country: 'US',
+    },
+  );
 
 test('eras endpoint matches core stories on boundaries, leaders, era names, and pressRecords()', () => {
   const db = openDatabase(':memory:');

@@ -1,9 +1,7 @@
 import { readFileSync } from 'node:fs';
 import '@testing-library/jest-dom/vitest';
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { CountdownModal } from '../../src/components/favorites/TopLists';
 import type { ChartKind } from '../../src/components/favorites/countdown-copy';
@@ -11,6 +9,7 @@ import { drum } from '../../src/components/motion/countdown-sound';
 import { stepMs } from '../../src/components/motion/countdown-timing';
 import type { DashboardReport, Ranking } from '../../src/shared/types';
 import { report as base } from './fixtures/report';
+import { renderWithQuery } from './fixtures/query-harness';
 
 const artist = (n: number, extra: Partial<Ranking> = {}): Ranking => ({
   key: `artist-${n}`,
@@ -34,16 +33,13 @@ const make = (revision: number, extra: Partial<DashboardReport> = {}) =>
     ...extra,
   }) as DashboardReport;
 
-const wrap = (node: ReactNode) => (
-  <QueryClientProvider client={new QueryClient()}>{node}</QueryClientProvider>
-);
 const mount = (
   report: DashboardReport,
   kind: ChartKind = 'artists',
   onClose = vi.fn(),
 ) => {
-  const rendered = render(
-    wrap(<CountdownModal report={report} kind={kind} onClose={onClose} />),
+  const rendered = renderWithQuery(
+    <CountdownModal report={report} kind={kind} onClose={onClose} />,
   );
   return { ...rendered, onClose };
 };
@@ -59,7 +55,6 @@ beforeEach(() => {
   sessionStorage.clear();
 });
 afterEach(() => {
-  cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   for (const name of ['showModal', 'close'])

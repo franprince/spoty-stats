@@ -1,14 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import {
-  cleanup,
-  render,
-  screen,
-  waitFor,
-  within,
-} from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ListeningStories } from '../../src/components/ListeningStories';
 import { Favorites } from '../../src/components/listening-stories/Favorites';
 import {
@@ -23,6 +16,7 @@ import type {
   StoryValue,
 } from '../../src/shared/listening-stories';
 import type { FavoriteTimelinePart } from '../../src/shared/listening-stories-favorites';
+import { renderWithQuery } from './fixtures/query-harness';
 
 const {
   useShownSpy,
@@ -127,7 +121,6 @@ vi.mock('../../src/shared/countries', async (importOriginal) => {
 });
 
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   useShownSpy.mockClear();
@@ -288,20 +281,16 @@ function mountStories() {
             : new Response(JSON.stringify(fixture)),
     ),
   );
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false, gcTime: 0 } },
-  });
-  const view = render(
-    <QueryClientProvider client={client}>
-      <ListeningStories active query="timezone=UTC&content=music" />
-    </QueryClientProvider>,
+  const view = renderWithQuery(
+    <ListeningStories active query="timezone=UTC&content=music" />,
+    { defaultOptions: { queries: { retry: false, gcTime: 0 } } },
   );
-  return { client, view };
+  return { client: view.client, view };
 }
 
 it('does not re-render Favorites, OriginEditor, or memoized Landscape bands and table when playback.index advances', async () => {
   const user = userEvent.setup();
-  const { client, view } = mountStories();
+  const { view } = mountStories();
   await screen.findByRole('heading', { name: /Your soundtrack/ });
   // Wait for Favorites to finish its initial render.
   const favSection = screen
@@ -350,7 +339,6 @@ it('does not re-render Favorites, OriginEditor, or memoized Landscape bands and 
   expect(fromEntriesSpy).not.toHaveBeenCalled();
 
   view.unmount();
-  client.clear();
 });
 
 it('does not re-render the origin editor with an artist selected when playback.index advances', async () => {
@@ -395,12 +383,11 @@ it('does not re-render the origin editor with an artist selected when playback.i
   );
 
   view.unmount();
-  client.clear();
 });
 
 it('keeps collapsed secondary panels unmounted and skips their work on playback ticks', async () => {
   const user = userEvent.setup();
-  const { client, view } = mountStories();
+  const { view } = mountStories();
   await screen.findByRole('heading', { name: /Your soundtrack/ });
   const favSection = screen
     .getByRole('heading', { name: 'New favorites & changing loyalties' })
@@ -456,7 +443,6 @@ it('keeps collapsed secondary panels unmounted and skips their work on playback 
   ).toBeInTheDocument();
 
   view.unmount();
-  client.clear();
 });
 
 it('isolates Landscape cursor updates from memoized bands, legend, and monthly table', () => {
@@ -531,7 +517,7 @@ it('isolates Landscape cursor updates from memoized bands, legend, and monthly t
 
 it('updates Landscape charts, monthly tables, and MonthStage scale when date range, measure, or selections change', async () => {
   const user = userEvent.setup();
-  const { client, view } = mountStories();
+  const { view } = mountStories();
   await screen.findByRole('heading', { name: /Your soundtrack/ });
 
   const genreSection = screen
@@ -595,12 +581,11 @@ it('updates Landscape charts, monthly tables, and MonthStage scale when date ran
   expect(artistLegendButton).toHaveAttribute('aria-pressed', 'true');
 
   view.unmount();
-  client.clear();
 });
 
 it('skips Origins renders while collapsed and syncs month with preserved state on reopen', async () => {
   const user = userEvent.setup();
-  const { client, view } = mountStories();
+  const { view } = mountStories();
   await screen.findByRole('heading', { name: /Your soundtrack/ });
 
   const worldToggle = screen.getByText('Your music around the world');
@@ -680,12 +665,11 @@ it('skips Origins renders while collapsed and syncs month with preserved state o
   );
 
   view.unmount();
-  client.clear();
 });
 
 it('gates PeriodRanking on genresOpen and skips genre ranking sorts while collapsed', async () => {
   const user = userEvent.setup();
-  const { client, view } = mountStories();
+  const { view } = mountStories();
   await screen.findByRole('heading', { name: /Your soundtrack/ });
 
   const genreSection = screen
@@ -753,12 +737,11 @@ it('gates PeriodRanking on genresOpen and skips genre ranking sorts while collap
   expect(valueOfSpy).not.toHaveBeenCalled();
 
   view.unmount();
-  client.clear();
 });
 
 it('skips OriginsMap and OriginsCountryList updates on playback ticks when metric is artists', async () => {
   const user = userEvent.setup();
-  const { client, view } = mountStories();
+  const { view } = mountStories();
   await screen.findByRole('heading', { name: /Your soundtrack/ });
 
   await user.click(screen.getByText('Your music around the world'));
@@ -788,7 +771,6 @@ it('skips OriginsMap and OriginsCountryList updates on playback ticks when metri
   expect(countryLabelSpy).not.toHaveBeenCalled();
 
   view.unmount();
-  client.clear();
 });
 
 it('gates collapsed Favorites details and nested moments, skips hidden mutations on ticks, and resolves previous_leaders via names Map', async () => {
@@ -868,13 +850,9 @@ it('gates collapsed Favorites details and nested moments, skips hidden mutations
     'fetch',
     vi.fn(async () => new Response(JSON.stringify(multiWindowFavorites))),
   );
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false, gcTime: 0 } },
-  });
-  const view = render(
-    <QueryClientProvider client={client}>
-      <Favorites query="timezone=UTC&content=music" />
-    </QueryClientProvider>,
+  const view = renderWithQuery(
+    <Favorites query="timezone=UTC&content=music" />,
+    { defaultOptions: { queries: { retry: false, gcTime: 0 } } },
   );
 
   const slider = await screen.findByRole('slider', {
@@ -971,5 +949,4 @@ it('gates collapsed Favorites details and nested moments, skips hidden mutations
   expect(reopenedMomentsDetails.querySelector('.story-moments')).toBeNull();
 
   view.unmount();
-  client.clear();
 });

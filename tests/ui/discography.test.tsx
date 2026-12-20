@@ -1,20 +1,13 @@
 import '@testing-library/jest-dom/vitest';
-import {
-  act,
-  cleanup,
-  render,
-  screen,
-  waitFor,
-  within,
-} from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { EntityDetailsProvider } from '../../src/components/entity-details-context';
 import { LifeChapters } from '../../src/components/explore/LifeChapters';
 import { DROP_MS } from '../../src/components/explore/discography/useNeedle';
 import type { LifeChapter } from '../../src/shared/explore';
 import { leader } from './fixtures/home-timeline';
+import { createQueryClient, renderWithQuery } from './fixtures/query-harness';
 
 const ALL = 'timezone=UTC&range=all&content=music&minimum_ms=0';
 const storyLeader = (key: string, events: number, share: number) =>
@@ -100,14 +93,7 @@ function stub({
   return calls;
 }
 function mount(query = ALL, onCompare = vi.fn()) {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  render(
-    <QueryClientProvider client={client}>
-      <LifeChapters active query={query} onCompare={onCompare} />
-    </QueryClientProvider>,
-  );
+  renderWithQuery(<LifeChapters active query={query} onCompare={onCompare} />);
   return onCompare;
 }
 const spines = async () =>
@@ -131,7 +117,6 @@ beforeEach(() => {
   sessionStorage.setItem('spotystats-moment:explore-discography', '1');
 });
 afterEach(() => {
-  cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   sessionStorage.clear();
@@ -780,15 +765,10 @@ it('opens artist details when clicking a leading artist in a life chapter', asyn
       return new Response('{}', { status: 404 });
     }),
   );
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  render(
-    <QueryClientProvider client={client}>
-      <EntityDetailsProvider query={ALL} timezone="UTC">
-        <LifeChapters active query={ALL} onCompare={vi.fn()} />
-      </EntityDetailsProvider>
-    </QueryClientProvider>,
+  renderWithQuery(
+    <EntityDetailsProvider query={ALL} timezone="UTC">
+      <LifeChapters active query={ALL} onCompare={vi.fn()} />
+    </EntityDetailsProvider>,
   );
   await spines();
   const chapterButton = await screen.findByRole('button', { name: /Trip/ });
@@ -871,15 +851,14 @@ it('keeps Delete chapter at its siblings’ size, says Deleting only for its own
 
 it('opens on the eras of a cached Stories response without reading the archive again', async () => {
   const calls = stub();
-  const client = new QueryClient({
+  const client = createQueryClient({
     defaultOptions: { queries: { retry: false, staleTime: 30000 } },
   });
   // Stories cached its response under its own key just before.
   client.setQueryData(['listening-stories', ALL], STORIES);
-  render(
-    <QueryClientProvider client={client}>
-      <LifeChapters active query={ALL} onCompare={vi.fn()} />
-    </QueryClientProvider>,
+  renderWithQuery(
+    <LifeChapters active query={ALL} onCompare={vi.fn()} />,
+    client,
   );
   expect(screen.queryByText('Reading your archive…')).not.toBeInTheDocument();
   expect(await spines()).not.toHaveLength(0);
@@ -890,7 +869,6 @@ it('opens on the eras of a cached Stories response without reading the archive a
   expect(
     calls.some((call) => call.url.startsWith('/api/listening-stories')),
   ).toBe(false);
-  client.clear();
 });
 
 it('focuses and scrolls the add panel when opened, uses the themed Textarea, and returns focus on close', async () => {
@@ -1052,18 +1030,13 @@ it('shows EmptySelectionState on an empty selection without auto-opening Chapter
     stories: { from: '2020-01-01', to: '2020-01-31', months: [] },
     chapters: [],
   });
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  render(
-    <QueryClientProvider client={client}>
-      <LifeChapters
-        active
-        query="timezone=UTC&range=custom&from=2020-01-01&to=2020-01-31&content=music&minimum_ms=0"
-        archive={{ first_day: '2023-01-01', last_day: '2026-12-16' }}
-        recovery={{ onAllHistory, onResetFilters, onOpenData }}
-      />
-    </QueryClientProvider>,
+  renderWithQuery(
+    <LifeChapters
+      active
+      query="timezone=UTC&range=custom&from=2020-01-01&to=2020-01-31&content=music&minimum_ms=0"
+      archive={{ first_day: '2023-01-01', last_day: '2026-12-16' }}
+      recovery={{ onAllHistory, onResetFilters, onOpenData }}
+    />,
   );
 
   expect(

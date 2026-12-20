@@ -1,13 +1,12 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ArtistOptions } from '../../src/components/ArtistOptions';
 import type { ArtistConfiguration } from '../../src/shared/artists';
+import { renderWithQuery } from './fixtures/query-harness';
 
 afterEach(() => {
-  cleanup();
   vi.unstubAllGlobals();
 });
 const config: ArtistConfiguration = {
@@ -33,14 +32,7 @@ const config: ArtistConfiguration = {
 };
 function mount(value = config) {
   const changed = vi.fn();
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  render(
-    <QueryClientProvider client={client}>
-      <ArtistOptions config={value} changed={changed} />
-    </QueryClientProvider>,
-  );
+  renderWithQuery(<ArtistOptions config={value} changed={changed} />);
   return changed;
 }
 async function openGroup(user: ReturnType<typeof userEvent.setup>) {

@@ -1,14 +1,13 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Artwork } from '../../src/components/Artwork';
 import { EntityDetails } from '../../src/components/EntityDetails';
 import type { CatalogItem, Ranking } from '../../src/shared/types';
+import { renderWithQuery } from './fixtures/query-harness';
 
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   for (const name of ['showModal', 'close'])
@@ -113,19 +112,14 @@ it('loads details with the current filters, shows cache provenance and unknown t
   });
   vi.stubGlobal('fetch', fetcher);
   const close = vi.fn();
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  render(
-    <QueryClientProvider client={client}>
-      <EntityDetails
-        kind="artist"
-        item={item}
-        query="range=28d&anchor=latest&timezone=UTC"
-        timezone="UTC"
-        close={close}
-      />
-    </QueryClientProvider>,
+  renderWithQuery(
+    <EntityDetails
+      kind="artist"
+      item={item}
+      query="range=28d&anchor=latest&timezone=UTC"
+      timezone="UTC"
+      close={close}
+    />,
   );
   // No listen has a measured duration: the deck says its hours are unknown.
   expect(await screen.findByText('unknown')).toBeInTheDocument();
@@ -213,19 +207,14 @@ it('keeps an unmatched album cover visible in details without enabling edition-s
       ),
   );
   vi.stubGlobal('fetch', fetcher);
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  render(
-    <QueryClientProvider client={client}>
-      <EntityDetails
-        kind="album"
-        item={album}
-        query="timezone=UTC"
-        timezone="UTC"
-        close={vi.fn()}
-      />
-    </QueryClientProvider>,
+  renderWithQuery(
+    <EntityDetails
+      kind="album"
+      item={album}
+      query="timezone=UTC"
+      timezone="UTC"
+      close={vi.fn()}
+    />,
   );
   expect(
     await screen.findByRole('img', {

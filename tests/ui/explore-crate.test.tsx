@@ -1,10 +1,10 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, expect, it, vi } from 'vitest';
 import { RediscoveryQueue } from '../../src/components/explore/RediscoveryQueue';
 import type { RediscoveryItem } from '../../src/shared/explore';
+import { renderWithQuery } from './fixtures/query-harness';
 
 const item = (n: number, extra: Partial<RediscoveryItem> = {}) =>
   ({
@@ -32,18 +32,13 @@ function mount(
       async () => new Response(JSON.stringify({ anchor: '2026-09-12', items })),
     ),
   );
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  render(
-    <QueryClientProvider client={client}>
-      <RediscoveryQueue
-        active
-        query="timezone=UTC"
-        onArtistJourney={onJourney}
-        onOpenEntity={onOpenEntity}
-      />
-    </QueryClientProvider>,
+  renderWithQuery(
+    <RediscoveryQueue
+      active
+      query="timezone=UTC"
+      onArtistJourney={onJourney}
+      onOpenEntity={onOpenEntity}
+    />,
   );
   return onJourney;
 }
@@ -51,7 +46,6 @@ const front = () =>
   screen.getByRole('article', { name: 'The record at the front' });
 
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   sessionStorage.clear();

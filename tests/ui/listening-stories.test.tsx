@@ -1,16 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, expect, it, vi } from 'vitest';
-import {
-  act,
-  cleanup,
-  waitFor,
-  render,
-  screen,
-  within,
-} from '@testing-library/react';
+import { act, waitFor, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { QueryClient } from '@tanstack/react-query';
 import { ListeningStories } from '../../src/components/ListeningStories';
 import { identityColor } from '../../src/components/motion/identityColor';
 import type {
@@ -20,6 +13,7 @@ import type {
   StoryMonth,
 } from '../../src/shared/listening-stories';
 import type { FavoriteTimelinePart } from '../../src/shared/listening-stories-favorites';
+import { renderWithQuery } from './fixtures/query-harness';
 vi.mock('../../src/components/EntityDetails', () => ({
   EntityDetails: ({
     item,
@@ -34,7 +28,6 @@ vi.mock('../../src/components/EntityDetails', () => ({
   ),
 }));
 afterEach(() => {
-  cleanup();
   vi.unstubAllGlobals();
 });
 const value = (key: string, share: number): StoryValue => ({
@@ -163,22 +156,20 @@ function mount(
       return fetcher ? fetcher(url, init) : new Response(JSON.stringify(data));
     }),
   );
-  const client = new QueryClient({
-    defaultOptions: {
-      queries: { retry: false, gcTime: 0 },
-      mutations: { retry: false },
+  const { client } = renderWithQuery(
+    <ListeningStories
+      active
+      query="timezone=UTC&content=music"
+      initialMonth={initialMonth}
+    />,
+    {
+      defaultOptions: {
+        queries: { retry: false, gcTime: 0 },
+        mutations: { retry: false },
+      },
     },
-  });
-  lastClient = client;
-  render(
-    <QueryClientProvider client={client}>
-      <ListeningStories
-        active
-        query="timezone=UTC&content=music"
-        initialMonth={initialMonth}
-      />
-    </QueryClientProvider>,
   );
+  lastClient = client;
   return calls;
 }
 it('shares one selected calendar month across genres and countries and keeps gap months inspectable', async () => {
@@ -1233,14 +1224,10 @@ it('keeps stories and selections through a failed refresh and extends the defaul
         : response,
     ),
   );
-  const client = new QueryClient({
+  const view = renderWithQuery(<ListeningStories active query={query} />, {
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
-  const view = render(
-    <QueryClientProvider client={client}>
-      <ListeningStories active query={query} />
-    </QueryClientProvider>,
-  );
+  const { client } = view;
   await screen.findByRole('heading', { name: /Your soundtrack/ });
   await user.click(
     screen.getByText('Date range, measures & recording details'),
@@ -1286,11 +1273,7 @@ it('keeps stories and selections through a failed refresh and extends the defaul
     screen.getByRole('slider', { name: 'Shared era timeline' }),
   ).toHaveAttribute('max', '3');
   response = pending();
-  view.rerender(
-    <QueryClientProvider client={client}>
-      <ListeningStories active query={query + '&range=28d'} />
-    </QueryClientProvider>,
-  );
+  view.rerender(<ListeningStories active query={query + '&range=28d'} />);
   expect(
     screen.getByText('Reading your listening stories…'),
   ).toBeInTheDocument();
@@ -1298,7 +1281,6 @@ it('keeps stories and selections through a failed refresh and extends the defaul
     screen.queryByRole('heading', { name: /Your soundtrack/ }),
   ).not.toBeInTheDocument();
   view.unmount();
-  client.clear();
 });
 
 it('requests one favorites timeline only when its stage is shown, and another when the selection changes', async () => {
@@ -1402,14 +1384,11 @@ it('keeps the favorites timeline and its position through a failed refresh and a
         : Promise.resolve(new Response(JSON.stringify(data))),
     ),
   );
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
-  });
-  const view = render(
-    <QueryClientProvider client={client}>
-      <ListeningStories active query="timezone=UTC&content=music" />
-    </QueryClientProvider>,
+  const view = renderWithQuery(
+    <ListeningStories active query="timezone=UTC&content=music" />,
+    { defaultOptions: { queries: { retry: false, staleTime: Infinity } } },
   );
+  const { client } = view;
   const section = (
     await screen.findByRole('heading', {
       name: 'New favorites & changing loyalties',
@@ -1460,7 +1439,6 @@ it('keeps the favorites timeline and its position through a failed refresh and a
   );
   expect(position()).toHaveValue('2');
   view.unmount();
-  client.clear();
 });
 
 it('agrees month counts with one and keeps allocated shares to one decimal', async () => {
@@ -1880,13 +1858,9 @@ it('renders both connected paths and isolated circle markers for Favorites serie
         : new Response(JSON.stringify(data)),
     ),
   );
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false, gcTime: 0 } },
-  });
-  render(
-    <QueryClientProvider client={client}>
-      <ListeningStories active query="timezone=UTC&content=music" />
-    </QueryClientProvider>,
+  renderWithQuery(
+    <ListeningStories active query="timezone=UTC&content=music" />,
+    { defaultOptions: { queries: { retry: false, gcTime: 0 } } },
   );
 
   const user = userEvent.setup();
@@ -1982,23 +1956,19 @@ it('renders EmptySelectionState instead of StoryWorkspace when a populated archi
     'fetch',
     vi.fn(async () => new Response(JSON.stringify(emptyStories))),
   );
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false, gcTime: 0 } },
-  });
-  render(
-    <QueryClientProvider client={client}>
-      <ListeningStories
-        active
-        query="range=all&content=unknown&timezone=UTC"
-        archive={{
-          first_day: '2023-01-01',
-          last_day: '2026-12-16',
-          day: '2026-12-16',
-        }}
-        archiveEmpty={false}
-        recovery={{ onShowAllMusic, onOpenData: onOpenImport }}
-      />
-    </QueryClientProvider>,
+  renderWithQuery(
+    <ListeningStories
+      active
+      query="range=all&content=unknown&timezone=UTC"
+      archive={{
+        first_day: '2023-01-01',
+        last_day: '2026-12-16',
+        day: '2026-12-16',
+      }}
+      archiveEmpty={false}
+      recovery={{ onShowAllMusic, onOpenData: onOpenImport }}
+    />,
+    { defaultOptions: { queries: { retry: false, gcTime: 0 } } },
   );
 
   expect(
@@ -2039,23 +2009,19 @@ it('renders all relevant recovery callbacks when multiple filters narrow Stories
     'fetch',
     vi.fn(async () => new Response(JSON.stringify(emptyStories))),
   );
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false, gcTime: 0 } },
-  });
-  render(
-    <QueryClientProvider client={client}>
-      <ListeningStories
-        active
-        query="range=28d&anchor=today&content=unknown&minimum_ms=30000&timezone=UTC"
-        archiveEmpty={false}
-        recovery={{
-          onAllHistory,
-          onAnchorLatest,
-          onClearMinimumMs,
-          onResetFilters,
-        }}
-      />
-    </QueryClientProvider>,
+  renderWithQuery(
+    <ListeningStories
+      active
+      query="range=28d&anchor=today&content=unknown&minimum_ms=30000&timezone=UTC"
+      archiveEmpty={false}
+      recovery={{
+        onAllHistory,
+        onAnchorLatest,
+        onClearMinimumMs,
+        onResetFilters,
+      }}
+    />,
+    { defaultOptions: { queries: { retry: false, gcTime: 0 } } },
   );
 
   await screen.findByRole('heading', {
@@ -2090,18 +2056,14 @@ it('preserves EmptyArchiveState when archiveEmpty is true on Stories', async () 
     'fetch',
     vi.fn(async () => new Response(JSON.stringify(emptyStories))),
   );
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false, gcTime: 0 } },
-  });
-  render(
-    <QueryClientProvider client={client}>
-      <ListeningStories
-        active
-        query="range=all&content=unknown&timezone=UTC"
-        archiveEmpty
-        onOpenImport={vi.fn()}
-      />
-    </QueryClientProvider>,
+  renderWithQuery(
+    <ListeningStories
+      active
+      query="range=all&content=unknown&timezone=UTC"
+      archiveEmpty
+      onOpenImport={vi.fn()}
+    />,
+    { defaultOptions: { queries: { retry: false, gcTime: 0 } } },
   );
 
   expect(

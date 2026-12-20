@@ -1,7 +1,6 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { EntityDetails } from '../../src/components/EntityDetails';
 import type {
@@ -10,6 +9,7 @@ import type {
   EntityMonth,
   Ranking,
 } from '../../src/shared/types';
+import { createQueryClient, renderWithQuery } from './fixtures/query-harness';
 
 const ALL = 'timezone=UTC&range=all&content=music&minimum_ms=0';
 const RECENT = 'timezone=UTC&range=28d&content=music&minimum_ms=0';
@@ -30,7 +30,6 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   for (const name of ['showModal', 'close'])
@@ -199,22 +198,21 @@ function open({
   kind = 'artist' as CatalogKind,
   entity = item('artist', 'beta', 'Beta'),
   query = ALL,
-  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+  client = createQueryClient(),
   wrap = (node: React.ReactNode) => node,
 } = {}) {
   const close = vi.fn();
-  render(
-    <QueryClientProvider client={client}>
-      {wrap(
-        <EntityDetails
-          kind={kind}
-          item={entity}
-          query={query}
-          timezone="UTC"
-          close={close}
-        />,
-      )}
-    </QueryClientProvider>,
+  renderWithQuery(
+    wrap(
+      <EntityDetails
+        kind={kind}
+        item={entity}
+        query={query}
+        timezone="UTC"
+        close={close}
+      />,
+    ),
+    client,
   );
   return { close, client };
 }
@@ -345,9 +343,7 @@ it('lists the eras it led at once when the shelf is already loaded', async () =>
     '/api/entity': ARTIST,
     '/api/chapters': { chapters: [] },
   });
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const client = createQueryClient();
   client.setQueryData(['listening-stories', ALL], STORIES);
   open({ client });
   const eras = (
@@ -893,9 +889,7 @@ it('gives tied years on this day the same place and falls back passively to cach
       },
     ],
   };
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const client = createQueryClient();
   client.setQueryData(['on-this-day', ALL], tied);
   const legacyFetch = serve({ '/api/entity': ARTIST });
   open({ client });
@@ -986,21 +980,16 @@ it('drills into tracks inside the same modal with Back and breadcrumb history an
 
   const close = vi.fn();
   const onOpenJourney = vi.fn();
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  render(
-    <QueryClientProvider client={client}>
-      <EntityDetails
-        kind="artist"
-        item={item('artist', 'beta', 'Beta')}
-        query={ALL}
-        timezone="UTC"
-        close={close}
-        returnFocusTo={opener}
-        onOpenJourney={onOpenJourney}
-      />
-    </QueryClientProvider>,
+  renderWithQuery(
+    <EntityDetails
+      kind="artist"
+      item={item('artist', 'beta', 'Beta')}
+      query={ALL}
+      timezone="UTC"
+      close={close}
+      returnFocusTo={opener}
+      onOpenJourney={onOpenJourney}
+    />,
   );
 
   const dialog = await screen.findByRole('dialog', { name: 'Beta' });
@@ -1084,19 +1073,14 @@ function drillSetup() {
   });
   vi.stubGlobal('fetch', fetcher);
   const close = vi.fn();
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  render(
-    <QueryClientProvider client={client}>
-      <EntityDetails
-        kind="artist"
-        item={item('artist', 'beta', 'Beta')}
-        query={ALL}
-        timezone="UTC"
-        close={close}
-      />
-    </QueryClientProvider>,
+  renderWithQuery(
+    <EntityDetails
+      kind="artist"
+      item={item('artist', 'beta', 'Beta')}
+      query={ALL}
+      timezone="UTC"
+      close={close}
+    />,
   );
   return { close, release: () => release() };
 }

@@ -1,8 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Archive } from '../../src/components/Archive';
 import { ScheduledBackups } from '../../src/components/archive/ScheduledBackups';
 import { listenToApi } from '../../src/api';
@@ -10,9 +9,9 @@ import {
   disabledBackupStatus,
   type BackupStatus,
 } from '../../src/shared/backups';
+import { json, renderWithQuery } from './fixtures/query-harness';
 
 afterEach(() => {
-  cleanup();
   vi.unstubAllGlobals();
 });
 
@@ -35,25 +34,12 @@ const enabled: BackupStatus = {
   next_due_at: '2026-11-19T03:15:00.000Z',
   changed_since_last: true,
 };
-const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), {
-    status,
-    headers: { 'Content-Type': 'application/json' },
-  });
 function mount(handler: (url: string, init?: RequestInit) => Response) {
   const fetcher = vi.fn(async (url: string, init?: RequestInit) =>
     handler(url, init),
   );
   vi.stubGlobal('fetch', fetcher);
-  render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
-      <ScheduledBackups />
-    </QueryClientProvider>,
-  );
+  renderWithQuery(<ScheduledBackups />);
   return fetcher;
 }
 const number = (value: number) => new Intl.NumberFormat().format(value);
@@ -246,15 +232,7 @@ it('lives in Your data → Import & backup only', async () => {
   );
   vi.stubGlobal('fetch', fetcher);
   const mountSection = (section: 'import' | 'library') =>
-    render(
-      <QueryClientProvider
-        client={
-          new QueryClient({ defaultOptions: { queries: { retry: false } } })
-        }
-      >
-        <Archive section={section} />
-      </QueryClientProvider>,
-    );
+    renderWithQuery(<Archive section={section} />);
   mountSection('import');
   expect(
     await screen.findByRole('heading', { name: 'Scheduled backups' }),

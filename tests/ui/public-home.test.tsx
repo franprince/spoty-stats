@@ -1,7 +1,7 @@
 import { StrictMode } from 'react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { PublicHome } from '../../src/components/public/PublicHome';
@@ -10,6 +10,7 @@ import { renderPublicHome } from '../../src/entry-server';
 import type { HomeMonth } from '../../src/shared/home-timeline';
 import type { PublicHomeBootstrap } from '../../src/shared/public-page';
 import { oneMonthTimeline } from './fixtures/home-panels';
+import { renderWithQuery } from './fixtures/query-harness';
 
 const timezone = 'America/Argentina/Buenos_Aires';
 const leader = (key: string, name: string, events: number, share: number) => ({
@@ -81,7 +82,6 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fetchSpy);
 });
 afterEach(() => {
-  cleanup();
   vi.unstubAllGlobals();
   fetchSpy.mockClear();
   localStorage.clear();
@@ -90,13 +90,10 @@ afterEach(() => {
 });
 
 function mount(data = initial) {
-  const client = createPublicClient(data);
-  const view = render(
-    <QueryClientProvider client={client}>
-      <PublicHome initial={data} />
-    </QueryClientProvider>,
+  return renderWithQuery(
+    <PublicHome initial={data} />,
+    createPublicClient(data),
   );
-  return { client, ...view };
 }
 const deck = () => document.querySelector<HTMLElement>('.home-deck')!;
 const findWall = () =>

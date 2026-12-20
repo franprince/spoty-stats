@@ -1,35 +1,20 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import {
-  cleanup,
-  render,
-  screen,
-  waitFor,
-  within,
-} from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MetadataControls } from '../../src/components/MetadataControls';
 import { MetadataPanel } from '../../src/components/MetadataPanel';
 import { EditionChooser } from '../../src/components/EditionChooser';
 import type { CatalogItem } from '../../src/shared/types';
 import { SpotifyLink } from '../../src/components/Artwork';
+import { renderWithQuery } from './fixtures/query-harness';
 
 afterEach(() => {
-  cleanup();
   vi.unstubAllGlobals();
 });
 const id = '1M9TBUjYiUhtjJWAZtlddn';
 function mount(element: React.ReactNode) {
-  return render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
-      {element}
-    </QueryClientProvider>,
-  );
+  return renderWithQuery(element);
 }
 it('loads artwork only on explicit action and constructs the exact-ID player instead of using returned HTML or URLs', async () => {
   const user = userEvent.setup();
@@ -391,9 +376,6 @@ it('allows clearing and validating the daily limit, syncs after save and refetch
   let serverLimit = 50;
   let serverEnabled = false;
   let failSettings = false;
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
   const fetcher = vi.fn<
     (url: string, options?: RequestInit) => Promise<Response>
   >(async (url, options) => {
@@ -435,11 +417,7 @@ it('allows clearing and validating the daily limit, syncs after save and refetch
     return new Response(JSON.stringify({}));
   });
   vi.stubGlobal('fetch', fetcher);
-  render(
-    <QueryClientProvider client={queryClient}>
-      <MetadataPanel />
-    </QueryClientProvider>,
-  );
+  const { client: queryClient } = renderWithQuery(<MetadataPanel />);
 
   const input = await screen.findByLabelText('Daily catalog request limit');
   const saveButton = screen.getByRole('button', {

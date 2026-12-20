@@ -8,14 +8,12 @@ import {
 } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import userEvent from '@testing-library/user-event';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import App from '../../src/App';
 import { EmptyArchiveState } from '../../src/components/ui';
 import { ReadOnlyContext } from '../../src/read-only';
+import { mountApp as renderApp } from './fixtures/app-harness';
 import { emptyTimeline } from './fixtures/home-timeline';
 
 afterEach(() => {
-  cleanup();
   vi.unstubAllGlobals();
   window.history.replaceState(null, '', '/');
 });
@@ -146,15 +144,7 @@ function mockApi(options: { populated?: boolean } = {}) {
 }
 
 function mountApp(search = '/') {
-  window.history.replaceState(null, '', search);
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  return render(
-    <QueryClientProvider client={client}>
-      <App />
-    </QueryClientProvider>,
-  );
+  return renderApp({ path: search });
 }
 
 describe('empty-archive onboarding and import routing', () => {

@@ -1,20 +1,13 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import {
-  act,
-  cleanup,
-  render,
-  screen,
-  waitFor,
-  within,
-} from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Moments } from '../../src/components/moments/Moments';
 import * as plaqueCard from '../../src/components/moments/plaque-card';
 import { readSeen, seenKey } from '../../src/components/moments/unlock-seen';
 import { planImportUnlocks } from '../../src/components/archive/import-summary';
 import type { Milestone, Milestones } from '../../src/shared/milestones';
+import { createQueryClient, renderWithQuery } from './fixtures/query-harness';
 import {
   emptyMilestones,
   homeReply,
@@ -91,7 +84,6 @@ const response = (value: unknown, status = 200) =>
 type Reply = (url: string) => Response | Promise<Response> | undefined;
 
 afterEach(() => {
-  cleanup();
   localStorage.clear();
   sessionStorage.clear();
   vi.restoreAllMocks();
@@ -102,7 +94,7 @@ afterEach(() => {
 function mount(
   reply: Reply = () => undefined,
   query = 'range=all&anchor=today&content=music&minimum_ms=30000&timezone=UTC',
-  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+  client = createQueryClient(),
   onAllHistory?: () => void,
 ) {
   const calls: string[] = [];
@@ -113,16 +105,15 @@ function mount(
       return (await reply(url)) ?? homeReply(url, { milestones: panel() });
     }),
   );
-  render(
-    <QueryClientProvider client={client}>
-      <Moments
-        section="milestones"
-        query={query}
-        timezone="UTC"
-        onAllHistory={onAllHistory}
-        onSection={vi.fn()}
-      />
-    </QueryClientProvider>,
+  renderWithQuery(
+    <Moments
+      section="milestones"
+      query={query}
+      timezone="UTC"
+      onAllHistory={onAllHistory}
+      onSection={vi.fn()}
+    />,
+    { client },
   );
   return calls;
 }
@@ -805,9 +796,7 @@ it('celebrates only under All history', async () => {
 it('keeps the queue when the answer changes while open', async () => {
   stubDialogs();
   seenAllBut('artist:1000:alpha', 'listens:25000');
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const client = createQueryClient();
   let calls = 0;
   const newer: Milestone = {
     id: 'artist:5000:alpha',
@@ -913,7 +902,7 @@ it('shows Switch to All history beside the narrow-period notice and omits it und
   mount(
     only(panel({ next: null, upcoming: [] })),
     'range=12m&anchor=today&content=music&minimum_ms=30000&timezone=UTC',
-    new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+    createQueryClient(),
     onAllHistory,
   );
   const region = await milestones();
@@ -931,7 +920,7 @@ it('shows Switch to All history beside the narrow-period notice and omits it und
   mount(
     only(panel()),
     'range=all&anchor=today&content=music&minimum_ms=30000&timezone=UTC',
-    new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+    createQueryClient(),
     onAllHistory,
   );
   const all = await milestones();
@@ -1095,21 +1084,16 @@ it('renders EmptySelectionState with recovery actions on Audiobooks and hides ze
       }),
     ),
   );
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  render(
-    <QueryClientProvider client={client}>
-      <Moments
-        section="milestones"
-        query="range=all&content=audiobook&minimum_ms=0&timezone=UTC"
-        archive={{ first_day: '2022-01-15', last_day: '2026-12-18' }}
-        timezone="UTC"
-        onOpenImport={onOpenImport}
-        recovery={{ onShowAllMusic, onOpenData: onOpenImport }}
-        onSection={vi.fn()}
-      />
-    </QueryClientProvider>,
+  renderWithQuery(
+    <Moments
+      section="milestones"
+      query="range=all&content=audiobook&minimum_ms=0&timezone=UTC"
+      archive={{ first_day: '2022-01-15', last_day: '2026-12-18' }}
+      timezone="UTC"
+      onOpenImport={onOpenImport}
+      recovery={{ onShowAllMusic, onOpenData: onOpenImport }}
+      onSection={vi.fn()}
+    />,
   );
   const region = await milestones();
   expect(
@@ -1149,21 +1133,16 @@ it('renders EmptySelectionState with All history and Reset filters on an out-of-
     'fetch',
     vi.fn(async () => response({ ...emptyMilestones, events: 0 })),
   );
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  render(
-    <QueryClientProvider client={client}>
-      <Moments
-        section="milestones"
-        query="range=custom&from=2020-01-01&to=2020-01-31&content=music&minimum_ms=0&timezone=UTC"
-        archive={{ first_day: '2022-01-15', last_day: '2026-12-18' }}
-        timezone="UTC"
-        onAllHistory={onAllHistory}
-        recovery={{ onAllHistory, onResetFilters }}
-        onSection={vi.fn()}
-      />
-    </QueryClientProvider>,
+  renderWithQuery(
+    <Moments
+      section="milestones"
+      query="range=custom&from=2020-01-01&to=2020-01-31&content=music&minimum_ms=0&timezone=UTC"
+      archive={{ first_day: '2022-01-15', last_day: '2026-12-18' }}
+      timezone="UTC"
+      onAllHistory={onAllHistory}
+      recovery={{ onAllHistory, onResetFilters }}
+      onSection={vi.fn()}
+    />,
   );
   const region = await milestones();
   expect(

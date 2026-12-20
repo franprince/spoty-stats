@@ -1,14 +1,13 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import userEvent from '@testing-library/user-event';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Activity } from '../../src/components/Activity';
 import { searchDelayMs } from '../../src/retained-query';
 import type { CatalogItem, Observation } from '../../src/shared/types';
+import { renderWithQuery } from './fixtures/query-harness';
 
 afterEach(() => {
-  cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   window.history.replaceState(null, '', '/');
@@ -140,14 +139,9 @@ it.each(cases)(
       );
     });
     vi.stubGlobal('fetch', fetcher);
-    const client = new QueryClient({
+    renderWithQuery(<Activity query="range=all" timezone="UTC" />, {
       defaultOptions: { queries: { retry: false, gcTime: 0 } },
     });
-    render(
-      <QueryClientProvider client={client}>
-        <Activity query="range=all" timezone="UTC" />
-      </QueryClientProvider>,
-    );
     await screen.findByRole('button', { name: 'Fixture song' });
     const cells = screen.getAllByRole('cell');
     const metadata = cells[1];
@@ -190,14 +184,7 @@ it('debounces search, aborts superseded requests, retains rows with aria-busy, n
   });
   vi.stubGlobal('fetch', fetcher);
 
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  render(
-    <QueryClientProvider client={client}>
-      <Activity query="range=all" timezone="UTC" />
-    </QueryClientProvider>,
-  );
+  renderWithQuery(<Activity query="range=all" timezone="UTC" />);
 
   // Before first data arrives, show neutral loading label instead of "0 results".
   expect(screen.getByText('Loading results…')).toBeInTheDocument();
@@ -302,14 +289,7 @@ it('keeps Activity rows mounted with aria-busy and updating status while paging'
   });
   vi.stubGlobal('fetch', fetcher);
 
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  render(
-    <QueryClientProvider client={client}>
-      <Activity query="range=all" timezone="UTC" />
-    </QueryClientProvider>,
-  );
+  renderWithQuery(<Activity query="range=all" timezone="UTC" />);
 
   const user = userEvent.setup();
   await screen.findByText('Page 1 song');
@@ -359,14 +339,7 @@ it('returns to the first page whenever the search term changes, clearing include
     });
   });
   vi.stubGlobal('fetch', fetcher);
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  render(
-    <QueryClientProvider client={client}>
-      <Activity query="range=all" timezone="UTC" />
-    </QueryClientProvider>,
-  );
+  renderWithQuery(<Activity query="range=all" timezone="UTC" />);
   await screen.findByText('Row all at 0');
   await user.click(screen.getByRole('button', { name: 'Next' }));
   await screen.findByText('Row all at 50');
@@ -408,13 +381,8 @@ it('resets to the first page without a stale-offset fetch when global query chan
     return Response.json({ total, offset, limit: 50, items });
   });
   vi.stubGlobal('fetch', fetcher);
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  const { rerender } = render(
-    <QueryClientProvider client={client}>
-      <Activity query="range=all" timezone="UTC" />
-    </QueryClientProvider>,
+  const { rerender } = renderWithQuery(
+    <Activity query="range=all" timezone="UTC" />,
   );
 
   await screen.findByText('Row all at 0');
@@ -424,11 +392,7 @@ it('resets to the first page without a stale-offset fetch when global query chan
   expect(await screen.findByText('Row all at 100')).toBeInTheDocument();
   expect(screen.getByText('101–150 of 200')).toBeInTheDocument();
 
-  rerender(
-    <QueryClientProvider client={client}>
-      <Activity query="range=30d" timezone="UTC" />
-    </QueryClientProvider>,
-  );
+  rerender(<Activity query="range=30d" timezone="UTC" />);
 
   expect(await screen.findByText('Row 30d at 0')).toBeInTheDocument();
   expect(screen.getByText('1–12 of 12')).toBeInTheDocument();
@@ -464,13 +428,8 @@ it('clamps offset to the last valid page when total shrinks under a later page',
     );
   });
   vi.stubGlobal('fetch', fetcher);
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  render(
-    <QueryClientProvider client={client}>
-      <Activity query="range=all" timezone="UTC" />
-    </QueryClientProvider>,
+  const { client } = renderWithQuery(
+    <Activity query="range=all" timezone="UTC" />,
   );
 
   await screen.findByText('Row total 200 at 0');
@@ -505,14 +464,9 @@ const renderHistory = (items: unknown[], total = items.length) => {
     'fetch',
     vi.fn(async () => new Response(JSON.stringify({ total, items }))),
   );
-  const client = new QueryClient({
+  renderWithQuery(<Activity query="range=all" timezone="UTC" />, {
     defaultOptions: { queries: { retry: false, gcTime: 0 } },
   });
-  render(
-    <QueryClientProvider client={client}>
-      <Activity query="range=all" timezone="UTC" />
-    </QueryClientProvider>,
-  );
 };
 
 it('labels a listen’s source, content type and timestamp, and counts one event', async () => {
@@ -556,14 +510,7 @@ it('syncs debounced search to ?search= via replaceState, preserves other params,
   );
   vi.stubGlobal('fetch', fetcher);
 
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  render(
-    <QueryClientProvider client={client}>
-      <Activity query="range=12m" timezone="UTC" />
-    </QueryClientProvider>,
-  );
+  renderWithQuery(<Activity query="range=12m" timezone="UTC" />);
 
   await act(async () => {
     await vi.advanceTimersByTimeAsync(0);
@@ -599,14 +546,7 @@ it('initializes search input and query from ?search= on mount', async () => {
   );
   vi.stubGlobal('fetch', fetcher);
 
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  render(
-    <QueryClientProvider client={client}>
-      <Activity query="range=all" timezone="UTC" />
-    </QueryClientProvider>,
-  );
+  renderWithQuery(<Activity query="range=all" timezone="UTC" />);
 
   expect(screen.getByLabelText('Search history')).toHaveValue('radiohead');
   await screen.findByRole('button', { name: 'Fixture song' });
@@ -624,18 +564,14 @@ it('renders EmptySelectionState with recovery actions and hides empty table/pagi
   const fetcher = vi.fn(async () => Response.json({ total: 0, items: [] }));
   vi.stubGlobal('fetch', fetcher);
 
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false, gcTime: 0 } },
-  });
-  render(
-    <QueryClientProvider client={client}>
-      <Activity
-        query="range=custom&from=2020-01-01&to=2020-01-31&content=music&minimum_ms=0"
-        timezone="UTC"
-        archive={{ first_day: '2022-11-01', last_day: '2026-11-19' }}
-        recovery={{ onAllHistory, onResetFilters, onOpenData }}
-      />
-    </QueryClientProvider>,
+  renderWithQuery(
+    <Activity
+      query="range=custom&from=2020-01-01&to=2020-01-31&content=music&minimum_ms=0"
+      timezone="UTC"
+      archive={{ first_day: '2022-11-01', last_day: '2026-11-19' }}
+      recovery={{ onAllHistory, onResetFilters, onOpenData }}
+    />,
+    { defaultOptions: { queries: { retry: false, gcTime: 0 } } },
   );
 
   expect(
@@ -692,17 +628,13 @@ it('renders Clear search recovery for zero-event local search, hides empty table
   });
   vi.stubGlobal('fetch', fetcher);
 
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false, gcTime: 0 } },
-  });
-  render(
-    <QueryClientProvider client={client}>
-      <Activity
-        query="range=all"
-        timezone="UTC"
-        recovery={{ onAllHistory, onResetFilters }}
-      />
-    </QueryClientProvider>,
+  renderWithQuery(
+    <Activity
+      query="range=all"
+      timezone="UTC"
+      recovery={{ onAllHistory, onResetFilters }}
+    />,
+    { defaultOptions: { queries: { retry: false, gcTime: 0 } } },
   );
 
   expect(
@@ -742,27 +674,23 @@ it('includes secondary global filter recovery actions when zero-event local sear
   const fetcher = vi.fn(async () => Response.json({ total: 0, items: [] }));
   vi.stubGlobal('fetch', fetcher);
 
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false, gcTime: 0 } },
-  });
-  render(
-    <QueryClientProvider client={client}>
-      <Activity
-        query="range=custom&from=2020-01-01&to=2020-01-31"
-        filters={{
-          timezone: 'UTC',
-          range: 'custom',
-          anchor: 'latest',
-          from: '2020-01-01',
-          to: '2020-01-31',
-          content: 'music',
-          minimum_ms: 0,
-        }}
-        archive={{ first_day: '2022-11-01', last_day: '2026-11-19' }}
-        timezone="UTC"
-        recovery={{ onAllHistory, onResetFilters }}
-      />
-    </QueryClientProvider>,
+  renderWithQuery(
+    <Activity
+      query="range=custom&from=2020-01-01&to=2020-01-31"
+      filters={{
+        timezone: 'UTC',
+        range: 'custom',
+        anchor: 'latest',
+        from: '2020-01-01',
+        to: '2020-01-31',
+        content: 'music',
+        minimum_ms: 0,
+      }}
+      archive={{ first_day: '2022-11-01', last_day: '2026-11-19' }}
+      timezone="UTC"
+      recovery={{ onAllHistory, onResetFilters }}
+    />,
+    { defaultOptions: { queries: { retry: false, gcTime: 0 } } },
   );
 
   expect(
@@ -793,14 +721,7 @@ it('does not show empty recovery state while placeholder rows are retained durin
   });
   vi.stubGlobal('fetch', fetcher);
 
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  render(
-    <QueryClientProvider client={client}>
-      <Activity query="range=all" timezone="UTC" />
-    </QueryClientProvider>,
-  );
+  renderWithQuery(<Activity query="range=all" timezone="UTC" />);
 
   await act(async () => {
     await vi.advanceTimersByTimeAsync(0);

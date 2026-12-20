@@ -1,9 +1,9 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ListeningInsights } from '../../src/shared/insights';
+import { renderWithQuery } from './fixtures/query-harness';
 import { report } from './fixtures/report';
 
 const trend = vi.hoisted(() => ({ fail: true, loads: 0 }));
@@ -51,7 +51,6 @@ const insights: ListeningInsights = {
 const { Habits } = await import('../../src/components/explore/Habits');
 
 afterEach(() => {
-  cleanup();
   sessionStorage.clear();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -80,14 +79,7 @@ it('loads the listening trend again on Try again after its chunk failed', async 
   // This session's one automatic reload is already spent.
   sessionStorage.setItem('spotystats-chunk-reload:habits-trend', '1');
   const user = userEvent.setup();
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  render(
-    <QueryClientProvider client={client}>
-      <Habits query="timezone=UTC" />
-    </QueryClientProvider>,
-  );
+  renderWithQuery(<Habits query="timezone=UTC" />);
 
   await user.click(await screen.findByText('Listening over time & data notes'));
   const alert = await screen.findByRole('alert');
@@ -101,5 +93,4 @@ it('loads the listening trend again on Try again after its chunk failed', async 
   expect(await screen.findByText('Listening trend chart')).toBeInTheDocument();
   expect(trend.loads).toBe(before + 1);
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-  client.clear();
 });

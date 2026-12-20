@@ -1,9 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, render as renderUI, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import '@testing-library/jest-dom/vitest';
 import userEvent from '@testing-library/user-event';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { Report } from '../../src/shared/types';
 import type {
   InsightEntity,
@@ -13,15 +12,11 @@ import type {
 import { Insights } from '../../src/components/Insights';
 import { Explore } from '../../src/components/Explore';
 import App from '../../src/App';
+import { renderWithQuery } from './fixtures/query-harness';
 
 function render(ui: ReactNode) {
-  const client = new QueryClient({
+  return renderWithQuery(ui, {
     defaultOptions: { queries: { retry: false, gcTime: 0 } },
-  });
-  return renderUI(ui, {
-    wrapper: ({ children }) => (
-      <QueryClientProvider client={client}>{children}</QueryClientProvider>
-    ),
   });
 }
 
@@ -42,7 +37,6 @@ vi.mock('../../src/components/EntityDetails', () => ({
   ),
 }));
 afterEach(() => {
-  cleanup();
   vi.unstubAllGlobals();
   history.replaceState(null, '', '/');
 });
@@ -307,15 +301,7 @@ it('opens Habits through app navigation and refreshes when the main filters chan
         ),
   );
   vi.stubGlobal('fetch', fetcher);
-  render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
-      <App />
-    </QueryClientProvider>,
-  );
+  renderWithQuery(<App />);
   await user.click(
     await screen.findByRole('button', { name: 'Explore', exact: true }),
   );

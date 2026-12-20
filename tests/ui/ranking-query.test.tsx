@@ -1,7 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import {
   act,
-  cleanup,
   fireEvent,
   render,
   screen,
@@ -9,7 +8,6 @@ import {
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   pageSize,
   searchDelayMs,
@@ -24,20 +22,16 @@ import {
   rankingSearchLimit,
   type RankingKind,
 } from '../../src/shared/rankings';
+import { renderWithQuery } from './fixtures/query-harness';
 
 interface TestPage extends RankingQueryPage {
   label: string;
 }
 
 afterEach(() => {
-  cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
-
-function createClient() {
-  return new QueryClient({ defaultOptions: { queries: { retry: false } } });
-}
 
 function Harness({
   kind,
@@ -123,11 +117,7 @@ it('debounces search by 250 ms into one offset-0 request and clears immediately 
   });
   vi.stubGlobal('fetch', fetcher);
 
-  render(
-    <QueryClientProvider client={createClient()}>
-      <Harness kind="tracks" />
-    </QueryClientProvider>,
-  );
+  renderWithQuery(<Harness kind="tracks" />);
 
   await act(async () => {
     await vi.advanceTimersByTimeAsync(0);
@@ -205,12 +195,7 @@ it('clamps out-of-range offsets when the result count shrinks', async () => {
   });
   vi.stubGlobal('fetch', fetcher);
 
-  const client = createClient();
-  render(
-    <QueryClientProvider client={client}>
-      <Harness kind="tracks" />
-    </QueryClientProvider>,
-  );
+  const { client } = renderWithQuery(<Harness kind="tracks" />);
 
   await waitFor(() => expect(readState().loadedLabel).toBe('tracks:0:130'));
   await user.click(screen.getByRole('button', { name: 'Next' }));
@@ -250,12 +235,7 @@ it('resets offset to 0 on kind switch and never retains placeholder data from th
   });
   vi.stubGlobal('fetch', fetcher);
 
-  const client = createClient();
-  const { rerender } = render(
-    <QueryClientProvider client={client}>
-      <Harness kind="tracks" />
-    </QueryClientProvider>,
-  );
+  const { rerender } = renderWithQuery(<Harness kind="tracks" />);
 
   await waitFor(() => expect(readState().loadedLabel).toBe('tracks:0'));
   await user.click(screen.getByRole('button', { name: 'Next' }));
@@ -263,11 +243,7 @@ it('resets offset to 0 on kind switch and never retains placeholder data from th
   expect(readState().offset).toBe(50);
 
   // Switch kind without unmounting: offset resets immediately and previous kind's data is not kept.
-  rerender(
-    <QueryClientProvider client={client}>
-      <Harness kind="artists" />
-    </QueryClientProvider>,
-  );
+  rerender(<Harness kind="artists" />);
   expect(readState().offset).toBe(0);
   expect(readState().label).toBeNull();
   expect(requests(fetcher).at(-1)?.get('kind')).toBe('artists');
@@ -294,11 +270,8 @@ it('resets pagination and search when query changes without unmounting', async (
   });
   vi.stubGlobal('fetch', fetcher);
 
-  const client = createClient();
-  const { rerender } = render(
-    <QueryClientProvider client={client}>
-      <Harness kind="tracks" query="timezone=UTC&range=all" />
-    </QueryClientProvider>,
+  const { rerender } = renderWithQuery(
+    <Harness kind="tracks" query="timezone=UTC&range=all" />,
   );
 
   await waitFor(() => expect(readState().loadedLabel).toBe('all:0:'));
@@ -307,11 +280,7 @@ it('resets pagination and search when query changes without unmounting', async (
   await user.type(screen.getByLabelText('Search rankings'), 'rock');
   await waitFor(() => expect(readState().term).toBe('rock'));
 
-  rerender(
-    <QueryClientProvider client={client}>
-      <Harness kind="tracks" query="timezone=UTC&range=28d" />
-    </QueryClientProvider>,
-  );
+  rerender(<Harness kind="tracks" query="timezone=UTC&range=28d" />);
 
   expect(readState().offset).toBe(0);
   expect(readState().search).toBe('');
@@ -335,11 +304,7 @@ it('scrolls the table ref to start when paging with go()', async () => {
     }),
   );
 
-  render(
-    <QueryClientProvider client={createClient()}>
-      <Harness kind="tracks" scrollIntoView={scrollIntoView} />
-    </QueryClientProvider>,
-  );
+  renderWithQuery(<Harness kind="tracks" scrollIntoView={scrollIntoView} />);
 
   await waitFor(() => expect(readState().loadedLabel).toBe('ok'));
   await user.click(screen.getByRole('button', { name: 'Next' }));

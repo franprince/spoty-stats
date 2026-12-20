@@ -1,16 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import {
-  act,
-  cleanup,
-  render,
-  screen,
-  waitFor,
-  within,
-} from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import type { ReactElement } from 'react';
-import { QueryClientProvider } from '@tanstack/react-query';
 import App from '../../src/App';
 import { Favorites } from '../../src/components/favorites/Favorites';
 import { SpokenContent } from '../../src/components/favorites/SpokenContent';
@@ -20,7 +12,7 @@ import type {
   SpokenShow,
   SpokenSide,
 } from '../../src/shared/spoken';
-import { createQueryClient } from './fixtures/app-harness';
+import { createQueryClient, renderWithQuery } from './fixtures/app-harness';
 import { report } from './fixtures/report';
 
 const show = (name: string, extra: Partial<SpokenShow> = {}): SpokenShow => ({
@@ -212,10 +204,7 @@ function serve(
   return calls;
 }
 function mount(element: ReactElement) {
-  const client = createQueryClient();
-  return render(
-    <QueryClientProvider client={client}>{element}</QueryClientProvider>,
-  );
+  return renderWithQuery(element);
 }
 const query = 'timezone=UTC&range=all&content=music&minimum_ms=0';
 /** The rack of shows or books, named by its heading. */
@@ -587,11 +576,9 @@ it('resets episode pagination to page 1 without a stale-offset fetch when global
   // Pre-seed the narrowed /api/spoken overview so <Side> and <Episodes> stay
   // mounted across the query prop change (as when switching to a cached period).
   client.setQueryData(['spoken', 'timezone=UTC&range=30d&minimum_ms=0'], both);
-  const { rerender } = render(
-    <QueryClientProvider client={client}>
-      <SpokenContent query={query} />
-    </QueryClientProvider>,
-  );
+  const { rerender } = renderWithQuery(<SpokenContent query={query} />, {
+    client,
+  });
 
   await user.click(
     await screen.findByRole('button', { name: 'Show episodes of Deep Talks' }),
@@ -607,9 +594,7 @@ it('resets episode pagination to page 1 without a stale-offset fetch when global
   expect(await within(region).findByText('Last one')).toBeInTheDocument();
 
   rerender(
-    <QueryClientProvider client={client}>
-      <SpokenContent query="timezone=UTC&range=30d&content=music&minimum_ms=0" />
-    </QueryClientProvider>,
+    <SpokenContent query="timezone=UTC&range=30d&content=music&minimum_ms=0" />,
   );
 
   expect(await within(region).findByText('Recent ep')).toBeInTheDocument();
@@ -657,12 +642,7 @@ it('clamps episode offset when total shrinks and never prints an inverted range 
     }),
   );
 
-  const client = createQueryClient();
-  render(
-    <QueryClientProvider client={client}>
-      <SpokenContent query={query} />
-    </QueryClientProvider>,
-  );
+  const { client } = renderWithQuery(<SpokenContent query={query} />);
 
   await user.click(
     await screen.findByRole('button', { name: 'Show episodes of Deep Talks' }),

@@ -1,10 +1,10 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Home } from '../../src/components/home/Home';
 import { homeReply } from './fixtures/home-panels';
+import { renderWithQuery } from './fixtures/query-harness';
 
 vi.mock('../../src/components/home/record-wall-loader', () => ({
   useRecordWall: () => null,
@@ -16,7 +16,6 @@ vi.mock('../../src/components/home/TimelineNames', () => {
 });
 
 afterEach(() => {
-  cleanup();
   vi.unstubAllGlobals();
 });
 
@@ -29,14 +28,12 @@ it('renders the timeline as before when the names chunk cannot be loaded', async
       return homeReply(url);
     }),
   );
-  render(
-    <QueryClientProvider client={new QueryClient()}>
-      <Home
-        query="range=all&timezone=UTC"
-        timezone="UTC"
-        onPlayStory={vi.fn()}
-      />
-    </QueryClientProvider>,
+  renderWithQuery(
+    <Home
+      query="range=all&timezone=UTC"
+      timezone="UTC"
+      onPlayStory={vi.fn()}
+    />,
   );
   const tile = await screen.findByRole('button', {
     name: 'February 2025: artist unknown, 50 listens',

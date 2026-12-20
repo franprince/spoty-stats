@@ -8,8 +8,6 @@ import {
 } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import userEvent from '@testing-library/user-event';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import App from '../../src/App';
 import {
   EmptySelectionState,
   diagnoseEmptySelection,
@@ -18,10 +16,10 @@ import {
 import { allFilters } from '../../src/navigation';
 import { ReadOnlyContext } from '../../src/read-only';
 import type { Filters } from '../../src/shared/types';
+import { mountApp as renderApp } from './fixtures/app-harness';
 import { emptyTimeline } from './fixtures/home-timeline';
 
 afterEach(() => {
-  cleanup();
   vi.unstubAllGlobals();
   localStorage.clear();
   window.history.replaceState(null, '', '/');
@@ -733,15 +731,7 @@ describe('EmptySelectionState integration across App views', () => {
   }
 
   function mountApp(path: string) {
-    window.history.replaceState(null, '', path);
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
-    return render(
-      <QueryClientProvider client={client}>
-        <App />
-      </QueryClientProvider>,
-    );
+    return renderApp({ path });
   }
 
   it('recovers from an empty custom date window on Favorites -> Top lists in one click', async () => {

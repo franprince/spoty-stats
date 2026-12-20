@@ -1,17 +1,11 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import {
-  cleanup,
-  render,
-  screen,
-  waitFor,
-  within,
-} from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Rankings } from '../../src/components/Rankings';
 import type { Report, Ranking } from '../../src/shared/types';
 import type { RankingKind } from '../../src/shared/rankings';
+import { renderWithQuery } from './fixtures/query-harness';
 
 vi.mock('../../src/components/EntityDetails', () => ({
   EntityDetails: ({
@@ -29,7 +23,6 @@ vi.mock('../../src/components/EntityDetails', () => ({
   ),
 }));
 afterEach(() => {
-  cleanup();
   vi.unstubAllGlobals();
 });
 
@@ -117,14 +110,8 @@ function mount(
   lists: Record<RankingKind, Ranking[]>,
   props: Partial<Parameters<typeof Rankings>[0]> = {},
 ) {
-  return render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
-      <Rankings report={reportOf(lists)} query="timezone=UTC" {...props} />
-    </QueryClientProvider>,
+  return renderWithQuery(
+    <Rankings report={reportOf(lists)} query="timezone=UTC" {...props} />,
   );
 }
 // Role queries walk the whole accessibility tree; on 50-row pages these
@@ -336,13 +323,8 @@ it('steps back to the last page when the ranking shrinks underneath it', async (
     fetcher(url.searchParams.get('offset'));
     return undefined;
   });
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  render(
-    <QueryClientProvider client={client}>
-      <Rankings report={reportOf(lists)} query="timezone=UTC" />
-    </QueryClientProvider>,
+  const { client } = renderWithQuery(
+    <Rankings report={reportOf(lists)} query="timezone=UTC" />,
   );
   await user.click(button('Next'));
   await user.click(button('Next'));

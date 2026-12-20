@@ -1,8 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Rankings } from '../../src/components/Rankings';
 import { locationSearch, parseLocation } from '../../src/navigation';
 import type { Report, Ranking } from '../../src/shared/types';
@@ -11,6 +10,7 @@ import type {
   GenreRankedItem,
   MetadataCoverage,
 } from '../../src/shared/metadata-rankings';
+import { renderWithQuery } from './fixtures/query-harness';
 
 vi.mock('../../src/components/EntityDetails', () => ({
   EntityDetails: ({
@@ -28,7 +28,6 @@ vi.mock('../../src/components/EntityDetails', () => ({
   ),
 }));
 afterEach(() => {
-  cleanup();
   vi.unstubAllGlobals();
 });
 
@@ -174,14 +173,8 @@ function serve(
 const requests = (mock: ReturnType<typeof serve>) =>
   mock.mock.calls.map(([input]) => new URL(input, 'http://local').searchParams);
 function mount(props: Partial<Parameters<typeof Rankings>[0]> = {}) {
-  return render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
-      <Rankings report={report()} query="timezone=UTC" {...props} />
-    </QueryClientProvider>,
+  return renderWithQuery(
+    <Rankings report={report()} query="timezone=UTC" {...props} />,
   );
 }
 const cells = (name: string) =>

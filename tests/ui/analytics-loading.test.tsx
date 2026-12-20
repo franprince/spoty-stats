@@ -1,13 +1,12 @@
 import { useState } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import { QueryClientProvider } from '@tanstack/react-query';
 import App from '../../src/App';
 import { CoverageCalendar } from '../../src/components/explore/CoverageCalendar';
 import type { Report } from '../../src/shared/types';
-import { createQueryClient, json } from './fixtures/app-harness';
+import { json, renderWithQuery } from './fixtures/app-harness';
 import { emptyTimeline } from './fixtures/home-timeline';
 
 vi.mock('../../src/components/favorites/Favorites', () => ({
@@ -59,8 +58,7 @@ const report = (events = 10, revision = 1) =>
     filters: { timezone: 'UTC' },
     hours: [],
   }) as Report;
-const client = () =>
-  createQueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+const cacheOptions = { defaultOptions: { queries: { staleTime: Infinity } } };
 function mount(fetchReport: (url: string) => Promise<Response>) {
   vi.stubGlobal(
     'fetch',
@@ -84,13 +82,7 @@ function mount(fetchReport: (url: string) => Promise<Response>) {
             : fetchReport(url),
     ),
   );
-  const cache = client();
-  render(
-    <QueryClientProvider client={cache}>
-      <App />
-    </QueryClientProvider>,
-  );
-  return cache;
+  return renderWithQuery(<App />, cacheOptions).client;
 }
 
 it('uses a skeleton for a cold report and retains mounted results through refresh, failure and retry', async () => {
@@ -237,11 +229,9 @@ it('keeps the selected coverage day during refresh', async () => {
     'fetch',
     vi.fn(() => request.promise.then((response) => response.clone())),
   );
-  const cache = client();
-  render(
-    <QueryClientProvider client={cache}>
-      <CoverageCalendar active report={report()} />
-    </QueryClientProvider>,
+  const { client: cache } = renderWithQuery(
+    <CoverageCalendar active report={report()} />,
+    cacheOptions,
   );
   expect(
     screen.queryByRole('button', { name: '1', exact: true }),

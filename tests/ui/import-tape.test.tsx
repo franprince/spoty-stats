@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import { QueryClientProvider } from '@tanstack/react-query';
 import { ImportControls } from '../../src/components/ImportControls';
 import {
   deckReading,
@@ -14,7 +13,7 @@ import {
 } from '../../src/components/archive/import-tape';
 import type { ImportJob } from '../../src/shared/import-jobs';
 import type { Coverage } from '../../src/shared/types';
-import { createQueryClient, json } from './fixtures/app-harness';
+import { json, renderWithQuery } from './fixtures/query-harness';
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -89,13 +88,9 @@ const coverage: Coverage = {
 };
 
 async function mount(onFinished = vi.fn()) {
-  const client = createQueryClient({
-    defaultOptions: { queries: { gcTime: Infinity } },
-  });
-  const view = render(
-    <QueryClientProvider client={client}>
-      <ImportControls coverage={coverage} onFinished={onFinished} />
-    </QueryClientProvider>,
+  const view = renderWithQuery(
+    <ImportControls coverage={coverage} onFinished={onFinished} />,
+    { defaultOptions: { queries: { gcTime: Infinity } } },
   );
   await tick();
   return { ...view, onFinished };

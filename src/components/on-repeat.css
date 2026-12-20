@@ -72,14 +72,6 @@
   .repeat-card {
     min-width: 0;
   }
-  .repeat-poster {
-    width: 100%;
-    height: auto;
-    display: block;
-    border-radius: var(--radius-card);
-    box-shadow: 0 12px 28px
-      color-mix(in srgb, var(--object-shadow) 22%, transparent);
-  }
   .repeat-actions {
     display: flex;
     align-items: end;

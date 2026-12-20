@@ -47,7 +47,7 @@ export function FavoriteCard({
     >
       <svg
         ref={svg}
-        className="weekly-poster"
+        className="ui-poster"
         viewBox="0 0 720 900"
         xmlns="http://www.w3.org/2000/svg"
         role="img"

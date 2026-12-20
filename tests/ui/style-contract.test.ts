@@ -1416,3 +1416,25 @@ it('renders no static JSX className token without a matching CSS selector', () =
     [],
   );
 });
+
+it('preserves inverted contrast on hovered pressed chips', () => {
+  const declarations = sheet('src/components/ui/chip.css').declarations;
+  const pressedRuleDecls = Object.fromEntries(
+    declarations
+      .filter((d) => {
+        const selectors = list.comma(d.selector);
+        return (
+          d.at.includes('@layer primitives') &&
+          selectors.includes(".ui-chip[aria-pressed='true']") &&
+          selectors.includes(
+            ".ui-chip[aria-pressed='true']:hover:not(:disabled)",
+          )
+        );
+      })
+      .map((d) => [d.name, d.value]),
+  );
+
+  expect(pressedRuleDecls['border-color']).toBe('var(--text)');
+  expect(pressedRuleDecls.background).toBe('var(--text)');
+  expect(pressedRuleDecls.color).toBe('var(--bg)');
+});

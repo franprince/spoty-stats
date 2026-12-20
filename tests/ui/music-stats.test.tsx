@@ -159,6 +159,7 @@ it('loads Explore tools only when selected and preserves a chapter draft across 
   ).not.toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'Life chapters' }));
   await screen.findByText(/No chapters yet/);
+  await user.click(screen.getByRole('button', { name: 'Add a chapter' }));
   await user.clear(screen.getByLabelText('Chapter name'));
   await user.type(screen.getByLabelText('Chapter name'), 'A new city');
   await user.clear(screen.getByLabelText('Private note'));

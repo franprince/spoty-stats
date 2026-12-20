@@ -496,6 +496,9 @@ describe('Explore sibling tool isolation', () => {
     );
 
     // Open Life chapters and enter a draft chapter name.
+    await user.click(
+      await screen.findByRole('button', { name: 'Add a chapter' }),
+    );
     const titleInput = await screen.findByLabelText('Chapter name');
     await user.clear(titleInput);
     await user.type(titleInput, 'Winter synth wave');

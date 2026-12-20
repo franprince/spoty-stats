@@ -246,6 +246,9 @@ export function Explore({
             <LifeChapters
               active={section === 'chapters'}
               query={queryOf('chapters')}
+              filters={filters}
+              archive={archive}
+              recovery={recovery}
               onCompare={openCompare}
             />
           </SectionShell>
@@ -281,6 +284,13 @@ export function Explore({
             <DiscoveryJourneys
               active={section === 'journeys'}
               query={journeyQuery.toString()}
+              filters={
+                journeyContent && filters
+                  ? { ...filters, content: journeyContent }
+                  : filters
+              }
+              archive={archive}
+              recovery={recovery}
               key={journeyRequest}
               selectedKey={journeyKey}
               onSelectKey={setJourneyKey}

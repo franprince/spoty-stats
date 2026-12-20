@@ -45,7 +45,7 @@ function ExportCard({
     <article className="repeat-card" aria-label={`${label} recap`}>
       <svg
         ref={svg}
-        className="repeat-poster"
+        className="ui-poster"
         viewBox={`0 0 ${dimensions.width} ${dimensions.height}`}
         role="img"
         aria-labelledby={`${id}-title`}

@@ -560,15 +560,15 @@ it('Dialog keeps the round poster close button in its own row when asked', () =>
       labelledBy="song"
       onClose={() => {}}
       closeLabel="Close details"
-      closeRowClassName="details-close-row"
+      floatingClose
     >
       <h2 id="song">Second Summer</h2>
     </Dialog>,
   );
   const close = screen.getByRole('button', { name: 'Close details' });
-  expect(close).toHaveClass('dialog-close');
+  expect(close).toHaveClass('ui-dialog-close-floating');
   expect(close).not.toHaveClass('is-icon');
-  expect(close.parentElement).toHaveClass('details-close-row');
+  expect(close.parentElement).toHaveClass('ui-dialog-close-row');
   // The same 20px mark as before the dialogs shared one contract.
   expect(close.querySelector('svg')).toHaveAttribute('width', '20');
 });

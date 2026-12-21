@@ -138,6 +138,7 @@ export function buildHabitsSummary({
   keyForTrack,
   resolveArtist,
   rankings,
+  firstArtistTimestamps,
 }: {
   rows: Observation[];
   contentRows: Observation[];
@@ -147,6 +148,7 @@ export function buildHabitsSummary({
   keyForTrack: (row: Observation) => string;
   resolveArtist: ReturnType<typeof artistResolver>;
   rankings?: RankedSelection;
+  firstArtistTimestamps?: ReadonlyMap<string, number>;
 }): { summary: ReportSummary; hours: HourlyPoint[] } {
   const { summary, hours } = summarizeEvents(rows, local, true);
   if (rankings) {
@@ -165,6 +167,15 @@ export function buildHabitsSummary({
     summary.first_observed_artists = 0;
   } else if (!from && !to) {
     summary.first_observed_artists = uniqueArtists.size;
+  } else if (firstArtistTimestamps) {
+    let firstObserved = 0;
+    for (const artist of uniqueArtists) {
+      const firstTs = firstArtistTimestamps.get(artist);
+      if (firstTs === undefined) continue;
+      const first = local(firstTs).day;
+      if ((!from || first >= from) && (!to || first <= to)) firstObserved++;
+    }
+    summary.first_observed_artists = firstObserved;
   } else {
     const firstArtist = new Map<string, string>();
     for (const row of contentRows) {

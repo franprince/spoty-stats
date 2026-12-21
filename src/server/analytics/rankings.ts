@@ -57,23 +57,28 @@ export function rankSelection({
   local,
   keyForTrack,
   resolveArtist,
+  firstArtistTimestamps,
 }: {
   rows: Observation[];
   contentRows: Observation[];
   local: ReturnType<typeof calendar>;
   keyForTrack: (row: Observation) => string;
   resolveArtist: ReturnType<typeof artistResolver>;
+  firstArtistTimestamps?: ReadonlyMap<string, number>;
 }): RankedSelection {
   const tracks = new Map<string, Ranking>();
   const artists = new Map<string, Ranking>();
   const albums = new Map<string, Ranking>();
   const albumKey = createAlbumKeyMemoizer();
   // An artist's first recorded day ignores the date range and minimum duration.
-  const firstArtist = new Map<string, string>();
-  for (const row of contentRows) {
-    const artist = resolveArtist(row).key;
-    if (!firstArtist.has(artist))
-      firstArtist.set(artist, local(row.occurred_at).day);
+  let firstArtist: Map<string, string> | undefined;
+  if (!firstArtistTimestamps) {
+    firstArtist = new Map<string, string>();
+    for (const row of contentRows) {
+      const artist = resolveArtist(row).key;
+      if (!firstArtist.has(artist))
+        firstArtist.set(artist, local(row.occurred_at).day);
+    }
   }
   const rank = (
     map: Map<string, Ranking>,
@@ -110,12 +115,21 @@ export function rankSelection({
     const { day } = local(row.occurred_at);
     rank(tracks, keyForTrack(row), row.title, row, day);
     const artist = resolveArtist(row);
+    let artistFirstDay = day;
+    if (!artists.has(artist.key)) {
+      if (firstArtistTimestamps) {
+        const firstTs = firstArtistTimestamps.get(artist.key);
+        if (firstTs !== undefined) artistFirstDay = local(firstTs).day;
+      } else {
+        artistFirstDay = firstArtist!.get(artist.key) || day;
+      }
+    }
     const artistRank = rank(
       artists,
       artist.key,
       artist.name,
       row,
-      firstArtist.get(artist.key) || day,
+      artistFirstDay,
     );
     artistRank.artist = artist.name;
     artistRank.music_artist =

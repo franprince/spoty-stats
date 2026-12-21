@@ -8,8 +8,13 @@ import {
   sixMonthsBefore,
 } from '../../src/server/analytics/calendar';
 import { createAnalytics } from '../../src/server/analytics/engine';
-import { openDatabase } from '../../src/server/database';
+import { rankSelection } from '../../src/server/analytics/rankings';
+import { buildHabitsSummary } from '../../src/server/analytics/report';
+import { artistResolver, createArtists } from '../../src/server/artists';
+import { openDatabase, readState } from '../../src/server/database';
+import { addExclusion } from '../../src/server/exclusions';
 import { importHistory } from '../../src/server/importer';
+import { trackKey } from '../../src/server/insights';
 import type { Filters, Observation } from '../../src/shared/types';
 
 const dbs: Database[] = [];
@@ -513,6 +518,390 @@ describe('analytics select() binary search and cached content slices', () => {
       expect(selectedAll.rows.length).toBe(count);
       expect(localCalls).toBeGreaterThan(0);
       expect(localCalls).toBeLessThanOrEqual(2);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  test('cached firstArtistTimestamps matches uncached scan across content slices, windows, minimum_ms, and DST timezones', () => {
+    const db = createDb();
+    // Include timestamps straddling UTC midnight and America/New_York + Europe/London DST transitions,
+    // short plays (< 30s) as an artist's earliest play, and an artist name appearing in both music and podcast.
+    importHistory(db, 'parity.json', [
+      // Artist A: earliest play is 5s on 2024-03-10T04:30:00Z (2024-03-09 in NY EST, 2024-03-10 in UTC/London)
+      musicRecord(Date.UTC(2024, 2, 10, 4, 30, 0), 1, {
+        ms_played: 5_000,
+        master_metadata_album_artist_name: 'DST Artist',
+        master_metadata_track_name: 'Short Intro',
+        spotify_track_uri: 'spotify:track:0000000000000000000101',
+      }),
+      // Artist A: long play in May 2025
+      musicRecord(Date.UTC(2025, 4, 15, 18, 0, 0), 2, {
+        ms_played: 180_000,
+        master_metadata_album_artist_name: 'DST Artist',
+        master_metadata_track_name: 'Full Song',
+        spotify_track_uri: 'spotify:track:0000000000000000000102',
+      }),
+      // Artist B: first heard around US fall-back DST boundary 2024-11-03T04:30:00Z
+      musicRecord(Date.UTC(2024, 10, 3, 4, 30, 0), 3, {
+        ms_played: 150_000,
+        master_metadata_album_artist_name: 'Autumn Artist',
+        master_metadata_track_name: 'Fallback Song',
+        spotify_track_uri: 'spotify:track:0000000000000000000103',
+      }),
+      musicRecord(Date.UTC(2025, 4, 18, 12, 0, 0), 4, {
+        ms_played: 150_000,
+        master_metadata_album_artist_name: 'Autumn Artist',
+        master_metadata_track_name: 'Spring Song',
+        spotify_track_uri: 'spotify:track:0000000000000000000104',
+      }),
+      // Artist C: brand new right near UTC/NY day boundary in May 2025
+      musicRecord(Date.UTC(2025, 4, 19, 3, 30, 0), 5, {
+        ms_played: 120_000,
+        master_metadata_album_artist_name: 'Midnight Debut',
+        master_metadata_track_name: 'Late Night',
+        spotify_track_uri: 'spotify:track:0000000000000000000105',
+      }),
+      // Shared creator name across podcast (earlier) and music (later) to verify per-content isolation
+      podcastRecord(Date.UTC(2023, 0, 10, 10, 0, 0), 6, {
+        episode_show_name: 'Cross Media',
+        episode_name: 'Ep 1',
+      }),
+      musicRecord(Date.UTC(2025, 4, 17, 10, 0, 0), 7, {
+        ms_played: 200_000,
+        master_metadata_album_artist_name: 'Cross Media',
+        master_metadata_track_name: 'Theme',
+        spotify_track_uri: 'spotify:track:0000000000000000000107',
+      }),
+      // Audiobook entry
+      audiobookRecord(Date.UTC(2024, 6, 1, 23, 30, 0), 8, {
+        audiobook_title: 'Summer Book',
+      }),
+      audiobookRecord(Date.UTC(2025, 4, 16, 14, 0, 0), 9, {
+        audiobook_title: 'New Book',
+      }),
+    ]);
+
+    const fixedNow = Date.UTC(2025, 4, 20, 12, 0, 0);
+    const analytics = createAnalytics(db, () => fixedNow);
+    const resolveArtist = artistResolver(db);
+    const allRows = analytics.exploreData({
+      timezone: 'UTC',
+      range: 'all',
+      anchor: 'latest',
+      from: '',
+      to: '',
+      content: 'all',
+      minimum_ms: 0,
+    }).rows;
+
+    const contents: Filters['content'][] = [
+      'all',
+      'music',
+      'podcast',
+      'audiobook',
+    ];
+    const timezones = ['UTC', 'America/New_York', 'Europe/London'];
+    const ranges: Pick<Filters, 'range' | 'from' | 'to'>[] = [
+      { range: '28d', from: '', to: '' },
+      { range: '6m', from: '', to: '' },
+      { range: '12m', from: '', to: '' },
+      { range: 'all', from: '', to: '' },
+      { range: 'custom', from: '2025-05-01', to: '2025-05-19' },
+    ];
+    const minimums = [0, 30_000];
+
+    for (const content of contents) {
+      for (const timezone of timezones) {
+        const local = calendar(timezone);
+        for (const r of ranges) {
+          for (const minimum_ms of minimums) {
+            const filters: Filters = {
+              timezone,
+              range: r.range,
+              anchor: 'latest',
+              from: r.from,
+              to: r.to,
+              content,
+              minimum_ms,
+            };
+            const ref = referenceSelect(allRows, filters, fixedNow);
+            const expectedRanked = rankSelection({
+              rows: ref.rows,
+              contentRows: ref.contentRows,
+              local,
+              keyForTrack: trackKey,
+              resolveArtist,
+            });
+            const expectedHabits = buildHabitsSummary({
+              rows: ref.rows,
+              contentRows: ref.contentRows,
+              local,
+              from: ref.from,
+              to: ref.to,
+              keyForTrack: trackKey,
+              resolveArtist,
+            });
+
+            // Query habits BEFORE rankings so it exercises the uncached-rankings path with firstArtistTimestamps
+            const actualHabitsUncached = analytics.habits(filters);
+            expect(actualHabitsUncached.summary.first_observed_artists).toBe(
+              expectedHabits.summary.first_observed_artists,
+            );
+            expect(actualHabitsUncached.summary).toEqual(
+              expectedHabits.summary,
+            );
+
+            // Now query rankings (populates rankedCache) and verify exact first_observed per artist
+            const actualRankings = analytics.rankings(filters, {
+              kind: 'artists',
+              offset: 0,
+              limit: 50,
+              search: '',
+            });
+            expect(
+              actualRankings.items.map((item) => ({
+                key: item.key,
+                first_observed: item.first_observed,
+              })),
+            ).toEqual(
+              expectedRanked.artists.map((item) => ({
+                key: item.key,
+                first_observed: item.first_observed,
+              })),
+            );
+
+            // Query habits again with rankedCache warm to confirm parity
+            const actualHabitsCached = analytics.habits(filters);
+            expect(actualHabitsCached.summary).toEqual(expectedHabits.summary);
+          }
+        }
+      }
+    }
+  });
+
+  test('invalidates cached firstArtistTimestamps after imports, exclusions, and artist group updates', () => {
+    const db = createDb();
+    const earlyUri = 'spotify:track:0000000000000000000201';
+    importHistory(db, 'initial.json', [
+      // Artist Old: heard in 2023 and again in May 2025
+      musicRecord(Date.UTC(2023, 5, 10, 12, 0, 0), 1, {
+        master_metadata_album_artist_name: 'Old Artist',
+        master_metadata_track_name: 'Early Song',
+        spotify_track_uri: earlyUri,
+      }),
+      musicRecord(Date.UTC(2025, 4, 10, 12, 0, 0), 2, {
+        master_metadata_album_artist_name: 'Old Artist',
+        master_metadata_track_name: 'Recent Song',
+        spotify_track_uri: 'spotify:track:0000000000000000000202',
+      }),
+      // Artist Debut: only heard in May 2025 initially
+      musicRecord(Date.UTC(2025, 4, 12, 12, 0, 0), 3, {
+        master_metadata_album_artist_name: 'Debut Artist',
+        master_metadata_track_name: 'Debut Song',
+        spotify_track_uri: 'spotify:track:0000000000000000000203',
+      }),
+      // Artist Alias: only heard in May 2025 initially; will later be grouped with Veteran Artist
+      musicRecord(Date.UTC(2025, 4, 14, 12, 0, 0), 4, {
+        master_metadata_album_artist_name: 'Alias Artist',
+        master_metadata_track_name: 'Alias Song',
+        spotify_track_uri: 'spotify:track:0000000000000000000204',
+      }),
+      musicRecord(Date.UTC(2022, 1, 5, 12, 0, 0), 5, {
+        master_metadata_album_artist_name: 'Veteran Artist',
+        master_metadata_track_name: 'Classic Song',
+        spotify_track_uri: 'spotify:track:0000000000000000000205',
+      }),
+    ]);
+
+    const fixedNow = Date.UTC(2025, 4, 20, 12, 0, 0);
+    const analytics = createAnalytics(db, () => fixedNow);
+    const window28d: Filters = {
+      timezone: 'UTC',
+      range: '28d',
+      anchor: 'latest',
+      from: '',
+      to: '',
+      content: 'music',
+      minimum_ms: 0,
+    };
+
+    const getFirstMap = () =>
+      new Map(
+        analytics
+          .rankings(window28d, {
+            kind: 'artists',
+            offset: 0,
+            limit: 20,
+            search: '',
+          })
+          .items.map((item) => [item.name, item.first_observed]),
+      );
+
+    // Baseline: Old Artist (2023-06-10), Debut Artist (2025-05-12), Alias Artist (2025-05-14)
+    expect(analytics.habits(window28d).summary.first_observed_artists).toBe(2);
+    const initialFirst = getFirstMap();
+    expect(initialFirst.get('Old Artist')).toBe('2023-06-10');
+    expect(initialFirst.get('Debut Artist')).toBe('2025-05-12');
+    expect(initialFirst.get('Alias Artist')).toBe('2025-05-14');
+
+    // 1. Import an earlier play for Debut Artist -> first_observed moves back to 2023-02-01
+    importHistory(db, 'backfill.json', [
+      musicRecord(Date.UTC(2023, 1, 1, 12, 0, 0), 6, {
+        master_metadata_album_artist_name: 'Debut Artist',
+        master_metadata_track_name: 'Earlier Demo',
+        spotify_track_uri: 'spotify:track:0000000000000000000206',
+      }),
+    ]);
+    expect(analytics.habits(window28d).summary.first_observed_artists).toBe(1);
+    expect(getFirstMap().get('Debut Artist')).toBe('2023-02-01');
+
+    // 2. Exclude Old Artist's 2023 track -> first_observed moves forward to 2025-05-10
+    addExclusion(db, { kind: 'track', key: earlyUri });
+    expect(analytics.habits(window28d).summary.first_observed_artists).toBe(2);
+    expect(getFirstMap().get('Old Artist')).toBe('2025-05-10');
+
+    // 3. Group Alias Artist with Veteran Artist -> grouped first_observed becomes 2022-02-05
+    const artistsService = createArtists(db);
+    artistsService.group({
+      key: 'veteran artist',
+      name: 'Veteran Collective',
+      members: ['veteran artist', 'alias artist'],
+      revision: Number(readState(db, 'revision')),
+    });
+    expect(analytics.habits(window28d).summary.first_observed_artists).toBe(1);
+    expect(getFirstMap().get('Veteran Collective')).toBe('2022-02-05');
+  });
+
+  test('regression: warm firstArtistTimestamps avoids rescanning contentRows on filtered cache misses', () => {
+    const db = createDb();
+    const count = 4000;
+    const start = Date.UTC(2016, 0, 1);
+    const span = Date.UTC(2026, 0, 1) - start;
+    importHistory(
+      db,
+      'ten-years-rankings.json',
+      Array.from({ length: count }, (_, i) =>
+        musicRecord(start + Math.floor((i * span) / count), i),
+      ),
+    );
+
+    // Direct unit-level proof: neither rankSelection nor buildHabitsSummary touches contentRows
+    // when firstArtistTimestamps is provided.
+    const resolveArtist = artistResolver(db);
+    const local = calendar('America/New_York');
+    const bootstrap = createAnalytics(db);
+    const allMusic = bootstrap.exploreData({
+      timezone: 'America/New_York',
+      range: 'all',
+      anchor: 'latest',
+      from: '',
+      to: '',
+      content: 'music',
+      minimum_ms: 0,
+    }).rows;
+    const narrow = bootstrap.exploreData({
+      timezone: 'America/New_York',
+      range: '28d',
+      anchor: 'latest',
+      from: '',
+      to: '',
+      content: 'music',
+      minimum_ms: 0,
+    });
+    const firstMap = new Map<string, number>();
+    for (const row of allMusic) {
+      const k = resolveArtist(row).key;
+      if (!firstMap.has(k)) firstMap.set(k, row.occurred_at);
+    }
+    const poisonedContentRows = new Proxy([] as Observation[], {
+      get() {
+        throw new Error('contentRows should not be accessed when cached');
+      },
+    });
+    const rankedWithCache = rankSelection({
+      rows: narrow.rows,
+      contentRows: poisonedContentRows,
+      local,
+      keyForTrack: trackKey,
+      resolveArtist,
+      firstArtistTimestamps: firstMap,
+    });
+    expect(rankedWithCache.artists.length).toBeGreaterThan(0);
+
+    const habitsWithCache = buildHabitsSummary({
+      rows: narrow.rows,
+      contentRows: poisonedContentRows,
+      local,
+      from: narrow.from,
+      to: narrow.to,
+      keyForTrack: trackKey,
+      resolveArtist,
+      firstArtistTimestamps: firstMap,
+    });
+    expect(habitsWithCache.summary.unique_artists).toBe(
+      rankedWithCache.artists.length,
+    );
+
+    // End-to-end engine proof: on a warm firstArtistTimestamps cache miss in rankedCache,
+    // rankings() and dashboard() only call local() proportional to the narrow window.
+    let localCalls = 0;
+    const realCalendar = calendarModule.calendar;
+    const spy = spyOn(calendarModule, 'calendar').mockImplementation(
+      (tz: string, maxEntries?: number) => {
+        const fn = realCalendar(tz, maxEntries);
+        return (timestamp: number) => {
+          localCalls++;
+          return fn(timestamp);
+        };
+      },
+    );
+
+    try {
+      const analytics = createAnalytics(db);
+      const base: Filters = {
+        timezone: 'America/New_York',
+        range: '28d',
+        anchor: 'latest',
+        from: '',
+        to: '',
+        content: 'music',
+        minimum_ms: 0,
+      };
+
+      // Warm snapshot, contentSlices, and firstArtistTimestamps
+      analytics.rankings(base, {
+        kind: 'artists',
+        offset: 0,
+        limit: 10,
+        search: '',
+      });
+
+      // Evict rankedCache (capacity 4) using 5 distinct 1-day windows
+      for (let day = 1; day <= 5; day++) {
+        analytics.rankings(
+          {
+            ...base,
+            range: 'custom',
+            from: `2020-01-0${day}`,
+            to: `2020-01-0${day}`,
+          },
+          { kind: 'artists', offset: 0, limit: 1, search: '' },
+        );
+      }
+
+      // Now base is a rankedCache miss, but firstArtistTimestamps is warm
+      localCalls = 0;
+      const page = analytics.rankings(base, {
+        kind: 'artists',
+        offset: 0,
+        limit: 10,
+        search: '',
+      });
+      expect(page.items.length).toBeGreaterThan(0);
+      // Without cached firstArtistTimestamps, this would scan all 4000 rows;
+      // with the cache, local() is only called for selected rows + unique artists (< 200).
+      expect(localCalls).toBeLessThan(200);
     } finally {
       spy.mockRestore();
     }

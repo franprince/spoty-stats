@@ -8,7 +8,7 @@ import {
 } from '../../src/server/listening-stories';
 import {
   createFavoriteStories,
-  favoriteStoryEvents,
+  extractFavoriteStoryEvents,
 } from '../../src/server/favorite-stories';
 import { favoriteTimelines } from '../../src/server/listening-stories-favorites';
 import {
@@ -470,7 +470,10 @@ test('each favorites request is one timeline whose parts add up to the full rank
     }
     importHistory(db, 'ties.json', rows);
     const analytics = createAnalytics(db);
-    const source = favoriteStoryEvents(db, analytics, filter());
+    const source = extractFavoriteStoryEvents(
+      analytics.exploreData(filter()),
+      filter(),
+    );
     const whole = favoriteTimelines(source.events, source.firstRecorded);
     expect(whole).toHaveLength(4);
     const favorite = createFavoriteStories(db, analytics);

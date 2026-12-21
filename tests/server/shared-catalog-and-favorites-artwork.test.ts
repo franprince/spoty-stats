@@ -14,7 +14,7 @@ import {
 } from '../../src/server/catalog';
 import {
   createFavoriteStories,
-  favoriteStoryEvents,
+  extractFavoriteStoryEvents,
 } from '../../src/server/favorite-stories';
 import { importHistory } from '../../src/server/importer';
 import { favoriteTimelines } from '../../src/server/listening-stories-favorites';
@@ -191,7 +191,7 @@ test('createFavoriteStories matches eager art.music for hidden overrides, aliase
         eagerArt.music(row, data.resolveArtist(row), data.keyForTrack(row));
     }
 
-    const source = favoriteStoryEvents(db, analytics, f);
+    const source = extractFavoriteStoryEvents(data, f);
     const favorite = createFavoriteStories(db, analytics);
     for (const kind of favoriteKinds) {
       for (const metric of favoriteMetrics) {

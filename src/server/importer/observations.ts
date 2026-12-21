@@ -2,10 +2,7 @@ import type { Database } from 'bun:sqlite';
 import { isRecord } from '../../shared/guards';
 import type { ContentType, Observation, Source } from '../../shared/types';
 import { allowedLabels, type ContextLabels } from '../context-fields';
-import {
-  createObservationContextWriter,
-  upsertObservationContext,
-} from '../database';
+import { createObservationContextWriter } from '../database';
 import { hash, normalize, str } from './values';
 
 function duration(value: unknown, required = true): number | null {
@@ -177,25 +174,6 @@ function observationInsertSql(rowCount: number) {
     { length: rowCount },
     () => rowPlaceholders,
   ).join(',')} RETURNING id`;
-}
-
-export function insertObservation(
-  db: Database,
-  row: Observation,
-  context?: ContextLabels,
-): number {
-  const inserted = db
-    .query(observationInsertSql(1))
-    .get(...columns.map((k) => row[k]));
-  if (inserted && row.source === 'extended') {
-    upsertObservationContext(
-      db,
-      row.id,
-      context ?? allowedLabels(row.raw_json),
-    );
-  }
-  // Bun's changes count includes trigger writes; only count the observation.
-  return inserted ? 1 : 0;
 }
 
 export function insertObservations(

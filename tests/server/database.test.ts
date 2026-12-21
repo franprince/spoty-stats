@@ -7,7 +7,7 @@ import {
   writeState,
 } from '../../src/server/database';
 import {
-  insertObservation,
+  insertObservations,
   parseObservation,
 } from '../../src/server/importer/observations';
 import { readStamp } from '../../src/server/analytics-cache/request';
@@ -126,9 +126,7 @@ describe('observation_context writers', () => {
         'extended',
       ),
     );
-    for (const row of obs) {
-      expect(insertObservation(db, row)).toBe(1);
-    }
+    expect(insertObservations(db, obs)).toBe(obs.length);
 
     // Single-row upsert replaces existing row and fills missing labels with ''.
     upsertObservationContext(db, obs[0].id, ['iOS', 'Yes']);

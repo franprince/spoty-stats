@@ -15,7 +15,7 @@ it('registers loading, filtering and report requirements for every view', () => 
     expect(defaultSection[dest.id]).toBe(dest.sections[0]?.id ?? '');
   expect(
     sections.filter((s) => s.view.report === 'dashboard').map((s) => s.id),
-  ).toEqual(['top', 'on-repeat', 'weekly']);
+  ).toEqual(['top', 'on-repeat']);
   expect(
     sections.filter((s) => !hasAnyFilter(s.view.filters)).map((s) => s.id),
   ).toEqual(['video', 'import', 'library', 'connections', 'access']);
@@ -44,6 +44,7 @@ it('registers loading, filtering and report requirements for every view', () => 
   ]);
   for (const id of [
     'video',
+    'weekly',
     'spoken',
     'compare',
     'rediscovery',
@@ -52,6 +53,13 @@ it('registers loading, filtering and report requirements for every view', () => 
   ]) {
     expect(byId(id)).toMatchObject({ report: 'none', allowEmpty: true });
   }
+  expect(byId('weekly')).toMatchObject({
+    report: 'none',
+    allowEmpty: true,
+    coverageBanner: true,
+    emptyArchiveOnboarding: true,
+    filters: allFilters,
+  });
   expect(byId('spoken').filters).toEqual({
     period: true,
     content: false,
@@ -96,6 +104,7 @@ it('registers loading, filtering and report requirements for every view', () => 
   expect(
     sections.filter((s) => s.view.emptyArchiveOnboarding).map((s) => s.id),
   ).toEqual([
+    'weekly',
     'compare',
     'habits',
     'chapters',

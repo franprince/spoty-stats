@@ -10,7 +10,8 @@ import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Favorites } from '../../src/components/favorites/Favorites';
-import type { DashboardReport } from '../../src/shared/types';
+import { WeekFavorite } from '../../src/components/home/WeekFavorite';
+import type { DashboardReport, WeeklyFavorite } from '../../src/shared/types';
 import { report } from './fixtures/report';
 
 const withWeek: DashboardReport = {
@@ -144,6 +145,24 @@ it('the soundtrack video and weekly favorites each have their own tab', async ()
 
 it('opens and focuses the weekly board without the video studio from Top lists', async () => {
   const user = userEvent.setup();
+  const calls: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string) => {
+      calls.push(input);
+      if (input.startsWith('/api/weekly-favorites'))
+        return Response.json({ weekly: withWeek.weekly });
+      if (input.startsWith('/api/rankings'))
+        return Response.json({
+          kind: 'tracks',
+          total: 0,
+          offset: 0,
+          limit: 50,
+          items: [],
+        });
+      return Response.json({});
+    }),
+  );
   const { onSection, select } = mount('top');
   await user.click(
     screen.getByRole('button', { name: 'See weekly favorites' }),
@@ -159,6 +178,145 @@ it('opens and focuses the weekly board without the video studio from Top lists',
   expect(
     screen.queryByRole('heading', { name: 'Soundtrack video' }),
   ).not.toBeInTheDocument();
+  expect(calls).toContain('/api/weekly-favorites?timezone=UTC');
+  expect(calls.some((url) => url.startsWith('/api/report'))).toBe(false);
+});
+
+it('shows QueryFeedback retry on error and EmptySelectionState with recovery when weekly favorites are empty', async () => {
+  const user = userEvent.setup();
+  let attempt = 0;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string) => {
+      if (input.startsWith('/api/weekly-favorites')) {
+        attempt += 1;
+        if (attempt === 1)
+          return new Response(JSON.stringify({ error: 'Database busy' }), {
+            status: 503,
+          });
+        return Response.json({ weekly: [] });
+      }
+      return Response.json({});
+    }),
+  );
+  const onAllHistory = vi.fn();
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <Favorites
+        query="range=28d&timezone=UTC"
+        filters={{
+          range: '28d',
+          anchor: 'latest',
+          from: '',
+          to: '',
+          content: 'music',
+          minimum_ms: 0,
+          timezone: 'UTC',
+        }}
+        archive={{ first_day: '2024-01-01', last_day: '2026-06-15' }}
+        timezone="UTC"
+        section="weekly"
+        rankingKind="tracks"
+        recovery={{ onAllHistory }}
+        onSection={vi.fn()}
+        onKindChange={vi.fn()}
+      />
+    </QueryClientProvider>,
+  );
+
+  expect(
+    await screen.findByText("Couldn't load these results."),
+  ).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(
+    await screen.findByRole('heading', {
+      name: 'No listening events in this selection',
+    }),
+  ).toBeInTheDocument();
+  await user.click(
+    screen.getByRole('button', { name: 'Switch to All history' }),
+  );
+  expect(onAllHistory).toHaveBeenCalledOnce();
+});
+
+it('keeps Home WeekFavorite (3 weeks) and Favorites weekly (12 weeks) cache entries isolated for identical filters', async () => {
+  const makeWeek = (i: number): WeeklyFavorite => ({
+    week: new Date(Date.UTC(2026, 8, 21 - i * 7)).toISOString().slice(0, 10),
+    key: `track-${i}`,
+    title: `Song ${i + 1}`,
+    artist: `Artist ${i + 1}`,
+    artist_key: `artist-${i}`,
+    album: null,
+    music: true,
+    count: 10 - (i % 5),
+    tied_tracks: 1,
+    daily: Array.from({ length: 7 }, (_, d) => ({
+      date: `2026-09-${1 + d}`,
+      count: d === 0 ? 5 : 0,
+      in_period: true,
+    })),
+  });
+  const twelveWeeks = Array.from({ length: 12 }, (_, i) => makeWeek(i));
+  const threeWeeks = twelveWeeks.slice(0, 3);
+  const calls: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string) => {
+      calls.push(input);
+      if (input.includes('limit=3&full_first=1'))
+        return Response.json({ weekly: threeWeeks });
+      if (input.startsWith('/api/weekly-favorites'))
+        return Response.json({ weekly: twelveWeeks });
+      return Response.json({});
+    }),
+  );
+
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  const query = 'range=all&timezone=UTC';
+  const { rerender } = render(
+    <QueryClientProvider client={client}>
+      <WeekFavorite query={query} timezone="UTC" />
+    </QueryClientProvider>,
+  );
+
+  const homeCards = await screen.findByRole('list', {
+    name: 'Latest weekly favorites',
+  });
+  expect(within(homeCards).getAllByRole('article')).toHaveLength(3);
+
+  rerender(
+    <QueryClientProvider client={client}>
+      <Favorites
+        query={query}
+        timezone="UTC"
+        section="weekly"
+        rankingKind="tracks"
+        onSection={vi.fn()}
+        onKindChange={vi.fn()}
+      />
+    </QueryClientProvider>,
+  );
+
+  expect(
+    await screen.findByText(
+      'Your most-played song in each Monday to Sunday week, for the latest 12 weeks in this selection.',
+    ),
+  ).toBeInTheDocument();
+  expect(calls).toEqual([
+    '/api/weekly-favorites?range=all&timezone=UTC&limit=3&full_first=1',
+    '/api/weekly-favorites?range=all&timezone=UTC',
+  ]);
+  expect(client.getQueryData(['weekly-favorites', query])).toEqual({
+    weekly: threeWeeks,
+  });
+  expect(client.getQueryData(['weekly-favorites', 'section', query])).toEqual({
+    weekly: twelveWeeks,
+  });
 });
 
 it('keeps Rankings mounted and preserves the search input when rankingKind changes', async () => {

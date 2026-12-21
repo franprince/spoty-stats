@@ -22,9 +22,11 @@ const SoundtrackStudio = lazyWithRetry(
     })),
   { key: 'favorites-soundtrack' },
 );
-const WeeklyFavorites = lazyWithRetry(
+const WeeklyFavoritesSection = lazyWithRetry(
   () =>
-    import('../WeeklyFavorites').then((m) => ({ default: m.WeeklyFavorites })),
+    import('./WeeklyFavoritesSection').then((m) => ({
+      default: m.WeeklyFavoritesSection,
+    })),
   { key: 'favorites-weekly' },
 );
 const SpokenContent = lazyWithRetry(
@@ -101,10 +103,13 @@ export function Favorites({
           )}
           <Suspense fallback={<AnalyticsSkeleton label="Loading favorites…" />}>
             {section === 'on-repeat' && report && <OnRepeat report={report} />}
-            {section === 'weekly' && report && (
-              <WeeklyFavorites
-                weeks={report.weekly}
+            {section === 'weekly' && (
+              <WeeklyFavoritesSection
+                query={queryOf(query, 'weekly')}
                 timezone={activeTimezone}
+                filters={filters}
+                archive={archive}
+                recovery={recovery}
                 focusHeading={arrived === 'weekly'}
               />
             )}

@@ -65,6 +65,16 @@ test('catalog changes invalidate decorated queries; local midnight invalidates r
   await api('/api/analytics/revision?timezone=UTC');
   const historic = ['report', 'range=all&timezone=UTC'];
   const relative = ['report', 'range=28d&timezone=UTC'];
+  const weeklyHistoric = [
+    'weekly-favorites',
+    'section',
+    'range=all&timezone=UTC',
+  ];
+  const weeklyRelative = [
+    'weekly-favorites',
+    'section',
+    'range=28d&timezone=UTC',
+  ];
   const coverage = ['explore-coverage', 'timezone=UTC&year=2026'];
   const exploreArtwork = [
     'explore-compare',
@@ -72,23 +82,35 @@ test('catalog changes invalidate decorated queries; local midnight invalidates r
     'explore-journeys',
   ].map((name) => [name, 'timezone=UTC']);
   const context = ['explore-context', 'timezone=UTC'];
-  for (const key of [historic, relative, coverage, context, ...exploreArtwork])
+  for (const key of [
+    historic,
+    relative,
+    weeklyHistoric,
+    weeklyRelative,
+    coverage,
+    context,
+    ...exploreArtwork,
+  ])
     client.setQueryData(key, { events: 1 });
   stamp = revision(1, 1);
   await api('/api/analytics/revision?timezone=UTC');
   await settle();
   expect(client.getQueryState(historic)?.isInvalidated).toBe(true);
+  expect(client.getQueryState(weeklyHistoric)?.isInvalidated).toBe(true);
+  expect(client.getQueryState(weeklyRelative)?.isInvalidated).toBe(true);
   expect(client.getQueryState(coverage)?.isInvalidated).toBe(false);
   expect(client.getQueryState(context)?.isInvalidated).toBe(false);
   for (const key of exploreArtwork)
     expect(client.getQueryState(key)?.isInvalidated).toBe(true);
-  for (const key of [historic, relative])
+  for (const key of [historic, relative, weeklyHistoric, weeklyRelative])
     client.setQueryData(key, { events: 1 });
   stamp = revision(1, 1, '2026-09-29');
   await api('/api/analytics/revision?timezone=UTC');
   await settle();
   expect(client.getQueryState(historic)?.isInvalidated).toBe(false);
   expect(client.getQueryState(relative)?.isInvalidated).toBe(true);
+  expect(client.getQueryState(weeklyHistoric)?.isInvalidated).toBe(false);
+  expect(client.getQueryState(weeklyRelative)?.isInvalidated).toBe(true);
 });
 
 test('midnight refreshes today and anniversaries even before a response supplies clock headers', async () => {

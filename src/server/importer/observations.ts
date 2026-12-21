@@ -184,30 +184,6 @@ function observationContextInsertSql(rowCount: number) {
   ).join(',')}`;
 }
 
-export function insertObservation(
-  db: Database,
-  row: Observation,
-  context?: ContextLabels,
-): number {
-  const inserted = db
-    .query(observationInsertSql(1))
-    .get(...columns.map((k) => row[k]));
-  if (inserted && row.source === 'extended') {
-    const labels = context ?? allowedLabels(row.raw_json);
-    db.query(observationContextInsertSql(1)).run(
-      row.id,
-      labels[0] ?? '',
-      labels[1] ?? '',
-      labels[2] ?? '',
-      labels[3] ?? '',
-      labels[4] ?? '',
-      labels[5] ?? '',
-    );
-  }
-  // Bun's changes count includes trigger writes; only count the observation.
-  return inserted ? 1 : 0;
-}
-
 export function insertObservations(
   db: Database,
   rows: readonly Observation[],

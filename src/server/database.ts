@@ -160,10 +160,6 @@ export function syncObservationContext(db: Database): number {
   })();
 }
 
-export function backfillObservationContext(db: Database) {
-  return syncObservationContext(db);
-}
-
 export function backfillObservationArrivals(db: Database) {
   db.run(BACKFILL_OBSERVATION_ARRIVALS_SQL);
 }

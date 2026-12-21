@@ -13,6 +13,7 @@ import {
   memory,
   trackDatabase,
 } from './fixtures/database';
+import { instrumentQueries } from './fixtures/instrumentation';
 import { createAnalytics } from '../../src/server/analytics';
 import {
   CONTEXT_INDEX_BYTES,
@@ -96,15 +97,13 @@ test('retains a 100k-event extended archive under 8 MiB (< 3 MiB) and serves all
   // Pre-load the analytics snapshot so subsequent db.query counts isolate contextIndex.
   analytics.exploreData(filters('timezone=UTC'));
 
-  let effectiveEventQueries = 0;
-  let contextTableScans = 0;
-  const originalQuery = db.query.bind(db);
-  db.query = ((sql: string, ...args: unknown[]) => {
-    if (sql.includes('effective_events')) effectiveEventQueries++;
-    if (sql.includes('JOIN observation_context') && !sql.includes('COUNT(*)'))
-      contextTableScans++;
-    return originalQuery(sql, ...(args as []));
-  }) as typeof db.query;
+  const queries = instrumentQueries(db, {
+    predicates: {
+      effectiveEventQueries: (sql) => sql.includes('effective_events'),
+      contextTableScans: (sql) =>
+        sql.includes('JOIN observation_context') && !sql.includes('COUNT(*)'),
+    },
+  });
 
   const index = createContextIndex(db);
   const context = createContext(db, analytics, index);
@@ -128,14 +127,13 @@ test('retains a 100k-event extended archive under 8 MiB (< 3 MiB) and serves all
     expect(index.bytes()).toBeGreaterThan(0);
     expect(index.bytes()).toBeLessThan(1.5 * 1024 * 1024);
     expect(index.bytes()).toBeLessThan(CONTEXT_INDEX_BYTES);
-    expect(effectiveEventQueries).toBe(0);
-    expect(contextTableScans).toBe(1);
+    expect(queries.counts.effectiveEventQueries).toBe(0);
+    expect(queries.counts.contextTableScans).toBe(1);
     expect(parseCalls).toBe(0);
 
     // Warm requests across all three views and timezones execute zero SQLite
     // queries against observation_context/effective_events and zero JSON.parse calls.
-    effectiveEventQueries = 0;
-    contextTableScans = 0;
+    queries.reset();
     parseCalls = 0;
 
     const placesUtc = places(filters('timezone=UTC'));
@@ -144,8 +142,8 @@ test('retains a 100k-event extended archive under 8 MiB (< 3 MiB) and serves all
     const placesNy = places(filters('timezone=America/New_York'));
     const startsNy = starts(filters('timezone=America/New_York'));
 
-    expect(effectiveEventQueries).toBe(0);
-    expect(contextTableScans).toBe(0);
+    expect(queries.counts.effectiveEventQueries).toBe(0);
+    expect(queries.counts.contextTableScans).toBe(0);
     expect(parseCalls).toBe(0);
     expect(placesUtc.eligible).toBe(100_000);
     expect(placesUtc.devices.supplied).toBe(100_000);
@@ -156,7 +154,7 @@ test('retains a 100k-event extended archive under 8 MiB (< 3 MiB) and serves all
     expect(startsNy.eligible).toBe(100_000);
   } finally {
     JSON.parse = originalParse;
-    db.query = originalQuery;
+    queries.restore();
   }
 }, 20_000);
 

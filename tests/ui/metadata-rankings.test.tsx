@@ -408,7 +408,7 @@ it('says when a selection has no counted music at all', async () => {
   ).toHaveTextContent('0 of 0 counted music listens have a known genre.');
 });
 
-it('searches genre names on the server and explains no matches', async () => {
+it('searches genre names on the server, hides the empty table, and offers Clear search recovery', async () => {
   const user = userEvent.setup();
   const fetcher = serve();
   mount({ initialKind: 'genres' });
@@ -420,17 +420,92 @@ it('searches genre names on the server and explains no matches', async () => {
   ).not.toBeInTheDocument();
   expect(cells('dream pop')[0]).toBe('02');
   expect(requests(fetcher).at(-1)!.get('search')).toBe('dream');
-  await user.clear(search);
+  // Inline clear restores results immediately and keeps focus on the input.
+  const inlineClear = search.parentElement!.querySelector<HTMLButtonElement>(
+    'button.ui-search-clear',
+  )!;
+  await user.click(inlineClear);
+  expect(search).toHaveValue('');
+  expect(search).toHaveFocus();
+  expect(
+    await screen.findByRole('button', { name: 'rock' }),
+  ).toBeInTheDocument();
   await user.type(search, 'polka');
   expect(
-    await screen.findByText('No genres match “polka”.'),
+    await screen.findByRole('heading', { name: 'No genres match “polka”' }),
   ).toBeInTheDocument();
+  expect(screen.queryByRole('table')).not.toBeInTheDocument();
   // The coverage describes the selection, not the search.
   expect(
     screen.getByRole('group', { name: 'Genre coverage' }),
   ).toHaveTextContent(
     '100 of 200 counted music listens have a known genre (50%).',
   );
+  const emptySection = screen
+    .getByRole('heading', { name: 'No genres match “polka”' })
+    .closest('section')!;
+  await user.click(
+    within(emptySection).getByRole('button', { name: 'Clear search' }),
+  );
+  expect(
+    await screen.findByRole('button', { name: 'rock' }),
+  ).toBeInTheDocument();
+});
+
+it('ignores the Content filter for metadata search diagnostics and invokes recovery on narrowed periods', async () => {
+  const user = userEvent.setup();
+  const onAllHistory = vi.fn();
+  const onResetFilters = vi.fn();
+  serve();
+  // Content=podcast alone is ignored because genres count music only.
+  mount({
+    initialKind: 'genres',
+    report: report('podcast'),
+    query: 'timezone=UTC&content=podcast',
+    recovery: { onAllHistory, onResetFilters },
+  });
+  const search = await screen.findByLabelText('Search genres');
+  await user.type(search, 'polka');
+  expect(
+    await screen.findByRole('heading', { name: 'No genres match “polka”' }),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: 'Switch to All history' }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: 'Reset filters' }),
+  ).not.toBeInTheDocument();
+
+  cleanup();
+  // Narrowed period offers Switch to All history and Reset filters.
+  mount({
+    initialKind: 'decades',
+    query: 'range=28d&timezone=UTC&content=music',
+    filters: {
+      timezone: 'UTC',
+      range: '28d',
+      anchor: 'latest',
+      from: '',
+      to: '',
+      content: 'music',
+      minimum_ms: 0,
+    },
+    archive: { first_day: '2024-01-01', last_day: '2026-11-25' },
+    recovery: { onAllHistory, onResetFilters },
+  });
+  const decadeSearch = await screen.findByLabelText('Search decades');
+  await user.type(decadeSearch, '1950');
+  expect(
+    await screen.findByRole('heading', { name: 'No decades match “1950”' }),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  await user.click(
+    screen.getByRole('button', { name: 'Switch to All history' }),
+  );
+  expect(onAllHistory).toHaveBeenCalledTimes(1);
+  await user.click(screen.getByRole('button', { name: 'Reset filters' }));
+  expect(onResetFilters).toHaveBeenCalledTimes(1);
 });
 
 it('says the lists are music only when the Content filter is not Music', async () => {

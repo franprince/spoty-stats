@@ -4,7 +4,19 @@ import { importHistory } from '../../src/server/importer';
 import { addExclusion } from '../../src/server/exclusions';
 import { createArtists } from '../../src/server/artists';
 import { mergeCatalog } from '../../src/server/catalog';
-import { createOnThisDay, parseDay } from '../../src/server/on-this-day';
+import {
+  byListens,
+  computeOnThisDayYears,
+  createOnThisDay,
+  identifiedArtist,
+  parseDay,
+} from '../../src/server/on-this-day';
+import { calendar } from '../../src/server/analytics/calendar';
+import type { Observation } from '../../src/shared/types';
+import type {
+  OnThisDayEntry,
+  OnThisDayYear,
+} from '../../src/shared/on-this-day';
 import { calculationFor } from '../../src/server/analytics-cache/request';
 import { dependsOnDay, pathPolicy } from '../../src/shared/analytics-cache';
 import { createAnalyticsService } from '../../src/server/analytics-cache/service';
@@ -604,4 +616,359 @@ test('calculationFor and dependsOnDay mark /api/entity clock-dependent and rotat
   } finally {
     app.close();
   }
+});
+
+function makeObservation(
+  id: string,
+  iso: string,
+  artist: string,
+  title: string,
+  extra: Partial<Observation> = {},
+): Observation {
+  return {
+    id,
+    source: 'extended',
+    content_type: 'music',
+    occurred_at: Date.parse(iso),
+    timestamp_kind: 'end',
+    precision: 'second',
+    title,
+    artist,
+    album: `${artist} Album`,
+    uri: `spotify:track:${id.padEnd(22, '0').slice(0, 22)}`,
+    ms_played: 120000,
+    track_duration_ms: 180000,
+    skipped: 0,
+    ...extra,
+  };
+}
+
+function linearComputeOnThisDayYears(
+  rows: readonly Observation[],
+  day: string,
+  local: (timestamp: number) => { day: string },
+  resolveArtist: (row: Observation) => { key: string; name: string },
+  keyForTrack: (row: Observation) => string,
+  onMusicRow?: (
+    row: Observation,
+    artist: { key: string; name: string },
+    trackKey: string,
+  ) => void,
+): OnThisDayYear[] {
+  const monthDay = day.slice(5);
+  const before = day.slice(0, 4);
+  type Bucket = Omit<OnThisDayYear, 'artists' | 'songs'> & {
+    artists: Map<string, OnThisDayEntry>;
+    songs: Map<string, OnThisDayEntry>;
+  };
+  const buckets = new Map<string, Bucket>();
+  const count = (
+    map: Map<string, OnThisDayEntry>,
+    entry: OnThisDayEntry,
+    ms: number | null,
+  ) => {
+    const item = map.get(entry.key) ?? entry;
+    item.events++;
+    item.measured_ms += ms ?? 0;
+    item.measured_events += Number(ms !== null);
+    map.set(entry.key, item);
+  };
+  for (const row of rows) {
+    const localDay = local(row.occurred_at).day;
+    if (localDay.slice(0, 4) >= before) break;
+    if (localDay.slice(5) !== monthDay) continue;
+    let bucket = buckets.get(localDay);
+    if (!bucket) {
+      bucket = {
+        year: Number(localDay.slice(0, 4)),
+        day: localDay,
+        events: 0,
+        measured_ms: 0,
+        measured_events: 0,
+        artists: new Map(),
+        songs: new Map(),
+      };
+      buckets.set(localDay, bucket);
+    }
+    bucket.events++;
+    bucket.measured_ms += row.ms_played ?? 0;
+    bucket.measured_events += Number(row.ms_played !== null);
+    const artist = resolveArtist(row);
+    if (identifiedArtist(artist.key))
+      count(
+        bucket.artists,
+        {
+          key: artist.key,
+          name: artist.name,
+          events: 0,
+          measured_ms: 0,
+          measured_events: 0,
+        },
+        row.ms_played,
+      );
+    if (row.content_type !== 'music') continue;
+    const trackKey = keyForTrack(row);
+    onMusicRow?.(row, artist, trackKey);
+    count(
+      bucket.songs,
+      {
+        key: trackKey,
+        name: row.title,
+        artist: row.artist,
+        events: 0,
+        measured_ms: 0,
+        measured_events: 0,
+      },
+      row.ms_played,
+    );
+  }
+  const top = (map: Map<string, OnThisDayEntry>) =>
+    [...map.values()].sort(byListens).slice(0, 3);
+  return [...buckets.values()]
+    .sort((a, b) => b.year - a.year)
+    .map((bucket) => ({
+      ...bucket,
+      artists: top(bucket.artists),
+      songs: top(bucket.songs),
+    }));
+}
+
+test('computeOnThisDayYears matches linear scan output and onMusicRow order across timezones, DST transitions, leap days, and year boundaries', () => {
+  const rows: Observation[] = [];
+  let seq = 0;
+  const pushAt = (
+    iso: string,
+    artist: string,
+    title: string,
+    extra: Partial<Observation> = {},
+  ) => {
+    seq++;
+    rows.push(makeObservation(`row${seq}`, iso, artist, title, extra));
+  };
+
+  for (const year of [2016, 2019, 2020, 2023, 2024, 2025, 2026]) {
+    const hours = ['00:15', '05:30', '10:30', '14:15', '18:45', '23:30'];
+    // Year boundaries (12-31 of prior year, 01-01, 12-31, and 01-01 of next year)
+    for (const hour of hours) {
+      pushAt(
+        `${year - 1}-12-31T${hour}:00Z`,
+        'Alpha',
+        `NYE-${year - 1}-${hour}`,
+      );
+      pushAt(`${year}-01-01T${hour}:00Z`, 'Beta', `NYD-${year}-${hour}`);
+      pushAt(`${year}-12-31T${hour}:00Z`, 'Gamma', `End-${year}-${hour}`);
+    }
+    // Leap day window (Feb 28, Feb 29 on leap years, Mar 01)
+    for (const hour of ['01:00', '12:00', '23:00']) {
+      pushAt(`${year}-02-28T${hour}:00Z`, 'Delta', `Feb28-${year}-${hour}`);
+      if ((year % 4 === 0 && year % 100 !== 0) || year % 400 === 0) {
+        pushAt(
+          `${year}-02-29T${hour}:00Z`,
+          'LeapArtist',
+          `Leap-${year}-${hour}`,
+        );
+      }
+      pushAt(`${year}-03-01T${hour}:00Z`, 'Echo', `Mar01-${year}-${hour}`);
+    }
+    // DST transition windows (US spring/fall and Chile/Santiago fall/spring)
+    for (const md of ['03-10', '04-06', '09-07', '11-03']) {
+      for (const hour of [
+        '00:30',
+        '03:30',
+        '05:30',
+        '06:30',
+        '15:00',
+        '23:30',
+      ]) {
+        pushAt(
+          `${year}-${md}T${hour}:00Z`,
+          seq % 5 === 0 ? '' : 'DstArtist',
+          `DST-${year}-${md}-${hour}`,
+          {
+            content_type: seq % 4 === 0 ? 'podcast' : 'music',
+            ms_played: seq % 3 === 0 ? null : 60000 + (seq % 5) * 10000,
+          },
+        );
+      }
+    }
+  }
+  rows.sort(
+    (a, b) => a.occurred_at - b.occurred_at || a.id.localeCompare(b.id),
+  );
+
+  const resolveArtist = (row: Observation) => ({
+    key: row.artist ? row.artist.toLowerCase() : 'unidentified artist',
+    name: row.artist || 'Unidentified artist',
+  });
+  const keyForTrack = (row: Observation) => row.uri ?? row.title;
+
+  const timezones = [
+    'UTC',
+    'America/New_York',
+    'Pacific/Kiritimati',
+    'Pacific/Niue',
+    'Asia/Kathmandu',
+    'America/Santiago',
+  ];
+  const targetDays = [
+    '2026-01-01',
+    '2026-12-31',
+    '2028-02-29',
+    '2026-03-10',
+    '2026-04-06',
+    '2026-09-07',
+    '2026-11-03',
+  ];
+
+  let nonEmptyComparisons = 0;
+  for (const tz of timezones) {
+    const local = calendar(tz);
+    for (const day of targetDays) {
+      const actualCallbacks: string[] = [];
+      const expectedCallbacks: string[] = [];
+      const actual = computeOnThisDayYears(
+        rows,
+        day,
+        local,
+        resolveArtist,
+        keyForTrack,
+        (row, artist, trackKey) =>
+          actualCallbacks.push(`${row.id}:${artist.key}:${trackKey}`),
+      );
+      const expected = linearComputeOnThisDayYears(
+        rows,
+        day,
+        local,
+        resolveArtist,
+        keyForTrack,
+        (row, artist, trackKey) =>
+          expectedCallbacks.push(`${row.id}:${artist.key}:${trackKey}`),
+      );
+      expect(actual).toEqual(expected);
+      expect(actualCallbacks).toEqual(expectedCallbacks);
+      if (actual.length > 0) nonEmptyComparisons++;
+    }
+  }
+  expect(nonEmptyComparisons).toBe(timezones.length * targetDays.length);
+});
+
+test('computeOnThisDayYears handles empty and single-year archives', () => {
+  const baseLocal = calendar('America/New_York');
+  const resolveArtist = (row: Observation) => ({
+    key: row.artist.toLowerCase(),
+    name: row.artist,
+  });
+  const keyForTrack = (row: Observation) => row.uri ?? row.title;
+
+  // Empty archive makes zero local() calls and returns [].
+  let emptyCalls = 0;
+  expect(
+    computeOnThisDayYears(
+      [],
+      '2026-06-15',
+      (ts) => {
+        emptyCalls++;
+        return baseLocal(ts);
+      },
+      resolveArtist,
+      keyForTrack,
+    ),
+  ).toEqual([]);
+  expect(emptyCalls).toBe(0);
+
+  // Single-year archive in the target year returns [] immediately.
+  const sameYearRows = [
+    makeObservation('a', '2026-01-15T12:00:00Z', 'Alpha', 'One'),
+    makeObservation('b', '2026-06-15T12:00:00Z', 'Alpha', 'Two'),
+  ];
+  let sameYearCalls = 0;
+  expect(
+    computeOnThisDayYears(
+      sameYearRows,
+      '2026-06-15',
+      (ts) => {
+        sameYearCalls++;
+        return baseLocal(ts);
+      },
+      resolveArtist,
+      keyForTrack,
+    ),
+  ).toEqual([]);
+  expect(sameYearCalls).toBe(1);
+
+  // Single-year archive in a prior year returns matching rows in order.
+  const priorYearRows = [
+    makeObservation('p1', '2024-06-14T12:00:00Z', 'Alpha', 'Before'),
+    makeObservation('p2', '2024-06-15T12:00:00Z', 'Alpha', 'Match 1'),
+    makeObservation('p3', '2024-06-15T18:00:00Z', 'Beta', 'Match 2'),
+    makeObservation('p4', '2024-06-16T12:00:00Z', 'Alpha', 'After'),
+  ];
+  const actualCallbacks: string[] = [];
+  const expectedCallbacks: string[] = [];
+  const actual = computeOnThisDayYears(
+    priorYearRows,
+    '2026-06-15',
+    baseLocal,
+    resolveArtist,
+    keyForTrack,
+    (row) => actualCallbacks.push(row.id),
+  );
+  const expected = linearComputeOnThisDayYears(
+    priorYearRows,
+    '2026-06-15',
+    baseLocal,
+    resolveArtist,
+    keyForTrack,
+    (row) => expectedCallbacks.push(row.id),
+  );
+  expect(actual).toEqual(expected);
+  expect(actual.map((y) => [y.year, y.events])).toEqual([[2024, 2]]);
+  expect(actualCallbacks).toEqual(['p2', 'p3']);
+  expect(actualCallbacks).toEqual(expectedCallbacks);
+});
+
+test('computeOnThisDayYears binary-searches per-year windows instead of scanning the full archive', () => {
+  const count = 10_000;
+  const start = Date.UTC(2021, 0, 1, 0, 0, 0);
+  const end = Date.UTC(2026, 0, 1, 0, 0, 0);
+  const step = Math.floor((end - start) / count);
+  const rows: Observation[] = Array.from({ length: count }, (_, i) =>
+    makeObservation(
+      `ev${i}`,
+      new Date(start + i * step).toISOString(),
+      `Artist ${i % 20}`,
+      `Track ${i % 50}`,
+    ),
+  );
+
+  const baseLocal = calendar('America/New_York');
+  const resolveArtist = (row: Observation) => ({
+    key: row.artist.toLowerCase(),
+    name: row.artist,
+  });
+  const keyForTrack = (row: Observation) => row.uri ?? row.title;
+
+  let localCalls = 0;
+  const actual = computeOnThisDayYears(
+    rows,
+    '2026-06-15',
+    (ts) => {
+      localCalls++;
+      return baseLocal(ts);
+    },
+    resolveArtist,
+    keyForTrack,
+  );
+  const expected = linearComputeOnThisDayYears(
+    rows,
+    '2026-06-15',
+    baseLocal,
+    resolveArtist,
+    keyForTrack,
+  );
+
+  expect(actual).toEqual(expected);
+  expect(actual).toHaveLength(5);
+  // A full linear scan calls local() 10,000 times; padded 3-day windows inspect < 2% of rows.
+  expect(localCalls).toBeLessThan(count * 0.05);
 });

@@ -1,15 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api';
-import type { ChapterSummary } from '../../shared/types';
+import { navigation } from '../../navigation';
+import type { ChapterSummary, Filters } from '../../shared/types';
 import type { LifeChapter } from '../../shared/explore';
+import type { RecordedSpan } from '../filters/period-years';
 import { isAllHistory } from '../filters/selection-label';
 import { MomentReplay } from '../motion/MomentReplay';
 import { useMotionPreference } from '../motion/motion-preference';
 import { Shelf, type ShelfLegend } from '../motion/Shelf';
 import { useMoment } from '../motion/useMoment';
 import { QueryFeedback } from '../QueryFeedback';
-import { InlineConfirm } from '../ui';
+import {
+  EmptySelectionState,
+  InlineConfirm,
+  filtersFromQuery,
+  type FilterRecoveryActions,
+} from '../ui';
 import { ChapterForm } from './discography/ChapterForm';
 import { NEW_CHAPTER, type ChapterDraft } from './discography/draft';
 import {
@@ -44,6 +51,10 @@ const LEGEND: ShelfLegend = {
   ],
 };
 
+const chaptersCapabilities = navigation
+  .find((item) => item.id === 'explore')!
+  .sections.find((item) => item.id === 'chapters')!.view.filters;
+
 /**
  * Explore › Life chapters as the Discography (proposal 05): the selection's
  * eras as records on a shelf, oldest first. Every life chapter is a record;
@@ -55,10 +66,16 @@ const LEGEND: ShelfLegend = {
 export function LifeChapters({
   active,
   query,
+  filters,
+  archive,
+  recovery,
   onCompare,
 }: {
   active: boolean;
   query: string;
+  filters?: Filters;
+  archive?: RecordedSpan;
+  recovery?: FilterRecoveryActions;
   onCompare?: (periods: ComparePeriods) => void;
 }) {
   const client = useQueryClient();
@@ -356,33 +373,42 @@ export function LifeChapters({
               </p>
             )}
             <div className="disco-head-actions">
-              {!empty && (
-                <button
-                  ref={addTriggerRef}
-                  type="button"
-                  className="disco-button"
-                  aria-expanded={adding && !addDraft.id}
-                  onClick={() => {
-                    // From an outside chapter's edit, start a new one.
-                    if (addDraft.id) {
-                      setAddDraft(NEW_CHAPTER);
-                      setAdding(true);
-                    } else if (adding) {
-                      setAdding(false);
-                      addTriggerRef.current?.focus();
-                    } else {
-                      setAdding(true);
-                    }
-                    setAddError('');
-                  }}
-                >
-                  Add a chapter
-                </button>
-              )}
+              <button
+                ref={addTriggerRef}
+                type="button"
+                className="disco-button"
+                aria-expanded={adding && !addDraft.id}
+                onClick={() => {
+                  // From an outside chapter's edit, start a new one.
+                  if (addDraft.id) {
+                    setAddDraft(NEW_CHAPTER);
+                    setAdding(true);
+                  } else if (adding) {
+                    setAdding(false);
+                    addTriggerRef.current?.focus();
+                  } else {
+                    setAdding(true);
+                  }
+                  setAddError('');
+                }}
+              >
+                Add a chapter
+              </button>
               {records.length > 0 && <MomentReplay moment={moment} />}
             </div>
           </div>
         </div>
+
+        {empty && !stories.isError && (
+          <EmptySelectionState
+            className="disco-shelf"
+            headingLevel={3}
+            filters={filters ?? filtersFromQuery(query)}
+            capabilities={chaptersCapabilities}
+            archive={archive}
+            recovery={recovery}
+          />
+        )}
 
         {settled && records.length > 0 && (
           <Shelf
@@ -432,7 +458,7 @@ export function LifeChapters({
           </ol>
         </details>
 
-        {(adding || empty) && (
+        {adding && (
           <article ref={addPanelRef} className="disco-liner disco-add">
             <h3 ref={addHeadingRef} tabIndex={-1}>
               {addDraft.id ? 'Edit chapter' : 'Add a chapter'}
@@ -449,14 +475,10 @@ export function LifeChapters({
               submitLabel={addDraft.id ? 'Save changes' : 'Add chapter'}
               saving={saving}
               onSubmit={(draft) => void save(draft, 'add')}
-              onCancel={
-                empty
-                  ? undefined
-                  : () => {
-                      setAdding(false);
-                      addTriggerRef.current?.focus();
-                    }
-              }
+              onCancel={() => {
+                setAdding(false);
+                addTriggerRef.current?.focus();
+              }}
             />
             {addDraft.id && (
               <div className="disco-liner-actions">

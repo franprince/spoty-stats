@@ -15,6 +15,7 @@ import {
 import { calendarJourney } from '../../src/components/motion/journey';
 import { clockScale } from '../../src/components/motion/clockScale';
 import type { ListeningPatterns } from '../../src/shared/insights';
+import { stubObserver } from './fixtures/observer';
 
 afterEach(() => {
   cleanup();
@@ -70,30 +71,20 @@ it('cancels when a mounted panel becomes inactive and does not resume on return'
 });
 it('pauses on document and viewport hiding', () => {
   timers();
-  let visibility: IntersectionObserverCallback = () => {};
-  vi.stubGlobal(
-    'IntersectionObserver',
-    class {
-      constructor(callback: IntersectionObserverCallback) {
-        visibility = callback;
-      }
-      observe() {}
-      disconnect() {}
-    },
-  );
+  const io = stubObserver();
   const { result } = renderHook(() =>
     useStoryPlayback({ count: 3, datasetKey: 'a' }),
   );
   act(() => result.current.play());
   act(() =>
-    visibility(
+    io.callback(
       [{ isIntersecting: false }] as IntersectionObserverEntry[],
       {} as IntersectionObserver,
     ),
   );
   expect(result.current.playing).toBe(false);
   act(() =>
-    visibility(
+    io.callback(
       [{ isIntersecting: true }] as IntersectionObserverEntry[],
       {} as IntersectionObserver,
     ),

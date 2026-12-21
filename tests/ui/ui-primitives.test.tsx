@@ -1,11 +1,12 @@
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { StrictMode, useState } from 'react';
+import { createRef, StrictMode, useState } from 'react';
 import { Library } from 'lucide-react';
 import { afterEach, expect, it, vi } from 'vitest';
 import {
   Button,
+  Card,
   Checkbox,
   Chip,
   Chips,
@@ -24,6 +25,7 @@ import {
   Table,
   Tabs,
 } from '../../src/components/ui';
+import { stubResizeObserver } from './fixtures/observer';
 
 afterEach(() => {
   cleanup();
@@ -162,17 +164,7 @@ it('Tabs leaves the row alone when the current tab is already in view', () => {
 });
 
 it('Tabs fades the edge that hides more tabs', () => {
-  let report: () => void = () => {};
-  vi.stubGlobal(
-    'ResizeObserver',
-    class {
-      constructor(callback: () => void) {
-        report = callback;
-      }
-      observe() {}
-      disconnect() {}
-    },
-  );
+  const ro = stubResizeObserver();
   render(<TabsExample />);
   const row = screen.getByRole('navigation', { name: 'Explore sections' });
   const measure = (scrollLeft: number) => {
@@ -181,7 +173,7 @@ it('Tabs fades the edge that hides more tabs', () => {
       clientWidth: { configurable: true, value: 344 },
       scrollWidth: { configurable: true, value: 803 },
     });
-    act(() => report());
+    ro.trigger();
   };
   measure(0);
   expect(row).not.toHaveAttribute('data-more-start');
@@ -320,6 +312,22 @@ it('Panel, Empty, Notice and Metric carry their roles and text', () => {
   expect(screen.getByRole('status')).toHaveTextContent('Choose a valid');
   expect(screen.getByRole('alert')).toHaveTextContent('could not be loaded');
   expect(screen.getByText('11,614')).toBeInTheDocument();
+});
+
+it('Panel and Card forward refs to their rendered DOM elements', () => {
+  const panelRef = createRef<HTMLElement>();
+  const cardRef = createRef<HTMLDivElement>();
+  render(
+    <Panel ref={panelRef} aria-label="Listening summary">
+      <Card ref={cardRef}>Top song</Card>
+    </Panel>,
+  );
+  const panel = screen.getByRole('region', { name: 'Listening summary' });
+  expect(panelRef.current).toBe(panel);
+  expect(panelRef.current?.tagName).toBe('SECTION');
+  expect(cardRef.current).toBeInstanceOf(HTMLDivElement);
+  expect(cardRef.current).toHaveClass('ui-card');
+  expect(cardRef.current).toHaveTextContent('Top song');
 });
 
 it('InlineError renders role=alert with retry and dismiss actions', async () => {
@@ -552,15 +560,15 @@ it('Dialog keeps the round poster close button in its own row when asked', () =>
       labelledBy="song"
       onClose={() => {}}
       closeLabel="Close details"
-      closeRowClassName="details-close-row"
+      floatingClose
     >
       <h2 id="song">Second Summer</h2>
     </Dialog>,
   );
   const close = screen.getByRole('button', { name: 'Close details' });
-  expect(close).toHaveClass('dialog-close');
+  expect(close).toHaveClass('ui-dialog-close-floating');
   expect(close).not.toHaveClass('is-icon');
-  expect(close.parentElement).toHaveClass('details-close-row');
+  expect(close.parentElement).toHaveClass('ui-dialog-close-row');
   // The same 20px mark as before the dialogs shared one contract.
   expect(close.querySelector('svg')).toHaveAttribute('width', '20');
 });

@@ -7,7 +7,13 @@ import type {
 } from '../shared/artists';
 import { isRecord } from '../shared/guards';
 import type { Observation } from '../shared/types';
-import { createCatalog, getCatalog, mergeCatalog, validId } from './catalog';
+import {
+  createCatalog,
+  getCatalog,
+  mergeCatalog,
+  validId,
+  type CatalogSnapshot,
+} from './catalog';
 import { bumpRevision, readState } from './database';
 import { normalize } from './importer';
 import { statisticalEvents } from './activity-estimates';
@@ -342,21 +348,30 @@ export function createArtists(db: Database, options: ArtistsOptions = {}) {
       : [entry!];
     return { key, name: group?.name ?? entry!.name, group, members };
   }
-  function configuration(key: string): ArtistConfiguration {
+  function configuration(
+    key: string,
+    catalogSnapshot?: Pick<CatalogSnapshot, 'artistCandidates'>,
+  ): ArtistConfiguration {
     const base = context(key);
+    const lookup = catalogSnapshot ?? catalog;
     return {
       ...base,
       revision: cachedRevision,
       profile: profilesByKey.get(key) ?? null,
-      candidates: catalog.artistCandidates(base.members.map((m) => m.name)),
+      candidates: lookup.artistCandidates(base.members.map((m) => m.name)),
     };
   }
-  function find(key: string) {
-    const config = configuration(key);
-    if (config.profile) return catalog.artistById(config.profile.artist_id);
+  function find(
+    key: string,
+    catalogSnapshot?: Pick<CatalogSnapshot, 'find' | 'artistById'>,
+  ) {
+    const base = context(key);
+    const profile = profilesByKey.get(key) ?? null;
+    const lookup = catalogSnapshot ?? catalog;
+    if (profile) return lookup.artistById(profile.artist_id);
     // Every original name must agree on one verified profile before automatic display.
-    const matches = config.members.map((m) =>
-      catalog.find('artist', m.name, m.name),
+    const matches = base.members.map((m) =>
+      lookup.find('artist', m.name, m.name),
     );
     return matches.every((m) => m && m.id === matches[0]?.id)
       ? matches[0]

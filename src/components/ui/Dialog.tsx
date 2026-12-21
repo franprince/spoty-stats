@@ -2,7 +2,7 @@ import {
   useCallback,
   useEffect,
   useRef,
-  type ComponentPropsWithoutRef,
+  type ComponentProps,
   type MouseEvent,
   type ReactNode,
   type RefObject,
@@ -34,10 +34,11 @@ function isBackdropClick(
  * and restores focus to its opener. Escape that a control inside the dialog
  * already handled (its keydown default prevented) leaves the dialog open.
  *
- * With `closeRowClassName` the close control is the poster-style round button
- * (`.dialog-close`, 20px icon) floating in a zero-height sticky row over the
- * content; otherwise it is the quiet icon button. A `header` (anything but
- * `null`/`undefined`) renders a sticky bar that carries the close control.
+ * With `floatingClose` the close control is the poster-style round button
+ * (`.ui-dialog-close-floating`, 20px icon) floating in a zero-height sticky row
+ * (`.ui-dialog-close-row`) over the content; otherwise it is the quiet icon
+ * button. A `header` (anything but `null`/`undefined`) renders a sticky bar
+ * that carries the close control.
  */
 export function Dialog({
   labelledBy,
@@ -46,7 +47,7 @@ export function Dialog({
   onClose,
   closeLabel = 'Close',
   closeClassName,
-  closeRowClassName,
+  floatingClose = false,
   hideClose = false,
   closeOnBackdrop = false,
   header,
@@ -57,8 +58,8 @@ export function Dialog({
   onClick,
   ...rest
 }: Omit<
-  ComponentPropsWithoutRef<'dialog'>,
-  'onClose' | 'aria-labelledby' | 'aria-label' | 'aria-describedby'
+  ComponentProps<'dialog'>,
+  'ref' | 'onClose' | 'aria-labelledby' | 'aria-label' | 'aria-describedby'
 > & {
   labelledBy?: string;
   label?: string;
@@ -66,7 +67,7 @@ export function Dialog({
   onClose: () => void;
   closeLabel?: string;
   closeClassName?: string;
-  closeRowClassName?: string;
+  floatingClose?: boolean;
   hideClose?: boolean;
   closeOnBackdrop?: boolean;
   header?: ReactNode;
@@ -129,10 +130,10 @@ export function Dialog({
     };
   }, []);
 
-  const closeControl = hideClose ? null : closeRowClassName ? (
+  const closeControl = hideClose ? null : floatingClose ? (
     <button
       type="button"
-      className={cx('dialog-close', closeClassName)}
+      className={cx('ui-dialog-close-floating', closeClassName)}
       aria-label={closeLabel}
       onClick={dismiss}
     >
@@ -186,8 +187,8 @@ export function Dialog({
           <div className="ui-dialog-header-lead">{header}</div>
           {closeControl}
         </div>
-      ) : closeRowClassName && closeControl ? (
-        <div className={closeRowClassName}>{closeControl}</div>
+      ) : floatingClose && closeControl ? (
+        <div className="ui-dialog-close-row">{closeControl}</div>
       ) : (
         closeControl
       )}

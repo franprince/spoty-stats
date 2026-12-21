@@ -10,9 +10,9 @@ import {
 import { openDatabase, readState } from '../../src/server/database';
 import { importHistory } from '../../src/server/importer';
 import { createStoryArtwork } from '../../src/server/story-artwork';
+import { uri } from './fixtures/database';
 
 const id = (n: number) => String(n).padStart(22, '0');
-const uri = (n: number) => 'spotify:track:' + id(n);
 
 function makeRow(n: number, overrides: Partial<Observation> = {}): Observation {
   return {
@@ -232,10 +232,16 @@ test('resolveBatch scans from startIndex, calls track lookup once per matching r
     let trackFindCalls = 0;
     const countingCatalog = {
       ...base,
-      find: ((kind, name, artist, trackUri) => {
-        if (kind === 'track') trackFindCalls++;
-        return base.find(kind, name, artist, trackUri);
-      }) as typeof base.find,
+      snapshot: () => {
+        const snap = base.snapshot();
+        return {
+          ...snap,
+          find: ((kind, name, artist, trackUri) => {
+            if (kind === 'track') trackFindCalls++;
+            return snap.find(kind, name, artist, trackUri);
+          }) as typeof snap.find,
+        };
+      },
     };
 
     const scannedRowIds: number[] = [];
@@ -599,6 +605,238 @@ test('artistProfileMap returns saved artist_key to artist_id mappings', () => {
     const map = artistProfileMap(db);
     expect(map.get('selected artist')).toBe(id(42));
     expect(map.size).toBe(1);
+  } finally {
+    db.close();
+  }
+});
+
+function instrumentCatalogRevision(db: ReturnType<typeof openDatabase>) {
+  const counts = { catalogRevision: 0 };
+  const wrappedStatements = new WeakSet<object>();
+  const origQuery = db.query.bind(db);
+  (db as unknown as { query: typeof db.query }).query = ((
+    sql: string,
+    ...args: unknown[]
+  ) => {
+    const stmt = (
+      origQuery as (...a: unknown[]) => ReturnType<typeof db.query>
+    )(sql, ...args);
+    if (sql.includes('FROM state WHERE key') && !wrappedStatements.has(stmt)) {
+      wrappedStatements.add(stmt);
+      const origGet = stmt.get.bind(stmt);
+      stmt.get = ((...gArgs: unknown[]) => {
+        if (gArgs[0] === 'catalog_revision') counts.catalogRevision++;
+        return (origGet as (...a: unknown[]) => unknown)(...gArgs);
+      }) as typeof stmt.get;
+    }
+    return stmt;
+  }) as typeof db.query;
+  return counts;
+}
+
+test('createStoryArtwork.resolveBatch reads catalog_revision once across many artists, albums, and tracks', () => {
+  const db = openDatabase(':memory:');
+  try {
+    const artistCount = 40;
+    const rows: Observation[] = [];
+    const keys: string[] = [];
+    const artistNames = new Map<string, string>();
+    const albumLabels = new Map<string, { name: string; artist: string }>();
+    const trackLabels = new Map<string, { title: string; artist: string }>();
+    const profiles = new Map<string, string>();
+
+    for (let i = 1; i <= artistCount; i++) {
+      const artistName = `Artist ${i}`;
+      const artistKey = artistName.toLowerCase();
+      const albumName = `Album ${i}`;
+      const albumKey = `${artistKey}:${albumName.toLowerCase()}`;
+      const songTitle = `Song ${i}`;
+      const trackUri = uri(i);
+
+      if (i % 2 === 0) {
+        mergeCatalog(
+          db,
+          'artist',
+          id(1000 + i),
+          { name: artistName, image: `https://i.scdn.co/image/artist${i}` },
+          'spotify-api',
+        );
+        if (i % 4 === 0) profiles.set(artistKey, id(1000 + i));
+      }
+      mergeCatalog(
+        db,
+        'album',
+        id(2000 + i),
+        {
+          name: albumName,
+          artist: artistName,
+          image: i % 3 === 0 ? `https://i.scdn.co/image/album${i}` : null,
+        },
+        'spotify-api',
+      );
+      mergeCatalog(
+        db,
+        'track',
+        id(i),
+        {
+          name: songTitle,
+          artist: artistName,
+          album: albumName,
+          album_id: id(2000 + i),
+          image: `https://i.scdn.co/image/track${i}`,
+        },
+        'spotify-api',
+      );
+
+      rows.push(
+        makeRow(i, {
+          title: songTitle,
+          artist: artistName,
+          album: albumName,
+          uri: trackUri,
+        }),
+      );
+      artistNames.set(artistKey, artistName);
+      albumLabels.set(albumKey, { name: albumName, artist: artistName });
+      trackLabels.set(trackUri, { title: songTitle, artist: artistName });
+      keys.push(
+        'artist:' + artistKey,
+        'album:' + albumKey,
+        'track:' + trackUri,
+      );
+    }
+
+    const catalog = createCatalog(db);
+    const counts = instrumentCatalogRevision(db);
+    const art = createStoryArtwork(catalog, profiles);
+    const result = art.resolveBatch({
+      keys,
+      rows,
+      artistNames,
+      albumLabels,
+      trackLabels,
+    });
+
+    expect(counts.catalogRevision).toBe(1);
+    expect(result['artist:artist 4']).toEqual({
+      kind: 'artist',
+      name: 'Artist 4',
+      image: 'https://i.scdn.co/image/artist4',
+      artwork_kind: 'artist',
+    });
+    expect(result['artist:artist 1']).toEqual({
+      kind: 'artist',
+      name: 'Artist 1',
+      image: 'https://i.scdn.co/image/track1',
+      artwork_kind: 'album',
+    });
+    expect(result['album:artist 3:album 3']).toEqual({
+      kind: 'album',
+      name: 'Album 3',
+      artist: 'Artist 3',
+      image: 'https://i.scdn.co/image/album3',
+      artwork_kind: 'album',
+    });
+    expect(result['album:artist 1:album 1']).toEqual({
+      kind: 'album',
+      name: 'Album 1',
+      artist: 'Artist 1',
+      image: 'https://i.scdn.co/image/track1',
+      artwork_kind: 'album',
+    });
+    expect(result['track:' + uri(1)]).toEqual({
+      kind: 'track',
+      name: 'Song 1',
+      artist: 'Artist 1',
+      image: 'https://i.scdn.co/image/track1',
+      artwork_kind: 'album',
+    });
+  } finally {
+    db.close();
+  }
+});
+
+test('createStoryArtwork reflects mergeCatalog, setImageOverride, and catalog.select immediately on next build', () => {
+  const db = openDatabase(':memory:');
+  try {
+    mergeCatalog(
+      db,
+      'track',
+      id(1),
+      {
+        name: 'Shared Song',
+        artist: 'Fresh Artist',
+        album: 'Edition A',
+        image: 'https://i.scdn.co/image/editionA',
+      },
+      'spotify-api',
+    );
+    mergeCatalog(
+      db,
+      'track',
+      id(2),
+      {
+        name: 'Shared Song',
+        artist: 'Fresh Artist',
+        album: 'Edition B',
+        image: 'https://i.scdn.co/image/editionB',
+      },
+      'spotify-api',
+    );
+
+    const catalog = createCatalog(db);
+    const localRow = makeRow(1, {
+      title: 'Shared Song',
+      artist: 'Fresh Artist',
+      album: 'Edition A',
+      uri: 'local:music:fresh artist:shared song',
+    });
+
+    const resolveArtistImage = () =>
+      createStoryArtwork(catalog, new Map()).resolveBatch({
+        keys: ['artist:fresh artist', 'track:' + localRow.uri],
+        rows: [localRow],
+        artistNames: new Map([['fresh artist', 'Fresh Artist']]),
+        trackLabels: new Map([
+          [localRow.uri!, { title: 'Shared Song', artist: 'Fresh Artist' }],
+        ]),
+      });
+
+    // Ambiguous local track initially has no resolved image.
+    const before = resolveArtistImage();
+    expect(before['artist:fresh artist']?.image).toBeNull();
+    expect(before['track:' + localRow.uri]?.image).toBeNull();
+
+    // catalog.select() immediately resolves the local track on the next build.
+    catalog.select('Shared Song', 'Fresh Artist', id(2));
+    const afterSelect = resolveArtistImage();
+    expect(afterSelect['track:' + localRow.uri]?.image).toBe(
+      'https://i.scdn.co/image/editionB',
+    );
+    expect(afterSelect['artist:fresh artist']?.image).toBe(
+      'https://i.scdn.co/image/editionB',
+    );
+
+    // mergeCatalog() immediately supplies artist portrait on the next build.
+    mergeCatalog(
+      db,
+      'artist',
+      id(50),
+      { name: 'Fresh Artist', image: 'https://i.scdn.co/image/portrait50' },
+      'spotify-api',
+    );
+    const afterMerge = resolveArtistImage();
+    expect(afterMerge['artist:fresh artist']).toEqual({
+      kind: 'artist',
+      name: 'Fresh Artist',
+      image: 'https://i.scdn.co/image/portrait50',
+      artwork_kind: 'artist',
+    });
+
+    // setImageOverride() immediately hides the artist portrait on the next build.
+    setImageOverride(db, 'artist', id(50), null);
+    const afterHide = resolveArtistImage();
+    expect(afterHide['artist:fresh artist']?.image).toBeNull();
   } finally {
     db.close();
   }

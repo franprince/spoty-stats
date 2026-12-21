@@ -22,14 +22,17 @@ import { reconcile } from '../../src/server/importer/reconciliation';
 import { createMetadata } from '../../src/server/metadata';
 import { routeArchive } from '../../src/server/routes/archive';
 import { createSpotify } from '../../src/server/spotify';
+import {
+  closeDatabases,
+  memory,
+  onBeforeDatabaseClose,
+  trackDatabase,
+} from './fixtures/database';
 
-const dbs: Database[] = [];
 const dirs: string[] = [];
-const managers: Awaited<ReturnType<typeof createExports>>[] = [];
 
-afterEach(async () => {
-  for (const manager of managers.splice(0)) await manager.close();
-  for (const db of dbs.splice(0)) db.close();
+afterEach(closeDatabases);
+afterEach(() => {
   for (const dir of dirs.splice(0))
     rmSync(dir, { recursive: true, force: true });
 });
@@ -47,8 +50,7 @@ function planDetails(
 
 describe('targeted indexes and import_coverage', () => {
   test('fresh database creates targeted indexes, import_coverage, and trigger at schema v2', () => {
-    const db = openDatabase(':memory:');
-    dbs.push(db);
+    const db = memory();
 
     const version = db
       .query<{ version: number }, []>('SELECT version FROM schema_info')
@@ -145,8 +147,7 @@ describe('targeted indexes and import_coverage', () => {
     `);
     legacyV2.close();
 
-    const upgraded = openDatabase(dbPath);
-    dbs.push(upgraded);
+    const upgraded = trackDatabase(openDatabase(dbPath));
 
     expect(
       upgraded
@@ -205,8 +206,7 @@ describe('targeted indexes and import_coverage', () => {
     ).toEqual([{ observation_id: 'rec-covered', status: 'covered' }]);
 
     // Reopening is idempotent and preserves exact coverage rows and indexes.
-    const reopened = openDatabase(dbPath);
-    dbs.push(reopened);
+    const reopened = trackDatabase(openDatabase(dbPath));
     const reopenedIndexes = reopened
       .query<{ name: string }, []>(
         "SELECT name FROM sqlite_master WHERE type='index'",
@@ -228,8 +228,7 @@ describe('targeted indexes and import_coverage', () => {
     const dir = mkdtempSync(join(tmpdir(), 'spotystats-coverage-export-'));
     dirs.push(dir);
     const dbPath = join(dir, 'archive.db');
-    const db = openDatabase(dbPath);
-    dbs.push(db);
+    const db = trackDatabase(openDatabase(dbPath));
 
     importHistory(db, 'ext.json', [
       {
@@ -291,8 +290,7 @@ describe('targeted indexes and import_coverage', () => {
     const fullBackup = exportBackup(db);
     expect(JSON.stringify(fullBackup)).not.toContain('import_coverage');
 
-    const restored = openDatabase(':memory:');
-    dbs.push(restored);
+    const restored = memory();
     importHistory(restored, 'backup.json', fullBackup);
     expect(
       restored
@@ -316,15 +314,14 @@ describe('targeted indexes and import_coverage', () => {
     );
 
     const exporter = await createExports(db, dbPath);
-    managers.push(exporter);
+    onBeforeDatabaseClose(() => exporter.close());
     const prepared = await exporter.prepare({ source: 'all' });
     const partialText = await (await exporter.download(prepared.id)).text();
     expect(partialText).not.toContain('import_coverage');
   });
 
   test('EXPLAIN QUERY PLAN uses targeted indexes and import_coverage with no full table scans on core archive tables', () => {
-    const db = openDatabase(':memory:');
-    dbs.push(db);
+    const db = memory();
 
     const forbiddenScans = [
       /\bSCAN\s+(?:observations|o|s|e|r)\b/,
@@ -443,8 +440,7 @@ describe('targeted indexes and import_coverage', () => {
   });
 
   test('EXPLAIN QUERY PLAN uses observations_date_id for effective_events ordering and recordedSpan without temp B-tree', () => {
-    const db = openDatabase(':memory:');
-    dbs.push(db);
+    const db = memory();
     const hasFullTableScan = (details: string[], table: string) =>
       details.some(
         (detail) =>
@@ -526,8 +522,7 @@ describe('metadata indexes, coverage cache, and batched backlog writes', () => {
     `);
     first.close();
 
-    const reopened = openDatabase(dbPath);
-    dbs.push(reopened);
+    const reopened = trackDatabase(openDatabase(dbPath));
     const indexes = reopened
       .query<{ name: string; sql: string | null }, []>(
         "SELECT name, sql FROM sqlite_master WHERE type='index' AND name IN ('observations_uri','observations_content_uri','metadata_jobs_recent','metadata_jobs_tick')",
@@ -554,8 +549,7 @@ describe('metadata indexes, coverage cache, and batched backlog writes', () => {
   });
 
   test('EXPLAIN QUERY PLAN uses indexes without full table scans for observations uri, status().recent, and tick()', () => {
-    const db = openDatabase(':memory:');
-    dbs.push(db);
+    const db = memory();
     const hasFullTableScan = (details: string[], table: string) =>
       details.some(
         (detail) =>
@@ -650,8 +644,7 @@ describe('metadata indexes, coverage cache, and batched backlog writes', () => {
   });
 
   test('status().coverage caches by archive and catalog revisions/lineages while keeping dynamic fields live', () => {
-    const db = openDatabase(':memory:');
-    dbs.push(db);
+    const db = memory();
     const id1 = trackId(1);
     const id2 = trackId(2);
     importHistory(db, 'history.json', [makePlay(1, 0), makePlay(1, 10)]);
@@ -751,9 +744,8 @@ describe('metadata indexes, coverage cache, and batched backlog writes', () => {
   });
 
   test('coverage cache is scoped per createMetadata instance across separate databases', () => {
-    const d1 = openDatabase(':memory:');
-    const d2 = openDatabase(':memory:');
-    dbs.push(d1, d2);
+    const d1 = memory();
+    const d2 = memory();
     importHistory(d1, 'one.json', [makePlay(1, 0)]);
     importHistory(d2, 'two.json', [
       makePlay(1, 0),
@@ -775,8 +767,7 @@ describe('metadata indexes, coverage cache, and batched backlog writes', () => {
   });
 
   test('startBacklog enqueues candidate tracks atomically in one transaction and preserves skip and priority rules', () => {
-    const db = openDatabase(':memory:');
-    dbs.push(db);
+    const db = memory();
     importHistory(db, 'batch.json', [
       makePlay(1, 0),
       makePlay(1, 10),
@@ -856,8 +847,7 @@ describe('metadata indexes, coverage cache, and batched backlog writes', () => {
       { entity_id: trackId(2), priority: 2, status: 'queued' },
     ]);
 
-    const atomicDb = openDatabase(':memory:');
-    dbs.push(atomicDb);
+    const atomicDb = memory();
     importHistory(atomicDb, 'valid.json', [makePlay(10, 0)]);
     atomicDb
       .query(
@@ -878,8 +868,7 @@ describe('metadata indexes, coverage cache, and batched backlog writes', () => {
   });
 
   test('startBacklog CTE query preserves exact priority ordering, completeness filters, reconciled exclusion, and job retry rules', () => {
-    const db = openDatabase(':memory:');
-    dbs.push(db);
+    const db = memory();
     const nowMs = Date.UTC(2026, 0, 2, 0, 0, 0);
 
     // Track 1: 3 plays, no catalog row (missing image -> highest priority group, n=3)
@@ -1183,8 +1172,7 @@ describe('reconciliation status index, deduplicated coverage, and archive stats 
     first.run('DROP INDEX reconciliation_status');
     first.close();
 
-    const db = openDatabase(dbPath);
-    dbs.push(db);
+    const db = trackDatabase(openDatabase(dbPath));
 
     const indexes = db
       .query<{ name: string }, []>(
@@ -1230,8 +1218,7 @@ describe('reconciliation status index, deduplicated coverage, and archive stats 
   });
 
   test('getCoverage and catalogStats match uncached SQL outputs across empty, all-reconciled, and populated archives', () => {
-    const db = openDatabase(':memory:');
-    dbs.push(db);
+    const db = memory();
 
     // Empty archive
     expect(getCoverage(db)).toEqual({
@@ -1347,8 +1334,7 @@ describe('reconciliation status index, deduplicated coverage, and archive stats 
   });
 
   test('getCoverage and catalogStats invalidate on revision/lineage changes, resist caller mutation, and isolate databases', async () => {
-    const db = openDatabase(':memory:');
-    dbs.push(db);
+    const db = memory();
     insertObservation(db, 'obs-1', 'extended', 1_700_000_000_000);
     bumpRevision(db);
 
@@ -1490,9 +1476,8 @@ describe('reconciliation status index, deduplicated coverage, and archive stats 
     expect(body2.spotify.connected).toBe(true);
 
     // Cross-database isolation when two databases share identical revision and lineage values.
-    const d1 = openDatabase(':memory:');
-    const d2 = openDatabase(':memory:');
-    dbs.push(d1, d2);
+    const d1 = memory();
+    const d2 = memory();
     insertObservation(d1, 'd1-obs-1', 'extended', 1_700_000_000_000);
     insertObservation(d2, 'd2-obs-1', 'extended', 1_700_000_000_000);
     insertObservation(d2, 'd2-obs-2', 'extended', 1_700_000_100_000);
@@ -1555,8 +1540,7 @@ describe('exclusion lookup indexes and query plans', () => {
     first.run('DROP INDEX observations_music_artist');
     first.close();
 
-    const reopened = openDatabase(dbPath);
-    dbs.push(reopened);
+    const reopened = trackDatabase(openDatabase(dbPath));
     const index = reopened
       .query<{ name: string; sql: string | null }, []>(
         "SELECT name, sql FROM sqlite_master WHERE type='index' AND name='observations_music_artist'",
@@ -1572,8 +1556,7 @@ describe('exclusion lookup indexes and query plans', () => {
   });
 
   test('EXPLAIN QUERY PLAN uses indexed lookups for addExclusion track, artist, and duplicate rule queries', () => {
-    const db = openDatabase(':memory:');
-    dbs.push(db);
+    const db = memory();
     const hasFullTableScan = (details: string[], table: string) =>
       details.some(
         (detail) =>

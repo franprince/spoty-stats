@@ -14,6 +14,7 @@ import {
 } from '../../src/server/soundtrack';
 import { createVideos, VideoError } from '../../src/server/videos';
 import type { SoundtrackOptions } from '../../src/shared/soundtrack';
+import { soundtrackEvent as makeEvent } from './fixtures/database';
 
 const base = 'http://127.0.0.1:3005';
 const cleanups: (() => void | Promise<void>)[] = [];
@@ -37,19 +38,6 @@ const baseOptions: SoundtrackOptions = {
   exclude_genres: [],
   exclude_artists: [],
 };
-
-const makeEvent = (
-  day: string,
-  artist = 'Alpha',
-  ms: number | null = 3600000,
-) => ({
-  ts: day.includes('T') ? day : day + 'T12:00:00Z',
-  ms_played: ms,
-  master_metadata_track_name: 'Song',
-  master_metadata_album_artist_name: artist,
-  master_metadata_album_album_name: 'Album',
-  spotify_track_uri: 'spotify:track:' + 'a'.repeat(22),
-});
 
 function createFixture(file = false) {
   const dir = file ? mkdtempSync(join(tmpdir(), 'soundtrack-offload-')) : null;

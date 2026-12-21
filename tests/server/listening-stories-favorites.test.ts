@@ -2,7 +2,10 @@ import { expect, test } from 'bun:test';
 import { openDatabase } from '../../src/server/database';
 import { createAnalytics, parseFilters } from '../../src/server/analytics';
 import { importHistory } from '../../src/server/importer';
-import { favoriteStoryEvents } from '../../src/server/favorite-stories';
+import {
+  createFavoriteStories,
+  favoriteStoryEvents,
+} from '../../src/server/favorite-stories';
 import {
   favoriteTimelines,
   type StoryEvent,
@@ -844,5 +847,303 @@ test('favoriteTimelines matches exact active_days and localeCompare ties across 
         ranked.slice(0, 12).map(([, v]) => v.days.size),
       );
     }
+  }
+});
+
+test('favoriteStoryEvents and createFavoriteStories preserve exact firstRecorded and timeline parity across ranges, metric toggles, timezones/DST, and revisions', () => {
+  const db = openDatabase(':memory:');
+  try {
+    const imported: Array<Record<string, unknown>> = [
+      // Early rows near midnight UTC and US DST transitions so UTC, America/New_York,
+      // and Pacific/Honolulu produce distinct local firstRecorded calendar days.
+      {
+        ts: '2024-03-10T05:30:00Z', // US DST spring-forward night: 01:30 EDT in NY (2024-03-10), 19:30 HST (2024-03-09)
+        ms_played: 300000,
+        master_metadata_track_name: 'Dawn Song',
+        master_metadata_album_artist_name: 'Alpha',
+        spotify_track_uri: 'spotify:track:alpha-dawn',
+        skipped: false,
+        conn_country: 'US',
+      },
+      {
+        ts: '2024-11-03T04:30:00Z', // US DST fall-back night: 00:30 EDT in NY (2024-11-03), 18:30 HST (2024-11-02)
+        ms_played: 60000,
+        master_metadata_track_name: 'Midnight Song',
+        master_metadata_album_artist_name: 'Beta',
+        spotify_track_uri: 'spotify:track:beta-mid',
+        skipped: false,
+        conn_country: 'US',
+      },
+      {
+        ts: '2024-11-03T06:30:00Z', // Post fall-back: 01:30 EST in NY (2024-11-03), 20:30 HST (2024-11-02)
+        ms_played: 180000,
+        master_metadata_track_name: 'Autumn Song',
+        master_metadata_album_artist_name: 'Gamma',
+        spotify_track_uri: 'spotify:track:gamma-aut',
+        skipped: false,
+        conn_country: 'US',
+      },
+    ];
+    // Populate 200 days of listening through 2025-06-30 with diverging event vs ms leaders.
+    const baseMs = Date.UTC(2024, 11, 12); // 2024-12-12
+    for (let d = 0; d < 200; d++) {
+      const date = new Date(baseMs + d * 86400000).toISOString().slice(0, 10);
+      // Alpha: fewer plays but longer duration (leads hours)
+      imported.push({
+        ts: `${date}T03:30:00Z`,
+        ms_played: 420000,
+        master_metadata_track_name: 'Dawn Song',
+        master_metadata_album_artist_name: 'Alpha',
+        spotify_track_uri: 'spotify:track:alpha-dawn',
+        skipped: false,
+        conn_country: 'US',
+      });
+      // Beta: more plays with shorter duration (leads events)
+      for (let k = 0; k < 2; k++) {
+        imported.push({
+          ts: `${date}T12:0${k}:00Z`,
+          ms_played: 90000,
+          master_metadata_track_name: 'Midnight Song',
+          master_metadata_album_artist_name: 'Beta',
+          spotify_track_uri: 'spotify:track:beta-mid',
+          skipped: false,
+          conn_country: 'US',
+        });
+      }
+      if (d % 3 === 0) {
+        imported.push({
+          ts: `${date}T20:00:00Z`,
+          ms_played: 180000,
+          master_metadata_track_name: 'Autumn Song',
+          master_metadata_album_artist_name: 'Gamma',
+          spotify_track_uri: 'spotify:track:gamma-aut',
+          skipped: false,
+          conn_country: 'US',
+        });
+      }
+    }
+    importHistory(db, 'parity.json', imported);
+
+    const warmAnalytics = createAnalytics(db);
+    const warmFavorites = createFavoriteStories(db, warmAnalytics);
+
+    const rangeQueries = [
+      'range=all',
+      'range=6m',
+      'range=28d',
+      'range=custom&from=2025-04-01&to=2025-06-15',
+    ];
+    const timezones = ['UTC', 'America/New_York', 'Pacific/Honolulu'];
+
+    for (const tz of timezones) {
+      for (const rq of rangeQueries) {
+        const filters = parseFilters(
+          new URLSearchParams(`${rq}&timezone=${encodeURIComponent(tz)}`),
+        );
+        for (const kind of ['artist', 'track'] as const) {
+          // Fresh analytics instance forces a cold scan with a distinct statisticalAll reference.
+          const coldAnalytics = createAnalytics(db);
+          const coldFavorites = createFavoriteStories(db, coldAnalytics);
+
+          const warmSource = favoriteStoryEvents(
+            db,
+            warmAnalytics,
+            filters,
+            kind,
+          );
+          const coldSource = favoriteStoryEvents(
+            db,
+            coldAnalytics,
+            filters,
+            kind,
+          );
+          expect(warmSource.firstRecorded).toEqual(coldSource.firstRecorded);
+          expect(warmSource.events).toEqual(coldSource.events);
+          expect(warmSource.firstEligible).toBe(coldSource.firstEligible);
+
+          for (const metric of favoriteMetrics) {
+            expect(warmFavorites(filters, kind, metric)).toEqual(
+              coldFavorites(filters, kind, metric),
+            );
+          }
+        }
+      }
+    }
+
+    // Verify DST/timezone-specific firstRecorded dates differ as expected.
+    const fUtc = parseFilters(new URLSearchParams('range=28d&timezone=UTC'));
+    const fNy = parseFilters(
+      new URLSearchParams('range=28d&timezone=America/New_York'),
+    );
+    const fHst = parseFilters(
+      new URLSearchParams('range=28d&timezone=Pacific/Honolulu'),
+    );
+    expect(
+      favoriteStoryEvents(db, warmAnalytics, fUtc, 'artist').firstRecorded.get(
+        'artist:alpha',
+      ),
+    ).toBe('2024-03-10');
+    expect(
+      favoriteStoryEvents(db, warmAnalytics, fNy, 'artist').firstRecorded.get(
+        'artist:alpha',
+      ),
+    ).toBe('2024-03-10');
+    expect(
+      favoriteStoryEvents(db, warmAnalytics, fHst, 'artist').firstRecorded.get(
+        'artist:alpha',
+      ),
+    ).toBe('2024-03-09');
+    expect(
+      favoriteStoryEvents(db, warmAnalytics, fHst, 'artist').firstRecorded.get(
+        'artist:beta',
+      ),
+    ).toBe('2024-11-02');
+
+    // Revision change: importing an earlier play for Alpha and new plays in 28d must
+    // invalidate both firstRecorded and createFavoriteStories source caches.
+    importHistory(db, 'revision-update.json', [
+      {
+        ts: '2023-06-15T12:00:00Z',
+        ms_played: 240000,
+        master_metadata_track_name: 'Dawn Song',
+        master_metadata_album_artist_name: 'Alpha',
+        spotify_track_uri: 'spotify:track:alpha-dawn',
+        skipped: false,
+        conn_country: 'US',
+      },
+      {
+        ts: '2025-06-29T18:00:00Z',
+        ms_played: 600000,
+        master_metadata_track_name: 'Dawn Song',
+        master_metadata_album_artist_name: 'Alpha',
+        spotify_track_uri: 'spotify:track:alpha-dawn',
+        skipped: false,
+        conn_country: 'US',
+      },
+    ]);
+
+    const afterSource = favoriteStoryEvents(db, warmAnalytics, fUtc, 'artist');
+    expect(afterSource.firstRecorded.get('artist:alpha')).toBe('2023-06-15');
+
+    const freshAfterAnalytics = createAnalytics(db);
+    const freshAfterFavorites = createFavoriteStories(db, freshAfterAnalytics);
+    for (const metric of favoriteMetrics) {
+      expect(warmFavorites(fUtc, 'artist', metric)).toEqual(
+        freshAfterFavorites(fUtc, 'artist', metric),
+      );
+    }
+  } finally {
+    db.close();
+  }
+});
+
+test('warm narrow-range favoriteStoryEvents scans only data.rows and createFavoriteStories metric toggles skip re-extraction', () => {
+  const db = openDatabase(':memory:');
+  try {
+    const imported: Array<Record<string, unknown>> = [];
+    const baseMs = Date.UTC(2025, 0, 1);
+    for (let d = 0; d < 180; d++) {
+      const date = new Date(baseMs + d * 86400000).toISOString().slice(0, 10);
+      for (const [idx, artist] of ['Alpha', 'Beta'].entries()) {
+        imported.push({
+          ts: `${date}T1${idx}:00:00Z`,
+          ms_played: (idx + 1) * 120000,
+          master_metadata_track_name: `${artist} Song`,
+          master_metadata_album_artist_name: artist,
+          spotify_track_uri: `spotify:track:${artist.toLowerCase()}`,
+          skipped: false,
+          conn_country: 'US',
+        });
+      }
+    }
+    importHistory(db, 'instrumented.json', imported);
+
+    const baseAnalytics = createAnalytics(db);
+    let localCalls = 0;
+    let resolveArtistCalls = 0;
+    let keyForTrackCalls = 0;
+    const instrumentedAnalytics = {
+      ...baseAnalytics,
+      exploreData(f: ReturnType<typeof parseFilters>) {
+        const data = baseAnalytics.exploreData(f);
+        return {
+          ...data,
+          local(ts: number) {
+            localCalls++;
+            return data.local(ts);
+          },
+          resolveArtist(row: Parameters<typeof data.resolveArtist>[0]) {
+            resolveArtistCalls++;
+            return data.resolveArtist(row);
+          },
+          keyForTrack(row: Parameters<typeof data.keyForTrack>[0]) {
+            keyForTrackCalls++;
+            return data.keyForTrack(row);
+          },
+        };
+      },
+    };
+
+    const fAll = parseFilters(new URLSearchParams('range=all&timezone=UTC'));
+    const f28 = parseFilters(new URLSearchParams('range=28d&timezone=UTC'));
+    const narrowRowCount = baseAnalytics.exploreData(f28).rows.length;
+    const fullRowCount = baseAnalytics.exploreData(f28).statisticalAll.length;
+    expect(narrowRowCount).toBeLessThan(fullRowCount / 4);
+
+    // Warm firstRecorded cache for artist and track via range=all.
+    favoriteStoryEvents(db, instrumentedAnalytics, fAll, 'artist');
+    favoriteStoryEvents(db, instrumentedAnalytics, fAll, 'track');
+
+    // Warm narrow-range artist call scans only data.rows.
+    localCalls = 0;
+    resolveArtistCalls = 0;
+    keyForTrackCalls = 0;
+    const warmArtist = favoriteStoryEvents(
+      db,
+      instrumentedAnalytics,
+      f28,
+      'artist',
+    );
+    expect(warmArtist.events).toHaveLength(narrowRowCount);
+    expect(localCalls).toBeLessThanOrEqual(narrowRowCount);
+    expect(resolveArtistCalls).toBeLessThanOrEqual(narrowRowCount);
+    expect(keyForTrackCalls).toBe(0);
+
+    // Warm narrow-range track call scans only data.rows.
+    localCalls = 0;
+    resolveArtistCalls = 0;
+    keyForTrackCalls = 0;
+    const warmTrack = favoriteStoryEvents(
+      db,
+      instrumentedAnalytics,
+      f28,
+      'track',
+    );
+    expect(warmTrack.events).toHaveLength(narrowRowCount);
+    expect(localCalls).toBeLessThanOrEqual(narrowRowCount);
+    expect(keyForTrackCalls).toBeLessThanOrEqual(narrowRowCount);
+    expect(resolveArtistCalls).toBe(0);
+
+    // Metric toggles in createFavoriteStories reuse extracted StoryEvent bundles
+    // without re-running favoriteStoryEvents (zero data.local calls on toggle).
+    const fav = createFavoriteStories(db, instrumentedAnalytics);
+    for (const kind of ['artist', 'track'] as const) {
+      localCalls = 0;
+      const eventsPart = fav(f28, kind, 'events');
+      expect(eventsPart.windows.length).toBeGreaterThan(0);
+      expect(localCalls).toBeGreaterThan(0);
+
+      localCalls = 0;
+      const hoursPart = fav(f28, kind, 'hours');
+      expect(hoursPart.windows.length).toBe(eventsPart.windows.length);
+      expect(localCalls).toBe(0);
+
+      localCalls = 0;
+      const eventsAgain = fav(f28, kind, 'events');
+      expect(eventsAgain).toEqual(eventsPart);
+      expect(localCalls).toBe(0);
+    }
+  } finally {
+    db.close();
   }
 });

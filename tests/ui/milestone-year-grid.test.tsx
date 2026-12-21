@@ -1,8 +1,9 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { MilestoneYear } from '../../src/components/moments/MilestoneYear';
 import type { Milestone } from '../../src/shared/milestones';
+import { stubResizeObserver } from './fixtures/observer';
 
 afterEach(() => {
   cleanup();
@@ -41,19 +42,7 @@ it("leaves the stylesheet's own fill without ResizeObserver", () => {
 });
 
 it('gives every year one column width from the list width, and follows it', () => {
-  const callbacks: ResizeObserverCallback[] = [];
-  const observe = vi.fn();
-  vi.stubGlobal(
-    'ResizeObserver',
-    class {
-      constructor(callback: ResizeObserverCallback) {
-        callbacks.push(callback);
-      }
-      observe = observe;
-      unobserve = vi.fn();
-      disconnect = vi.fn();
-    },
-  );
+  const ro = stubResizeObserver();
   let width = 974;
   vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(
     function (this: Element) {
@@ -76,15 +65,15 @@ it('gives every year one column width from the list width, and follows it', () =
       />
     </>,
   );
-  expect(observe).toHaveBeenCalledWith(list('2024'));
-  expect(observe).toHaveBeenCalledWith(list('2025'));
+  expect(ro.observe).toHaveBeenCalledWith(list('2024'));
+  expect(ro.observe).toHaveBeenCalledWith(list('2025'));
   // 974px fits six columns: seven badges take four, two take two, and every
   // column is 149px whatever the year's count.
   expect(grid('2024')).toEqual(['4', '149px', '16px']);
   expect(grid('2025')).toEqual(['2', '149px', '16px']);
   // Narrower: two columns fit, at most 168px each.
   width = 400;
-  act(() => callbacks.forEach((resize) => resize([], {} as ResizeObserver)));
+  ro.trigger();
   expect(grid('2024')).toEqual(['2', '168px', '16px']);
   expect(grid('2025')).toEqual(['2', '168px', '16px']);
 });

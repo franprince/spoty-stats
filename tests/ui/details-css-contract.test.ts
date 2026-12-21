@@ -3,10 +3,13 @@ import { expect, it } from 'vitest';
 
 // The details dialog keeps the bold poster look it had before the dialogs
 // shared one contract: nothing about it may become smaller or plainer.
-const css = readFileSync('src/components/details/details.css', 'utf8')
-  .replace(/\/\*[\s\S]*?\*\//g, '')
-  .replace(/\s+/g, ' ');
-const rule = (selector: string) => {
+const readCss = (path: string) =>
+  readFileSync(path, 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\s+/g, ' ');
+const detailsCss = readCss('src/components/details/details.css');
+const dialogCss = readCss('src/components/ui/dialog.css');
+const rule = (css: string, selector: string) => {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return (
     css.match(new RegExp(`(?:^|\\}) ?${escaped} \\{([^}]*)\\}`))?.[1] ?? ''
@@ -14,21 +17,24 @@ const rule = (selector: string) => {
 };
 
 it('floats the close button in a zero-height sticky row over the deck', () => {
-  const row = rule('.details-close-row');
+  const row = rule(dialogCss, '.ui-dialog-close-row');
   expect(row).toContain('position: sticky;');
   expect(row).toContain('top: 0;');
   expect(row).toContain('height: 0;');
   expect(row).toContain('justify-content: flex-end;');
-  const close = rule('.details-dialog .dialog-close');
+  const close = rule(dialogCss, '.ui-dialog-close-floating');
   expect(close).toContain('margin: var(--space-12) var(--space-12) 0 0;');
+  expect(close).toContain('padding: var(--space-8);');
   expect(close).toContain('backdrop-filter: blur(6px);');
-  expect(rule('.dialog-close')).toContain('padding: var(--space-8);');
+  expect(
+    rule(dialogCss, '.ui-dialog-header .ui-dialog-close-floating'),
+  ).toContain('margin: 0;');
 });
 
 it('keeps list rows as tall as the plain rows they replaced', () => {
-  const button = rule('.entity-list-button');
+  const button = rule(detailsCss, '.entity-list-button');
   // 12px above and below, as the rows had before they became buttons.
   expect(button).toContain('padding: var(--space-12) var(--space-8);');
   expect(button).toMatch(/margin: 0 calc\(-1 \* var\(--space-8\)\);/);
-  expect(rule('.entity-list li')).not.toMatch(/padding/);
+  expect(rule(detailsCss, '.entity-list li')).not.toMatch(/padding/);
 });

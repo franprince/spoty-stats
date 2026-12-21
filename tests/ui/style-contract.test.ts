@@ -814,14 +814,7 @@ const MIGRATED: { path: string; layer: string; prefixes: string[] }[] = [
     path,
     layer: 'kit',
     // motion.css also holds the story controls every stage shares.
-    prefixes: [
-      'kit-',
-      'has-',
-      'story-controls',
-      'story-announcement',
-      'motion-preference',
-      'tier-',
-    ],
+    prefixes: ['kit-', 'has-', 'story-controls', 'motion-preference', 'tier-'],
   })),
   {
     // The dev gallery is a page too; its examples place kit parts.
@@ -846,7 +839,6 @@ const MIGRATED: { path: string; layer: string; prefixes: string[] }[] = [
     prefixes: [
       'details-',
       'entity-',
-      'dialog-close',
       'genre-list',
       'catalog-note',
       'text-button',
@@ -1183,7 +1175,7 @@ it.each(MIGRATED)(
 // classes, the primitives, the kit's parts and the state words. A selector
 // made only of these would restyle every page that loads after this one.
 const BESIDE =
-  /^(ui-|kit-|is-|has-|tier-|analytics-|query-|skeleton-|level-|artwork|frame|(spotify-link|selected|motion-preference|story-controls|story-announcement|main|secondary|rise|fall|recorded)$)/;
+  /^(ui-|kit-|is-|has-|tier-|analytics-|query-|skeleton-|level-|artwork|frame|(spotify-link|selected|motion-preference|story-controls|main|secondary|rise|fall|recorded)$)/;
 // Two sheets own a name that is "beside" for everyone else.
 const OWNS: Record<string, RegExp> = {
   'src/components/home/frame.css': /^frame/,
@@ -1415,4 +1407,26 @@ it('renders no static JSX className token without a matching CSS selector', () =
   expect(NON_CSS_CLASS_HOOKS.filter((hook) => !usedHooks.has(hook))).toEqual(
     [],
   );
+});
+
+it('preserves inverted contrast on hovered pressed chips', () => {
+  const declarations = sheet('src/components/ui/chip.css').declarations;
+  const pressedRuleDecls = Object.fromEntries(
+    declarations
+      .filter((d) => {
+        const selectors = list.comma(d.selector);
+        return (
+          d.at.includes('@layer primitives') &&
+          selectors.includes(".ui-chip[aria-pressed='true']") &&
+          selectors.includes(
+            ".ui-chip[aria-pressed='true']:hover:not(:disabled)",
+          )
+        );
+      })
+      .map((d) => [d.name, d.value]),
+  );
+
+  expect(pressedRuleDecls['border-color']).toBe('var(--text)');
+  expect(pressedRuleDecls.background).toBe('var(--text)');
+  expect(pressedRuleDecls.color).toBe('var(--bg)');
 });

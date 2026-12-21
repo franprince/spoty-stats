@@ -1,30 +1,26 @@
 import { afterEach, expect, test } from 'bun:test';
 import type { Observation } from '../../src/shared/types';
-import { openDatabase } from '../../src/server/database';
 import { importHistory } from '../../src/server/importer';
-import { createAnalytics, parseFilters } from '../../src/server/analytics';
+import { createAnalytics } from '../../src/server/analytics';
 import { calendar } from '../../src/server/analytics/calendar';
 import { buildInsights } from '../../src/server/insights';
 import { createPatternCollector } from '../../src/server/patterns';
 import { createApp } from '../../src/server/http';
+import {
+  closeDatabases,
+  event as baseEvent,
+  filters,
+  memory as database,
+} from './fixtures/database';
 
-const dbs: ReturnType<typeof openDatabase>[] = [];
-const database = () => {
-  const db = openDatabase(':memory:');
-  dbs.push(db);
-  return db;
-};
-afterEach(() => {
-  for (const db of dbs.splice(0)) db.close();
-});
-const filters = (query = '') => parseFilters(new URLSearchParams(query));
-const event = (ts: string, title = 'A', artist = 'Alpha', ms = 60000) => ({
-  ts,
-  ms_played: ms,
-  master_metadata_track_name: title,
-  master_metadata_album_artist_name: artist,
-  spotify_track_uri: `spotify:track:${title}`,
-});
+afterEach(closeDatabases);
+const event = (ts: string, title = 'A', artist = 'Alpha', ms = 60000) =>
+  baseEvent(ts, title, artist, {
+    ms_played: ms,
+    skipped: undefined,
+    master_metadata_album_album_name: undefined,
+    spotify_track_uri: `spotify:track:${title}`,
+  });
 
 test('insight denominators keep zeros and unknown durations separate; empty data is finite', () => {
   const db = database();

@@ -5,18 +5,12 @@ import { importHistory } from '../../src/server/importer';
 import { createListeningStories } from '../../src/server/listening-stories';
 import { createHomeTimeline, withTies } from '../../src/server/home-timeline';
 import { createApp } from '../../src/server/http';
+import { event as baseEvent, filters } from './fixtures/database';
 
-const event = (day: string, artist = 'Alpha', title = artist + ' song') => ({
-  ts: day + 'T10:00:00Z',
-  ms_played: 120000,
-  master_metadata_track_name: title,
-  master_metadata_album_artist_name: artist,
-  master_metadata_album_album_name: artist + ' album',
-  spotify_track_uri: 'spotify:track:' + artist + title.length,
-  skipped: false,
-});
-const filters = (q = '') =>
-  parseFilters(new URLSearchParams('range=all&timezone=UTC' + q));
+const event = (day: string, artist = 'Alpha', title = artist + ' song') =>
+  baseEvent(day + 'T10:00:00Z', title, artist, {
+    spotify_track_uri: 'spotify:track:' + artist + title.length,
+  });
 
 test('monthly leader shares equal the Listening stories event shares', () => {
   const db = openDatabase(':memory:');

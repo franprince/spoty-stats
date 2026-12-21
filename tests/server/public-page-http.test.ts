@@ -8,15 +8,12 @@ import {
   createPublicPage,
   PublicPageError,
 } from '../../src/server/public-page';
-import { openDatabase } from '../../src/server/database';
 import { createApp } from '../../src/server/http';
 import { createFetch } from '../../src/server/fetch';
 import type { PublicPageState } from '../../src/shared/public-page';
+import { closeDatabases, memory } from './fixtures/database';
 
-const dbs: ReturnType<typeof openDatabase>[] = [];
-afterEach(() => {
-  for (const db of dbs.splice(0)) db.close();
-});
+afterEach(closeDatabases);
 const base = 'http://127.0.0.1:3005';
 
 function fakePage(available = true) {
@@ -55,8 +52,7 @@ function fakePage(available = true) {
 async function fixture(
   options: { page?: ReturnType<typeof fakePage>; busy?: boolean } = {},
 ) {
-  const db = openDatabase(':memory:');
-  dbs.push(db);
+  const db = memory();
   const page = options.page ?? fakePage();
   const app = createApp(db, {
     publicUrl: base,
@@ -279,8 +275,7 @@ test('the page is answered before the API and before signed-in Home', async () =
 
 test('switching on through the route builds the copy in the same request', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'spotystats-public-http-'));
-  const db = openDatabase(':memory:');
-  dbs.push(db);
+  const db = memory();
   importHistory(db, 'one.json', [
     {
       ts: '2026-01-01T00:30:00Z',

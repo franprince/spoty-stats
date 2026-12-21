@@ -10,6 +10,7 @@ import type {
   HabitsReport,
   Report,
 } from '../../src/shared/types';
+import { event } from './fixtures/database';
 
 const origin = 'http://127.0.0.1:3005';
 
@@ -19,15 +20,11 @@ function makeEvent(
   track: string,
   ms_played: number | null = 180000,
 ) {
-  return {
-    ts,
+  return event(ts, track, artist, {
     ms_played,
-    master_metadata_track_name: track,
-    master_metadata_album_artist_name: artist,
     master_metadata_album_album_name: `${artist} Album`,
     spotify_track_uri: `spotify:track:${artist.toLowerCase()}_${track.toLowerCase().replace(/\s+/g, '_')}`,
-    skipped: false,
-  };
+  });
 }
 
 function seedArchive() {

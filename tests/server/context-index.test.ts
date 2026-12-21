@@ -674,3 +674,70 @@ test('retains a 600,000-row extended archive with typical cardinality under the 
     expect(col).toBeInstanceOf(Uint8Array);
   }
 }, 30_000);
+
+test('caches an empty ContextScan in prepare without querying SQLite when source has no extended rows', () => {
+  const db = memory();
+  let queryCalls = 0;
+  const originalQuery = db.query.bind(db);
+  db.query = ((sql: string, ...args: unknown[]) => {
+    queryCalls++;
+    return originalQuery(sql, ...(args as []));
+  }) as typeof db.query;
+
+  try {
+    const index = createContextIndex(db);
+    const emptySource: Observation[] = [];
+
+    const firstScan = index.prepare(emptySource);
+    expect(firstScan).toBeDefined();
+    expect(index.retained()).toBe(true);
+    expect(index.bytes()).toBe(0);
+    expect(queryCalls).toBe(0);
+
+    let visited = 0;
+    firstScan!.forEachRow(emptySource, () => {
+      visited++;
+    });
+    expect(visited).toBe(0);
+
+    // Repeating prepare on the same source reuses the cached scan handle.
+    expect(index.prepare(emptySource)).toBe(firstScan);
+    expect(queryCalls).toBe(0);
+
+    // A source containing only non-extended observations also takes the zero-row fast path.
+    const accountOnlySource: Observation[] = [
+      {
+        id: 'acc-1',
+        source: 'account',
+        content_type: 'music',
+        occurred_at: Date.UTC(2026, 0, 1, 0, 0, 0),
+        timestamp_kind: 'end',
+        precision: 'minute',
+        title: 'Song',
+        artist: 'Artist',
+        album: null,
+        uri: null,
+        ms_played: 120_000,
+        track_duration_ms: null,
+        skipped: null,
+        reason_end: null,
+        match_key: 'mk-acc-1',
+        identity_key: 'ik-acc-1',
+        occurrence: 1,
+        raw_json: '{}',
+      },
+    ];
+    const secondScan = index.prepare(accountOnlySource);
+    expect(secondScan).toBeDefined();
+    expect(secondScan).not.toBe(firstScan);
+    expect(index.retained()).toBe(true);
+    expect(index.bytes()).toBe(0);
+    expect(queryCalls).toBe(0);
+    secondScan!.forEachRow(accountOnlySource, () => {
+      visited++;
+    });
+    expect(visited).toBe(0);
+  } finally {
+    db.query = originalQuery;
+  }
+});

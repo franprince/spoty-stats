@@ -3,7 +3,6 @@ import { Database } from 'bun:sqlite';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { openDatabase } from '../../src/server/database';
 import {
   createCatalog,
   importLegacyCatalog,
@@ -22,16 +21,15 @@ import {
 } from '../../src/server/analytics';
 import { createApp } from '../../src/server/http';
 import type { CatalogItem } from '../../src/shared/types';
+import {
+  closeDatabases,
+  event as baseEvent,
+  memory,
+} from './fixtures/database';
 
-const dbs: Database[] = [];
 const dirs: string[] = [];
-const memory = () => {
-  const db = openDatabase(':memory:');
-  dbs.push(db);
-  return db;
-};
+afterEach(closeDatabases);
 afterEach(() => {
-  for (const db of dbs.splice(0)) db.close();
   for (const dir of dirs.splice(0))
     rmSync(dir, { recursive: true, force: true });
 });
@@ -61,14 +59,13 @@ const event = (
   name = 'Song',
   artist = 'Artist',
   ms = 60000,
-) => ({
-  ts: day + 'T12:00:00Z',
-  ms_played: ms,
-  master_metadata_track_name: name,
-  master_metadata_album_artist_name: artist,
-  master_metadata_album_album_name: 'Album',
-  spotify_track_uri: `spotify:track:${name === 'Song' ? id : name}`,
-});
+) =>
+  baseEvent(day, name, artist, {
+    ms_played: ms,
+    skipped: undefined,
+    master_metadata_album_album_name: 'Album',
+    spotify_track_uri: `spotify:track:${name === 'Song' ? id : name}`,
+  });
 
 test('saved artist references enable artwork lookup without an artist record and refresh after resolution', () => {
   const db = memory();
@@ -578,4 +575,245 @@ test('catalog associations are cached per catalog_revision and refreshed after s
     selected_at: '2026-09-08T12:00:00Z',
   });
   expect(associationSelects).toBe(4);
+});
+
+function instrumentCatalogRevision(db: Database) {
+  const counts = { catalogRevision: 0 };
+  const wrappedStatements = new WeakSet<object>();
+  const origQuery = db.query.bind(db);
+  (db as unknown as { query: typeof db.query }).query = ((
+    sql: string,
+    ...args: unknown[]
+  ) => {
+    const stmt = (
+      origQuery as (...a: unknown[]) => ReturnType<typeof db.query>
+    )(sql, ...args);
+    if (sql.includes('FROM state WHERE key') && !wrappedStatements.has(stmt)) {
+      wrappedStatements.add(stmt);
+      const origGet = stmt.get.bind(stmt);
+      stmt.get = ((...gArgs: unknown[]) => {
+        if (gArgs[0] === 'catalog_revision') counts.catalogRevision++;
+        return (origGet as (...a: unknown[]) => unknown)(...gArgs);
+      }) as typeof stmt.get;
+    }
+    return stmt;
+  }) as typeof db.query;
+  return counts;
+}
+
+test('albumArtwork and decorate read catalog_revision once per batch and stay fresh across mutations', () => {
+  const db = memory();
+  const track1 = '1'.repeat(22);
+  const track2 = '2'.repeat(22);
+  const track3 = '3'.repeat(22);
+  const alb1 = '4'.repeat(22);
+  const alb2 = '5'.repeat(22);
+  const img1 = 'https://i.scdn.co/image/cover1';
+  const img2 = 'https://i.scdn.co/image/cover2';
+  const img3 = 'https://i.scdn.co/image/cover3';
+
+  restoreCatalog(db, [
+    cached('track', {
+      id: track1,
+      name: 'Track 1',
+      artist: 'Artist 1',
+      album: 'Album 1',
+      album_id: alb1,
+      image: img1,
+    }),
+    cached('album', {
+      id: alb1,
+      name: 'Album 1',
+      artist: 'Artist 1',
+      image: null,
+    }),
+    cached('track', {
+      id: track2,
+      name: 'Track 2',
+      artist: 'Artist 2',
+      album: 'Album 2',
+      album_id: alb2,
+      image: img2,
+    }),
+    cached('album', {
+      id: alb2,
+      name: 'Album 2',
+      artist: 'Artist 2',
+      image: null,
+    }),
+    cached('track', {
+      id: track3,
+      name: 'Track 2',
+      artist: 'Artist 2',
+      album: 'Album 2 Deluxe',
+      album_id: null,
+      image: img3,
+    }),
+  ]);
+
+  const catalog = createCatalog(db);
+  const counts = instrumentCatalogRevision(db);
+
+  // albumArtwork() runs exactly 1 revision check on cold miss and 1 on warm hit.
+  expect(catalog.albumArtwork('Album 1', 'Artist 1')).toEqual({
+    image: img1,
+    source_track_id: track1,
+  });
+  expect(counts.catalogRevision).toBe(1);
+  counts.catalogRevision = 0;
+  expect(catalog.albumArtwork('Album 1', 'Artist 1')).toEqual({
+    image: img1,
+    source_track_id: track1,
+  });
+  expect(counts.catalogRevision).toBe(1);
+
+  // decorate() returns early with 0 queries for empty input.
+  counts.catalogRevision = 0;
+  expect(catalog.decorate('album', [])).toEqual([]);
+  expect(counts.catalogRevision).toBe(0);
+
+  // decorate() runs 1 revision query for a multi-album batch (including cold misses).
+  const albumRankings = [
+    {
+      key: 'artist 1:album 1',
+      name: 'Album 1',
+      artist: 'Artist 1',
+      events: 5,
+      measured_ms: 1000,
+    },
+    {
+      key: 'artist 2:album 2',
+      name: 'Album 2',
+      artist: 'Artist 2',
+      events: 3,
+      measured_ms: 800,
+    },
+  ];
+  counts.catalogRevision = 0;
+  const decoratedAlbums = catalog.decorate('album', albumRankings);
+  expect(counts.catalogRevision).toBe(1);
+  expect(decoratedAlbums.map((a) => a.album_artwork)).toEqual([
+    { image: img1, source_track_id: track1 },
+    { image: img2, source_track_id: track2 },
+  ]);
+
+  // Snapshot albumArtwork() cache isolation across revisions: capture a snapshot before
+  // a mutation, mutate, then verify a new snapshot sees the updated cover even if the old
+  // snapshot computes albumArtwork() on a cold key.
+  const staleSnap = catalog.snapshot();
+  setImageOverride(db, 'album', alb1, null);
+  expect(staleSnap.albumArtwork('Album 2', 'Artist 2')?.image).toBe(img2);
+  expect(catalog.snapshot().albumArtwork('Album 1', 'Artist 1')).toBeNull();
+  expect(catalog.decorate('album', albumRankings)[0].album_artwork).toBeNull();
+
+  // mergeCatalog() and catalog.select() appear immediately on the next decorate()/snapshot().
+  mergeCatalog(
+    db,
+    'album',
+    alb2,
+    { name: 'Album 2', artist: 'Artist 2', image: img3 },
+    'spotify-api',
+  );
+  expect(catalog.snapshot().find('album', 'Album 2', 'Artist 2')?.image).toBe(
+    img3,
+  );
+  expect(catalog.decorate('album', albumRankings)[1].catalog?.image).toBe(img3);
+
+  const localTrackRankings = [
+    {
+      key: 'local:music:artist 2:track 2',
+      name: 'Track 2',
+      artist: 'Artist 2',
+      events: 2,
+      measured_ms: 500,
+    },
+  ];
+  expect(catalog.decorate('track', localTrackRankings)[0].catalog).toBeNull();
+  catalog.select('Track 2', 'Artist 2', track3);
+  expect(catalog.decorate('track', localTrackRankings)[0].catalog?.id).toBe(
+    track3,
+  );
+});
+
+test('/api/report and /api/history run one catalog_revision query per request and match output', async () => {
+  const db = memory();
+  const historyRows = Array.from({ length: 12 }, (_, i) => {
+    const n = i + 1;
+    const trackId = String(n).padStart(22, '0');
+    return {
+      ts: `2026-01-${String(n).padStart(2, '0')}T12:00:00Z`,
+      ms_played: 180_000,
+      master_metadata_track_name: `Song ${n}`,
+      master_metadata_album_artist_name: `Artist ${n}`,
+      master_metadata_album_album_name: `Album ${n}`,
+      spotify_track_uri: `spotify:track:${trackId}`,
+    };
+  });
+  importHistory(db, 'batch.json', historyRows);
+  for (let n = 1; n <= 12; n++) {
+    const trackId = String(n).padStart(22, '0');
+    const albId = String(100 + n).padStart(22, '0');
+    const artId = String(200 + n).padStart(22, '0');
+    mergeCatalog(
+      db,
+      'artist',
+      artId,
+      { name: `Artist ${n}`, image: `https://i.scdn.co/image/art${n}` },
+      'spotify-api',
+    );
+    mergeCatalog(
+      db,
+      'album',
+      albId,
+      { name: `Album ${n}`, artist: `Artist ${n}`, image: null },
+      'spotify-api',
+    );
+    mergeCatalog(
+      db,
+      'track',
+      trackId,
+      {
+        name: `Song ${n}`,
+        artist: `Artist ${n}`,
+        album: `Album ${n}`,
+        album_id: albId,
+        image: `https://i.scdn.co/image/trk${n}`,
+      },
+      'spotify-api',
+    );
+  }
+
+  const base = 'http://127.0.0.1:3005';
+  const app = createApp(db, { publicUrl: base });
+  const counts = instrumentCatalogRevision(db);
+
+  counts.catalogRevision = 0;
+  const reportRes = await app.handle(new Request(`${base}/api/report`));
+  expect(reportRes.status).toBe(200);
+  const report = await reportRes.json();
+  expect(counts.catalogRevision).toBe(1);
+  expect(report.tracks).toHaveLength(12);
+  expect(report.artists).toHaveLength(12);
+  expect(report.albums).toHaveLength(12);
+  expect(report.tracks[0].catalog?.image).toMatch(
+    /^https:\/\/i\.scdn\.co\/image\/trk\d+$/,
+  );
+  expect(report.artists[0].catalog?.image).toMatch(
+    /^https:\/\/i\.scdn\.co\/image\/art\d+$/,
+  );
+  expect(report.albums[0].album_artwork?.image).toMatch(
+    /^https:\/\/i\.scdn\.co\/image\/trk\d+$/,
+  );
+
+  counts.catalogRevision = 0;
+  const historyRes = await app.handle(
+    new Request(`${base}/api/history?limit=12`),
+  );
+  expect(historyRes.status).toBe(200);
+  const history = await historyRes.json();
+  expect(counts.catalogRevision).toBe(1);
+  expect(history.items).toHaveLength(12);
+  expect(
+    history.items.every((item: { catalog: unknown }) => item.catalog),
+  ).toBe(true);
 });

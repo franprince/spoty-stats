@@ -7,6 +7,7 @@ import type {
   SessionSummary,
 } from '../../shared/explore';
 import { normalize } from '../importer';
+import { topK } from '../top-k';
 import type { Analytics } from './shared';
 import { summarizeAlbumRuns } from './album-runs';
 
@@ -134,29 +135,6 @@ function median(values: number[]): number | null {
     if (values[i] > lower) lower = values[i];
   }
   return (lower + upper) / 2;
-}
-
-function topK<T>(
-  items: Iterable<T>,
-  k: number,
-  compare: (a: T, b: T) => number,
-  include?: (item: T) => boolean,
-): T[] {
-  if (k <= 0) return [];
-  const result: T[] = [];
-  for (const item of items) {
-    if (include && !include(item)) continue;
-    if (result.length === k && compare(item, result[k - 1]) >= 0) continue;
-    let pos = result.length;
-    if (pos < k) result.push(item);
-    else pos = k - 1;
-    while (pos > 0 && compare(item, result[pos - 1]) < 0) {
-      result[pos] = result[pos - 1];
-      pos--;
-    }
-    result[pos] = item;
-  }
-  return result;
 }
 
 const openerKey = (entity: InsightEntity) =>

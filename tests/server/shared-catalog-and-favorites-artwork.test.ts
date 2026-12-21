@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { openDatabase } from '../../src/server/database';
-import { createAnalytics, parseFilters } from '../../src/server/analytics';
+import { createAnalytics } from '../../src/server/analytics';
 import { createCalculator } from '../../src/server/analytics-cache/calculator';
 import {
   calculationFor,
@@ -26,11 +26,9 @@ import {
   favoriteMetrics,
 } from '../../src/shared/listening-stories-favorites';
 import type { StoryMedia } from '../../src/shared/listening-stories';
+import { filters, uri } from './fixtures/database';
 
-const uri = (n: number) => 'spotify:track:' + String(n).padStart(22, '0');
 const id = (n: number) => String(n).padStart(22, '0');
-const filters = (query = '') =>
-  parseFilters(new URLSearchParams('range=all&timezone=UTC' + query));
 
 test('createCalculator scans catalog at most once across all analytics endpoints on one revision', async () => {
   const db = openDatabase(':memory:');
@@ -329,6 +327,16 @@ test('createFavoriteStories resolves artwork only for ranked keys rather than al
           counts[kind]++;
           return base.find(kind, name, artist, trackUri);
         }) as typeof base.find,
+        snapshot: () => {
+          const snap = base.snapshot();
+          return {
+            ...snap,
+            find: ((kind, name, artist, trackUri) => {
+              counts[kind]++;
+              return snap.find(kind, name, artist, trackUri);
+            }) as typeof snap.find,
+          };
+        },
       };
       return { wrapped, counts };
     };

@@ -1025,20 +1025,12 @@ export function createListeningStoriesGenreArtists(
           const key = tag === unknownGenre ? 'unknown' : 'genre:' + tag;
           add(totalGenres, key, tag, weight, ms * weight);
         }
-        if (inTargetMonth && !isUnknownOnly(allocations)) {
-          let monthAllocs = monthlyArtistAllocs.get(rowMonth);
-          if (!monthAllocs) {
-            monthAllocs = new Map();
-            monthlyArtistAllocs.set(rowMonth, monthAllocs);
-          }
-          recordArtistAllocation(
-            monthAllocs,
-            artist.key,
-            artist.name,
-            allocations,
-          );
-        }
-      } else if (allocations.has(targetTag)) {
+      }
+      if (
+        isOther
+          ? inTargetMonth && !isUnknownOnly(allocations)
+          : allocations.has(targetTag)
+      ) {
         let monthAllocs = monthlyArtistAllocs.get(rowMonth);
         if (!monthAllocs) {
           monthAllocs = new Map();
@@ -1075,81 +1067,51 @@ export function createListeningStoriesGenreArtists(
       otherWeightCache!.set(alloc, weight);
       return weight;
     };
+    const getWeight = isOther
+      ? getOtherWeight
+      : (alloc: Map<string, number>) => alloc.get(targetTag) ?? 0;
     const contributorsForMonth = (m: string): StoryGenreArtist[] => {
       const monthAllocs = monthlyArtistAllocs.get(m);
       if (!monthAllocs) return [];
       const contributors: StoryGenreArtist[] = [];
-      if (isOther) {
-        for (const entry of monthAllocs.values()) {
-          let events = 0;
-          const w0 = getOtherWeight(entry.firstAlloc);
-          if (w0 > 0) events = addRepeated(events, w0, entry.firstCount);
-          if (entry.extra) {
-            for (const [alloc, count] of entry.extra) {
-              const w = getOtherWeight(alloc);
-              if (w > 0) events = addRepeated(events, w, count);
-            }
-          }
-          if (events > 0) {
-            contributors.push({ key: entry.key, name: entry.name, events });
+      for (const entry of monthAllocs.values()) {
+        let events = 0;
+        const w0 = getWeight(entry.firstAlloc);
+        if (w0 > 0) events = addRepeated(events, w0, entry.firstCount);
+        if (entry.extra) {
+          for (const [alloc, count] of entry.extra) {
+            const w = getWeight(alloc);
+            if (w > 0) events = addRepeated(events, w, count);
           }
         }
-      } else {
-        for (const entry of monthAllocs.values()) {
-          let events = 0;
-          const w0 = entry.firstAlloc.get(targetTag);
-          if (w0 !== undefined)
-            events = addRepeated(events, w0, entry.firstCount);
-          if (entry.extra) {
-            for (const [alloc, count] of entry.extra) {
-              const w = alloc.get(targetTag);
-              if (w !== undefined) events = addRepeated(events, w, count);
-            }
-          }
-          if (events > 0) {
-            contributors.push({ key: entry.key, name: entry.name, events });
-          }
+        if (events > 0) {
+          contributors.push({ key: entry.key, name: entry.name, events });
         }
       }
       return topKByEvents(contributors, 12);
     };
     const mediaArtistKeys = new Set<string>();
-    if (month) {
-      const artists = contributorsForMonth(month);
-      for (const artist of artists) mediaArtistKeys.add(artist.key);
-      return {
-        genre,
-        month,
-        artists,
-        media: resolveArtistMedia(
-          mediaArtistKeys,
-          musicArtists,
-          data,
-          firstEligible,
-          catalog,
-          profiles,
-        ),
-      };
-    }
+    let artists: StoryGenreArtist[] = [];
     const months: Record<string, StoryGenreArtist[]> = {};
-    if (start && last)
+    if (month) {
+      artists = contributorsForMonth(month);
+      for (const artist of artists) mediaArtistKeys.add(artist.key);
+    } else if (start && last) {
       for (let m = start; m <= last.slice(0, 7); m = nextMonth(m)) {
-        const artists = contributorsForMonth(m);
-        if (!artists.length) continue;
-        months[m] = artists;
-        for (const artist of artists) mediaArtistKeys.add(artist.key);
+        const monthArtists = contributorsForMonth(m);
+        if (!monthArtists.length) continue;
+        months[m] = monthArtists;
+        for (const artist of monthArtists) mediaArtistKeys.add(artist.key);
       }
-    return {
-      genre,
-      months,
-      media: resolveArtistMedia(
-        mediaArtistKeys,
-        musicArtists,
-        data,
-        firstEligible,
-        catalog,
-        profiles,
-      ),
-    };
+    }
+    const media = resolveArtistMedia(
+      mediaArtistKeys,
+      musicArtists,
+      data,
+      firstEligible,
+      catalog,
+      profiles,
+    );
+    return month ? { genre, month, artists, media } : { genre, months, media };
   };
 }

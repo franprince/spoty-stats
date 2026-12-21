@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest';
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, expect, it, vi, type Mock } from 'vitest';
@@ -19,7 +19,7 @@ import {
   type WaveSpan,
   type WaveTag,
 } from '../../src/components/motion/Waveform';
-import { stubObserver } from './fixtures/observer';
+import { stubObserver, stubResizeObserver } from './fixtures/observer';
 
 const BARS: WaveBar[] = [
   { key: 'a', value: 10, label: 'A', color: 'red', tick: '2024' },
@@ -429,19 +429,7 @@ it('a press that moves less than 4px is a click on the bar it began on', async (
 });
 
 it('spaces year ticks so their labels never touch, the last one at the edge', () => {
-  let resize: ResizeObserverCallback = () => {};
-  const observe = vi.fn();
-  vi.stubGlobal(
-    'ResizeObserver',
-    class {
-      constructor(callback: ResizeObserverCallback) {
-        resize = callback;
-      }
-      observe = observe;
-      unobserve = vi.fn();
-      disconnect = vi.fn();
-    },
-  );
+  const ro = stubResizeObserver();
   let rowWidth = 300;
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
     function (this: Element) {
@@ -467,36 +455,25 @@ it('spaces year ticks so their labels never touch, the last one at the edge', ()
     [...row.children]
       .filter((tick) => tick.hasAttribute('data-end'))
       .map((tick) => tick.textContent);
-  expect(observe).toHaveBeenCalledWith(row);
-  for (const tick of row.children) expect(observe).toHaveBeenCalledWith(tick);
+  expect(ro.observe).toHaveBeenCalledWith(row);
+  for (const tick of row.children)
+    expect(ro.observe).toHaveBeenCalledWith(tick);
   expect(shown()).toHaveLength(9);
 
   // 300px for 100 bars: a 36px label and an 8px gap need about 15 bars.
   // Only 11 bars follow the last tick, so its label sits at the right edge.
-  act(() => resize([], {} as ResizeObserver));
+  ro.trigger();
   expect(shown()).toEqual(['2015', '2017', '2019', '2021', '2023']);
   expect(anchored()).toEqual(['2023']);
 
   rowWidth = 1200;
-  act(() => resize([], {} as ResizeObserver));
+  ro.trigger();
   expect(shown()).toHaveLength(9);
   expect(anchored()).toEqual([]);
 });
 
 it('names a band only when its whole name fits, never cut', () => {
-  let resize: ResizeObserverCallback = () => {};
-  const observe = vi.fn();
-  vi.stubGlobal(
-    'ResizeObserver',
-    class {
-      constructor(callback: ResizeObserverCallback) {
-        resize = callback;
-      }
-      observe = observe;
-      unobserve = vi.fn();
-      disconnect = vi.fn();
-    },
-  );
+  const ro = stubResizeObserver();
   let barWidth = 20;
   // Every width is read before any band is marked, so the row lays out once.
   const log: string[] = [];
@@ -540,8 +517,8 @@ it('names a band only when its whole name fits, never cut', () => {
       .map((band) => band.textContent);
   const all = [...row.children];
   for (const band of all) {
-    expect(observe).toHaveBeenCalledWith(band);
-    expect(observe).toHaveBeenCalledWith(band.firstElementChild);
+    expect(ro.observe).toHaveBeenCalledWith(band);
+    expect(ro.observe).toHaveBeenCalledWith(band.firstElementChild);
   }
   // Measured as soon as it is drawn: ALPHA (40px) is wider than its 20px
   // band. BETA (32px) fits 40px with its gap; the long run fits easily.
@@ -562,11 +539,11 @@ it('names a band only when its whole name fits, never cut', () => {
   // Narrower: only the long run still holds its name.
   log.length = 0;
   barWidth = 6;
-  act(() => resize([], {} as ResizeObserver));
+  ro.trigger();
   expect(named()).toEqual(['植田真梨恵']);
   expect(log).toEqual([...Array(6).fill('read'), ...Array(3).fill('write')]);
   barWidth = 60;
-  act(() => resize([], {} as ResizeObserver));
+  ro.trigger();
   expect(named()).toEqual(['ALPHA', 'BETA', '植田真梨恵']);
 });
 
@@ -748,18 +725,7 @@ it('names the playhead in a tag that stays inside the wave', () => {
 });
 
 it('adds a band’s detail when it fits too, else keeps the name alone', () => {
-  let resize: ResizeObserverCallback = () => {};
-  vi.stubGlobal(
-    'ResizeObserver',
-    class {
-      constructor(callback: ResizeObserverCallback) {
-        resize = callback;
-      }
-      observe = vi.fn();
-      unobserve = vi.fn();
-      disconnect = vi.fn();
-    },
-  );
+  const ro = stubResizeObserver();
   let barWidth = 20;
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
     function (this: Element) {
@@ -819,10 +785,10 @@ it('adds a band’s detail when it fits too, else keeps the name alone', () => {
     'BETA, 9 in a row',
   ]);
   barWidth = 10;
-  act(() => resize([], {} as ResizeObserver));
+  ro.trigger();
   expect(fit()).toEqual(['bare', 'name']);
   barWidth = 60;
-  act(() => resize([], {} as ResizeObserver));
+  ro.trigger();
   expect(fit()).toEqual(['all', 'all']);
 });
 

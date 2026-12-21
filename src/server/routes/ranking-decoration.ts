@@ -1,6 +1,6 @@
 import type { Ranking } from '../../shared/types';
 import type { EntityRankingKind } from '../../shared/rankings';
-import type { createCatalog } from '../catalog';
+import type { CatalogSnapshot, createCatalog } from '../catalog';
 import type { createArtists } from '../artists';
 
 export function findArtistCatalog(
@@ -12,10 +12,30 @@ export function findArtistCatalog(
   },
   catalog: ReturnType<typeof createCatalog>,
   artists: ReturnType<typeof createArtists>,
+  snapshot?: CatalogSnapshot,
 ) {
   return !!item.music_artist && artists.has(item.key)
-    ? artists.find(item.key)
-    : catalog.find('artist', item.name, item.artist);
+    ? artists.find(item.key, snapshot)
+    : (snapshot ?? catalog).find('artist', item.name, item.artist);
+}
+
+function decorateRanking<T extends Ranking>(
+  snapshot: CatalogSnapshot,
+  kind: 'track' | 'album',
+  items: T[],
+): T[] {
+  return items.map((item) => ({
+    ...item,
+    ...(kind === 'album'
+      ? { album_artwork: snapshot.albumArtwork(item.name, item.artist) }
+      : {}),
+    catalog: snapshot.find(
+      kind,
+      item.name,
+      item.artist,
+      kind === 'track' ? item.uri || item.key : null,
+    ),
+  }));
 }
 
 /**
@@ -25,21 +45,31 @@ export function findArtistCatalog(
 export function rankingDecorators(
   catalog: ReturnType<typeof createCatalog>,
   artists: ReturnType<typeof createArtists>,
+  snapshot?: CatalogSnapshot,
 ): Record<EntityRankingKind, <T extends Ranking>(items: T[]) => T[]> {
   return {
-    tracks: (items) => catalog.decorate('track', items),
-    artists: (items) =>
-      items.map((item) => {
+    tracks: (items) =>
+      items.length
+        ? decorateRanking(snapshot ?? catalog.snapshot(), 'track', items)
+        : [],
+    artists: (items) => {
+      if (!items.length) return [];
+      const snap = snapshot ?? catalog.snapshot();
+      return items.map((item) => {
         const owned = !!item.music_artist && artists.has(item.key);
-        const config = owned ? artists.configuration(item.key) : null;
+        const config = owned ? artists.configuration(item.key, snap) : null;
         return {
           ...item,
           artist_names: config?.group
             ? config.members.map((member) => member.name)
             : undefined,
-          catalog: findArtistCatalog(item, catalog, artists),
+          catalog: findArtistCatalog(item, catalog, artists, snap),
         };
-      }),
-    albums: (items) => catalog.decorate('album', items),
+      });
+    },
+    albums: (items) =>
+      items.length
+        ? decorateRanking(snapshot ?? catalog.snapshot(), 'album', items)
+        : [],
   };
 }

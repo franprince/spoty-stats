@@ -19,16 +19,13 @@ import {
 } from '../../src/server/analytics';
 import * as activityEstimates from '../../src/server/activity-estimates';
 import { coverage } from '../../src/server/explore/coverage';
+import {
+  closeDatabases,
+  filters,
+  memory as database,
+} from './fixtures/database';
 
-const dbs: ReturnType<typeof openDatabase>[] = [];
-const database = () => {
-  const db = openDatabase(':memory:');
-  dbs.push(db);
-  return db;
-};
-afterEach(() => {
-  for (const db of dbs.splice(0)) db.close();
-});
+afterEach(closeDatabases);
 const ext = (
   ts = '2026-01-01T12:00:00Z',
   ms = 180000,
@@ -51,7 +48,6 @@ const std = (
   trackName = 'Repeat',
   artistName = 'Artist',
 ) => ({ endTime, msPlayed, trackName, artistName });
-const filters = (params = '') => parseFilters(new URLSearchParams(params));
 
 describe('lossless archive', () => {
   test('estimates reported play time from the previous older event', () => {

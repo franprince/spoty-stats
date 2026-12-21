@@ -7,8 +7,13 @@ import {
   openDatabase,
   syncObservationContext,
 } from '../../src/server/database';
-import { closeDatabases, memory, trackDatabase } from './fixtures/database';
-import { createAnalytics, parseFilters } from '../../src/server/analytics';
+import {
+  closeDatabases,
+  filters,
+  memory,
+  trackDatabase,
+} from './fixtures/database';
+import { createAnalytics } from '../../src/server/analytics';
 import {
   CONTEXT_INDEX_BYTES,
   createContextIndex,
@@ -22,8 +27,6 @@ import { addExclusion } from '../../src/server/exclusions';
 import type { Observation } from '../../src/shared/types';
 
 afterEach(closeDatabases);
-
-const filters = (query = '') => parseFilters(new URLSearchParams(query));
 
 function seedExtendedObservations(
   db: ReturnType<typeof openDatabase>,
@@ -498,7 +501,13 @@ test('observation_context stays in sync across imports, reopen backfill, direct 
     syncObservationContext(db2);
     db2.run(`INSERT OR REPLACE INTO observations
       SELECT * FROM observations WHERE id = 'direct-1'`);
-    expect(db2.query("SELECT 1 FROM observation_context WHERE observation_id='direct-1'").get()).toBeNull();
+    expect(
+      db2
+        .query(
+          "SELECT 1 FROM observation_context WHERE observation_id='direct-1'",
+        )
+        .get(),
+    ).toBeNull();
 
     // 6. Malformed raw_json update clears all six context fields to ''.
     db2.run(

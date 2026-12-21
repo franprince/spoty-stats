@@ -1,5 +1,6 @@
 import type { ContentType } from '../shared/types';
 import type { InsightEntity, ListeningPatterns } from '../shared/insights';
+import { topK } from './top-k';
 
 const identity = (entity: InsightEntity) =>
   `${entity.content_type}\0${entity.key}`;
@@ -37,32 +38,6 @@ export function recordDay(tracker: DayTracker, day: string) {
 
 export const distinctDays = (tracker: DayTracker) =>
   tracker.days ? tracker.dayCount + tracker.days.size : tracker.dayCount;
-
-export function topK<T>(
-  items: Iterable<T>,
-  limit: number,
-  compare: (a: T, b: T) => number,
-): T[] {
-  const best: T[] = [];
-  for (const item of items) {
-    if (best.length < limit) {
-      let i = best.length;
-      while (i > 0 && compare(item, best[i - 1]) < 0) {
-        best[i] = best[i - 1];
-        i--;
-      }
-      best[i] = item;
-    } else if (compare(item, best[limit - 1]) < 0) {
-      let i = limit - 1;
-      while (i > 0 && compare(item, best[i - 1]) < 0) {
-        best[i] = best[i - 1];
-        i--;
-      }
-      best[i] = item;
-    }
-  }
-  return best;
-}
 
 /** Collect during existing passes: no extra archive scan or event-pair expansion. */
 export function createPatternCollector() {
@@ -211,13 +186,10 @@ export function createPatternCollector() {
         b: { entity: InsightEntity; count: number },
       ) => b.count - a.count || order(a.entity, b.entity);
       const clocks = topK(
-        (function* () {
-          for (const a of artists.values()) {
-            if (a.count >= 10) yield a;
-          }
-        })(),
+        artists.values(),
         12,
         artistOrder,
+        (a) => a.count >= 10,
       ).map((a) => {
         const baseline = types.get(a.entity.content_type)!;
         const peak = a.hours.indexOf(Math.max(...a.hours));
@@ -236,13 +208,10 @@ export function createPatternCollector() {
       const shifts: ListeningPatterns['taste_shifts'] = [];
       for (const [type, baseline] of types) {
         const candidates = topK(
-          (function* () {
-            for (const a of artists.values()) {
-              if (a.entity.content_type === type && a.days.size >= 5) yield a;
-            }
-          })(),
+          artists.values(),
           40,
           artistOrder,
+          (a) => a.entity.content_type === type && a.days.size >= 5,
         );
         for (let i = 0; i < candidates.length; i++) {
           for (let j = i + 1; j < candidates.length; j++) {

@@ -98,7 +98,7 @@ export function MonthCard({
     <section className="month-card" aria-label={`Share card for ${name}`}>
       <svg
         ref={svg}
-        className="repeat-poster month-card-poster"
+        className="ui-poster month-card-poster"
         viewBox="0 0 720 900"
         xmlns="http://www.w3.org/2000/svg"
         role="img"

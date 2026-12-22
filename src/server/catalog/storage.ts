@@ -7,6 +7,16 @@ import type {
 import { fieldNames, validId, validate } from './validation';
 import { readRevisionState } from '../database';
 
+function catalogMetadataFlags(
+  item: Pick<CatalogItem, 'image' | 'album_id' | 'release_date'>,
+) {
+  return {
+    hasImage: item.image != null ? 1 : 0,
+    hasAlbumId: item.album_id != null ? 1 : 0,
+    hasReleaseDate: item.release_date != null ? 1 : 0,
+  };
+}
+
 export function getCatalog(
   db: Database,
   kind: CatalogKind,
@@ -101,9 +111,23 @@ export function mergeCatalog(
     next.source = source;
     if (source !== 'legacy-cache' && source !== 'owner-selection')
       next.fetched_at = at;
+    const flags = catalogMetadataFlags(next);
     db.query(
-      'INSERT INTO catalog VALUES (?,?,?) ON CONFLICT(kind,id) DO UPDATE SET data_json=excluded.data_json',
-    ).run(kind, id, JSON.stringify(next));
+      `INSERT INTO catalog (kind, id, data_json, has_image, has_album_id, has_release_date)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(kind, id) DO UPDATE SET
+         data_json=excluded.data_json,
+         has_image=excluded.has_image,
+         has_album_id=excluded.has_album_id,
+         has_release_date=excluded.has_release_date`,
+    ).run(
+      kind,
+      id,
+      JSON.stringify(next),
+      flags.hasImage,
+      flags.hasAlbumId,
+      flags.hasReleaseDate,
+    );
     db.run(
       "UPDATE state SET value=CAST(value AS INTEGER)+1 WHERE key='catalog_revision'",
     );
@@ -125,10 +149,19 @@ export function restoreCatalog(db: Database, values: unknown): number {
   return db.transaction(() => {
     let added = 0;
     const insert = db.query(
-      'INSERT OR IGNORE INTO catalog (kind,id,data_json) VALUES (?,?,?)',
+      'INSERT OR IGNORE INTO catalog (kind,id,data_json,has_image,has_album_id,has_release_date) VALUES (?,?,?,?,?,?)',
     );
-    for (const item of items)
-      added += insert.run(item.kind, item.id, JSON.stringify(item)).changes;
+    for (const item of items) {
+      const flags = catalogMetadataFlags(item);
+      added += insert.run(
+        item.kind,
+        item.id,
+        JSON.stringify(item),
+        flags.hasImage,
+        flags.hasAlbumId,
+        flags.hasReleaseDate,
+      ).changes;
+    }
     if (added)
       db.run(
         "UPDATE state SET value=CAST(value AS INTEGER)+1 WHERE key='catalog_revision'",
@@ -160,7 +193,7 @@ export function catalogStats(db: Database): CatalogStats {
   const value: CatalogStats = {
     entities: db
       .query<{ kind: string; count: number; images: number }, []>(
-        `SELECT kind,COUNT(*) AS count,SUM(json_extract(data_json,'$.image') IS NOT NULL) AS images FROM catalog GROUP BY kind ORDER BY kind`,
+        'SELECT kind, COUNT(*) AS count, SUM(has_image) AS images FROM catalog GROUP BY kind ORDER BY kind',
       )
       .all(),
   };

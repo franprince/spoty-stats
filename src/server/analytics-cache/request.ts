@@ -8,7 +8,10 @@ import { parseFilters } from '../analytics';
 import { parseRankingRequest } from '../analytics/rankings';
 import { parseWeeklyFavoritesRequest } from '../analytics/weekly';
 import { parseComparePeriods } from '../explore/compare';
-import { parseOptionalCoverageYear } from '../explore/coverage';
+import {
+  parseCoverageCompact,
+  parseOptionalCoverageYear,
+} from '../explore/coverage';
 import { parseJourneyRequest } from '../explore/journeys';
 import {
   analyticalPaths,
@@ -201,7 +204,9 @@ export function calculationFor(url: URL): Calculation | null {
       params.set(key, value);
   if (kind === '/api/explore/coverage') {
     const year = parseOptionalCoverageYear(url.searchParams);
+    const compact = parseCoverageCompact(url.searchParams);
     if (year !== undefined) params.set('year', String(year));
+    else if (compact) params.set('compact', '1');
   }
   if (kind === '/api/explore/journeys')
     for (const [key, value] of Object.entries(

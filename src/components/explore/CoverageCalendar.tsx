@@ -38,7 +38,7 @@ import {
   tapeLevel,
   type CoverageDay,
   type MonthTape,
-  type YearTape,
+  type YearSummary,
 } from './coverage-tape';
 import { sentence } from './format';
 import './coverage-tape.css';
@@ -63,7 +63,9 @@ const records = (n: number) => (
  * How a year of the tower reads: not yet read (loading or failed), wholly
  * off the tape, on the tape with no records, or recorded.
  */
-const statusOf = (tape: YearTape | null): TapeYearState =>
+const statusOf = (
+  tape: { onTape: number; recorded: number } | null,
+): TapeYearState =>
   !tape
     ? 'unread'
     : !tape.onTape
@@ -94,18 +96,20 @@ export function CoverageCalendar({
   /** Sources from the archive's coverage, when the report is not loaded. */
   sources?: Coverage['sources'];
 }) {
+  const [year, setYear] = useState<number | null>(null);
   const {
-    initialYear,
     first,
     last,
     firstYear,
     lastYear,
+    shown,
     years,
-    tapes,
+    summaries,
+    activeTape,
     settled,
-    queryOf,
-  } = useCoverageYears({ report, archive, timezone }, active);
-  const [year, setYear] = useState(initialYear);
+    summaryError,
+    loaded,
+  } = useCoverageYears({ report, archive, timezone }, active, year);
   const [selectedDay, setSelectedDay] = useState('');
   const [reels, setReels] = useState<Reels>('still');
   // The year the polite line announces: set by the keys and the tower, not
@@ -124,31 +128,30 @@ export function CoverageCalendar({
   const ready = active && (drawn || settled);
   const moment = useMoment('coverage-tape', root, { ready });
 
-  const shown = Math.min(lastYear, Math.max(firstYear, year));
-  const loaded = queryOf(shown);
-  const tape = tapes[lastYear - shown];
-  const shownStatus = statusOf(tape);
+  const summary = summaries[lastYear - shown] ?? null;
+  const shownStatus = statusOf(summary);
   /** What a year with no answer says: failed, or still being read. */
-  const unread = (item: number) =>
-    queryOf(item)?.isError ? "Couldn't read this year" : 'Reading this year…';
-  const dayDetails = loaded?.data?.days.find(
-    (item) => item.day === selectedDay,
-  );
+  const unread = () =>
+    summaryError ? "Couldn't read this year" : 'Reading this year…';
+  const dayDetails = loaded.data?.days.find((item) => item.day === selectedDay);
   const deckReels = reducedMotion ? 'still' : reels;
   const winding = deckReels !== 'still';
   const monthStarts = useMemo(() => {
-    if (!tape) return [];
+    if (!activeTape) return [];
     const starts: number[] = [];
     let offset = 0;
-    for (const month of tape.months) {
+    for (const month of activeTape.months) {
       starts.push(offset);
       offset += month.days;
     }
     return starts;
-  }, [tape]);
+  }, [activeTape]);
   const totalDays = useMemo(
-    () => (tape ? tape.months.reduce((sum, month) => sum + month.days, 0) : 0),
-    [tape],
+    () =>
+      activeTape
+        ? activeTape.months.reduce((sum, month) => sum + month.days, 0)
+        : 0,
+    [activeTape],
   );
   /** The month a day index falls in, by its position in `monthStarts`. */
   const monthOf = useCallback(
@@ -164,17 +167,20 @@ export function CoverageCalendar({
   );
   const moveMonth = useCallback(
     (index: number, direction: -1 | 1) => {
-      if (!tape || !monthStarts.length) return index;
+      if (!activeTape || !monthStarts.length) return index;
       const monthIndex = monthOf(index);
       const targetMonth = Math.max(
         0,
-        Math.min(tape.months.length - 1, monthIndex + direction),
+        Math.min(activeTape.months.length - 1, monthIndex + direction),
       );
       const dayOffset = index - monthStarts[monthIndex];
-      const clampedDay = Math.min(dayOffset, tape.months[targetMonth].days - 1);
+      const clampedDay = Math.min(
+        dayOffset,
+        activeTape.months[targetMonth].days - 1,
+      );
       return monthStarts[targetMonth] + clampedDay;
     },
-    [monthOf, monthStarts, tape],
+    [monthOf, monthStarts, activeTape],
   );
   // The arrows stay inside a month's own grid; PageUp and PageDown change
   // month. Each month starts on its first column with no weekday offset, and
@@ -182,12 +188,12 @@ export function CoverageCalendar({
   // read the count the grid shows when the key is pressed.
   const monthSegment = useCallback(
     (index: number): readonly [number, number] => {
-      if (!tape || !monthStarts.length) return [0, totalDays];
+      if (!activeTape || !monthStarts.length) return [0, totalDays];
       const monthIndex = monthOf(index);
       const start = monthStarts[monthIndex];
-      return [start, start + tape.months[monthIndex].days];
+      return [start, start + activeTape.months[monthIndex].days];
     },
-    [monthOf, monthStarts, tape, totalDays],
+    [monthOf, monthStarts, activeTape, totalDays],
   );
   const { getCellProps, setActiveIndex } = useRovingGrid({
     count: totalDays,
@@ -221,12 +227,12 @@ export function CoverageCalendar({
   if (!active) return null;
   const sources = archiveSources ?? report?.coverage.sources ?? [];
   // Only the years read count: one still loading or failed says so instead.
-  const onTape = tapes.filter((item) => item && item.onTape > 0);
+  const onTape = summaries.filter((item) => item && item.onTape > 0);
   const recordedYears = onTape.filter((item) => item!.recorded).length;
-  const unreadYears = tapes.filter((item) => !item).length;
-  const said = (status: TapeYearState, item: YearTape | null) =>
+  const unreadYears = summaries.filter((item) => !item).length;
+  const said = (status: TapeYearState, item: YearSummary | null) =>
     status === 'unread'
-      ? unread(shown)
+      ? unread()
       : status === 'off'
         ? 'not on the tape'
         : status === 'blank'
@@ -236,11 +242,11 @@ export function CoverageCalendar({
     <>
       <QueryFeedback
         query={{
-          data: ready ? loaded?.data : undefined,
-          error: loaded?.error ?? null,
-          isFetching: loaded?.isFetching ?? true,
-          isPaused: loaded?.isPaused ?? false,
-          refetch: () => loaded?.refetch(),
+          data: ready ? loaded.data : undefined,
+          error: loaded.error ?? null,
+          isFetching: loaded.isFetching,
+          isPaused: loaded.isPaused,
+          refetch: () => loaded.refetch(),
         }}
         label="Reading your archive…"
         layout="chart"
@@ -279,20 +285,23 @@ export function CoverageCalendar({
                   title={String(shown)}
                   subtitle={
                     shownStatus === 'unread'
-                      ? unread(shown)
+                      ? unread()
                       : shownStatus === 'off'
                         ? 'Not on the tape'
                         : shownStatus === 'blank'
                           ? 'No records this year'
-                          : `${sentence(tape!.recorded, 'recorded day')} · ${sentence(tape!.records, 'record')}`
+                          : `${sentence(summary!.recorded, 'recorded day')} · ${sentence(summary!.records, 'record')}`
                   }
                   picture={
-                    tape && (
+                    summary && (
                       <span className="cov-photo">
-                        {tape.months.map((month) => (
+                        {summary.monthOnTape.map((monthOnTape, month) => (
                           <span
-                            key={month.month}
-                            data-state={monthShare(month)}
+                            key={month}
+                            data-state={monthShare({
+                              onTape: monthOnTape,
+                              recorded: summary.monthRecorded[month],
+                            })}
                           />
                         ))}
                       </span>
@@ -303,14 +312,14 @@ export function CoverageCalendar({
                   progress={
                     (shown - firstYear) / Math.max(1, lastYear - firstYear)
                   }
-                  level={tape ? tapeLevel(tape) : 0}
+                  level={summary ? tapeLevel(summary) : 0}
                   reels={deckReels}
                 >
                   {/* The meter's reading; the tower says it in words. */}
                   <span className="kit-deck-meter-read" aria-hidden="true">
-                    <b>{number(tape?.recorded ?? 0)}</b>
-                    {tape?.onTape
-                      ? `of ${number(tape.onTape)} days`
+                    <b>{number(summary?.recorded ?? 0)}</b>
+                    {summary?.onTape
+                      ? `of ${number(summary.onTape)} days`
                       : 'days on the tape'}
                   </span>
                   <TapeDeckTransport
@@ -322,22 +331,23 @@ export function CoverageCalendar({
                   <TapeYearScrub
                     items={years.map((item, i) => ({
                       year: item,
-                      state: statusOf(tapes[i]),
+                      state: statusOf(summaries[i]),
                     }))}
                     year={shown}
-                    valueText={`${shown}: ${said(shownStatus, tape)}`}
+                    valueText={`${shown}: ${said(shownStatus, summary)}`}
                     onPick={(next) => load(next, { tell: false })}
                   />
                 </TapeDeck>
               </div>
-              {tape && (
+              {summary && (
                 <div className="cov-summary">
                   <span>
-                    <strong>{sentence(tape.recorded, 'active day')}</strong> in{' '}
-                    {shown}
+                    <strong>{sentence(summary.recorded, 'active day')}</strong>{' '}
+                    in {shown}
                   </span>
                   <span>
-                    <strong>{sentence(tape.records, 'record')}</strong> retained
+                    <strong>{sentence(summary.records, 'record')}</strong>{' '}
+                    retained
                   </span>
                   <div
                     className="cov-legend"
@@ -361,7 +371,7 @@ export function CoverageCalendar({
                   </div>
                 </div>
               )}
-              {tape && selectedDay && (
+              {activeTape && selectedDay && (
                 <Selection day={selectedDay} details={dayDetails} />
               )}
               {sources.length > 0 && (
@@ -406,7 +416,7 @@ export function CoverageCalendar({
               </p>
               <ol className="cov-tower" aria-label="Every year on the tape">
                 {years.map((item, i) => {
-                  const each = tapes[i];
+                  const each = summaries[i];
                   const status = statusOf(each);
                   const read = status === 'recorded' || status === 'blank';
                   const current = !winding && item === shown;
@@ -425,7 +435,7 @@ export function CoverageCalendar({
                           title={String(item)}
                           sub={
                             status === 'unread'
-                              ? unread(item)
+                              ? unread()
                               : status === 'off'
                                 ? 'Not on the tape'
                                 : status === 'blank'
@@ -459,10 +469,13 @@ export function CoverageCalendar({
                           {read && (
                             <>
                               <span className="cov-strip" aria-hidden="true">
-                                {each!.months.map((month) => (
+                                {each!.monthOnTape.map((monthOnTape, month) => (
                                   <span
-                                    key={month.month}
-                                    data-state={monthShare(month)}
+                                    key={month}
+                                    data-state={monthShare({
+                                      onTape: monthOnTape,
+                                      recorded: each!.monthRecorded[month],
+                                    })}
                                   />
                                 ))}
                               </span>{' '}
@@ -477,11 +490,11 @@ export function CoverageCalendar({
                   );
                 })}
               </ol>
-              {tape && loaded?.data && (
+              {activeTape && loaded.data && (
                 <section className="cov-loaded" aria-labelledby={monthsId}>
                   <h3 id={monthsId}>In the deck: {shown}, month by month</h3>
                   <ol className="cov-months">
-                    {tape.months.map((month) => (
+                    {activeTape.months.map((month) => (
                       <li key={month.month}>
                         <Month
                           year={shown}
@@ -520,7 +533,7 @@ export function CoverageCalendar({
         <p className="sr-only" aria-live="polite">
           {told === shown &&
             ready &&
-            `In the deck: ${shown}, ${shownStatus === 'recorded' ? `${days(tape!)} recorded, ${gapWords(tape!)}` : shownStatus === 'unread' ? unread(shown).toLowerCase() : said(shownStatus, tape)}`}
+            `In the deck: ${shown}, ${shownStatus === 'recorded' ? `${days(summary!)} recorded, ${gapWords(summary!)}` : shownStatus === 'unread' ? unread().toLowerCase() : said(shownStatus, summary)}`}
         </p>
       </section>
     </>

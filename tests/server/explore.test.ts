@@ -2,6 +2,11 @@ import { expect, test } from 'bun:test';
 import { openDatabase } from '../../src/server/database';
 import { createAnalytics } from '../../src/server/analytics';
 import { createExplore } from '../../src/server/explore';
+import {
+  gapWords,
+  monthShare,
+  yearTape,
+} from '../../src/components/explore/coverage-tape';
 import { createJourneys } from '../../src/server/explore/journeys';
 import {
   deleteChapter,
@@ -156,6 +161,107 @@ test('all-years coverage matches per-year coverage across timezones, gap years, 
         );
         expect(res.status).toBe(400);
       }
+    } finally {
+      app.close();
+    }
+  } finally {
+    db.close();
+  }
+});
+
+test('compact coverage omits non-active year days and matches yearTape parity across timezones, leap years, gap years, and empty archives', async () => {
+  const db = openDatabase(':memory:');
+  try {
+    const emptyExplore = createExplore(db, createAnalytics(db));
+    expect(emptyExplore.coverageCompact('UTC')).toEqual({
+      first: null,
+      last: null,
+      year: null,
+      days: [],
+      yearSummaries: [],
+    });
+
+    importHistory(db, 'compact-multi-year.json', [
+      ext('2023-12-31T23:30:00Z', 'Boundary1', 'Alpha'),
+      ext('2024-01-01T02:00:00Z', 'Boundary2', 'Alpha'),
+      ext('2024-02-29T12:00:00Z', 'LeapDay', 'Beta'),
+      ext('2024-06-15T12:00:00Z', 'Mid2024', 'Beta'),
+      ext('2024-06-15T14:00:00Z', 'Mid2024Second', 'Beta'),
+      // 2025 is a full gap year with zero records.
+      ext('2026-01-01T01:00:00Z', 'Boundary3', 'Gamma'),
+      ext('2026-01-01T01:30:00Z', 'Boundary4', 'Gamma'),
+      ext('2026-01-05T12:00:00Z', 'TieGap1', 'Gamma'),
+      ext('2026-01-09T12:00:00Z', 'TieGap2', 'Gamma'),
+    ]);
+
+    const explore = createExplore(db, createAnalytics(db));
+    for (const tz of ['UTC', 'America/New_York', 'Asia/Tokyo']) {
+      const compact = explore.coverageCompact(tz);
+      const full = explore.coverage(tz);
+      expect(compact.first).toBe(full.first);
+      expect(compact.last).toBe(full.last);
+      expect('years' in compact).toBe(false);
+
+      const startYear = Number(compact.first!.slice(0, 4));
+      const endYear = Number(compact.last!.slice(0, 4));
+      expect(compact.year).toBe(endYear);
+      expect(compact.days).toEqual(explore.coverage(tz, endYear).days);
+      expect(compact.days).toEqual(full.years[String(endYear)]);
+      expect(compact.yearSummaries.map((item) => item.year)).toEqual(
+        Array.from(
+          { length: endYear - startYear + 1 },
+          (_, index) => startYear + index,
+        ),
+      );
+
+      for (const summary of compact.yearSummaries) {
+        const single = explore.coverage(tz, summary.year);
+        expect(single.days).toEqual(full.years[String(summary.year)]);
+        const tape = yearTape(
+          summary.year,
+          single.days,
+          compact.first,
+          compact.last,
+        );
+        expect(summary.onTape).toBe(tape.onTape);
+        expect(summary.recorded).toBe(tape.recorded);
+        expect(summary.records).toBe(tape.records);
+        expect(summary.monthOnTape).toEqual(tape.months.map((m) => m.onTape));
+        expect(summary.monthRecorded).toEqual(
+          tape.months.map((m) => m.recorded),
+        );
+        expect(
+          summary.monthOnTape.map((onTape, month) =>
+            monthShare({ onTape, recorded: summary.monthRecorded[month] }),
+          ),
+        ).toEqual(tape.months.map((m) => monthShare(m)));
+        expect(summary.gapCount).toBe(tape.gaps.length);
+        const expectedLongest = tape.gaps.length
+          ? tape.gaps.reduce((a, b) => (b.days > a.days ? b : a))
+          : null;
+        expect(summary.longestGap).toEqual(expectedLongest);
+        expect(gapWords(summary)).toBe(gapWords(tape));
+      }
+    }
+
+    const app = createApp(db, { publicUrl: 'http://127.0.0.1:3005' });
+    try {
+      const compactRes = await app.handle(
+        new Request(
+          'http://127.0.0.1:3005/api/explore/coverage?timezone=America/New_York&compact=1',
+        ),
+      );
+      expect(compactRes.status).toBe(200);
+      const body = await compactRes.json();
+      expect(body).toEqual(explore.coverageCompact('America/New_York'));
+      expect(body.years).toBeUndefined();
+
+      const badRes = await app.handle(
+        new Request(
+          'http://127.0.0.1:3005/api/explore/coverage?timezone=UTC&compact=bad',
+        ),
+      );
+      expect(badRes.status).toBe(400);
     } finally {
       app.close();
     }

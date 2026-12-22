@@ -242,9 +242,20 @@ it('shows only Timezone on Rediscovery and Coverage calendar without requesting 
       return {
         first: '2026-01-01',
         last: '2026-06-15',
-        years: {
-          '2026': [{ day: '2026-06-15', total: 2, sources: { extended: 2 } }],
-        },
+        year: 2026,
+        days: [{ day: '2026-06-15', total: 2, sources: { extended: 2 } }],
+        yearSummaries: [
+          {
+            year: 2026,
+            onTape: 166,
+            recorded: 1,
+            records: 2,
+            monthOnTape: [31, 28, 31, 30, 31, 15, 0, 0, 0, 0, 0, 0],
+            monthRecorded: [0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0],
+            gapCount: 1,
+            longestGap: { from: '2026-01-02', to: '2026-06-14', days: 164 },
+          },
+        ],
       };
     if (url === '/api/archive')
       return {

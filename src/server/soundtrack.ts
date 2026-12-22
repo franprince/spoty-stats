@@ -19,7 +19,11 @@ import {
 } from './artists';
 import { createCatalog } from './catalog';
 import { genreAllocator, unknownGenre } from './genre-attribution';
-import { readRevisionState, readState } from './database';
+import {
+  readArchiveCatalogStamp,
+  readRevisionState,
+  readState,
+} from './database';
 import { exclusionMatcher, listExclusions } from './exclusions';
 import {
   buildNeighborIntervals,
@@ -239,10 +243,7 @@ function choicesFromMusic(
   music: readonly SoundtrackEvent[],
   catalog?: ReturnType<typeof createCatalog>,
 ): Choices {
-  const stamp = [
-    readState(db, 'revision'),
-    readState(db, 'catalog_revision'),
-  ].join(':');
+  const stamp = readArchiveCatalogStamp(db);
   const kept = choiceLists.get(db);
   if (kept?.stamp === stamp)
     return { genres: kept.genres, artists: kept.artists };

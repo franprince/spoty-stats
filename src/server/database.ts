@@ -394,6 +394,11 @@ export function readRevisionState(db: Database): RevisionState {
   return state;
 }
 
+export function readArchiveCatalogStamp(db: Database): string {
+  const state = readRevisionState(db);
+  return `${state.revision ?? ''}:${state.catalog_revision ?? ''}`;
+}
+
 export function readState(db: Database, key: string): string | null {
   return (
     db

@@ -32,7 +32,7 @@ import { createStoryArtwork } from './story-artwork';
 import { createAlbumKeyMemoizer } from './importer';
 import { genreAllocator, unknownGenre } from './genre-attribution';
 import { artistProfileMap } from './artists';
-import { readState } from './database';
+import { readArchiveCatalogStamp } from './database';
 import { listEraNames } from './listening-stories-eras';
 import { listArtistOrigins } from './listening-stories-origins';
 
@@ -445,10 +445,7 @@ export function createListeningStories(
   let cacheKey = '';
   let cached: ListeningStories | null = null;
   return (filters: Filters): ListeningStories => {
-    const revision = [
-      readState(db, 'revision'),
-      readState(db, 'catalog_revision'),
-    ].join(':');
+    const revision = readArchiveCatalogStamp(db);
     const ck = JSON.stringify([
       revision,
       filters,

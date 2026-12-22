@@ -7,6 +7,7 @@ import {
   onBeforeDatabaseClose,
   uri,
 } from './fixtures/database';
+import { createCountingCatalog } from './fixtures/instrumentation';
 import { importHistory } from '../../src/server/importer';
 import { createAnalytics } from '../../src/server/analytics';
 import { parseRankingRequest } from '../../src/server/analytics/rankings';
@@ -710,28 +711,7 @@ test('decades snapshots the catalog once instead of calling catalog.find per tra
   ]);
 
   // Empty catalog: snapshot is taken once and snapshot.find is never called.
-  const realCatalog = createCatalog(current);
-  let snapshotCalls = 0;
-  let directFindCalls = 0;
-  let snapshotFindCalls = 0;
-  const spyCatalog: ReturnType<typeof createCatalog> = {
-    ...realCatalog,
-    find: (...args) => {
-      directFindCalls++;
-      return realCatalog.find(...args);
-    },
-    snapshot: () => {
-      snapshotCalls++;
-      const snap = realCatalog.snapshot();
-      return {
-        ...snap,
-        find: (...args) => {
-          snapshotFindCalls++;
-          return snap.find(...args);
-        },
-      };
-    },
-  };
+  const { catalog: spyCatalog, counts, reset } = createCountingCatalog(current);
 
   const analytics = createAnalytics(current);
   const rankings = createMetadataRankings(
@@ -750,17 +730,15 @@ test('decades snapshots the catalog once instead of calling catalog.find per tra
     known_events: 0,
     unknown_events: 6,
   });
-  expect(snapshotCalls).toBe(1);
-  expect(directFindCalls).toBe(0);
-  expect(snapshotFindCalls).toBe(0);
+  expect(counts.snapshot).toBe(1);
+  expect(counts.directFind).toBe(0);
+  expect(counts.snapshotFind).toBe(0);
 
   // Populated catalog: snapshot is called once, catalog.find 0 times, and
   // snapshot.find only once per distinct track (3) + fallback album (1).
   savedTrack(1, '1999-01-01');
   savedTrack(2, '2005-06-01');
-  snapshotCalls = 0;
-  directFindCalls = 0;
-  snapshotFindCalls = 0;
+  reset();
   const populatedPage = rankings(
     filters(),
     request('decades'),
@@ -769,11 +747,12 @@ test('decades snapshots the catalog once instead of calling catalog.find per tra
     ['1990s', 4],
     ['2000s', 2],
   ]);
-  expect(snapshotCalls).toBe(1);
-  expect(directFindCalls).toBe(0);
-  expect(snapshotFindCalls).toBe(4);
+  expect(counts.snapshot).toBe(1);
+  expect(counts.directFind).toBe(0);
+  expect(counts.snapshotFind).toBe(4);
 
   // Fallback when a catalog stub omits snapshot(): falls back to catalog.find().
+  const realCatalog = createCatalog(current);
   let stubFindCalls = 0;
   const stubWithoutSnapshot = {
     ...realCatalog,

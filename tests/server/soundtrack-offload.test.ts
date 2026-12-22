@@ -15,6 +15,7 @@ import {
 import { createVideos, VideoError } from '../../src/server/videos';
 import type { SoundtrackOptions } from '../../src/shared/soundtrack';
 import { soundtrackEvent as makeEvent } from './fixtures/database';
+import { instrumentQueries } from './fixtures/instrumentation';
 
 const base = 'http://127.0.0.1:3005';
 const cleanups: (() => void | Promise<void>)[] = [];
@@ -114,26 +115,26 @@ test('GET /api/soundtrack returns byte-for-byte identical JSON, caches hits, and
 
 test('soundtrackSetup and buildSoundtrackPreviewSnapshot each scan effective_events only once per cold computation', () => {
   const { db } = createFixture(false);
-  let effectiveScans = 0;
-  const originalQuery = db.query.bind(db);
-  db.query = ((sql: string, ...args: unknown[]) => {
-    if (sql.includes('FROM effective_events')) effectiveScans++;
-    return (originalQuery as (...a: unknown[]) => ReturnType<typeof db.query>)(
-      sql,
-      ...args,
-    );
-  }) as typeof db.query;
+  const queries = instrumentQueries(db, {
+    predicates: {
+      effectiveScans: (sql) => sql.includes('FROM effective_events'),
+    },
+  });
 
-  effectiveScans = 0;
-  const setup = soundtrackSetup(db, 'UTC');
-  expect(setup.from).toBe('2023-01-01');
-  expect(setup.genres).toEqual(['indie', 'rock']);
-  expect(effectiveScans).toBe(1);
+  try {
+    queries.reset();
+    const setup = soundtrackSetup(db, 'UTC');
+    expect(setup.from).toBe('2023-01-01');
+    expect(setup.genres).toEqual(['indie', 'rock']);
+    expect(queries.counts.effectiveScans).toBe(1);
 
-  effectiveScans = 0;
-  const { data } = buildSoundtrackPreviewSnapshot(db, baseOptions);
-  expect(data.events).toBe(4);
-  expect(effectiveScans).toBe(1);
+    queries.reset();
+    const { data } = buildSoundtrackPreviewSnapshot(db, baseOptions);
+    expect(data.events).toBe(4);
+    expect(queries.counts.effectiveScans).toBe(1);
+  } finally {
+    queries.restore();
+  }
 });
 
 test('POST /api/soundtrack/previews matches buildSoundtrackPreviewSnapshot across modes, metrics, exclusions, and timezones', async () => {

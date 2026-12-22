@@ -32,6 +32,7 @@ import {
   event as baseEvent,
   memory,
 } from './fixtures/database';
+import { instrumentQueries } from './fixtures/instrumentation';
 
 afterEach(closeDatabases);
 const uri = (id: string) => `spotify:track:${id.repeat(22)}`;
@@ -569,15 +570,11 @@ test('createCalculator shares analytics.statisticalEvents with createTrackGroups
     Date.now(),
   );
 
-  let effectiveScans = 0;
-  const originalQuery = db.query.bind(db);
-  db.query = ((sql: string, ...args: unknown[]) => {
-    if (sql.includes('FROM effective_events')) effectiveScans++;
-    return (originalQuery as (...a: unknown[]) => ReturnType<typeof db.query>)(
-      sql,
-      ...args,
-    );
-  }) as typeof db.query;
+  const queries = instrumentQueries(db, {
+    predicates: {
+      effectiveScans: (sql) => sql.includes('FROM effective_events'),
+    },
+  });
 
   try {
     const entityRes = await calculate(
@@ -590,19 +587,19 @@ test('createCalculator shares analytics.statisticalEvents with createTrackGroups
       Date.now(),
     );
     expect(entityRes.status).toBe(200);
-    expect(effectiveScans).toBe(0);
+    expect(queries.counts.effectiveScans).toBe(0);
 
     const groupsRes = await calculate(
       calculationFor(new URL('/api/track-groups', base))!,
       Date.now(),
     );
     expect(groupsRes.status).toBe(200);
-    expect(effectiveScans).toBe(0);
+    expect(queries.counts.effectiveScans).toBe(0);
     const body = JSON.parse(new TextDecoder().decode(groupsRes.bytes));
     expect(body.groups).toHaveLength(1);
     expect(body.suggestions).toHaveLength(1);
   } finally {
-    db.query = originalQuery;
+    queries.restore();
   }
 });
 
@@ -731,18 +728,12 @@ test('POST /api/track-groups reuses cached snapshot off-thread without scanning 
     const base = 'http://127.0.0.1:3005';
     const app = createApp(db, { publicUrl: base, analyticsService });
 
-    let mainThreadEffectiveEventQueries = 0;
-    const originalQuery = db.query.bind(db);
-    const querySpy = spyOn(db, 'query').mockImplementation(((
-      sql: string,
-      ...args: unknown[]
-    ) => {
-      if (sql.includes('FROM effective_events'))
-        mainThreadEffectiveEventQueries++;
-      return (
-        originalQuery as (...a: unknown[]) => ReturnType<typeof db.query>
-      )(sql, ...args);
-    }) as typeof db.query);
+    const queries = instrumentQueries(db, {
+      predicates: {
+        mainThreadEffectiveEventQueries: (sql) =>
+          sql.includes('FROM effective_events'),
+      },
+    });
 
     try {
       // Warm GET /api/track-groups and internal trackGroupReview() populate the analytics cache off-thread.
@@ -751,14 +742,14 @@ test('POST /api/track-groups reuses cached snapshot off-thread without scanning 
       );
       expect(reviewRes.status).toBe(200);
       expect(reviewRes.headers.get('X-Analytics-Cache')).toBe('miss');
-      expect(mainThreadEffectiveEventQueries).toBe(0);
+      expect(queries.counts.mainThreadEffectiveEventQueries).toBe(0);
       const reviewBody = await reviewRes.json();
       expect(reviewBody.suggestions).toHaveLength(2);
 
       // Preload internal all=1 snapshot off-thread; catalog updates do not invalidate it.
       const preloaded = await analyticsService.trackGroupReview();
       expect(preloaded.suggestions).toHaveLength(2);
-      expect(mainThreadEffectiveEventQueries).toBe(0);
+      expect(queries.counts.mainThreadEffectiveEventQueries).toBe(0);
       mergeCatalog(
         db,
         'track',
@@ -787,7 +778,7 @@ test('POST /api/track-groups reuses cached snapshot off-thread without scanning 
       );
       expect(warmPost.status).toBe(200);
       expect(await warmPost.json()).toEqual({ joined: 1 });
-      expect(mainThreadEffectiveEventQueries).toBe(0);
+      expect(queries.counts.mainThreadEffectiveEventQueries).toBe(0);
       expect(analyticsService.stats.computations).toBe(
         computationsAfterPreload,
       );
@@ -812,10 +803,10 @@ test('POST /api/track-groups reuses cached snapshot off-thread without scanning 
       );
       expect(coldPost.status).toBe(200);
       expect(await coldPost.json()).toEqual({ joined: 1 });
-      expect(mainThreadEffectiveEventQueries).toBe(0);
+      expect(queries.counts.mainThreadEffectiveEventQueries).toBe(0);
       expect(exportTrackGroups(db)).toHaveLength(2);
     } finally {
-      querySpy.mockRestore();
+      queries.restore();
     }
   } finally {
     analyticsService.close();

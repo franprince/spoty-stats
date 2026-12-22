@@ -343,9 +343,11 @@ export function openDatabase(
     );
     CREATE TABLE IF NOT EXISTS catalog (
       kind TEXT NOT NULL, id TEXT NOT NULL, data_json TEXT NOT NULL,
+      updated_rev INTEGER NOT NULL DEFAULT 0,
       PRIMARY KEY(kind,id)
     );
     INSERT OR IGNORE INTO state VALUES ('catalog_revision', '0');
+    INSERT OR IGNORE INTO state VALUES ('associations_revision', '0');
     -- Random per-write lineages let persistent analytics caches outlive restarts:
     -- a restored or replaced archive diverges from any cached history on its next write.
     INSERT OR IGNORE INTO state VALUES ('revision_lineage', lower(hex(randomblob(16))));
@@ -393,6 +395,18 @@ export function openDatabase(
     CREATE INDEX IF NOT EXISTS metadata_jobs_recent ON metadata_jobs(updated_at DESC, job_key);
     CREATE INDEX IF NOT EXISTS metadata_jobs_tick ON metadata_jobs(provider, status, next_attempt, priority DESC, updated_at);
   `);
+  const hasCatalogUpdatedRev = db
+    .query<{ name: string }, []>('PRAGMA table_info(catalog)')
+    .all()
+    .some((col) => col.name === 'updated_rev');
+  if (!hasCatalogUpdatedRev) {
+    db.run(
+      'ALTER TABLE catalog ADD COLUMN updated_rev INTEGER NOT NULL DEFAULT 0',
+    );
+  }
+  db.run(
+    'CREATE INDEX IF NOT EXISTS catalog_updated_rev ON catalog(updated_rev)',
+  );
   syncObservationContext(db);
   return db;
 }

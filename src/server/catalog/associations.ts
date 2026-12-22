@@ -1,6 +1,10 @@
 import type { Database } from 'bun:sqlite';
 import { isRecord } from '../../shared/guards';
-import { getCatalog } from './storage';
+import {
+  bumpAssociationsRevision,
+  bumpCatalogRevision,
+  getCatalog,
+} from './storage';
 import { normalize, validId } from './validation';
 
 export function exportAssociations(db: Database) {
@@ -34,9 +38,9 @@ export function restoreAssociations(db: Database, input: unknown) {
         row.selected_at,
       ).changes;
   }
-  if (inserted)
-    db.run(
-      "UPDATE state SET value=CAST(value AS INTEGER)+1 WHERE key='catalog_revision'",
-    );
+  if (inserted) {
+    bumpAssociationsRevision(db);
+    bumpCatalogRevision(db);
+  }
   return inserted;
 }

@@ -1,6 +1,6 @@
 import type { Database } from 'bun:sqlite';
 import type { CatalogKind } from '../../shared/types';
-import { getCatalog, mergeCatalog } from './storage';
+import { bumpCatalogRevision, getCatalog, mergeCatalog } from './storage';
 import { createCatalog } from './lookup';
 import { safeImage, validId } from './validation';
 
@@ -30,13 +30,9 @@ export function setImageOverride(
       );
     if (remove) delete item.overrides;
     else item.overrides = { image: safeImage(image) };
-    db.query('UPDATE catalog SET data_json=? WHERE kind=? AND id=?').run(
-      JSON.stringify(item),
-      kind,
-      id,
-    );
-    db.run(
-      "UPDATE state SET value=CAST(value AS INTEGER)+1 WHERE key='catalog_revision'",
-    );
+    const nextRev = bumpCatalogRevision(db);
+    db.query(
+      'UPDATE catalog SET data_json=?, updated_rev=? WHERE kind=? AND id=?',
+    ).run(JSON.stringify(item), nextRev, kind, id);
   })();
 }

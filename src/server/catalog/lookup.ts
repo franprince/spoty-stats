@@ -3,17 +3,33 @@ import type {
   AlbumArtwork,
   CatalogItem,
   CatalogKind,
+  CatalogSource,
   Ranking,
 } from '../../shared/types';
 import { readState } from '../database';
-import { displayCatalog, exportCatalog } from './storage';
+import {
+  bumpAssociationsRevision,
+  bumpCatalogRevision,
+  displayCatalog,
+  exportCatalog,
+} from './storage';
 import {
   candidateName,
   isImageHidden,
   normalize,
   safeImage,
   validId,
+  validate,
 } from './validation';
+
+const BULK_DELTA_THRESHOLD = 0.25;
+
+type ArtistCredit = {
+  name: string;
+  source: CatalogSource;
+  recovered_at: string;
+  fetched_at: string | null;
+};
 
 export type TrackArtworkIndex = {
   hasTrackArtwork: boolean;
@@ -41,11 +57,20 @@ export type CatalogSnapshot = {
 
 export function createCatalog(db: Database) {
   let revision: string | null = null;
+  let loadedRev: number | null = null;
+  let associationsRevision: string | null = null;
   let hasGenres = false;
+  let realById = new Map<string, CatalogItem>();
   let byId = new Map<string, CatalogItem>();
   let aliases = new Map<string, CatalogItem | null>();
+  let aliasContributors = new Map<string, Map<string, number>>();
+  let aliasesByTarget = new Map<string, Set<string>>();
   let artistNames = new Map<string, Set<string>>();
+  let artistNameCounts = new Map<string, Map<string, number>>();
+  let artistsWithGenres = new Set<string>();
+  let artistCreditContributors = new Map<string, Map<string, ArtistCredit>>();
   let albumTracks = new Map<string, CatalogItem[]>();
+  let tracksByAlbumId = new Map<string, Set<string>>();
   let albumArtworkCache = new Map<string, AlbumArtwork | null>();
   let artworkTrackByUri = new Map<string, CatalogItem>();
   let artworkTrackByKey = new Map<string, CatalogItem>();
@@ -53,26 +78,359 @@ export function createCatalog(db: Database) {
     string,
     { track_id: string; selected_at: string }
   >();
+  let associationsByTrackKey = new Map<string, string>();
+  let associationsByTrackId = new Map<string, Set<string>>();
+
   const hasTrackArtworkOrOverride = (item: CatalogItem) =>
     safeImage(item.image) !== null || isImageHidden(item);
   const albumKey = (name: string, artist: string) =>
     JSON.stringify([normalize(artist), normalize(name)]);
   const associationKey = (name: string, artist: string) =>
     JSON.stringify([normalize(name), normalize(artist)]);
-  function load() {
-    const current = readState(db, 'catalog_revision');
-    if (revision === current) return;
-    revision = current;
-    hasGenres = false;
-    const items = exportCatalog(db).map(displayCatalog);
-    byId = new Map(items.map((item) => [`${item.kind}:${item.id}`, item]));
-    aliases = new Map();
-    artistNames = new Map();
-    albumTracks = new Map();
-    albumArtworkCache = new Map();
-    artworkTrackByUri = new Map();
-    artworkTrackByKey = new Map();
+
+  const recomputeArtworkTrackByKey = (trackKey: string) => {
+    const assocTrackId = associationsByTrackKey.get(trackKey);
+    if (assocTrackId !== undefined) {
+      const selected = byId.get(`track:${assocTrackId}`);
+      if (selected && hasTrackArtworkOrOverride(selected))
+        artworkTrackByKey.set(trackKey, selected);
+      else artworkTrackByKey.delete(trackKey);
+      return;
+    }
+    const aliased = aliases.get(`track:${trackKey}`);
+    if (aliased && hasTrackArtworkOrOverride(aliased))
+      artworkTrackByKey.set(trackKey, aliased);
+    else artworkTrackByKey.delete(trackKey);
+  };
+
+  const recomputeAlias = (aliasKey: string) => {
+    const targets = aliasContributors.get(aliasKey);
+    if (!targets || targets.size === 0) {
+      aliases.delete(aliasKey);
+    } else if (targets.size === 1) {
+      const [onlyTarget] = targets.keys();
+      const item = byId.get(onlyTarget);
+      if (item) aliases.set(aliasKey, item);
+      else aliases.delete(aliasKey);
+    } else {
+      aliases.set(aliasKey, null);
+    }
+    if (aliasKey.startsWith('track:')) {
+      recomputeArtworkTrackByKey(aliasKey.slice(6));
+    }
+  };
+
+  const addAlias = (aliasKey: string, targetKey: string) => {
+    let targets = aliasContributors.get(aliasKey);
+    if (!targets) {
+      targets = new Map();
+      aliasContributors.set(aliasKey, targets);
+    }
+    const prev = targets.get(targetKey) ?? 0;
+    targets.set(targetKey, prev + 1);
+    if (prev === 0) {
+      let targetAliases = aliasesByTarget.get(targetKey);
+      if (!targetAliases) {
+        targetAliases = new Set();
+        aliasesByTarget.set(targetKey, targetAliases);
+      }
+      targetAliases.add(aliasKey);
+    }
+    recomputeAlias(aliasKey);
+  };
+
+  const removeAlias = (aliasKey: string, targetKey: string) => {
+    const targets = aliasContributors.get(aliasKey);
+    if (!targets) return;
+    const prev = targets.get(targetKey) ?? 0;
+    if (prev <= 1) {
+      targets.delete(targetKey);
+      if (targets.size === 0) aliasContributors.delete(aliasKey);
+      const targetAliases = aliasesByTarget.get(targetKey);
+      if (targetAliases) {
+        targetAliases.delete(aliasKey);
+        if (targetAliases.size === 0) aliasesByTarget.delete(targetKey);
+      }
+    } else {
+      targets.set(targetKey, prev - 1);
+    }
+    recomputeAlias(aliasKey);
+  };
+
+  const refreshAliasesForTarget = (targetKey: string) => {
+    const targetAliases = aliasesByTarget.get(targetKey);
+    if (!targetAliases) return;
+    for (const aliasKey of targetAliases) {
+      recomputeAlias(aliasKey);
+    }
+  };
+
+  const addArtistName = (name: string, id: string) => {
+    const key = candidateName(name);
+    let counts = artistNameCounts.get(key);
+    if (!counts) {
+      counts = new Map();
+      artistNameCounts.set(key, counts);
+    }
+    const prev = counts.get(id) ?? 0;
+    counts.set(id, prev + 1);
+    if (prev === 0) {
+      let ids = artistNames.get(key);
+      if (!ids) {
+        ids = new Set();
+        artistNames.set(key, ids);
+      }
+      ids.add(id);
+    }
+  };
+
+  const removeArtistName = (name: string, id: string) => {
+    const key = candidateName(name);
+    const counts = artistNameCounts.get(key);
+    if (!counts) return;
+    const prev = counts.get(id) ?? 0;
+    if (prev <= 1) {
+      counts.delete(id);
+      if (counts.size === 0) artistNameCounts.delete(key);
+      const ids = artistNames.get(key);
+      if (ids) {
+        ids.delete(id);
+        if (ids.size === 0) artistNames.delete(key);
+      }
+    } else {
+      counts.set(id, prev - 1);
+    }
+  };
+
+  const addAlbumTrack = (item: CatalogItem) => {
+    if (!item.album?.trim() || !item.artist.trim()) return;
+    const key = albumKey(item.album, item.artist);
+    const tracks = albumTracks.get(key);
+    if (!tracks) {
+      albumTracks.set(key, [item]);
+      return;
+    }
+    let lo = 0;
+    let hi = tracks.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (tracks[mid].id < item.id) lo = mid + 1;
+      else hi = mid;
+    }
+    if (lo < tracks.length && tracks[lo].id === item.id) tracks[lo] = item;
+    else tracks.splice(lo, 0, item);
+  };
+
+  const removeAlbumTrack = (item: CatalogItem) => {
+    if (!item.album?.trim() || !item.artist.trim()) return;
+    const key = albumKey(item.album, item.artist);
+    const tracks = albumTracks.get(key);
+    if (!tracks) return;
+    const idx = tracks.findIndex((t) => t.id === item.id);
+    if (idx !== -1) tracks.splice(idx, 1);
+    if (tracks.length === 0) albumTracks.delete(key);
+  };
+
+  const recomputeArtistIdentity = (artistId: string) => {
+    const key = `artist:${artistId}`;
+    const real = realById.get(key);
+    if (real) {
+      byId.set(key, real);
+      refreshAliasesForTarget(key);
+      return;
+    }
+    const credits = artistCreditContributors.get(artistId);
+    if (!credits || credits.size === 0) {
+      byId.delete(key);
+      refreshAliasesForTarget(key);
+      return;
+    }
+    let bestOwner: string | null = null;
+    let bestCredit: ArtistCredit | null = null;
+    for (const [ownerKey, credit] of credits) {
+      if (bestOwner === null || ownerKey < bestOwner) {
+        bestOwner = ownerKey;
+        bestCredit = credit;
+      }
+    }
+    const credit = bestCredit!;
+    const synthetic: CatalogItem = {
+      kind: 'artist',
+      id: artistId,
+      name: credit.name,
+      artist: credit.name,
+      album: null,
+      album_id: null,
+      image: null,
+      genres: [],
+      release_date: null,
+      source: credit.source,
+      recovered_at: credit.recovered_at,
+      fields: {
+        name: {
+          source: credit.source,
+          status: 'supplied',
+          fetched_at: credit.fetched_at,
+        },
+      },
+    };
+    byId.set(key, synthetic);
+    refreshAliasesForTarget(key);
+  };
+
+  const addArtistCredits = (item: CatalogItem) => {
+    const ownerKey = `${item.kind}:${item.id}`;
+    const source = item.fields?.artists?.source ?? item.source;
+    const fetched_at =
+      item.fields?.artists?.fetched_at ?? item.fetched_at ?? null;
+    const seenIds = new Set<string>();
+    for (const artist of item.artists ?? []) {
+      if (!artist.name.trim()) continue;
+      if (!seenIds.has(artist.id)) {
+        seenIds.add(artist.id);
+        let credits = artistCreditContributors.get(artist.id);
+        if (!credits) {
+          credits = new Map();
+          artistCreditContributors.set(artist.id, credits);
+        }
+        credits.set(ownerKey, {
+          name: artist.name,
+          source,
+          recovered_at: item.recovered_at,
+          fetched_at,
+        });
+        recomputeArtistIdentity(artist.id);
+      }
+      addArtistName(artist.name, artist.id);
+      addAlias(`artist:${normalize(artist.name)}`, `artist:${artist.id}`);
+    }
+  };
+
+  const removeArtistCredits = (item: CatalogItem) => {
+    const ownerKey = `${item.kind}:${item.id}`;
+    const removedIds = new Set<string>();
+    for (const artist of item.artists ?? []) {
+      if (!artist.name.trim()) continue;
+      removeArtistName(artist.name, artist.id);
+      removeAlias(`artist:${normalize(artist.name)}`, `artist:${artist.id}`);
+      removedIds.add(artist.id);
+    }
+    for (const artistId of removedIds) {
+      const credits = artistCreditContributors.get(artistId);
+      if (credits) {
+        credits.delete(ownerKey);
+        if (credits.size === 0) artistCreditContributors.delete(artistId);
+      }
+      recomputeArtistIdentity(artistId);
+    }
+  };
+
+  const applyItem = (item: CatalogItem) => {
+    const key = `${item.kind}:${item.id}`;
+    const prev = realById.get(key);
+
+    if (item.kind === 'artist') {
+      if (prev) {
+        removeArtistName(prev.name, prev.id);
+        if (prev.source !== 'owner-selection')
+          removeAlias(`artist:${normalize(prev.name)}`, key);
+      }
+      realById.set(key, item);
+      byId.set(key, item);
+      if (item.genres.some((g) => g.trim().length > 0))
+        artistsWithGenres.add(item.id);
+      else artistsWithGenres.delete(item.id);
+      hasGenres = artistsWithGenres.size > 0;
+      addArtistName(item.name, item.id);
+      if (item.source !== 'owner-selection')
+        addAlias(`artist:${normalize(item.name)}`, key);
+      refreshAliasesForTarget(key);
+      return;
+    }
+
+    if (item.kind === 'album') {
+      const wasNewAlbum = !prev;
+      if (prev) removeArtistCredits(prev);
+      realById.set(key, item);
+      byId.set(key, item);
+      if (wasNewAlbum) {
+        const trackIds = tracksByAlbumId.get(item.id);
+        if (trackIds) {
+          for (const trackId of trackIds) {
+            const track = realById.get(`track:${trackId}`);
+            if (track && track.album) {
+              addAlias(
+                `album:${normalize(track.artist)}:${normalize(track.album)}`,
+                key,
+              );
+            }
+          }
+        }
+      } else {
+        refreshAliasesForTarget(key);
+      }
+      addArtistCredits(item);
+      return;
+    }
+
+    // item.kind === 'track'
+    if (prev) {
+      removeAlbumTrack(prev);
+      if (prev.album_id && prev.album) {
+        const set = tracksByAlbumId.get(prev.album_id);
+        if (set) {
+          set.delete(prev.id);
+          if (set.size === 0) tracksByAlbumId.delete(prev.album_id);
+        }
+        if (realById.has(`album:${prev.album_id}`)) {
+          removeAlias(
+            `album:${normalize(prev.artist)}:${normalize(prev.album)}`,
+            `album:${prev.album_id}`,
+          );
+        }
+      }
+      removeAlias(
+        `track:${normalize(prev.artist)}:${normalize(prev.name)}`,
+        key,
+      );
+      removeArtistCredits(prev);
+    }
+
+    realById.set(key, item);
+    byId.set(key, item);
+    const uriKey = `spotify:track:${item.id}`;
+    if (hasTrackArtworkOrOverride(item)) artworkTrackByUri.set(uriKey, item);
+    else artworkTrackByUri.delete(uriKey);
+    addAlbumTrack(item);
+    addAlias(`track:${normalize(item.artist)}:${normalize(item.name)}`, key);
+    if (item.album_id && item.album) {
+      let set = tracksByAlbumId.get(item.album_id);
+      if (!set) {
+        set = new Set();
+        tracksByAlbumId.set(item.album_id, set);
+      }
+      set.add(item.id);
+      if (realById.has(`album:${item.album_id}`)) {
+        addAlias(
+          `album:${normalize(item.artist)}:${normalize(item.album)}`,
+          `album:${item.album_id}`,
+        );
+      }
+    }
+    const assocKeys = associationsByTrackId.get(item.id);
+    if (assocKeys) {
+      for (const trackKey of assocKeys) {
+        recomputeArtworkTrackByKey(trackKey);
+      }
+    }
+    addArtistCredits(item);
+  };
+
+  const reloadAssociations = () => {
+    const affectedTrackKeys = new Set<string>(associationsByTrackKey.keys());
     associations = new Map();
+    associationsByTrackKey = new Map();
+    associationsByTrackId = new Map();
     const savedAssociations = db
       .query(
         'SELECT name, artist, track_id, selected_at FROM catalog_associations',
@@ -83,93 +441,123 @@ export function createCatalog(db: Database) {
       track_id: string;
       selected_at: string;
     }>;
-    for (const row of savedAssociations)
+    for (const row of savedAssociations) {
       associations.set(associationKey(row.name, row.artist), {
         track_id: row.track_id,
         selected_at: row.selected_at,
       });
-    const artistName = (name: string, id: string) => {
-      const key = candidateName(name);
-      const ids = artistNames.get(key) ?? new Set<string>();
-      ids.add(id);
-      artistNames.set(key, ids);
-    };
-    const alias = (key: string, item: CatalogItem) => {
-      if (!aliases.has(key)) aliases.set(key, item);
-      else if (aliases.get(key)?.id !== item.id) aliases.set(key, null);
-    };
-    for (const item of items) {
-      if (item.kind === 'artist') {
-        if (!hasGenres && item.genres.some((g) => g.trim().length > 0))
-          hasGenres = true;
-        artistName(item.name, item.id);
-        if (item.source !== 'owner-selection')
-          alias(`artist:${normalize(item.name)}`, item);
+      const trackKey = `${normalize(row.artist)}:${normalize(row.name)}`;
+      associationsByTrackKey.set(trackKey, row.track_id);
+      let keysForTrack = associationsByTrackId.get(row.track_id);
+      if (!keysForTrack) {
+        keysForTrack = new Set();
+        associationsByTrackId.set(row.track_id, keysForTrack);
       }
-      if (item.kind === 'track') {
-        if (hasTrackArtworkOrOverride(item))
-          artworkTrackByUri.set(`spotify:track:${item.id}`, item);
-        if (item.album?.trim() && item.artist.trim()) {
-          const key = albumKey(item.album, item.artist);
-          const tracks = albumTracks.get(key) ?? [];
-          tracks.push(item);
-          albumTracks.set(key, tracks);
-        }
-        alias(`track:${normalize(item.artist)}:${normalize(item.name)}`, item);
-        const album = item.album_id && byId.get(`album:${item.album_id}`);
-        if (album && item.album)
-          alias(
-            `album:${normalize(item.artist)}:${normalize(item.album)}`,
-            album,
-          );
+      keysForTrack.add(trackKey);
+      affectedTrackKeys.add(trackKey);
+    }
+    for (const trackKey of affectedTrackKeys) {
+      recomputeArtworkTrackByKey(trackKey);
+    }
+  };
+
+  const fullLoad = (
+    current: string | null,
+    currentRev: number | null,
+    currentAssocRev: string | null,
+  ) => {
+    revision = current;
+    loadedRev = currentRev;
+    associationsRevision = currentAssocRev;
+    hasGenres = false;
+    realById = new Map();
+    byId = new Map();
+    aliases = new Map();
+    aliasContributors = new Map();
+    aliasesByTarget = new Map();
+    artistNames = new Map();
+    artistNameCounts = new Map();
+    artistsWithGenres = new Set();
+    artistCreditContributors = new Map();
+    albumTracks = new Map();
+    tracksByAlbumId = new Map();
+    albumArtworkCache = new Map();
+    artworkTrackByUri = new Map();
+    artworkTrackByKey = new Map();
+    associations = new Map();
+    associationsByTrackKey = new Map();
+    associationsByTrackId = new Map();
+    const items = exportCatalog(db).map(displayCatalog);
+    for (const item of items) applyItem(item);
+    reloadAssociations();
+  };
+
+  function load() {
+    const current = readState(db, 'catalog_revision');
+    if (revision === current) return;
+    const currentRev =
+      current !== null && /^\d+$/.test(current) ? Number(current) : null;
+    const currentAssocRev = readState(db, 'associations_revision');
+
+    if (
+      revision === null ||
+      loadedRev === null ||
+      currentRev === null ||
+      !Number.isSafeInteger(currentRev) ||
+      currentRev < loadedRev
+    ) {
+      fullLoad(current, currentRev, currentAssocRev);
+      return;
+    }
+
+    const changedCount = db
+      .query<{ n: number }, [number]>(
+        'SELECT COUNT(*) AS n FROM catalog WHERE updated_rev > ?',
+      )
+      .get(loadedRev)!.n;
+
+    if (
+      changedCount > 1 &&
+      realById.size > 0 &&
+      changedCount > realById.size * BULK_DELTA_THRESHOLD
+    ) {
+      fullLoad(current, currentRev, currentAssocRev);
+      return;
+    }
+
+    if (changedCount > 0) {
+      const deltaRows = db
+        .query<{ data_json: string }, [number]>(
+          'SELECT data_json FROM catalog WHERE updated_rev > ?',
+        )
+        .all(loadedRev);
+      const deltaItems = deltaRows.map((row) =>
+        displayCatalog(validate(JSON.parse(row.data_json))),
+      );
+      if (deltaItems.length > 1) {
+        deltaItems.sort((a, b) =>
+          a.kind < b.kind
+            ? -1
+            : a.kind > b.kind
+              ? 1
+              : a.id < b.id
+                ? -1
+                : a.id > b.id
+                  ? 1
+                  : 0,
+        );
       }
+      for (const item of deltaItems) applyItem(item);
     }
-    for (const [key, item] of aliases) {
-      if (key.startsWith('track:') && item && hasTrackArtworkOrOverride(item))
-        artworkTrackByKey.set(key.slice(6), item);
+
+    albumArtworkCache = new Map();
+    if (associationsRevision !== currentAssocRev) {
+      reloadAssociations();
+      associationsRevision = currentAssocRev;
     }
-    for (const row of savedAssociations) {
-      const key = `${normalize(row.artist)}:${normalize(row.name)}`;
-      const selected = byId.get(`track:${row.track_id}`);
-      if (selected && hasTrackArtworkOrOverride(selected))
-        artworkTrackByKey.set(key, selected);
-      else artworkTrackByKey.delete(key);
-    }
-    // Track/album responses often include an exact artist ID without a full
-    // artist object. Keep that identity usable for explicit artwork lookups,
-    // without borrowing an album cover or inventing artist metadata.
-    for (const item of items) {
-      if (item.kind === 'artist') continue;
-      for (const artist of item.artists ?? []) {
-        if (!artist.name.trim()) continue;
-        const saved = byId.get(`artist:${artist.id}`);
-        const source = item.fields?.artists?.source ?? item.source;
-        const identity: CatalogItem = saved ?? {
-          kind: 'artist',
-          id: artist.id,
-          name: artist.name,
-          artist: artist.name,
-          album: null,
-          album_id: null,
-          image: null,
-          genres: [],
-          release_date: null,
-          source,
-          recovered_at: item.recovered_at,
-          fields: {
-            name: {
-              source,
-              status: 'supplied',
-              fetched_at:
-                item.fields?.artists?.fetched_at ?? item.fetched_at ?? null,
-            },
-          },
-        };
-        byId.set(`artist:${artist.id}`, identity);
-        artistName(artist.name, artist.id);
-        alias(`artist:${normalize(artist.name)}`, identity);
-      }
-    }
+
+    revision = current;
+    loadedRev = currentRev;
   }
   function artistCandidatesInLoaded(
     loadedById: Map<string, CatalogItem>,
@@ -240,9 +628,8 @@ export function createCatalog(db: Database) {
           id as string,
           new Date().toISOString(),
         );
-      db.run(
-        "UPDATE state SET value=CAST(value AS INTEGER)+1 WHERE key='catalog_revision'",
-      );
+      bumpAssociationsRevision(db);
+      bumpCatalogRevision(db);
     })();
   }
   function trackArtworkIndexInLoaded(

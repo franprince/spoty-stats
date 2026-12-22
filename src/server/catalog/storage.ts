@@ -5,7 +5,28 @@ import type {
   CatalogSource,
 } from '../../shared/types';
 import { fieldNames, validId, validate } from './validation';
-import { readRevisionState } from '../database';
+import { readRevisionState, readState } from '../database';
+
+export function bumpCatalogRevision(db: Database): number {
+  const row = db
+    .query<{ value: string }, []>(
+      "UPDATE state SET value=CAST(value AS INTEGER)+1 WHERE key='catalog_revision' RETURNING value",
+    )
+    .get();
+  if (row) return Number(row.value);
+  db.run("INSERT OR REPLACE INTO state VALUES ('catalog_revision', '1')");
+  return 1;
+}
+
+export function bumpAssociationsRevision(db: Database): void {
+  const res = db.run(
+    "UPDATE state SET value=CAST(value AS INTEGER)+1 WHERE key='associations_revision'",
+  );
+  if (res.changes === 0)
+    db.run(
+      "INSERT OR REPLACE INTO state VALUES ('associations_revision', '1')",
+    );
+}
 
 export function getCatalog(
   db: Database,
@@ -101,12 +122,10 @@ export function mergeCatalog(
     next.source = source;
     if (source !== 'legacy-cache' && source !== 'owner-selection')
       next.fetched_at = at;
+    const nextRev = bumpCatalogRevision(db);
     db.query(
-      'INSERT INTO catalog VALUES (?,?,?) ON CONFLICT(kind,id) DO UPDATE SET data_json=excluded.data_json',
-    ).run(kind, id, JSON.stringify(next));
-    db.run(
-      "UPDATE state SET value=CAST(value AS INTEGER)+1 WHERE key='catalog_revision'",
-    );
+      'INSERT INTO catalog (kind,id,data_json,updated_rev) VALUES (?,?,?,?) ON CONFLICT(kind,id) DO UPDATE SET data_json=excluded.data_json, updated_rev=excluded.updated_rev',
+    ).run(kind, id, JSON.stringify(next), nextRev);
     return 1;
   })();
 }
@@ -123,16 +142,19 @@ export function restoreCatalog(db: Database, values: unknown): number {
   if (!Array.isArray(values)) throw new Error('Invalid catalog backup.');
   const items = values.map(validate);
   return db.transaction(() => {
+    const nextRev = Number(readState(db, 'catalog_revision') ?? '0') + 1;
     let added = 0;
     const insert = db.query(
-      'INSERT OR IGNORE INTO catalog (kind,id,data_json) VALUES (?,?,?)',
+      'INSERT OR IGNORE INTO catalog (kind,id,data_json,updated_rev) VALUES (?,?,?,?)',
     );
     for (const item of items)
-      added += insert.run(item.kind, item.id, JSON.stringify(item)).changes;
-    if (added)
-      db.run(
-        "UPDATE state SET value=CAST(value AS INTEGER)+1 WHERE key='catalog_revision'",
-      );
+      added += insert.run(
+        item.kind,
+        item.id,
+        JSON.stringify(item),
+        nextRev,
+      ).changes;
+    if (added) bumpCatalogRevision(db);
     return added;
   })();
 }

@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useId, useMemo } from 'react';
 import type { HomeMonth } from '../../shared/home-timeline';
 import { useReadOnly } from '../../read-only';
 import { Odometer } from '../motion/Odometer';
@@ -47,7 +47,9 @@ export function MonthScrubber({
   const headingId = useId();
   const keyId = useId();
   const readOnly = !!useReadOnly();
-  const ordered = months.map((m) => m.month).sort();
+  const ordered = useMemo(() => months.map((m) => m.month).sort(), [months]);
+  const bars = useMemo(() => monthBars(months, names), [months, names]);
+  const bands = useMemo(() => monthReigns(months), [months]);
   const events = (first: string, last: string) =>
     months
       .filter((m) => m.month >= first && m.month <= last)
@@ -61,8 +63,8 @@ export function MonthScrubber({
       <Waveform
         look="mirrored"
         className="home-wave"
-        bars={monthBars(months, names)}
-        bands={monthReigns(months)}
+        bars={bars}
+        bands={bands}
         selected={selected}
         onSelect={onSelect}
         span={

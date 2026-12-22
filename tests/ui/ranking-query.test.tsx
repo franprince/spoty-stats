@@ -36,10 +36,12 @@ afterEach(() => {
 function Harness({
   kind,
   query = 'timezone=UTC',
+  shouldFetch,
   scrollIntoView,
 }: {
   kind: RankingKind;
   query?: string;
+  shouldFetch?: (params: { offset: number; term: string }) => boolean;
   scrollIntoView?: (options?: ScrollIntoViewOptions) => void;
 }) {
   const {
@@ -51,7 +53,7 @@ function Harness({
     loaded,
     tableRef,
     go,
-  } = useRankingQuery<TestPage>(kind, query);
+  } = useRankingQuery<TestPage>(kind, query, shouldFetch);
   const attachRef = (node: HTMLDivElement | null) => {
     tableRef.current = node;
     if (node && scrollIntoView) {
@@ -370,4 +372,47 @@ it('renders RankingSearchField with accessible markup, maxLength, and onChange',
   expect(input).toHaveValue('rock');
   fireEvent.change(input, { target: { value: 'jazz' } });
   expect(onChange).toHaveBeenCalledWith('jazz');
+});
+
+it('skips fetching when shouldFetch returns false and fetches when offset or term enables it', async () => {
+  const user = userEvent.setup();
+  const fetcher = vi.fn(async (input: string) => {
+    const url = new URL(input, 'http://local');
+    const kind = url.searchParams.get('kind') as RankingKind;
+    const offset = Number(url.searchParams.get('offset'));
+    const search = url.searchParams.get('search') ?? '';
+    return Response.json({
+      kind,
+      total: 130,
+      offset,
+      label: `${kind}:${offset}:${search}`,
+    });
+  });
+  vi.stubGlobal('fetch', fetcher);
+
+  render(
+    <QueryClientProvider client={createClient()}>
+      <Harness
+        kind="tracks"
+        shouldFetch={({ offset, term }) => Boolean(term) || offset >= 100}
+      />
+    </QueryClientProvider>,
+  );
+
+  // Page 1 (offset 0, empty term) is guarded off.
+  expect(fetcher).not.toHaveBeenCalled();
+  expect(readState().loadedLabel).toBeNull();
+
+  // Typing a search term enables fetching after debounce.
+  await user.type(screen.getByLabelText('Search rankings'), 'rock');
+  await waitFor(() => expect(readState().loadedLabel).toBe('tracks:0:rock'));
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(requests(fetcher)[0].get('search')).toBe('rock');
+  expect(requests(fetcher)[0].get('offset')).toBe('0');
+
+  // Clearing search returns to offset 0, empty term: guarded off again.
+  await user.clear(screen.getByLabelText('Search rankings'));
+  expect(readState().term).toBe('');
+  expect(readState().offset).toBe(0);
+  expect(fetcher).toHaveBeenCalledTimes(1);
 });

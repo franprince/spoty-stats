@@ -75,11 +75,13 @@ const kindDetails: Record<
 
 type Shown = { total: number | null; items: RankedItem[] };
 
-/** The first page as the loaded report already knows it; the total may not be. */
+/** A page the loaded report already holds; the total may still be unknown. */
 function reportPage(
   report: DashboardReport,
   kind: EntityRankingKind,
+  offset: number,
 ): Shown | undefined {
+  if (offset < 0 || offset + pageSize > reportRankingLimit) return undefined;
   const leaders = (report as Partial<Record<EntityRankingKind, Ranking[]>>)[
     kind
   ];
@@ -92,10 +94,10 @@ function reportPage(
           ? report.summary.unique_tracks
           : kind === 'artists'
             ? report.summary.unique_artists
-            : null,
+            : (report.summary.unique_albums ?? null),
     items: leaders
-      .slice(0, pageSize)
-      .map((item, index) => ({ ...item, rank: index + 1 })),
+      .slice(offset, offset + pageSize)
+      .map((item, index) => ({ ...item, rank: offset + index + 1 })),
   };
 }
 
@@ -220,7 +222,11 @@ function EntityRankings({
     loaded,
     tableRef,
     go,
-  } = useRankingQuery<RankingPage>(kind, query);
+  } = useRankingQuery<RankingPage>(kind, query, ({ offset, term }) => {
+    if (term) return true;
+    const page = reportPage(report, kind, offset);
+    return !page || page.total === null;
+  });
   const [selected, setSelected] = useState<{
     kind: CatalogKind;
     item: Ranking;
@@ -229,7 +235,7 @@ function EntityRankings({
   const details = kindDetails[kind];
   const leaders =
     (report as Partial<Record<EntityRankingKind, Ranking[]>>)[kind] ?? [];
-  const seed = offset === 0 && !term ? reportPage(report, kind) : undefined;
+  const seed = !term ? reportPage(report, kind, offset) : undefined;
   // Loaded results first, then what the report already holds, then the last page.
   const shown: Shown | undefined = loaded ?? seed ?? rankings.data;
   const seeded = !!shown && shown === seed;

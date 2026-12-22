@@ -15,6 +15,8 @@ export interface RankingQueryPage {
 export function useRankingQuery<T extends RankingQueryPage>(
   kind: RankingKind,
   query: string,
+  shouldFetch: (params: { offset: number; term: string }) => boolean = () =>
+    true,
 ) {
   const [search, setSearch] = useState('');
   // The search the server was last asked for; typing settles before it changes.
@@ -55,6 +57,7 @@ export function useRankingQuery<T extends RankingQueryPage>(
           }),
         { signal },
       ),
+    enabled: shouldFetch({ offset, term }),
     // Keep the previous page of the same ranking visible while the next loads.
     placeholderData: (previous) =>
       previous?.kind === kind ? previous : undefined,

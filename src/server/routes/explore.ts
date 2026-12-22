@@ -2,7 +2,10 @@ import type { Database } from 'bun:sqlite';
 import { parseFilters } from '../analytics';
 import type { createExplore } from '../explore';
 import { parseComparePeriods } from '../explore/compare';
-import { parseOptionalCoverageYear } from '../explore/coverage';
+import {
+  parseCoverageCompact,
+  parseOptionalCoverageYear,
+} from '../explore/coverage';
 import { parseJourneyRequest } from '../explore/journeys';
 import type { CatalogSnapshot, createCatalog } from '../catalog';
 import type { createArtists } from '../artists';
@@ -69,10 +72,13 @@ export function routeExploreReports(
   if (path === '/api/explore/coverage' && req.method === 'GET') {
     const filters = parseFilters(url.searchParams);
     const year = parseOptionalCoverageYear(url.searchParams);
+    const compact = parseCoverageCompact(url.searchParams);
     return json(
-      year === undefined
-        ? explore.coverage(filters.timezone)
-        : explore.coverage(filters.timezone, year),
+      year !== undefined
+        ? explore.coverage(filters.timezone, year)
+        : compact
+          ? explore.coverageCompact(filters.timezone)
+          : explore.coverage(filters.timezone),
     );
   }
   if (path === '/api/explore/journeys' && req.method === 'GET') {

@@ -71,9 +71,40 @@ function mountApp(path: string, { review = 0 }: { review?: number } = {}) {
         return json({
           first: '2024-01-01',
           last: '2026-06-15',
-          years: {
-            '2026': [{ day: '2026-06-15', total: 2, sources: { extended: 2 } }],
-          },
+          year: 2026,
+          days: [{ day: '2026-06-15', total: 2, sources: { extended: 2 } }],
+          yearSummaries: [
+            {
+              year: 2024,
+              onTape: 366,
+              recorded: 0,
+              records: 0,
+              monthOnTape: [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31],
+              monthRecorded: Array(12).fill(0),
+              gapCount: 1,
+              longestGap: { from: '2024-01-02', to: '2024-12-31', days: 365 },
+            },
+            {
+              year: 2025,
+              onTape: 365,
+              recorded: 0,
+              records: 0,
+              monthOnTape: [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31],
+              monthRecorded: Array(12).fill(0),
+              gapCount: 1,
+              longestGap: { from: '2025-01-01', to: '2025-12-31', days: 365 },
+            },
+            {
+              year: 2026,
+              onTape: 166,
+              recorded: 1,
+              records: 2,
+              monthOnTape: [31, 28, 31, 30, 31, 15, 0, 0, 0, 0, 0, 0],
+              monthRecorded: [0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0],
+              gapCount: 1,
+              longestGap: { from: '2026-01-01', to: '2026-06-14', days: 165 },
+            },
+          ],
         });
       return json({});
     }),

@@ -249,9 +249,20 @@ it('keeps the selected coverage day during refresh', async () => {
   const coverage = {
     first: '2026-01-01',
     last: '2026-01-01',
-    years: {
-      '2026': [{ day: '2026-01-01', total: 2, sources: { extended: 2 } }],
-    },
+    year: 2026,
+    days: [{ day: '2026-01-01', total: 2, sources: { extended: 2 } }],
+    yearSummaries: [
+      {
+        year: 2026,
+        onTape: 1,
+        recorded: 1,
+        records: 2,
+        monthOnTape: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        monthRecorded: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        gapCount: 0,
+        longestGap: null,
+      },
+    ],
   };
   await act(async () => {
     request.resolve(json(coverage));
@@ -270,7 +281,8 @@ it('keeps the selected coverage day during refresh', async () => {
     request.resolve(
       json({
         ...coverage,
-        years: { '2026': [{ ...coverage.years['2026'][0], total: 3 }] },
+        days: [{ ...coverage.days[0], total: 3 }],
+        yearSummaries: [{ ...coverage.yearSummaries[0], records: 3 }],
       }),
     );
   });

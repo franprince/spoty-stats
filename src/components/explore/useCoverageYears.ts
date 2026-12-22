@@ -1,16 +1,42 @@
 import { useMemo } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api';
 import type { DashboardReport } from '../../shared/types';
 import type { RecordedSpan } from '../filters/period-years';
-import { yearTape, type CoverageDay, type YearTape } from './coverage-tape';
+import {
+  yearTape,
+  type CoverageDay,
+  type YearSummary,
+  type YearTape,
+} from './coverage-tape';
 import { yearOf } from './format';
 
-type ArchiveCoverage = {
+type YearCoverageResponse = {
+  year: number;
+  days: CoverageDay[];
   first: string | null;
   last: string | null;
-  years: Record<string, CoverageDay[]>;
 };
+
+type CompactArchiveCoverage = {
+  first: string | null;
+  last: string | null;
+  year: number | null;
+  days: CoverageDay[];
+  yearSummaries: YearSummary[];
+};
+
+const ZERO_MONTHS = Array<number>(12).fill(0);
+const offTapeSummary = (year: number): YearSummary => ({
+  year,
+  onTape: 0,
+  recorded: 0,
+  records: 0,
+  monthOnTape: ZERO_MONTHS,
+  monthRecorded: ZERO_MONTHS,
+  gapCount: 0,
+  longestGap: null,
+});
 
 const day10 = (value: string | null | undefined) => value?.slice(0, 10) || null;
 /** Every year from `last` down to `first`, newest first. */
@@ -46,20 +72,37 @@ export function useCoverageYears(
     timezone?: string;
   },
   active: boolean,
+  selectedYear: number | null,
 ) {
+  const queryClient = useQueryClient();
   const timezone = source.timezone ?? source.report?.filters.timezone ?? 'UTC';
   const boundFirst =
     source.archive?.first_day ?? source.report?.coverage.first ?? null;
   const boundLast =
     source.archive?.last_day ?? source.report?.coverage.last ?? null;
-  const params = new URLSearchParams({ timezone });
-  const query = useQuery({
-    queryKey: ['explore-coverage', params.toString()],
-    queryFn: () => api<ArchiveCoverage>('/api/explore/coverage?' + params),
+  const compactParams = new URLSearchParams({ timezone, compact: '1' });
+  const summaryQuery = useQuery({
+    queryKey: ['explore-coverage', timezone, 'compact'],
+    queryFn: async () => {
+      const data = await api<CompactArchiveCoverage>(
+        '/api/explore/coverage?' + compactParams,
+      );
+      if (data.year !== null) {
+        queryClient.setQueryData<YearCoverageResponse>(
+          ['explore-coverage', timezone, data.year],
+          {
+            year: data.year,
+            days: data.days,
+            first: data.first,
+            last: data.last,
+          },
+        );
+      }
+      return data;
+    },
     enabled: active,
   });
-  const answered = query.data;
-  const initialYear = Math.max(...yearsOf(boundLast, timezone));
+  const answered = summaryQuery.data;
   const { first, last, firstYear, lastYear, years } = useMemo(() => {
     const first = day10(answered ? answered.first : boundFirst);
     const last = day10(answered ? answered.last : boundLast);
@@ -78,42 +121,80 @@ export function useCoverageYears(
     };
   }, [answered, boundFirst, boundLast, timezone]);
 
-  const tapes = useMemo<(YearTape | null)[]>(
-    () =>
-      years.map((item) =>
-        answered
-          ? yearTape(item, answered.years[String(item)] ?? [], first, last)
-          : null,
-      ),
-    [answered, first, last, years],
-  );
-
-  const settled = query.data !== undefined || query.isError;
-  const queryOf = (item: number) => ({
-    data: answered
-      ? {
-          year: item,
-          first: answered.first,
-          last: answered.last,
-          days: answered.years[String(item)] ?? [],
-        }
-      : undefined,
-    error: query.error,
-    isError: query.isError && !query.isFetching,
-    isFetching: query.isFetching,
-    isPaused: query.isPaused,
-    refetch: query.refetch,
+  const shown =
+    selectedYear === null
+      ? lastYear
+      : Math.min(lastYear, Math.max(firstYear, selectedYear));
+  const isInitialActiveYear =
+    answered !== undefined &&
+    (answered.year === null || shown === answered.year);
+  const yearParams = new URLSearchParams({ timezone, year: String(shown) });
+  const yearQuery = useQuery({
+    queryKey: ['explore-coverage', timezone, shown],
+    queryFn: () =>
+      api<YearCoverageResponse>('/api/explore/coverage?' + yearParams),
+    enabled: active && answered !== undefined && !isInitialActiveYear,
+    staleTime: Infinity,
   });
 
+  const summaries = useMemo<(YearSummary | null)[]>(() => {
+    if (!answered) return years.map(() => null);
+    const byYear = new Map(
+      answered.yearSummaries.map((item) => [item.year, item]),
+    );
+    return years.map((item) => byYear.get(item) ?? offTapeSummary(item));
+  }, [answered, years]);
+
+  const loadedData = useMemo<YearCoverageResponse | undefined>(() => {
+    if (!answered) return undefined;
+    if (isInitialActiveYear) {
+      return {
+        year: shown,
+        first: answered.first,
+        last: answered.last,
+        days: answered.year === null ? [] : answered.days,
+      };
+    }
+    return yearQuery.data;
+  }, [answered, isInitialActiveYear, shown, yearQuery.data]);
+
+  const activeTape = useMemo<YearTape | null>(
+    () => (loadedData ? yearTape(shown, loadedData.days, first, last) : null),
+    [loadedData, shown, first, last],
+  );
+
+  const settled = summaryQuery.data !== undefined || summaryQuery.isError;
+  const summaryError = summaryQuery.isError && !summaryQuery.isFetching;
+  const loaded =
+    isInitialActiveYear || !answered
+      ? {
+          data: loadedData,
+          error: summaryQuery.error,
+          isError: summaryError,
+          isFetching: summaryQuery.isFetching,
+          isPaused: summaryQuery.isPaused,
+          refetch: summaryQuery.refetch,
+        }
+      : {
+          data: loadedData,
+          error: yearQuery.error,
+          isError: yearQuery.isError && !yearQuery.isFetching,
+          isFetching: yearQuery.isFetching,
+          isPaused: yearQuery.isPaused,
+          refetch: yearQuery.refetch,
+        };
+
   return {
-    initialYear,
     first,
     last,
     firstYear,
     lastYear,
+    shown,
     years,
-    tapes,
+    summaries,
+    activeTape,
     settled,
-    queryOf,
+    summaryError,
+    loaded,
   };
 }

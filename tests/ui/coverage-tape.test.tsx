@@ -23,6 +23,9 @@ import { MOMENT_MS } from '../../src/components/motion/useMoment';
 import { report } from './fixtures/report';
 
 vi.mock('../../src/components/explore/coverage-tape', { spy: true });
+const actualTape = await vi.importActual<
+  typeof import('../../src/components/explore/coverage-tape')
+>('../../src/components/explore/coverage-tape');
 
 const on = (day: string, total = 1): CoverageDay => ({
   day,
@@ -173,15 +176,66 @@ const answers: Record<string, CoverageDay[]> = {
     on('2026-01-10', 8),
   ],
 };
+const summaryOf = (
+  year: number,
+  days: CoverageDay[],
+  first: string | null,
+  last: string | null,
+) => {
+  const tape = actualTape.yearTape(year, days, first, last);
+  const longestGap = tape.gaps.length
+    ? tape.gaps.reduce((a, b) => (b.days > a.days ? b : a))
+    : null;
+  return {
+    year,
+    onTape: tape.onTape,
+    recorded: tape.recorded,
+    records: tape.records,
+    monthOnTape: tape.months.map((m) => m.onTape),
+    monthRecorded: tape.months.map((m) => m.recorded),
+    gapCount: tape.gaps.length,
+    longestGap,
+  };
+};
 const archiveAnswer = (
   years: Record<string, CoverageDay[]> = answers,
-  first = FIRST,
-  last = LAST,
-) => ({
-  first,
-  last,
-  years,
-});
+  first: string | null = FIRST,
+  last: string | null = LAST,
+) => {
+  const keys = Object.keys(years)
+    .map(Number)
+    .sort((a, b) => a - b);
+  const activeYear = keys.length ? keys[keys.length - 1] : null;
+  return {
+    first,
+    last,
+    year: activeYear,
+    days: activeYear !== null ? (years[String(activeYear)] ?? []) : [],
+    yearSummaries: keys.map((y) =>
+      summaryOf(y, years[String(y)] ?? [], first, last),
+    ),
+  };
+};
+const respondCoverage =
+  (
+    years: Record<string, CoverageDay[]> = answers,
+    first: string | null = FIRST,
+    last: string | null = LAST,
+  ) =>
+  async (url: string) => {
+    const params = new URL(url, 'http://local').searchParams;
+    const yearParam = params.get('year');
+    if (yearParam !== null) {
+      const y = Number(yearParam);
+      return json({
+        year: y,
+        days: years[String(y)] ?? [],
+        first,
+        last,
+      });
+    }
+    return json(archiveAnswer(years, first, last));
+  };
 const json = (value: unknown) =>
   new Response(JSON.stringify(value), {
     status: 200,
@@ -189,8 +243,7 @@ const json = (value: unknown) =>
   });
 
 function mount(
-  respond: (url: string) => Promise<Response> = async () =>
-    json(archiveAnswer()),
+  respond: (url: string) => Promise<Response> = respondCoverage(),
   shown: DashboardReport = tapeReport,
 ) {
   const requests: string[] = [];
@@ -234,8 +287,10 @@ const replay = () =>
     { name: 'Replay' },
   );
 /** The h3 over the loaded year's months. */
-const monthsHeading = (year: number) => {
-  const heading = screen.getByText(`In the deck: ${year}, month by month`);
+const monthsHeading = async (year: number) => {
+  const heading = await screen.findByText(
+    `In the deck: ${year}, month by month`,
+  );
   expect(heading.tagName).toBe('H3');
   return heading;
 };
@@ -276,7 +331,7 @@ describe('Coverage as tape', () => {
     expect(years).toEqual(['2026', '2025', '2024']);
     expect(yearButton(2025)).toHaveTextContent('No records');
     expect(yearButton(2026)).toHaveAttribute('aria-pressed', 'true');
-    expect(requests).toEqual(['/api/explore/coverage?timezone=UTC']);
+    expect(requests).toEqual(['/api/explore/coverage?timezone=UTC&compact=1']);
     // The honesty sentence stays, word for word.
     expect(
       screen.getByText(
@@ -285,23 +340,83 @@ describe('Coverage as tape', () => {
     ).toBeInTheDocument();
   });
 
-  it('does not recompute yearTape when selecting days or switching years with unchanged data', async () => {
+  it('runs yearTape only for the active year on initial load and does not recompute when selecting days', async () => {
     const user = userEvent.setup();
-    mount();
-    await tower();
     const spy = vi.mocked(yearTape);
+    spy.mockClear();
+    const { requests } = mount();
+    await tower();
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy).toHaveBeenCalledWith(2026, answers['2026'], FIRST, LAST);
     spy.mockClear();
 
     await user.click(dayButton('2026-01-04: 2 records'));
     expect(document.querySelector('.coverage-selection')).toHaveTextContent(
       '2026-01-04: 2 records',
     );
-    await user.click(yearButton(2024));
-    expect(monthsHeading(2024)).toBeInTheDocument();
-    await user.click(key('Later'));
-    expect(monthsHeading(2025)).toBeInTheDocument();
-
     expect(spy).not.toHaveBeenCalled();
+
+    // Switching to an unvisited year fetches only that year once, and repeat visits hit cache.
+    await user.click(yearButton(2024));
+    expect(await monthsHeading(2024)).toBeInTheDocument();
+    expect(requests).toEqual([
+      '/api/explore/coverage?timezone=UTC&compact=1',
+      '/api/explore/coverage?timezone=UTC&year=2024',
+    ]);
+    await user.click(dayButton('2024-03-01: 3 records'));
+    expect(document.querySelector('.coverage-selection')).toHaveTextContent(
+      '2024-03-01: 3 records (Extended history 3)',
+    );
+    await user.click(yearButton(2026));
+    expect(await monthsHeading(2026)).toBeInTheDocument();
+    await user.click(yearButton(2024));
+    expect(await monthsHeading(2024)).toBeInTheDocument();
+    expect(requests).toEqual([
+      '/api/explore/coverage?timezone=UTC&compact=1',
+      '/api/explore/coverage?timezone=UTC&year=2024',
+    ]);
+  });
+
+  it('shows loading and retry feedback while an unvisited year is pending or fails without drawing it blank', async () => {
+    const user = userEvent.setup();
+    let failYear = true;
+    const { requests } = mount(async (url) => {
+      const params = new URL(url, 'http://local').searchParams;
+      if (params.get('year') === '2024') {
+        if (failYear) {
+          return new Response(JSON.stringify({ error: 'Year failed.' }), {
+            status: 500,
+          });
+        }
+        return json({
+          year: 2024,
+          days: answers['2024'],
+          first: FIRST,
+          last: LAST,
+        });
+      }
+      return json(archiveAnswer());
+    });
+    await tower();
+    await user.click(yearButton(2024));
+    // Tape Deck updates immediately from compact summary.
+    expect(document.querySelector('.kit-deck-title')).toHaveTextContent('2024');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "Couldn't load these results.",
+    );
+    expect(
+      screen.queryByRole('heading', { name: /month by month/ }),
+    ).not.toBeInTheDocument();
+
+    failYear = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await monthsHeading(2024)).toBeInTheDocument();
+    expect(dayButton('2024-03-01: 3 records')).toBeInTheDocument();
+    expect(requests).toEqual([
+      '/api/explore/coverage?timezone=UTC&compact=1',
+      '/api/explore/coverage?timezone=UTC&year=2024',
+      '/api/explore/coverage?timezone=UTC&year=2024',
+    ]);
   });
 
   it('loads a year from the tower into the deck', async () => {
@@ -311,7 +426,7 @@ describe('Coverage as tape', () => {
     await user.click(yearButton(2024));
     expect(yearButton(2024)).toHaveAttribute('aria-pressed', 'true');
     expect(yearButton(2026)).toHaveAttribute('aria-pressed', 'false');
-    expect(monthsHeading(2024)).toBeInTheDocument();
+    expect(await monthsHeading(2024)).toBeInTheDocument();
     expect(document.querySelector('.kit-deck-title')).toHaveTextContent('2024');
     expect(screen.getByText(/active days?/).closest('span')).toHaveTextContent(
       '2 active days in 2024',
@@ -330,15 +445,15 @@ describe('Coverage as tape', () => {
     expect(later).toBeDisabled();
     await user.click(earlier);
     expect(deck()).toHaveAttribute('data-reels', 'rewind');
-    expect(monthsHeading(2025)).toBeInTheDocument();
+    expect(await monthsHeading(2025)).toBeInTheDocument();
     await user.click(earlier);
-    expect(monthsHeading(2024)).toBeInTheDocument();
+    expect(await monthsHeading(2024)).toBeInTheDocument();
     expect(earlier).toBeDisabled();
     // The key that disabled itself handed focus to the other one.
     expect(later).toHaveFocus();
     await user.click(later);
     expect(deck()).toHaveAttribute('data-reels', 'wind');
-    expect(monthsHeading(2025)).toBeInTheDocument();
+    expect(await monthsHeading(2025)).toBeInTheDocument();
     // The reels wind for 600ms after a change, then rest.
     act(() => vi.advanceTimersByTime(600));
     expect(deck()).toHaveAttribute('data-reels', 'still');
@@ -346,7 +461,7 @@ describe('Coverage as tape', () => {
     expect(later).toBeDisabled();
     expect(earlier).toHaveFocus();
     await user.keyboard('{Enter}');
-    expect(monthsHeading(2025)).toBeInTheDocument();
+    expect(await monthsHeading(2025)).toBeInTheDocument();
   });
 
   it('winds straight to a year on the scrub', async () => {
@@ -409,6 +524,7 @@ describe('Coverage as tape', () => {
       '1 blank stretch, 304 days, Mar 3 – Dec 31',
     );
     await user.click(yearButton(2024));
+    await monthsHeading(2024);
     expect(monthTape('January')).toHaveTextContent('Not on the tape');
     expect(monthTape('March')).toHaveTextContent('2 of 31 days');
     expect(monthTape('March')).toHaveTextContent(
@@ -565,10 +681,11 @@ describe('Coverage across time zones', () => {
     filters: { ...tapeReport.filters, timezone },
     coverage: { ...tapeReport.coverage, first, last, sources: [] },
   });
-  const local =
-    (first: string, last: string, years: Record<string, CoverageDay[]>) =>
-    async () =>
-      json({ first, last, years });
+  const local = (
+    first: string,
+    last: string,
+    years: Record<string, CoverageDay[]>,
+  ) => respondCoverage(years, first, last);
   const towerYears = async () =>
     within(await tower())
       .getAllByRole('button')
@@ -598,7 +715,9 @@ describe('Coverage across time zones', () => {
     expect(document.querySelector('.kit-deck-plate-model')).toHaveTextContent(
       'Jan 1, 2016 – Jan 1, 2017',
     );
-    expect(requests).toEqual(['/api/explore/coverage?timezone=Asia%2FTokyo']);
+    expect(requests).toEqual([
+      '/api/explore/coverage?timezone=Asia%2FTokyo&compact=1',
+    ]);
   });
 
   it('asks for the local year before a UTC first and after none (New York)', async () => {
@@ -616,7 +735,7 @@ describe('Coverage across time zones', () => {
       ),
     );
     expect(requests).toEqual([
-      '/api/explore/coverage?timezone=America%2FNew_York',
+      '/api/explore/coverage?timezone=America%2FNew_York&compact=1',
     ]);
     expect(await towerYears()).toEqual(['2016', '2015']);
     expect(yearButton(2015)).toHaveTextContent('1 of 1 days');
@@ -638,7 +757,7 @@ describe('Coverage across time zones', () => {
     await waitFor(() => expect(yearButton(2015)).toBeInTheDocument());
     expect(await towerYears()).toEqual(['2016', '2015']);
     expect(yearButton(2015)).toHaveTextContent('1 of 1 days');
-    expect(requests).toEqual(['/api/explore/coverage?timezone=UTC']);
+    expect(requests).toEqual(['/api/explore/coverage?timezone=UTC&compact=1']);
   });
 });
 
@@ -741,6 +860,7 @@ describe('Coverage for keyboards and screen readers', () => {
 
     // Load leap year 2024, navigate to Feb 29 via Jan 31 -> PageDown, then switch to non-leap 2025.
     await user.click(yearButton(2024));
+    await monthsHeading(2024);
     expect(dayButtons()).toHaveLength(366);
     expect(dayButtons().filter((btn) => btn.tabIndex === 0)).toHaveLength(1);
 
@@ -753,6 +873,7 @@ describe('Coverage for keyboards and screen readers', () => {
 
     // Switch to 2025 (non-leap year): active Tab stop resets cleanly to a valid day button.
     await user.click(yearButton(2025));
+    await monthsHeading(2025);
     expect(dayButtons()).toHaveLength(365);
     expect(dayButtons().filter((btn) => btn.tabIndex === 0)).toHaveLength(1);
     expect(dayButton('2025-01-01: 0 records')).toHaveAttribute('tabindex', '0');
@@ -824,16 +945,17 @@ describe('Coverage of a long archive', () => {
       last: '2026-11-20T12:00:00.000Z',
     },
   };
-  const longAnswer = () => ({
-    first: '2015-09-06',
-    last: '2026-11-20',
-    years: Object.fromEntries(
-      Array.from({ length: 12 }, (_, i) => {
-        const year = 2015 + i;
-        return [String(year), [on(`${year}-10-01`)]];
-      }),
-    ),
-  });
+  const longAnswer = () =>
+    archiveAnswer(
+      Object.fromEntries(
+        Array.from({ length: 12 }, (_, i) => {
+          const year = 2015 + i;
+          return [String(year), [on(`${year}-10-01`)]];
+        }),
+      ),
+      '2015-09-06',
+      '2026-11-20',
+    );
 
   it('reads every year in a single request without overrunning the analytics service', async () => {
     // The service takes nine calculations at a time and answers any more
@@ -877,8 +999,8 @@ describe('Coverage of a long archive', () => {
     expect(document.querySelector('.cov-tower-sum')).toHaveTextContent(
       '12 of 12 years on the tape have records. Pick one to load it into the deck.',
     );
-    // All 12 years load in one request with no year parameter, using 1 slot.
-    expect(requests).toEqual(['/api/explore/coverage?timezone=UTC']);
+    // All 12 years load in one compact request with no year parameter, using 1 slot.
+    expect(requests).toEqual(['/api/explore/coverage?timezone=UTC&compact=1']);
     expect(peakConcurrency).toBe(1);
   });
 });

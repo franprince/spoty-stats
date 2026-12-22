@@ -33,6 +33,16 @@ export type YearTape = {
   /** Blank stretches, clipped to the year. */
   gaps: Gap[];
 };
+export type YearSummary = {
+  year: number;
+  onTape: number;
+  recorded: number;
+  records: number;
+  monthOnTape: number[];
+  monthRecorded: number[];
+  gapCount: number;
+  longestGap: Gap | null;
+};
 
 const pad = (n: number) => String(n).padStart(2, '0');
 /** The `YYYY-MM-DD` label of a day, counted in UTC (labels are local days). */
@@ -130,16 +140,30 @@ const span = (gap: Gap) =>
     : `${gap.days} days, ${dayWords(gap.from)} – ${dayWords(gap.to)}`;
 
 /** The blank stretches in words, so a gap is never only drawn. */
-export function gapWords(tape: {
-  gaps: Gap[];
-  recorded: number;
-  onTape: number;
-}): string {
+export function gapWords(
+  tape:
+    | {
+        gaps: Gap[];
+        recorded: number;
+        onTape: number;
+      }
+    | {
+        gapCount: number;
+        longestGap: Gap | null;
+        recorded: number;
+        onTape: number;
+      },
+): string {
   if (tape.recorded === 0) return 'No records';
-  if (!tape.gaps.length) return 'No blank stretches';
-  if (tape.gaps.length === 1) return `1 blank stretch, ${span(tape.gaps[0])}`;
-  const longest = tape.gaps.reduce((a, b) => (b.days > a.days ? b : a));
-  return `${tape.gaps.length} blank stretches, longest ${span(longest)}`;
+  if ('gaps' in tape) {
+    if (!tape.gaps.length) return 'No blank stretches';
+    if (tape.gaps.length === 1) return `1 blank stretch, ${span(tape.gaps[0])}`;
+    const longest = tape.gaps.reduce((a, b) => (b.days > a.days ? b : a));
+    return `${tape.gaps.length} blank stretches, longest ${span(longest)}`;
+  }
+  if (!tape.gapCount || !tape.longestGap) return 'No blank stretches';
+  if (tape.gapCount === 1) return `1 blank stretch, ${span(tape.longestGap)}`;
+  return `${tape.gapCount} blank stretches, longest ${span(tape.longestGap)}`;
 }
 
 /**
@@ -147,9 +171,10 @@ export function gapWords(tape: {
  * have records: `off` (none on the tape), `blank` (none recorded), then 1–4
  * for up to a quarter, a half, three quarters, and more.
  */
-export function monthShare(
-  month: MonthTape,
-): 'off' | 'blank' | '1' | '2' | '3' | '4' {
+export function monthShare(month: {
+  onTape: number;
+  recorded: number;
+}): 'off' | 'blank' | '1' | '2' | '3' | '4' {
   if (!month.onTape) return 'off';
   if (!month.recorded) return 'blank';
   const share = month.recorded / month.onTape;

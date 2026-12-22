@@ -34,7 +34,7 @@ const mount = (section: string) => {
     'fetch',
     vi.fn(async (input: string) => {
       const body = input.startsWith('/api/explore/coverage')
-        ? { first: null, last: null, years: {} }
+        ? { first: null, last: null, year: null, days: [], yearSummaries: [] }
         : input.startsWith('/api/imports')
           ? { total: 0, imports: [] }
           : {};
@@ -127,7 +127,28 @@ it('reuses the shared archive cache when switching from Import & backup to Cover
         input === '/api/archive'
           ? archivePayload
           : input.startsWith('/api/explore/coverage')
-            ? { first: '2026-09-01', last: '2026-09-25', years: { '2026': [] } }
+            ? {
+                first: '2026-09-01',
+                last: '2026-09-25',
+                year: 2026,
+                days: [],
+                yearSummaries: [
+                  {
+                    year: 2026,
+                    onTape: 25,
+                    recorded: 0,
+                    records: 0,
+                    monthOnTape: [0, 0, 0, 0, 0, 0, 0, 0, 25, 0, 0, 0],
+                    monthRecorded: Array(12).fill(0),
+                    gapCount: 1,
+                    longestGap: {
+                      from: '2026-09-02',
+                      to: '2026-09-24',
+                      days: 23,
+                    },
+                  },
+                ],
+              }
             : input.startsWith('/api/imports')
               ? { total: 0, imports: [] }
               : {};
@@ -201,7 +222,28 @@ it('shows loading and retry feedback when /api/archive is pending or fails on Co
         );
       }
       const body = input.startsWith('/api/explore/coverage')
-        ? { first: '2026-09-01', last: '2026-09-25', years: { '2026': [] } }
+        ? {
+            first: '2026-09-01',
+            last: '2026-09-25',
+            year: 2026,
+            days: [],
+            yearSummaries: [
+              {
+                year: 2026,
+                onTape: 25,
+                recorded: 0,
+                records: 0,
+                monthOnTape: [0, 0, 0, 0, 0, 0, 0, 0, 25, 0, 0, 0],
+                monthRecorded: Array(12).fill(0),
+                gapCount: 1,
+                longestGap: {
+                  from: '2026-09-02',
+                  to: '2026-09-24',
+                  days: 23,
+                },
+              },
+            ],
+          }
         : {};
       return Promise.resolve(
         new Response(JSON.stringify(body), {

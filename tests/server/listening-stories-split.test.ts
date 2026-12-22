@@ -8,7 +8,17 @@ import {
   createListeningStoriesOrigins,
 } from '../../src/server/listening-stories';
 import { importHistory } from '../../src/server/importer';
-import { mergeCatalog } from '../../src/server/catalog';
+import {
+  createCatalog,
+  ingestSpotifyCatalog,
+  mergeCatalog,
+} from '../../src/server/catalog';
+import {
+  genreAllocator,
+  unknownGenre,
+} from '../../src/server/genre-attribution';
+import type { Analytics } from '../../src/server/explore/shared';
+import type { Observation } from '../../src/shared/types';
 import { saveEraName } from '../../src/server/listening-stories-eras';
 import { saveArtistOrigin } from '../../src/server/listening-stories-origins';
 import { createApp } from '../../src/server/http';
@@ -321,6 +331,371 @@ test('eras and core stories stay within compact byte ceilings across a multi-yea
     expect(erasJson.length).toBeLessThan(35_000);
     expect(erasJson.length).toBeLessThan(coreJson.length * 0.4);
     expect(originsJson.length).toBeGreaterThan(2_000);
+  } finally {
+    db.close();
+  }
+});
+
+test('createListeningStoriesGenreArtists("other") matches core stories including fractional 8th/9th genre ties', () => {
+  const db = openDatabase(':memory:');
+  try {
+    const rows = [];
+    // Build 10 genres across 2 months:
+    // Top 7 genres have clear counts (10..4).
+    // 8th ('h-tie') and 9th ('i-tie') tie at exact fractional 1.5 events each
+    // (3 plays * 1/2 weight), while 10th ('j-tail') has 1.0 event (2 plays * 1/2).
+    const specs: Array<{
+      artist: string;
+      genres: string[];
+      jan: number;
+      feb: number;
+    }> = [
+      { artist: 'Art01', genres: ['a-top'], jan: 6, feb: 4 },
+      { artist: 'Art02', genres: ['b-top'], jan: 5, feb: 4 },
+      { artist: 'Art03', genres: ['c-top'], jan: 5, feb: 3 },
+      { artist: 'Art04', genres: ['d-top'], jan: 4, feb: 3 },
+      { artist: 'Art05', genres: ['e-top'], jan: 4, feb: 2 },
+      { artist: 'Art06', genres: ['f-top'], jan: 3, feb: 2 },
+      { artist: 'Art07', genres: ['g-top'], jan: 3, feb: 1 },
+      // Fractional tie at 8th vs 9th boundary: 3 plays * 0.5 = 1.5 each.
+      { artist: 'Art08', genres: ['h-tie', 'i-tie'], jan: 2, feb: 1 },
+      // 10th genre + 9th genre overlap: Art09 contributes to j-tail (and a-top).
+      { artist: 'Art09', genres: ['a-top', 'j-tail'], jan: 2, feb: 0 },
+      // 11th and 12th genres with 1/3 fractional weight (3 * 1/3 = 1.0 each).
+      {
+        artist: 'Art10',
+        genres: ['b-top', 'k-tri', 'l-tri'],
+        jan: 2,
+        feb: 1,
+      },
+      // Uncataloged artist stays Unknown and must not appear in Other.
+      { artist: 'NoGenre', genres: [], jan: 4, feb: 2 },
+    ];
+
+    let minute = 0;
+    for (const s of specs) {
+      for (let i = 0; i < s.jan; i++) {
+        rows.push(
+          makeEvent(
+            `2025-01-${String((i % 28) + 1).padStart(2, '0')}`,
+            s.artist,
+            minute++,
+          ),
+        );
+      }
+      for (let i = 0; i < s.feb; i++) {
+        rows.push(
+          makeEvent(
+            `2025-02-${String((i % 28) + 1).padStart(2, '0')}`,
+            s.artist,
+            minute++,
+          ),
+        );
+      }
+    }
+    importHistory(db, 'other-tie.json', rows);
+
+    specs.forEach((s, idx) => {
+      if (!s.genres.length) return;
+      mergeCatalog(
+        db,
+        'artist',
+        String(idx + 1).padStart(22, 'C'),
+        { name: s.artist, artist: s.artist, genres: s.genres },
+        'spotify-api',
+      );
+    });
+
+    const analytics = createAnalytics(db);
+    const core = createListeningStories(
+      db,
+      analytics,
+      Date.now,
+      false,
+    )(filter());
+    const visibleKeys = new Set(
+      core.genre_categories
+        .filter((c) => c.key !== 'other' && c.key !== 'unknown')
+        .map((c) => c.key),
+    );
+    // Tie at 8th/9th boundary must keep 'genre:h-tie' visible and fold 'genre:i-tie' into Other.
+    expect(visibleKeys.has('genre:h-tie')).toBe(true);
+    expect(visibleKeys.has('genre:i-tie')).toBe(false);
+    expect(visibleKeys.has('genre:j-tail')).toBe(false);
+
+    const genreArtists = createListeningStoriesGenreArtists(db, analytics);
+    const janOther = genreArtists(filter(), 'other', '2025-01');
+    const allOther = genreArtists(filter(), 'other');
+
+    // Row-by-row reference calculation using core's visibleKeys.
+    const data = analytics.exploreData(filter());
+    const allocate = genreAllocator(createCatalog(db), new Map());
+    const refByMonth = new Map<
+      string,
+      Map<string, { key: string; name: string; events: number }>
+    >();
+    for (const row of data.rows) {
+      const month = data.local(row.occurred_at).day.slice(0, 7);
+      const artist = data.resolveArtist(row);
+      const alloc = allocate(row, artist);
+      let otherWeight = 0;
+      for (const [tag, w] of alloc) {
+        if (tag === unknownGenre) continue;
+        if (!visibleKeys.has('genre:' + tag)) otherWeight += w;
+      }
+      if (otherWeight > 0) {
+        let monthMap = refByMonth.get(month);
+        if (!monthMap) {
+          monthMap = new Map();
+          refByMonth.set(month, monthMap);
+        }
+        const prev = monthMap.get(artist.key) ?? {
+          key: artist.key,
+          name: artist.name,
+          events: 0,
+        };
+        prev.events += otherWeight;
+        monthMap.set(artist.key, prev);
+      }
+    }
+    const sortTop12 = (
+      m: Map<string, { key: string; name: string; events: number }> | undefined,
+    ) =>
+      [...(m?.values() ?? [])]
+        .sort((a, b) => b.events - a.events || a.key.localeCompare(b.key))
+        .slice(0, 12);
+
+    expect(janOther.artists).toEqual(sortTop12(refByMonth.get('2025-01')));
+    expect(allOther.months).toEqual({
+      '2025-01': sortTop12(refByMonth.get('2025-01')),
+      '2025-02': sortTop12(refByMonth.get('2025-02')),
+    });
+    // Art08 contributed 2 * 0.5 = 1.0 to 'i-tie' (folded into Other) in Jan.
+    expect(janOther.artists?.find((a) => a.key === 'art08')?.events).toBe(1);
+    // Uncataloged artist must not appear in Other.
+    expect(janOther.artists?.find((a) => a.key === 'nogenre')).toBeUndefined();
+  } finally {
+    db.close();
+  }
+});
+
+test('100,000-play synthetic benchmark verifies zero cache-hit lookups and parity for genreAllocator and Other genre-artists', () => {
+  const db = openDatabase(':memory:');
+  try {
+    const artistCount = 200;
+    const tracksPerArtist = 5;
+    const totalPlays = 100_000;
+    const genrePool = Array.from({ length: 16 }, (_, i) => `genre-${i}`);
+
+    for (let a = 0; a < artistCount; a++) {
+      const artistId = String(a + 1).padStart(22, 'A');
+      const name = `Artist ${a}`;
+      const tags = [
+        genrePool[a % genrePool.length],
+        genrePool[(a + 3) % genrePool.length],
+        genrePool[(a + 7) % genrePool.length],
+      ];
+      mergeCatalog(
+        db,
+        'artist',
+        artistId,
+        { name, artist: name, genres: tags },
+        'spotify-api',
+      );
+      for (let t = 0; t < tracksPerArtist; t++) {
+        const trackNum = a * tracksPerArtist + t + 1;
+        const trackId = String(trackNum).padStart(22, 'T');
+        const credits =
+          t === 0 && a > 0
+            ? [
+                { id: artistId, name },
+                { id: String(a).padStart(22, 'A'), name: `Artist ${a - 1}` },
+              ]
+            : [{ id: artistId, name }];
+        ingestSpotifyCatalog(db, 'track', {
+          id: trackId,
+          name: `Track ${trackNum}`,
+          artists: credits,
+          album: {
+            id: String(trackNum).padStart(22, 'B'),
+            name: `Album ${a}`,
+            artists: credits,
+          },
+        });
+      }
+    }
+
+    const distinctPairs = artistCount * tracksPerArtist;
+    const rows: Observation[] = new Array(totalPlays);
+    const artists: Array<{ key: string; name: string }> = new Array(totalPlays);
+    const dayByTs = new Map<string, { day: string }>();
+    const months = Array.from(
+      { length: 12 },
+      (_, i) => `2024-${String(i + 1).padStart(2, '0')}`,
+    );
+    for (let i = 0; i < totalPlays; i++) {
+      const pairIdx = i % distinctPairs;
+      const a = Math.floor(pairIdx / tracksPerArtist);
+      const t = pairIdx % tracksPerArtist;
+      const trackNum = a * tracksPerArtist + t + 1;
+      const month = months[Math.floor((i * 12) / totalPlays)];
+      const day = `${month}-${String((i % 28) + 1).padStart(2, '0')}`;
+      const occurredAt = `${day}T12:00:00Z`;
+      if (!dayByTs.has(occurredAt)) dayByTs.set(occurredAt, { day });
+      rows[i] = {
+        id: i + 1,
+        occurred_at: occurredAt,
+        ms_played: 180_000,
+        content_type: 'music',
+        title: `Track ${trackNum}`,
+        artist: `Artist ${a}`,
+        album: `Album ${a}`,
+        uri: `spotify:track:${String(trackNum).padStart(22, 'T')}`,
+        skipped: 0,
+        reason_start: null,
+        reason_end: null,
+        platform: null,
+        conn_country: 'US',
+      };
+      artists[i] = { key: `artist ${a}`, name: `Artist ${a}` };
+    }
+
+    const catalog = createCatalog(db);
+    let snapshotFindCalls = 0;
+    const spyCatalog: ReturnType<typeof createCatalog> = {
+      ...catalog,
+      snapshot: () => {
+        const snap = catalog.snapshot();
+        return {
+          ...snap,
+          find: (...args) => {
+            snapshotFindCalls++;
+            return snap.find(...args);
+          },
+        };
+      },
+    };
+
+    // Measure current two-level cache genreAllocator across 100,000 plays.
+    const allocate = genreAllocator(spyCatalog, new Map());
+    const t0 = performance.now();
+    let checksum = 0;
+    for (let i = 0; i < totalPlays; i++) {
+      const alloc = allocate(rows[i], artists[i]);
+      checksum += alloc.size;
+    }
+    const twoLevelMs = performance.now() - t0;
+
+    // Zero cache-hit lookups: snapshot.find runs once per distinct (artist, track) pair.
+    expect(snapshotFindCalls).toBe(distinctPairs);
+
+    // Compare against a flat-key baseline (artist.key + ':' + (row.uri ?? row.title)).
+    const snap = catalog.snapshot();
+    const flatCache = new Map<string, Map<string, number>>();
+    const baselineAlloc = genreAllocator(catalog, new Map());
+    // Seed baselineAlloc once per distinct pair so both compute identical maps.
+    const t1 = performance.now();
+    let baselineChecksum = 0;
+    for (let i = 0; i < totalPlays; i++) {
+      const row = rows[i];
+      const artist = artists[i];
+      const key = artist.key + ':' + (row.uri ?? row.title);
+      let alloc = flatCache.get(key);
+      if (!alloc) {
+        alloc = baselineAlloc(row, artist);
+        flatCache.set(key, alloc);
+      }
+      baselineChecksum += alloc.size;
+    }
+    const flatKeyMs = performance.now() - t1;
+    void snap;
+
+    expect(checksum).toBe(baselineChecksum);
+    expect(twoLevelMs).toBeGreaterThanOrEqual(0);
+    expect(flatKeyMs).toBeGreaterThanOrEqual(0);
+    expect(twoLevelMs).toBeLessThan(5_000);
+
+    // Measure and verify parity for createListeningStoriesGenreArtists('other', '2024-06')
+    // over all 100,000 plays.
+    const artistByRow = new WeakMap<
+      Observation,
+      { key: string; name: string }
+    >();
+    for (let i = 0; i < totalPlays; i++) artistByRow.set(rows[i], artists[i]);
+    const stubAnalytics = {
+      exploreData: () => ({
+        rows,
+        local: (ts: string) => dayByTs.get(ts)!,
+        resolveArtist: (row: Observation) => artistByRow.get(row)!,
+      }),
+    } as unknown as Analytics;
+
+    const genreArtists = createListeningStoriesGenreArtists(
+      db,
+      stubAnalytics,
+      catalog,
+    );
+    const t2 = performance.now();
+    const otherJune = genreArtists(filter(), 'other', '2024-06');
+    const otherMs = performance.now() - t2;
+
+    // Row-by-row reference for 'other' in 2024-06.
+    const refTotals = new Map<string, { key: string; events: number }>();
+    const refAlloc = genreAllocator(catalog, new Map());
+    for (let i = 0; i < totalPlays; i++) {
+      const alloc = refAlloc(rows[i], artists[i]);
+      for (const [tag, weight] of alloc) {
+        const key = tag === unknownGenre ? 'unknown' : 'genre:' + tag;
+        const entry = refTotals.get(key) ?? { key, events: 0 };
+        entry.events += weight;
+        refTotals.set(key, entry);
+      }
+    }
+    const refVisible = new Set(
+      [...refTotals.values()]
+        .filter((v) => v.key !== 'unknown')
+        .sort((a, b) => b.events - a.events || a.key.localeCompare(b.key))
+        .slice(0, 8)
+        .map((v) => v.key),
+    );
+    const refJune = new Map<
+      string,
+      { key: string; name: string; events: number }
+    >();
+    for (let i = 0; i < totalPlays; i++) {
+      if (!rows[i].occurred_at.startsWith('2024-06')) continue;
+      const alloc = refAlloc(rows[i], artists[i]);
+      let w = 0;
+      for (const [tag, weight] of alloc) {
+        if (tag === unknownGenre || refVisible.has('genre:' + tag)) continue;
+        w += weight;
+      }
+      if (w > 0) {
+        const artist = artists[i];
+        const prev = refJune.get(artist.key) ?? {
+          key: artist.key,
+          name: artist.name,
+          events: 0,
+        };
+        prev.events += w;
+        refJune.set(artist.key, prev);
+      }
+    }
+    const expectedJune = [...refJune.values()]
+      .sort((a, b) => b.events - a.events || a.key.localeCompare(b.key))
+      .slice(0, 12);
+
+    expect(otherJune.artists).toHaveLength(12);
+    expect(otherJune.artists!.map((a) => a.key)).toEqual(
+      expectedJune.map((a) => a.key),
+    );
+    for (let i = 0; i < expectedJune.length; i++) {
+      expect(otherJune.artists![i].events).toBeCloseTo(
+        expectedJune[i].events,
+        10,
+      );
+    }
+    expect(otherMs).toBeLessThan(5_000);
   } finally {
     db.close();
   }

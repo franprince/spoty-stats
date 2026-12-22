@@ -28,6 +28,16 @@ export function bumpAssociationsRevision(db: Database): void {
     );
 }
 
+function catalogMetadataFlags(
+  item: Pick<CatalogItem, 'image' | 'album_id' | 'release_date'>,
+) {
+  return {
+    hasImage: item.image != null ? 1 : 0,
+    hasAlbumId: item.album_id != null ? 1 : 0,
+    hasReleaseDate: item.release_date != null ? 1 : 0,
+  };
+}
+
 export function getCatalog(
   db: Database,
   kind: CatalogKind,
@@ -123,9 +133,25 @@ export function mergeCatalog(
     if (source !== 'legacy-cache' && source !== 'owner-selection')
       next.fetched_at = at;
     const nextRev = bumpCatalogRevision(db);
+    const flags = catalogMetadataFlags(next);
     db.query(
-      'INSERT INTO catalog (kind,id,data_json,updated_rev) VALUES (?,?,?,?) ON CONFLICT(kind,id) DO UPDATE SET data_json=excluded.data_json, updated_rev=excluded.updated_rev',
-    ).run(kind, id, JSON.stringify(next), nextRev);
+      `INSERT INTO catalog (kind, id, data_json, updated_rev, has_image, has_album_id, has_release_date)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(kind, id) DO UPDATE SET
+         data_json=excluded.data_json,
+         updated_rev=excluded.updated_rev,
+         has_image=excluded.has_image,
+         has_album_id=excluded.has_album_id,
+         has_release_date=excluded.has_release_date`,
+    ).run(
+      kind,
+      id,
+      JSON.stringify(next),
+      nextRev,
+      flags.hasImage,
+      flags.hasAlbumId,
+      flags.hasReleaseDate,
+    );
     return 1;
   })();
 }
@@ -145,15 +171,20 @@ export function restoreCatalog(db: Database, values: unknown): number {
     const nextRev = Number(readState(db, 'catalog_revision') ?? '0') + 1;
     let added = 0;
     const insert = db.query(
-      'INSERT OR IGNORE INTO catalog (kind,id,data_json,updated_rev) VALUES (?,?,?,?)',
+      'INSERT OR IGNORE INTO catalog (kind,id,data_json,updated_rev,has_image,has_album_id,has_release_date) VALUES (?,?,?,?,?,?,?)',
     );
-    for (const item of items)
+    for (const item of items) {
+      const flags = catalogMetadataFlags(item);
       added += insert.run(
         item.kind,
         item.id,
         JSON.stringify(item),
         nextRev,
+        flags.hasImage,
+        flags.hasAlbumId,
+        flags.hasReleaseDate,
       ).changes;
+    }
     if (added) bumpCatalogRevision(db);
     return added;
   })();
@@ -182,7 +213,7 @@ export function catalogStats(db: Database): CatalogStats {
   const value: CatalogStats = {
     entities: db
       .query<{ kind: string; count: number; images: number }, []>(
-        `SELECT kind,COUNT(*) AS count,SUM(json_extract(data_json,'$.image') IS NOT NULL) AS images FROM catalog GROUP BY kind ORDER BY kind`,
+        'SELECT kind, COUNT(*) AS count, SUM(has_image) AS images FROM catalog GROUP BY kind ORDER BY kind',
       )
       .all(),
   };

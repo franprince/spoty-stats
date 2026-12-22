@@ -344,6 +344,9 @@ export function openDatabase(
     CREATE TABLE IF NOT EXISTS catalog (
       kind TEXT NOT NULL, id TEXT NOT NULL, data_json TEXT NOT NULL,
       updated_rev INTEGER NOT NULL DEFAULT 0,
+      has_image INTEGER NOT NULL DEFAULT 0,
+      has_album_id INTEGER NOT NULL DEFAULT 0,
+      has_release_date INTEGER NOT NULL DEFAULT 0,
       PRIMARY KEY(kind,id)
     );
     INSERT OR IGNORE INTO state VALUES ('catalog_revision', '0');
@@ -407,8 +410,40 @@ export function openDatabase(
   db.run(
     'CREATE INDEX IF NOT EXISTS catalog_updated_rev ON catalog(updated_rev)',
   );
+  migrateCatalogMetadataColumns(db);
   syncObservationContext(db);
   return db;
+}
+
+function migrateCatalogMetadataColumns(db: Database) {
+  const columns = new Set(
+    db
+      .query<{ name: string }, []>('PRAGMA table_info(catalog)')
+      .all()
+      .map((column) => column.name),
+  );
+  const missing: string[] = [];
+  if (!columns.has('has_image')) missing.push('has_image');
+  if (!columns.has('has_album_id')) missing.push('has_album_id');
+  if (!columns.has('has_release_date')) missing.push('has_release_date');
+  if (missing.length > 0) {
+    db.transaction(() => {
+      for (const column of missing) {
+        db.run(
+          `ALTER TABLE catalog ADD COLUMN ${column} INTEGER NOT NULL DEFAULT 0`,
+        );
+      }
+      db.run(`
+        UPDATE catalog SET
+          has_image = CASE WHEN json_extract(data_json, '$.image') IS NOT NULL THEN 1 ELSE 0 END,
+          has_album_id = CASE WHEN json_extract(data_json, '$.album_id') IS NOT NULL THEN 1 ELSE 0 END,
+          has_release_date = CASE WHEN json_extract(data_json, '$.release_date') IS NOT NULL THEN 1 ELSE 0 END
+      `);
+    })();
+  }
+  db.run(
+    'CREATE INDEX IF NOT EXISTS catalog_kind_image_id ON catalog(kind, has_image, id)',
+  );
 }
 
 export interface RevisionState {

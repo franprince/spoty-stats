@@ -147,16 +147,25 @@ test('repeated previews on the same revision scan events once and load catalog a
       timezone: 'America/Argentina/Buenos_Aires',
     },
   ];
-  for (const patch of noGenreInputs) {
-    const input = { ...baseOptions, ...patch };
-    const cached = context.build(input);
-    const uncached = buildSoundtrackPreviewSnapshot(db, input);
-    expect(cached).toEqual(uncached);
-    expect(JSON.stringify(cached)).toBe(JSON.stringify(uncached));
-  }
+  const cachedResults = noGenreInputs.map((patch) =>
+    context.build({ ...baseOptions, ...patch }),
+  );
   expect(counts.observationsScans).toBe(1);
-  // uncached buildSoundtrackPreviewSnapshot calls effective_events, not context.build;
-  // verify context.build alone triggers 0 additional scans and 0 catalog loads.
+  expect(counts.effectiveEventsScans).toBe(0);
+  expect(counts.catalogExports).toBe(0);
+
+  // Verify parity with uncached buildSoundtrackPreviewSnapshot (which also uses
+  // the observations fast path via statisticalEvents).
+  for (let i = 0; i < noGenreInputs.length; i++) {
+    const uncached = buildSoundtrackPreviewSnapshot(db, {
+      ...baseOptions,
+      ...noGenreInputs[i],
+    });
+    expect(cachedResults[i]).toEqual(uncached);
+    expect(JSON.stringify(cachedResults[i])).toBe(JSON.stringify(uncached));
+  }
+
+  // Verify context.build alone triggers 0 additional scans and 0 catalog loads.
   const scansBeforeWarm = counts.observationsScans;
   const effBeforeWarm = counts.effectiveEventsScans;
   const catalogBeforeWarm = counts.catalogExports;
@@ -176,7 +185,7 @@ test('repeated previews on the same revision scan events once and load catalog a
   for (const patch of genreInputs) {
     context.build({ ...baseOptions, ...patch });
   }
-  expect(counts.observationsScans).toBe(1);
+  expect(counts.observationsScans).toBe(scansBeforeWarm);
   expect(counts.effectiveEventsScans).toBe(effBeforeWarm);
   expect(counts.catalogExports).toBe(1);
 });
@@ -237,11 +246,10 @@ test('catalog and catalog_associations mutations reload catalog without rescanni
   // Warm both music events and catalog.
   const inputAmbient = { ...baseOptions, exclude_genres: ['ambient'] };
   const inputMetal = { ...baseOptions, exclude_genres: ['metal'] };
-  expect(context.build(inputAmbient)).toEqual(
-    buildSoundtrackPreviewSnapshot(db, inputAmbient),
-  );
+  const warmAmbient = context.build(inputAmbient);
+  expect(counts.observationsScans).toBe(1);
+  expect(warmAmbient).toEqual(buildSoundtrackPreviewSnapshot(db, inputAmbient));
   const obsAfterWarm = counts.observationsScans;
-  expect(obsAfterWarm).toBe(1);
 
   // 1. Mutate catalog via mergeCatalog -> reloads catalog, does NOT rescan observations.
   mergeCatalog(
@@ -254,12 +262,13 @@ test('catalog and catalog_associations mutations reload catalog without rescanni
   const afterMerge = context.build(inputAmbient);
   expect(counts.observationsScans).toBe(obsAfterWarm);
   expect(afterMerge).toEqual(buildSoundtrackPreviewSnapshot(db, inputAmbient));
+  const obsAfterMerge = counts.observationsScans;
 
   // 2. Mutate catalog_associations via catalog.select -> reloads catalog, does NOT rescan observations.
   const catalog = createCatalog(db);
   catalog.select('Edition Track', 'Delta', spotifyId(302));
   const afterSelect = context.build(inputMetal);
-  expect(counts.observationsScans).toBe(obsAfterWarm);
+  expect(counts.observationsScans).toBe(obsAfterMerge);
   expect(afterSelect).toEqual(buildSoundtrackPreviewSnapshot(db, inputMetal));
   expect(
     afterSelect.data.steps

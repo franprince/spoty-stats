@@ -112,11 +112,17 @@ test('GET /api/soundtrack returns byte-for-byte identical JSON, caches hits, and
   expect(await invalid.json()).toEqual({ error: 'Choose a valid timezone.' });
 });
 
-test('soundtrackSetup and buildSoundtrackPreviewSnapshot each scan effective_events only once per cold computation', () => {
+test('soundtrackSetup and buildSoundtrackPreviewSnapshot each scan events only once per cold computation', () => {
   const { db } = createFixture(false);
+  let eventScans = 0;
   let effectiveScans = 0;
   const originalQuery = db.query.bind(db);
   db.query = ((sql: string, ...args: unknown[]) => {
+    if (
+      sql.includes('FROM effective_events') ||
+      sql.includes('FROM observations')
+    )
+      eventScans++;
     if (sql.includes('FROM effective_events')) effectiveScans++;
     return (originalQuery as (...a: unknown[]) => ReturnType<typeof db.query>)(
       sql,
@@ -124,16 +130,20 @@ test('soundtrackSetup and buildSoundtrackPreviewSnapshot each scan effective_eve
     );
   }) as typeof db.query;
 
+  eventScans = 0;
   effectiveScans = 0;
   const setup = soundtrackSetup(db, 'UTC');
   expect(setup.from).toBe('2023-01-01');
   expect(setup.genres).toEqual(['indie', 'rock']);
-  expect(effectiveScans).toBe(1);
+  expect(eventScans).toBe(1);
+  expect(effectiveScans).toBe(0);
 
+  eventScans = 0;
   effectiveScans = 0;
   const { data } = buildSoundtrackPreviewSnapshot(db, baseOptions);
   expect(data.events).toBe(4);
-  expect(effectiveScans).toBe(1);
+  expect(eventScans).toBe(1);
+  expect(effectiveScans).toBe(0);
 });
 
 test('POST /api/soundtrack/previews matches buildSoundtrackPreviewSnapshot across modes, metrics, exclusions, and timezones', async () => {

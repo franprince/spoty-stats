@@ -121,6 +121,10 @@ export function createAnalytics(db: Database, clock = Date.now) {
   let all: Observation[] = [];
   let statisticalAll: Observation[] = [];
   const contentSlices = new Map<ContentType, Observation[]>();
+  const firstArtistTimestamps = new Map<
+    Filters['content'],
+    Map<string, number>
+  >();
   let insightArchive: Observation[] = [];
   let includedAll: Observation[] = [];
   let excludedIds = new Set<string>();
@@ -151,6 +155,7 @@ export function createAnalytics(db: Database, clock = Date.now) {
     const revision = Number(readState(db, 'revision'));
     cache.clear();
     contentSlices.clear();
+    firstArtistTimestamps.clear();
     rankedCache.clear();
     entityDetailsCache.clear();
     onThisDayCache.clear();
@@ -259,6 +264,22 @@ export function createAnalytics(db: Database, clock = Date.now) {
     }
     return slice;
   }
+  function firstArtistForContent(
+    content: Filters['content'],
+  ): Map<string, number> {
+    let first = firstArtistTimestamps.get(content);
+    if (first === undefined) {
+      first = new Map<string, number>();
+      const slice = rowsForContent(content);
+      for (let i = 0; i < slice.length; i++) {
+        const row = slice[i];
+        const artist = resolveArtist(row).key;
+        if (!first.has(artist)) first.set(artist, row.occurred_at);
+      }
+      firstArtistTimestamps.set(content, first);
+    }
+    return first;
+  }
   function select(filters: Filters, now = clock()) {
     const revision = loadSnapshot();
     const local = localCalendar(filters.timezone);
@@ -328,7 +349,12 @@ export function createAnalytics(db: Database, clock = Date.now) {
     const selected = select(filters, now);
     let entry = rankedCache.get(selected.key);
     if (!entry) {
-      const lists = rankSelection({ ...selected, keyForTrack, resolveArtist });
+      const lists = rankSelection({
+        ...selected,
+        keyForTrack,
+        resolveArtist,
+        firstArtistTimestamps: firstArtistForContent(filters.content),
+      });
       entry = { lists, searchText: {} };
       // Entries mostly reference strings held by the observation snapshot; the
       // weight covers the objects, album keys and the lazily built search text.
@@ -372,6 +398,10 @@ export function createAnalytics(db: Database, clock = Date.now) {
       keyForTrack,
       resolveArtist,
       rankings: cachedRankings,
+      firstArtistTimestamps:
+        cachedRankings || (!selected.from && !selected.to)
+          ? undefined
+          : firstArtistForContent(filters.content),
     });
     return {
       filters,

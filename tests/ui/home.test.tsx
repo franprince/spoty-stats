@@ -25,6 +25,7 @@ import type {
   HomeSummary,
   HomeTimeline,
 } from '../../src/shared/home-timeline';
+import { restoreDialog, stubDialog } from './fixtures/dialog';
 import { homeReply } from './fixtures/home-panels';
 import {
   leader,
@@ -88,15 +89,12 @@ const timeline: HomeTimeline = makeTimeline(
     summary: summary(),
   },
 );
-const showModal = HTMLDialogElement.prototype.showModal;
-const closeDialog = HTMLDialogElement.prototype.close;
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   localStorage.clear();
-  HTMLDialogElement.prototype.showModal = showModal;
-  HTMLDialogElement.prototype.close = closeDialog;
+  restoreDialog();
 });
 function mount(
   onPlayStory = vi.fn(),
@@ -556,18 +554,7 @@ it('the strip is reachable by keyboard with no month selected', async () => {
 
 it('opens details from the summary over the whole selection', async () => {
   const user = userEvent.setup();
-  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
-    configurable: true,
-    value: function (this: HTMLDialogElement) {
-      this.setAttribute('open', '');
-    },
-  });
-  Object.defineProperty(HTMLDialogElement.prototype, 'close', {
-    configurable: true,
-    value: function (this: HTMLDialogElement) {
-      this.removeAttribute('open');
-    },
-  });
+  stubDialog();
   const { calls } = mount();
   const view = await screen.findByRole('region', { name: 'All history' });
   await user.click(within(view).getByRole('button', { name: 'ALPHA' }));

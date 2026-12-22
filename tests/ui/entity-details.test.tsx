@@ -10,31 +10,20 @@ import type {
   EntityMonth,
   Ranking,
 } from '../../src/shared/types';
+import { restoreDialog, stubDialog } from './fixtures/dialog';
 
 const ALL = 'timezone=UTC&range=all&content=music&minimum_ms=0';
 const RECENT = 'timezone=UTC&range=28d&content=music&minimum_ms=0';
 
 beforeEach(() => {
   // jsdom has no top layer: open and close set the attribute.
-  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
-    configurable: true,
-    value: function (this: HTMLDialogElement) {
-      this.setAttribute('open', '');
-    },
-  });
-  Object.defineProperty(HTMLDialogElement.prototype, 'close', {
-    configurable: true,
-    value: function (this: HTMLDialogElement) {
-      this.removeAttribute('open');
-    },
-  });
+  stubDialog();
 });
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
-  for (const name of ['showModal', 'close'])
-    Reflect.deleteProperty(HTMLDialogElement.prototype, name);
+  restoreDialog();
 });
 
 const month = (

@@ -6,13 +6,13 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Artwork } from '../../src/components/Artwork';
 import { EntityDetails } from '../../src/components/EntityDetails';
 import type { CatalogItem, Ranking } from '../../src/shared/types';
+import { restoreDialog, stubDialog } from './fixtures/dialog';
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
-  for (const name of ['showModal', 'close'])
-    Reflect.deleteProperty(HTMLDialogElement.prototype, name);
+  restoreDialog();
 });
 const catalog: CatalogItem = {
   kind: 'artist',
@@ -79,18 +79,7 @@ it('falls back accessibly when an image is absent or fails, and retries a differ
 it('loads details with the current filters, shows cache provenance and unknown time, and closes', async () => {
   const user = userEvent.setup();
   // jsdom does not manage a browser top layer; browser smoke tests cover modal focus and Escape.
-  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
-    configurable: true,
-    value: function (this: HTMLDialogElement) {
-      this.setAttribute('open', '');
-    },
-  });
-  Object.defineProperty(HTMLDialogElement.prototype, 'close', {
-    configurable: true,
-    value: function (this: HTMLDialogElement) {
-      this.removeAttribute('open');
-    },
-  });
+  stubDialog();
   const fetcher = vi.fn(async (input: string) => {
     if (!input.startsWith('/api/entity?'))
       throw new Error('Unexpected request');
@@ -176,18 +165,7 @@ it('shows representative album artwork without inventing a Spotify link and resp
 
 it('keeps an unmatched album cover visible in details without enabling edition-specific actions', async () => {
   const user = userEvent.setup();
-  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
-    configurable: true,
-    value: function (this: HTMLDialogElement) {
-      this.setAttribute('open', '');
-    },
-  });
-  Object.defineProperty(HTMLDialogElement.prototype, 'close', {
-    configurable: true,
-    value: function (this: HTMLDialogElement) {
-      this.removeAttribute('open');
-    },
-  });
+  stubDialog();
   const album = { ...item, key: 'artist:album', name: 'Album', catalog: null };
   const fetcher = vi.fn(
     async () =>

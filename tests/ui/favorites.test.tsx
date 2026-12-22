@@ -38,8 +38,6 @@ const withWeek: DashboardReport = {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
-  for (const name of ['showModal', 'close'])
-    Reflect.deleteProperty(HTMLDialogElement.prototype, name);
 });
 
 function mount(section: string, rankingKind: 'tracks' | 'artists' = 'tracks') {

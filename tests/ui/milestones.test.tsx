@@ -15,6 +15,7 @@ import * as plaqueCard from '../../src/components/moments/plaque-card';
 import { readSeen, seenKey } from '../../src/components/moments/unlock-seen';
 import { planImportUnlocks } from '../../src/components/archive/import-summary';
 import type { Milestone, Milestones } from '../../src/shared/milestones';
+import { restoreDialog, stubDialog } from './fixtures/dialog';
 import {
   emptyMilestones,
   homeReply,
@@ -96,8 +97,7 @@ afterEach(() => {
   sessionStorage.clear();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
-  for (const name of ['showModal', 'close'])
-    Reflect.deleteProperty(HTMLDialogElement.prototype, name);
+  restoreDialog();
 });
 function mount(
   reply: Reply = () => undefined,
@@ -573,18 +573,7 @@ it('explains empty states and never reports unknown measured time as zero', asyn
 
 it('opens details within the selection for milestone and anniversary names', async () => {
   const user = userEvent.setup();
-  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
-    configurable: true,
-    value: function (this: HTMLDialogElement) {
-      this.setAttribute('open', '');
-    },
-  });
-  Object.defineProperty(HTMLDialogElement.prototype, 'close', {
-    configurable: true,
-    value: function (this: HTMLDialogElement) {
-      this.removeAttribute('open');
-    },
-  });
+  stubDialog();
   const calls = mount(
     () => undefined,
     'range=12m&anchor=latest&content=music&minimum_ms=0&timezone=UTC',
@@ -647,21 +636,6 @@ it('contains an answer it cannot read or render', async () => {
   expect(alert).toHaveTextContent('The rest of the page is unaffected.');
 });
 
-/** Native dialogs open and close as attributes in jsdom. */
-function stubDialogs() {
-  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
-    configurable: true,
-    value: function (this: HTMLDialogElement) {
-      this.setAttribute('open', '');
-    },
-  });
-  Object.defineProperty(HTMLDialogElement.prototype, 'close', {
-    configurable: true,
-    value: function (this: HTMLDialogElement) {
-      this.removeAttribute('open');
-    },
-  });
-}
 /** Every reached id seen before, except these. */
 const seenAllBut = (...ids: string[]) =>
   localStorage.setItem(
@@ -673,7 +647,7 @@ const seenAllBut = (...ids: string[]) =>
 const celebration = () => screen.queryByRole('dialog');
 
 it('seeds the seen set on the first visit and celebrates nothing', async () => {
-  stubDialogs();
+  stubDialog();
   mount();
   const region = await milestones();
   await within(region).findByRole('list', { name: 'Reached' });
@@ -687,7 +661,7 @@ it('seeds the seen set on the first visit and celebrates nothing', async () => {
 });
 
 it('celebrates milestones new since the last visit, one after another', async () => {
-  stubDialogs();
+  stubDialog();
   const user = userEvent.setup();
   seenAllBut('artist:1000:alpha', 'listens:25000');
   mount();
@@ -722,7 +696,7 @@ it('celebrates milestones new since the last visit, one after another', async ()
 });
 
 it('never celebrates again what an import summary already certified', async () => {
-  stubDialogs();
+  stubDialog();
   seenAllBut('artist:1000:alpha', 'listens:25000');
   // The import's summary takes the new milestones, as it lists them.
   const { unlocked } = planImportUnlocks(reached, 'music');
@@ -739,7 +713,7 @@ it('never celebrates again what an import summary already certified', async () =
 });
 
 it('queues three at most and seeds the rest silently', async () => {
-  stubDialogs();
+  stubDialog();
   localStorage.setItem(seenKey('music'), JSON.stringify([]));
   mount();
   const dialog = await screen.findByRole('dialog');
@@ -751,7 +725,7 @@ it('queues three at most and seeds the rest silently', async () => {
 });
 
 it('replays a year’s headline from its record, as a still card under reduced motion', async () => {
-  stubDialogs();
+  stubDialog();
   const user = userEvent.setup();
   localStorage.setItem('spotystats-reduced-motion', 'true');
   mount();
@@ -777,7 +751,7 @@ it('replays a year’s headline from its record, as a still card under reduced m
 });
 
 it('plays a new gold, silver or archive mark in full, and Skip lands on the card', async () => {
-  stubDialogs();
+  stubDialog();
   const user = userEvent.setup();
   seenAllBut('listens:25000');
   mount();
@@ -792,7 +766,7 @@ it('plays a new gold, silver or archive mark in full, and Skip lands on the card
 });
 
 it('celebrates only under All history', async () => {
-  stubDialogs();
+  stubDialog();
   seenAllBut('artist:1000:alpha');
   mount(
     () => undefined,
@@ -803,7 +777,7 @@ it('celebrates only under All history', async () => {
 });
 
 it('keeps the queue when the answer changes while open', async () => {
-  stubDialogs();
+  stubDialog();
   seenAllBut('artist:1000:alpha', 'listens:25000');
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -836,7 +810,7 @@ it('keeps the queue when the answer changes while open', async () => {
 });
 
 it('celebrates the very first milestone after a visit with none', async () => {
-  stubDialogs();
+  stubDialog();
   mount(only(panel({ reached: [], total: 0 })));
   await within(await milestones()).findByText('No milestones recorded yet.');
   await waitFor(() => expect(readSeen('music')).toEqual(new Set()));
@@ -848,7 +822,7 @@ it('celebrates the very first milestone after a visit with none', async () => {
 });
 
 it('moves focus from Skip to Done when the show ends on its own', async () => {
-  stubDialogs();
+  stubDialog();
   vi.useFakeTimers({ shouldAdvanceTime: true });
   try {
     seenAllBut('listens:25000');
@@ -867,7 +841,7 @@ it('moves focus from Skip to Done when the show ends on its own', async () => {
 });
 
 it('keeps the New pills and a still page for the rest of the visit', async () => {
-  stubDialogs();
+  stubDialog();
   const user = userEvent.setup();
   seenAllBut('listens:25000');
   mount();
@@ -887,7 +861,7 @@ it('keeps the New pills and a still page for the rest of the visit', async () =>
 });
 
 it('plays the page arrival once per visit, and not behind a celebration', async () => {
-  stubDialogs();
+  stubDialog();
   const user = userEvent.setup();
   mount();
   const region = await milestones();
@@ -942,7 +916,7 @@ it('shows Switch to All history beside the narrow-period notice and omits it und
 });
 
 it('keeps a celebration open through a stray click on its backdrop', async () => {
-  stubDialogs();
+  stubDialog();
   const user = userEvent.setup();
   seenAllBut('listens:25000');
   mount();
@@ -955,7 +929,7 @@ it('keeps a celebration open through a stray click on its backdrop', async () =>
 });
 
 it('hides See it in Milestones during replay while keeping it for new unlocks', async () => {
-  stubDialogs();
+  stubDialog();
   const user = userEvent.setup();
   seenAllBut('listens:25000');
   mount();
@@ -986,7 +960,7 @@ it('hides See it in Milestones during replay while keeping it for new unlocks', 
 });
 
 it('shows visible copy status feedback and marks copy errors', async () => {
-  stubDialogs();
+  stubDialog();
   const user = userEvent.setup();
   const writeText = vi
     .fn()
@@ -1019,7 +993,7 @@ it('shows visible copy status feedback and marks copy errors', async () => {
 });
 
 it('disables Save image with Saving… while exporting and reports success or failure visibly', async () => {
-  stubDialogs();
+  stubDialog();
   const user = userEvent.setup();
   let resolveExport!: (sleeve: boolean) => void;
   let rejectExport!: (reason: Error) => void;

@@ -4,7 +4,7 @@ import { createAnalytics, parseFilters } from '../../src/server/analytics';
 import { importHistory } from '../../src/server/importer';
 import {
   createFavoriteStories,
-  favoriteStoryEvents,
+  extractFavoriteStoryEvents,
 } from '../../src/server/favorite-stories';
 import {
   favoriteTimelines,
@@ -454,7 +454,7 @@ test('bounded selection avoids localeCompare over non-qualifying tied population
   expect(compareCalls).toBe(0);
 });
 
-test('favoriteStoryEvents scoped by kind matches full output while skipping unrequested kind allocations', () => {
+test('extractFavoriteStoryEvents scoped by kind matches full output while skipping unrequested kind allocations', () => {
   const db = openDatabase(':memory:');
   try {
     const imported = [];
@@ -476,9 +476,20 @@ test('favoriteStoryEvents scoped by kind matches full output while skipping unre
     const analytics = createAnalytics(db);
     const filters = parseFilters(new URLSearchParams('range=all&timezone=UTC'));
 
-    const both = favoriteStoryEvents(db, analytics, filters);
-    const artistOnly = favoriteStoryEvents(db, analytics, filters, 'artist');
-    const trackOnly = favoriteStoryEvents(db, analytics, filters, 'track');
+    const both = extractFavoriteStoryEvents(
+      analytics.exploreData(filters),
+      filters,
+    );
+    const artistOnly = extractFavoriteStoryEvents(
+      analytics.exploreData(filters),
+      filters,
+      'artist',
+    );
+    const trackOnly = extractFavoriteStoryEvents(
+      analytics.exploreData(filters),
+      filters,
+      'track',
+    );
 
     // Artist-scoped omits track allocations and preserves artist data.
     expect(artistOnly.musicArtists).toEqual(both.musicArtists);
@@ -542,7 +553,7 @@ test('favoriteStoryEvents scoped by kind matches full output while skipping unre
   }
 });
 
-test('favoriteStoryEvents invokes data.local, data.resolveArtist, and data.keyForTrack at most once per eligible row', () => {
+test('extractFavoriteStoryEvents invokes data.local, data.resolveArtist, and data.keyForTrack at most once per eligible row', () => {
   const db = openDatabase(':memory:');
   try {
     const imported = [
@@ -650,9 +661,8 @@ test('favoriteStoryEvents invokes data.local, data.resolveArtist, and data.keyFo
         },
       };
 
-      const result = favoriteStoryEvents(
-        db,
-        instrumentedAnalytics,
+      const result = extractFavoriteStoryEvents(
+        instrumentedAnalytics.exploreData(filters),
         filters,
         kind,
       );
@@ -850,7 +860,7 @@ test('favoriteTimelines matches exact active_days and localeCompare ties across 
   }
 });
 
-test('favoriteStoryEvents and createFavoriteStories preserve exact firstRecorded and timeline parity across ranges, metric toggles, timezones/DST, and revisions', () => {
+test('extractFavoriteStoryEvents and createFavoriteStories preserve exact firstRecorded and timeline parity across ranges, metric toggles, timezones/DST, and revisions', () => {
   const db = openDatabase(':memory:');
   try {
     const imported: Array<Record<string, unknown>> = [
@@ -945,15 +955,13 @@ test('favoriteStoryEvents and createFavoriteStories preserve exact firstRecorded
           const coldAnalytics = createAnalytics(db);
           const coldFavorites = createFavoriteStories(db, coldAnalytics);
 
-          const warmSource = favoriteStoryEvents(
-            db,
-            warmAnalytics,
+          const warmSource = extractFavoriteStoryEvents(
+            warmAnalytics.exploreData(filters),
             filters,
             kind,
           );
-          const coldSource = favoriteStoryEvents(
-            db,
-            coldAnalytics,
+          const coldSource = extractFavoriteStoryEvents(
+            coldAnalytics.exploreData(filters),
             filters,
             kind,
           );
@@ -979,24 +987,32 @@ test('favoriteStoryEvents and createFavoriteStories preserve exact firstRecorded
       new URLSearchParams('range=28d&timezone=Pacific/Honolulu'),
     );
     expect(
-      favoriteStoryEvents(db, warmAnalytics, fUtc, 'artist').firstRecorded.get(
-        'artist:alpha',
-      ),
+      extractFavoriteStoryEvents(
+        warmAnalytics.exploreData(fUtc),
+        fUtc,
+        'artist',
+      ).firstRecorded.get('artist:alpha'),
     ).toBe('2024-03-10');
     expect(
-      favoriteStoryEvents(db, warmAnalytics, fNy, 'artist').firstRecorded.get(
-        'artist:alpha',
-      ),
+      extractFavoriteStoryEvents(
+        warmAnalytics.exploreData(fNy),
+        fNy,
+        'artist',
+      ).firstRecorded.get('artist:alpha'),
     ).toBe('2024-03-10');
     expect(
-      favoriteStoryEvents(db, warmAnalytics, fHst, 'artist').firstRecorded.get(
-        'artist:alpha',
-      ),
+      extractFavoriteStoryEvents(
+        warmAnalytics.exploreData(fHst),
+        fHst,
+        'artist',
+      ).firstRecorded.get('artist:alpha'),
     ).toBe('2024-03-09');
     expect(
-      favoriteStoryEvents(db, warmAnalytics, fHst, 'artist').firstRecorded.get(
-        'artist:beta',
-      ),
+      extractFavoriteStoryEvents(
+        warmAnalytics.exploreData(fHst),
+        fHst,
+        'artist',
+      ).firstRecorded.get('artist:beta'),
     ).toBe('2024-11-02');
 
     // Revision change: importing an earlier play for Alpha and new plays in 28d must
@@ -1022,7 +1038,11 @@ test('favoriteStoryEvents and createFavoriteStories preserve exact firstRecorded
       },
     ]);
 
-    const afterSource = favoriteStoryEvents(db, warmAnalytics, fUtc, 'artist');
+    const afterSource = extractFavoriteStoryEvents(
+      warmAnalytics.exploreData(fUtc),
+      fUtc,
+      'artist',
+    );
     expect(afterSource.firstRecorded.get('artist:alpha')).toBe('2023-06-15');
 
     const freshAfterAnalytics = createAnalytics(db);
@@ -1037,7 +1057,7 @@ test('favoriteStoryEvents and createFavoriteStories preserve exact firstRecorded
   }
 });
 
-test('warm narrow-range favoriteStoryEvents scans only data.rows and createFavoriteStories metric toggles skip re-extraction', () => {
+test('warm narrow-range extractFavoriteStoryEvents scans only data.rows and createFavoriteStories metric toggles skip re-extraction', () => {
   const db = openDatabase(':memory:');
   try {
     const imported: Array<Record<string, unknown>> = [];
@@ -1091,16 +1111,23 @@ test('warm narrow-range favoriteStoryEvents scans only data.rows and createFavor
     expect(narrowRowCount).toBeLessThan(fullRowCount / 4);
 
     // Warm firstRecorded cache for artist and track via range=all.
-    favoriteStoryEvents(db, instrumentedAnalytics, fAll, 'artist');
-    favoriteStoryEvents(db, instrumentedAnalytics, fAll, 'track');
+    extractFavoriteStoryEvents(
+      instrumentedAnalytics.exploreData(fAll),
+      fAll,
+      'artist',
+    );
+    extractFavoriteStoryEvents(
+      instrumentedAnalytics.exploreData(fAll),
+      fAll,
+      'track',
+    );
 
     // Warm narrow-range artist call scans only data.rows.
     localCalls = 0;
     resolveArtistCalls = 0;
     keyForTrackCalls = 0;
-    const warmArtist = favoriteStoryEvents(
-      db,
-      instrumentedAnalytics,
+    const warmArtist = extractFavoriteStoryEvents(
+      instrumentedAnalytics.exploreData(f28),
       f28,
       'artist',
     );
@@ -1113,9 +1140,8 @@ test('warm narrow-range favoriteStoryEvents scans only data.rows and createFavor
     localCalls = 0;
     resolveArtistCalls = 0;
     keyForTrackCalls = 0;
-    const warmTrack = favoriteStoryEvents(
-      db,
-      instrumentedAnalytics,
+    const warmTrack = extractFavoriteStoryEvents(
+      instrumentedAnalytics.exploreData(f28),
       f28,
       'track',
     );
@@ -1125,7 +1151,7 @@ test('warm narrow-range favoriteStoryEvents scans only data.rows and createFavor
     expect(resolveArtistCalls).toBe(0);
 
     // Metric toggles in createFavoriteStories reuse extracted StoryEvent bundles
-    // without re-running favoriteStoryEvents (zero data.local calls on toggle).
+    // without re-running extractFavoriteStoryEvents (zero data.local calls on toggle).
     const fav = createFavoriteStories(db, instrumentedAnalytics);
     for (const kind of ['artist', 'track'] as const) {
       localCalls = 0;

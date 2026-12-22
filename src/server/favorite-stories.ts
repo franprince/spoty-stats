@@ -76,7 +76,7 @@ export function favoriteSelection(params: URLSearchParams) {
   return { kind: kind as FavoriteKind, metric: metric as FavoriteMetric };
 }
 
-function extractFavoriteStoryEvents(
+export function extractFavoriteStoryEvents(
   data: ExploreData,
   filters: Filters,
   kind?: FavoriteKind,
@@ -244,21 +244,6 @@ function extractFavoriteStoryEvents(
     musicArtists,
     trackLabels,
   };
-}
-
-/** What the timelines rank: the events Stories counts, and each first recorded day. */
-export function favoriteStoryEvents(
-  db: Database,
-  analytics: Analytics,
-  filters: Filters,
-  kind?: FavoriteKind,
-) {
-  void db;
-  return extractFavoriteStoryEvents(
-    analytics.exploreData(filters),
-    filters,
-    kind,
-  );
 }
 
 /** One favorites timeline; Stories requests it when that stage is shown. */

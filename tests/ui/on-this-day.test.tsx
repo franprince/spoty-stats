@@ -18,6 +18,7 @@ import {
   shiftMonthDay,
 } from '../../src/components/moments/panel-query';
 import type { OnThisDay, OnThisDayYear } from '../../src/shared/on-this-day';
+import { restoreDialog, stubDialog } from './fixtures/dialog';
 import {
   homeReply,
   oneMonthTimeline as timeline,
@@ -72,8 +73,7 @@ afterEach(() => {
   sessionStorage.clear();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
-  for (const name of ['showModal', 'close'])
-    Reflect.deleteProperty(HTMLDialogElement.prototype, name);
+  restoreDialog();
 });
 function mount(
   reply: Reply = () => undefined,
@@ -550,18 +550,7 @@ it('scopes details to one day by replacing only the period', () => {
 
 it('opens details for a name, scoped to that local day within the selection', async () => {
   const user = userEvent.setup();
-  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
-    configurable: true,
-    value: function (this: HTMLDialogElement) {
-      this.setAttribute('open', '');
-    },
-  });
-  Object.defineProperty(HTMLDialogElement.prototype, 'close', {
-    configurable: true,
-    value: function (this: HTMLDialogElement) {
-      this.removeAttribute('open');
-    },
-  });
+  stubDialog();
   reduceMotion();
   const calls = mount();
   const region = await onThisDay();

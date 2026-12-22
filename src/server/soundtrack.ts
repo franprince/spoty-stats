@@ -11,7 +11,6 @@ import type {
 } from '../shared/soundtrack';
 import type { Observation } from '../shared/types';
 import { sharedCalendar } from './analytics';
-import { readReconciliationCounts } from './analytics/coverage';
 import {
   artistProfileMap,
   artistResolver,
@@ -19,18 +18,9 @@ import {
 } from './artists';
 import { createCatalog } from './catalog';
 import { genreAllocator, unknownGenre } from './genre-attribution';
-import {
-  readArchiveCatalogStamp,
-  readRevisionState,
-  readState,
-} from './database';
-import { exclusionMatcher, listExclusions } from './exclusions';
-import {
-  buildNeighborIntervals,
-  needsNeighborIntervalForSkip,
-  skippedMusicEventIds,
-  statisticalEvents,
-} from './activity-estimates';
+import { readArchiveCatalogStamp, readRevisionState, readState } from './database';
+import { listExclusions } from './exclusions';
+import { statisticalEvents } from './activity-estimates';
 
 export class SoundtrackValidationError extends Error {}
 
@@ -689,28 +679,11 @@ function loadPreviewMusicEvents(
   db: Database,
   exclusionsList: ReturnType<typeof listExclusions>,
 ): PreviewMusicEvent[] {
-  const { reconciled, review } = readReconciliationCounts(db);
-  const hasReconciliation = reconciled + review > 0;
-  const events = db
-    .query<StatisticalEvent, []>(
-      hasReconciliation
-        ? 'SELECT id,source,content_type,occurred_at,timestamp_kind,title,artist,album,uri,ms_played,track_duration_ms,skipped FROM effective_events ORDER BY occurred_at,id'
-        : 'SELECT id,source,content_type,occurred_at,timestamp_kind,title,artist,album,uri,ms_played,track_duration_ms,skipped FROM observations ORDER BY occurred_at,id',
-    )
-    .all();
-  const intervals = events.some(needsNeighborIntervalForSkip)
-    ? buildNeighborIntervals(events)
-    : new Map<string, number>();
-  const skipped = skippedMusicEventIds(events, intervals);
-  const excluded = exclusionMatcher(exclusionsList);
+  const events = statisticalEvents(db, { exclusions: exclusionsList });
   const music: PreviewMusicEvent[] = [];
   for (let i = 0; i < events.length; i++) {
     const row = events[i];
-    if (
-      row.content_type === 'music' &&
-      !skipped.has(row.id) &&
-      !excluded(row)
-    ) {
+    if (row.content_type === 'music') {
       music.push({
         content_type: row.content_type,
         occurred_at: row.occurred_at,

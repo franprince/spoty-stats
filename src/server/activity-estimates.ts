@@ -1,6 +1,7 @@
 import type { Database } from 'bun:sqlite';
 import type { Observation } from '../shared/types';
 
+import { readReconciliationCounts } from './analytics/coverage';
 import { exclusionMatcher, listExclusions } from './exclusions';
 
 type IntervalEvent = Pick<Observation, 'id' | 'timestamp_kind' | 'occurred_at'>;
@@ -148,17 +149,71 @@ export function skippedMusicEventIds(
   return skipped;
 }
 
-/** Full effective events minus music skips and owner exclusions; timing anchors stay intact. */
-export function statisticalEvents(db: Database) {
+export type ReconciliationCounts = ReturnType<typeof readReconciliationCounts>;
+
+export type StatisticalEventsOptions = {
+  exclusions?: ReturnType<typeof listExclusions>;
+};
+
+const BASE_EVENT_COLUMNS =
+  'id,source,content_type,occurred_at,timestamp_kind,title,artist,album,uri,ms_played,track_duration_ms,skipped';
+const PRECISION_EVENT_COLUMNS =
+  'id,source,content_type,occurred_at,timestamp_kind,precision,title,artist,album,uri,ms_played,track_duration_ms,skipped';
+
+/**
+ * Load effective events ordered by occurred_at,id, querying observations directly
+ * when the reconciliation table is empty.
+ */
+export function loadEffectiveEvents(
+  db: Database,
+  options: { includePrecision: true },
+): { events: Observation[]; reconciliation: ReconciliationCounts };
+export function loadEffectiveEvents(
+  db: Database,
+  options?: { includePrecision?: false },
+): { events: StatisticalEvent[]; reconciliation: ReconciliationCounts };
+export function loadEffectiveEvents(
+  db: Database,
+  options?: { includePrecision?: boolean },
+): {
+  events: StatisticalEvent[] | Observation[];
+  reconciliation: ReconciliationCounts;
+} {
+  const reconciliation = readReconciliationCounts(db);
+  const hasReconciliation =
+    reconciliation.reconciled + reconciliation.review > 0;
+  const columns = options?.includePrecision
+    ? PRECISION_EVENT_COLUMNS
+    : BASE_EVENT_COLUMNS;
+  const table = hasReconciliation ? 'effective_events' : 'observations';
   const events = db
-    .query<StatisticalEvent, []>(
-      'SELECT id,source,content_type,occurred_at,timestamp_kind,title,artist,album,uri,ms_played,track_duration_ms,skipped FROM effective_events ORDER BY occurred_at,id',
+    .query<Observation, []>(
+      `SELECT ${columns} FROM ${table} ORDER BY occurred_at,id`,
     )
     .all();
+  return { events, reconciliation };
+}
+
+/** Compute skipped music event IDs, resolving neighbor intervals only when needed. */
+export function computeSkippedMusicEventIds(
+  events: StatisticalEvent[],
+  getIntervals?: () => Map<string, number>,
+) {
   const intervals = events.some(needsNeighborIntervalForSkip)
-    ? buildNeighborIntervals(events)
+    ? getIntervals
+      ? getIntervals()
+      : buildNeighborIntervals(events)
     : new Map<string, number>();
-  const skipped = skippedMusicEventIds(events, intervals);
-  const excluded = exclusionMatcher(listExclusions(db));
+  return skippedMusicEventIds(events, intervals);
+}
+
+/** Full effective events minus music skips and owner exclusions; timing anchors stay intact. */
+export function statisticalEvents(
+  db: Database,
+  options?: StatisticalEventsOptions,
+) {
+  const { events } = loadEffectiveEvents(db);
+  const skipped = computeSkippedMusicEventIds(events);
+  const excluded = exclusionMatcher(options?.exclusions ?? listExclusions(db));
   return events.filter((row) => !skipped.has(row.id) && !excluded(row));
 }

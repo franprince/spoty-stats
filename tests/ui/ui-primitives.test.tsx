@@ -25,12 +25,14 @@ import {
   Table,
   Tabs,
 } from '../../src/components/ui';
+import { restoreDialog, stubDialog } from './fixtures/dialog';
 import { stubResizeObserver } from './fixtures/observer';
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  restoreDialog();
 });
 
 const SECTIONS = [
@@ -353,21 +355,7 @@ it('InlineError renders role=alert with retry and dismiss actions', async () => 
 
 it('Dialog opens as a modal and reports every way out', async () => {
   const user = userEvent.setup();
-  const showModal = vi.fn(function (this: HTMLDialogElement) {
-    this.setAttribute('open', '');
-  });
-  const close = vi.fn(function (this: HTMLDialogElement) {
-    this.removeAttribute('open');
-    this.dispatchEvent(new Event('close'));
-  });
-  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
-    configurable: true,
-    value: showModal,
-  });
-  Object.defineProperty(HTMLDialogElement.prototype, 'close', {
-    configurable: true,
-    value: close,
-  });
+  const { showModal } = stubDialog({ closeEvent: 'sync' });
   const trigger = document.createElement('button');
   trigger.textContent = 'Open song';
   document.body.append(trigger);
@@ -448,24 +436,9 @@ it('Dialog opens as a modal and reports every way out', async () => {
   trigger.remove();
 });
 
-function stubDialogMethods() {
-  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
-    configurable: true,
-    value: function (this: HTMLDialogElement) {
-      this.setAttribute('open', '');
-    },
-  });
-  Object.defineProperty(HTMLDialogElement.prototype, 'close', {
-    configurable: true,
-    value: function (this: HTMLDialogElement) {
-      this.removeAttribute('open');
-    },
-  });
-}
-
 it('Dialog leaves an Escape a control inside already handled to that control', async () => {
   const user = userEvent.setup();
-  stubDialogMethods();
+  stubDialog();
   const onClose = vi.fn();
   render(
     <Dialog labelledBy="song" onClose={onClose}>
@@ -499,7 +472,7 @@ it('Dialog leaves an Escape a control inside already handled to that control', a
 
 it('Dialog stays open when a combobox inside closes its list on Escape', async () => {
   const user = userEvent.setup();
-  stubDialogMethods();
+  stubDialog();
   const onClose = vi.fn();
   const onListClose = vi.fn();
   render(
@@ -526,7 +499,7 @@ it('Dialog stays open when a combobox inside closes its list on Escape', async (
 });
 
 it('Dialog draws a header bar only for a header, never for null', () => {
-  stubDialogMethods();
+  stubDialog();
   const { rerender } = render(
     <Dialog labelledBy="song" onClose={() => {}} header={null}>
       <h2 id="song">Second Summer</h2>
@@ -554,7 +527,7 @@ it('Dialog draws a header bar only for a header, never for null', () => {
 });
 
 it('Dialog keeps the round poster close button in its own row when asked', () => {
-  stubDialogMethods();
+  stubDialog();
   render(
     <Dialog
       labelledBy="song"
@@ -573,28 +546,6 @@ it('Dialog keeps the round poster close button in its own row when asked', () =>
   expect(close.querySelector('svg')).toHaveAttribute('width', '20');
 });
 
-function stubAsyncDialogMethods() {
-  const showModal = vi.fn(function (this: HTMLDialogElement) {
-    this.setAttribute('open', '');
-  });
-  const close = vi.fn(function (this: HTMLDialogElement) {
-    if (!this.hasAttribute('open')) return;
-    this.removeAttribute('open');
-    queueMicrotask(() => {
-      this.dispatchEvent(new Event('close'));
-    });
-  });
-  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
-    configurable: true,
-    value: showModal,
-  });
-  Object.defineProperty(HTMLDialogElement.prototype, 'close', {
-    configurable: true,
-    value: close,
-  });
-  return { showModal, close };
-}
-
 async function flushMicrotasks() {
   await act(async () => {
     await Promise.resolve();
@@ -603,7 +554,7 @@ async function flushMicrotasks() {
 
 it('Dialog stays open across StrictMode remounts when close events fire asynchronously', async () => {
   const user = userEvent.setup();
-  const { showModal, close } = stubAsyncDialogMethods();
+  const { showModal, close } = stubDialog({ closeEvent: 'async' });
   const trigger = document.createElement('button');
   trigger.textContent = 'Open song';
   document.body.append(trigger);
@@ -636,7 +587,7 @@ it('Dialog stays open across StrictMode remounts when close events fire asynchro
 
 it('Dialog stays open when restoreFocus toggles while open and respects the updated value', async () => {
   const user = userEvent.setup();
-  const { showModal, close } = stubAsyncDialogMethods();
+  const { showModal, close } = stubDialog({ closeEvent: 'async' });
   const trigger = document.createElement('button');
   trigger.textContent = 'Open song';
   document.body.append(trigger);
@@ -681,7 +632,7 @@ it('Dialog stays open when restoreFocus toggles while open and respects the upda
 
 it('Dialog handles close button, Escape, backdrop click, native close, and clean unmount with async close events', async () => {
   const user = userEvent.setup();
-  stubAsyncDialogMethods();
+  stubDialog({ closeEvent: 'async' });
   const trigger = document.createElement('button');
   trigger.textContent = 'Open song';
   document.body.append(trigger);

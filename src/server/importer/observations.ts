@@ -2,6 +2,7 @@ import type { Database } from 'bun:sqlite';
 import { isRecord } from '../../shared/guards';
 import type { ContentType, Observation, Source } from '../../shared/types';
 import { allowedLabels, type ContextLabels } from '../context-fields';
+import { createObservationContextWriter } from '../database';
 import { hash, normalize, str } from './values';
 
 function duration(value: unknown, required = true): number | null {
@@ -175,15 +176,6 @@ function observationInsertSql(rowCount: number) {
   ).join(',')} RETURNING id`;
 }
 
-const contextRowPlaceholders = '(?,?,?,?,?,?,?)';
-
-function observationContextInsertSql(rowCount: number) {
-  return `INSERT OR REPLACE INTO observation_context (observation_id, platform, shuffle, offline, reason_start, reason_end, country) VALUES ${Array.from(
-    { length: rowCount },
-    () => contextRowPlaceholders,
-  ).join(',')}`;
-}
-
 export function insertObservations(
   db: Database,
   rows: readonly Observation[],
@@ -193,7 +185,10 @@ export function insertObservations(
   if (rows.length === 0) return 0;
   let inserted = 0;
   let fullBatchStmt: ReturnType<typeof db.query> | null = null;
-  let fullContextStmt: ReturnType<typeof db.query> | null = null;
+  const contextWriter = createObservationContextWriter(
+    db,
+    OBSERVATION_BATCH_SIZE,
+  );
   for (let offset = 0; offset < rows.length; offset += OBSERVATION_BATCH_SIZE) {
     const end = Math.min(offset + OBSERVATION_BATCH_SIZE, rows.length);
     const count = end - offset;
@@ -221,33 +216,17 @@ export function insertObservations(
         returnedSet.add(row.id);
         insertedIds?.add(row.id);
       }
-      const contextParams: string[] = [];
       for (let i = offset; i < end; i++) {
         const row = rows[i];
         if (row.source !== 'extended' || !returnedSet.delete(row.id)) continue;
-        const labels = contexts?.get(row.id) ?? allowedLabels(row.raw_json);
-        contextParams.push(
+        contextWriter.add(
           row.id,
-          labels[0] ?? '',
-          labels[1] ?? '',
-          labels[2] ?? '',
-          labels[3] ?? '',
-          labels[4] ?? '',
-          labels[5] ?? '',
+          contexts?.get(row.id) ?? allowedLabels(row.raw_json),
         );
-      }
-      const ctxCount = contextParams.length / 7;
-      if (ctxCount > 0) {
-        const ctxStmt =
-          ctxCount === OBSERVATION_BATCH_SIZE
-            ? (fullContextStmt ??= db.query(
-                observationContextInsertSql(OBSERVATION_BATCH_SIZE),
-              ))
-            : db.query(observationContextInsertSql(ctxCount));
-        ctxStmt.run(...contextParams);
       }
     }
   }
+  contextWriter.flush();
   return inserted;
 }
 export function detectSource(rows: unknown[]): Source {

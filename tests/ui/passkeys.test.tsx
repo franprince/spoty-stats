@@ -1,12 +1,8 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import {
-  QueryClient,
-  QueryClientProvider,
-  useQuery,
-} from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import {
   browserSupportsWebAuthn,
   startAuthentication,
@@ -17,6 +13,7 @@ import App from '../../src/App';
 import type { SavedPasskey } from '../../src/shared/auth';
 import { api } from '../../src/api';
 import { emptyTimeline } from './fixtures/home-timeline';
+import { createQueryClient, renderWithQuery } from './fixtures/query-harness';
 
 vi.mock('@simplewebauthn/browser', () => ({
   browserSupportsWebAuthn: vi.fn(() => true),
@@ -54,7 +51,6 @@ beforeEach(() => {
   >);
 });
 afterEach(() => {
-  cleanup();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
   localStorage.clear();
@@ -121,16 +117,13 @@ function setup({
     });
   });
   vi.stubGlobal('fetch', calls);
-  const client = new QueryClient({
+  const client = createQueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   return {
     calls,
     client,
-    mount: (element = <PasskeyPanel />) =>
-      render(
-        <QueryClientProvider client={client}>{element}</QueryClientProvider>,
-      ),
+    mount: (element = <PasskeyPanel />) => renderWithQuery(element, { client }),
   };
 }
 

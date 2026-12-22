@@ -24,11 +24,11 @@ import { trackGroupAliases } from '../track-groups';
 import { artistResolver, exportArtistSettings } from '../artists';
 import {
   buildNeighborIntervals,
-  needsNeighborIntervalForSkip,
-  skippedMusicEventIds,
+  computeSkippedMusicEventIds,
+  loadEffectiveEvents,
 } from '../activity-estimates';
 import { calendar, monthsBefore, shiftDay, sixMonthsBefore } from './calendar';
-import { getCoverage, readReconciliationCounts } from './coverage';
+import { getCoverage } from './coverage';
 import { MemoryCache } from '../analytics-cache/memory';
 import {
   buildDailyTrend,
@@ -121,6 +121,10 @@ export function createAnalytics(db: Database, clock = Date.now) {
   let all: Observation[] = [];
   let statisticalAll: Observation[] = [];
   const contentSlices = new Map<ContentType, Observation[]>();
+  const firstArtistTimestamps = new Map<
+    Filters['content'],
+    Map<string, number>
+  >();
   let insightArchive: Observation[] = [];
   let includedAll: Observation[] = [];
   let excludedIds = new Set<string>();
@@ -151,6 +155,7 @@ export function createAnalytics(db: Database, clock = Date.now) {
     const revision = Number(readState(db, 'revision'));
     cache.clear();
     contentSlices.clear();
+    firstArtistTimestamps.clear();
     rankedCache.clear();
     entityDetailsCache.clear();
     onThisDayCache.clear();
@@ -166,22 +171,12 @@ export function createAnalytics(db: Database, clock = Date.now) {
     );
     // Share one observation snapshot across filter caches, rather than duplicating
     // the full archive in memory for every date range and timezone.
-    const { reconciled, review } = readReconciliationCounts(db);
-    const hasReconciliation = reconciled + review > 0;
-    all = db
-      .query<Observation, []>(
-        hasReconciliation
-          ? 'SELECT id,source,content_type,occurred_at,timestamp_kind,precision,title,artist,album,uri,ms_played,track_duration_ms,skipped FROM effective_events ORDER BY occurred_at,id'
-          : 'SELECT id,source,content_type,occurred_at,timestamp_kind,precision,title,artist,album,uri,ms_played,track_duration_ms,skipped FROM observations ORDER BY occurred_at,id',
-      )
-      .all();
+    const { events, reconciliation } = loadEffectiveEvents(db, {
+      includePrecision: true,
+    });
+    all = events;
     neighborIntervals = null;
-    const skipped = skippedMusicEventIds(
-      all,
-      all.some(needsNeighborIntervalForSkip)
-        ? getNeighborIntervals()
-        : new Map(),
-    );
+    const skipped = computeSkippedMusicEventIds(all, getNeighborIntervals);
     const exclusions = listExclusions(db);
     const hasExclusionRules = exclusions.length > 0;
     const hasSkipped = skipped.size > 0;
@@ -245,7 +240,7 @@ export function createAnalytics(db: Database, clock = Date.now) {
     }
     archiveCoverage = getCoverage(db, {
       effectiveEvents: all,
-      reconciliation: { reconciled, review },
+      reconciliation,
     });
     lastRevision = revision;
     return revision;
@@ -258,6 +253,22 @@ export function createAnalytics(db: Database, clock = Date.now) {
       contentSlices.set(content, slice);
     }
     return slice;
+  }
+  function firstArtistForContent(
+    content: Filters['content'],
+  ): Map<string, number> {
+    let first = firstArtistTimestamps.get(content);
+    if (first === undefined) {
+      first = new Map<string, number>();
+      const slice = rowsForContent(content);
+      for (let i = 0; i < slice.length; i++) {
+        const row = slice[i];
+        const artist = resolveArtist(row).key;
+        if (!first.has(artist)) first.set(artist, row.occurred_at);
+      }
+      firstArtistTimestamps.set(content, first);
+    }
+    return first;
   }
   function select(filters: Filters, now = clock()) {
     const revision = loadSnapshot();
@@ -328,7 +339,12 @@ export function createAnalytics(db: Database, clock = Date.now) {
     const selected = select(filters, now);
     let entry = rankedCache.get(selected.key);
     if (!entry) {
-      const lists = rankSelection({ ...selected, keyForTrack, resolveArtist });
+      const lists = rankSelection({
+        ...selected,
+        keyForTrack,
+        resolveArtist,
+        firstArtistTimestamps: firstArtistForContent(filters.content),
+      });
       entry = { lists, searchText: {} };
       // Entries mostly reference strings held by the observation snapshot; the
       // weight covers the objects, album keys and the lazily built search text.
@@ -372,6 +388,10 @@ export function createAnalytics(db: Database, clock = Date.now) {
       keyForTrack,
       resolveArtist,
       rankings: cachedRankings,
+      firstArtistTimestamps:
+        cachedRankings || (!selected.from && !selected.to)
+          ? undefined
+          : firstArtistForContent(filters.content),
     });
     return {
       filters,

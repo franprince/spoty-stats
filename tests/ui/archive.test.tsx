@@ -1,22 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import {
-  cleanup,
-  render,
-  screen,
-  waitFor,
-  within,
-} from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import userEvent from '@testing-library/user-event';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import App from '../../src/App';
 import { Archive } from '../../src/components/Archive';
 import { ArchiveCoverage } from '../../src/components/archive/ArchiveCoverage';
 import { emptyTimeline } from './fixtures/home-timeline';
+import { renderWithQuery } from './fixtures/query-harness';
 
 afterEach(() => {
   vi.useRealTimers();
-  cleanup();
   vi.unstubAllGlobals();
 });
 const coverage = {
@@ -65,11 +58,7 @@ const report = {
   weekly: [],
 };
 function mount(element: React.ReactNode) {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  render(<QueryClientProvider client={client}>{element}</QueryClientProvider>);
-  return client;
+  return renderWithQuery(element).client;
 }
 function mockApi(handler?: (url: string, init?: RequestInit) => unknown) {
   const mock = vi.fn(async (input: string, init?: RequestInit) => {

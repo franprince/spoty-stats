@@ -1,11 +1,10 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import { QueryClientProvider } from '@tanstack/react-query';
 import { TrackGrouping } from '../../src/components/TrackGrouping';
 import type { TrackGroupReview, TrackGroupSet } from '../../src/shared/types';
-import { createQueryClient } from './fixtures/app-harness';
+import { renderWithQuery } from './fixtures/query-harness';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -30,14 +29,9 @@ const group = (key: string, name = 'Fatal'): TrackGroupSet => ({
 });
 async function mount(uri?: string) {
   const user = userEvent.setup();
-  const client = createQueryClient({
+  const { client } = renderWithQuery(<TrackGrouping uri={uri} />, {
     defaultOptions: { mutations: { retry: false } },
   });
-  render(
-    <QueryClientProvider client={client}>
-      <TrackGrouping uri={uri} />
-    </QueryClientProvider>,
-  );
   await user.click(
     screen.getByRole('button', {
       name: uri ? 'Review this track’s groups' : 'Review duplicate songs',

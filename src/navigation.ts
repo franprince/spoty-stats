@@ -126,6 +126,8 @@ const views = {
   topLists: { ...dashboard, layout: 'table' },
   // Soundtrack video manages its own period and always uses music.
   video: { ...reportFree, filters: noFilters },
+  // Weekly favorites reads /api/weekly-favorites directly instead of /api/report.
+  weekly: { ...reportFree, emptyArchiveOnboarding: true },
   // Spoken content ignores the dashboard's Content filter.
   spoken: {
     ...reportFree,
@@ -230,7 +232,7 @@ export const navigation: {
       },
       {
         id: 'weekly',
-        view: views.dashboard,
+        view: views.weekly,
         label: 'Weekly favorites',
         hint: 'One card per week',
         icon: ListMusic,

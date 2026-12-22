@@ -1,14 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import App from '../../src/App';
 import { emptyTimeline } from './fixtures/home-timeline';
+import { renderWithQuery } from './fixtures/query-harness';
 
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   localStorage.clear();
@@ -41,15 +40,7 @@ function mount(authenticated = true, preferences?: object) {
         ),
     ),
   );
-  return render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
-      <App />
-    </QueryClientProvider>,
-  );
+  return renderWithQuery(<App />);
 }
 
 it('uses signed-in settings before local choices and sends only the changed field', async () => {

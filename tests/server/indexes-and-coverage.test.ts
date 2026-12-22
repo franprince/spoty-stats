@@ -595,8 +595,8 @@ describe('metadata indexes, coverage cache, and batched backlog writes', () => {
       LEFT JOIN catalog c ON c.kind='track' AND c.id=h.id
       LEFT JOIN metadata_jobs j ON j.job_key='spotify-api:track:'||h.id
       WHERE (j.job_key IS NULL OR (j.status IN ('done','failed','unavailable') AND j.next_attempt<=?)) AND
-      (c.id IS NULL OR json_extract(c.data_json,'$.image') IS NULL OR json_extract(c.data_json,'$.album_id') IS NULL OR json_extract(c.data_json,'$.release_date') IS NULL)
-      ORDER BY (json_extract(c.data_json,'$.image') IS NULL) DESC,h.n DESC,h.uri LIMIT ?`,
+      (c.id IS NULL OR c.has_image=0 OR c.has_album_id=0 OR c.has_release_date=0)
+      ORDER BY (c.id IS NULL OR c.has_image=0) DESC, h.n DESC, h.uri LIMIT ?`,
       [1000, 100],
     );
     expect(hasFullTableScan(backlogPlan, 'observations')).toBe(false);
@@ -664,11 +664,9 @@ describe('metadata indexes, coverage cache, and batched backlog writes', () => {
     expect(metadata.status().coverage.tracks).toBe(1);
 
     // Direct catalog insert without bumping catalog_revision/lineage proves cache reuse.
-    db.query('INSERT INTO catalog (kind, id, data_json) VALUES (?, ?, ?)').run(
-      'track',
-      id1,
-      JSON.stringify({ id: id1, name: 'Song 1', image }),
-    );
+    db.query(
+      'INSERT INTO catalog (kind, id, data_json, has_image) VALUES (?, ?, ?, ?)',
+    ).run('track', id1, JSON.stringify({ id: id1, name: 'Song 1', image }), 1);
     expect(metadata.status().coverage).toEqual({
       tracks: 1,
       events: 2,
@@ -935,7 +933,9 @@ describe('metadata indexes, coverage cache, and batched backlog writes', () => {
     }
 
     // Catalog entries
-    db.query('INSERT INTO catalog (kind, id, data_json) VALUES (?, ?, ?)').run(
+    db.query(
+      'INSERT INTO catalog (kind, id, data_json, has_image, has_album_id, has_release_date) VALUES (?, ?, ?, ?, ?, ?)',
+    ).run(
       'track',
       trackId(2),
       JSON.stringify({
@@ -944,8 +944,13 @@ describe('metadata indexes, coverage cache, and batched backlog writes', () => {
         image,
         album_id: 'alb2',
       }),
+      1,
+      1,
+      0,
     );
-    db.query('INSERT INTO catalog (kind, id, data_json) VALUES (?, ?, ?)').run(
+    db.query(
+      'INSERT INTO catalog (kind, id, data_json, has_image, has_album_id, has_release_date) VALUES (?, ?, ?, ?, ?, ?)',
+    ).run(
       'track',
       trackId(3),
       JSON.stringify({
@@ -955,8 +960,13 @@ describe('metadata indexes, coverage cache, and batched backlog writes', () => {
         album_id: 'alb3',
         release_date: '2020-01-01',
       }),
+      1,
+      1,
+      1,
     );
-    db.query('INSERT INTO catalog (kind, id, data_json) VALUES (?, ?, ?)').run(
+    db.query(
+      'INSERT INTO catalog (kind, id, data_json, has_image, has_album_id, has_release_date) VALUES (?, ?, ?, ?, ?, ?)',
+    ).run(
       'track',
       trackId(6),
       JSON.stringify({
@@ -965,6 +975,9 @@ describe('metadata indexes, coverage cache, and batched backlog writes', () => {
         image,
         release_date: '2020-01-01',
       }),
+      1,
+      0,
+      1,
     );
 
     const insertJob = db.query(
@@ -1389,10 +1402,13 @@ describe('reconciliation status index, deduplicated coverage, and archive stats 
     });
 
     // Direct catalog insert without bumping catalog_revision/lineage proves cache reuse.
-    db.query('INSERT INTO catalog (kind, id, data_json) VALUES (?, ?, ?)').run(
+    db.query(
+      'INSERT INTO catalog (kind, id, data_json, has_image) VALUES (?, ?, ?, ?)',
+    ).run(
       'artist',
       trackId(2),
       JSON.stringify({ kind: 'artist', id: trackId(2), name: 'A1', image }),
+      1,
     );
     expect(catalogStats(db)).toEqual({
       entities: [{ kind: 'track', count: 1, images: 1 }],
@@ -1616,5 +1632,502 @@ describe('exclusion lookup indexes and query plans', () => {
         ),
       ),
     ).toBe(true);
+  });
+});
+
+describe('indexed catalog metadata columns and covering index', () => {
+  const trackId = (index: number) => String(index).padStart(22, 'e');
+  const albumId = (index: number) => String(index).padStart(22, 'a');
+  const artistId = (index: number) => String(index).padStart(22, 'b');
+  const image = 'https://i.scdn.co/image/ab67616d00001e02abc123';
+  const customImage = 'https://i.scdn.co/image/ab67616d00001e02custom';
+
+  function makePlay(trackIndex: number, offsetSec: number) {
+    return {
+      ts: new Date(Date.UTC(2026, 0, 1, 12, 0, offsetSec)).toISOString(),
+      ms_played: 180000,
+      master_metadata_track_name: `Track ${trackIndex}`,
+      master_metadata_album_artist_name: `Artist ${trackIndex}`,
+      master_metadata_album_album_name: `Album ${trackIndex}`,
+      spotify_track_uri: `spotify:track:${trackId(trackIndex)}`,
+    };
+  }
+
+  function connectedSpotify(db: Database) {
+    const spotify = createSpotify(db, {
+      clientId: 'client',
+      redirectUri: 'http://127.0.0.1:3005/api/spotify/callback',
+    });
+    writeState(
+      db,
+      'spotify_tokens',
+      JSON.stringify({
+        access_token: 'tok',
+        refresh_token: 'ref',
+        expires_at: Date.now() + 3600000,
+      }),
+    );
+    return spotify;
+  }
+
+  test('migrates existing v2 database without catalog metadata columns, backfills accurately, and creates covering index', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'spoty-catalog-meta-cols-'));
+    dirs.push(dir);
+    const dbPath = join(dir, 'archive.db');
+
+    // Create a legacy v2 database with the 3-column catalog table (no has_* columns, no catalog_kind_image_id index).
+    const initial = openDatabase(dbPath);
+    initial.run('DROP INDEX IF EXISTS catalog_kind_image_id');
+    initial.run('DROP TABLE catalog');
+    initial.run(`
+      CREATE TABLE catalog (
+        kind TEXT NOT NULL,
+        id TEXT NOT NULL,
+        data_json TEXT NOT NULL,
+        PRIMARY KEY(kind, id)
+      )
+    `);
+    const insertLegacy = initial.query(
+      'INSERT INTO catalog (kind, id, data_json) VALUES (?, ?, ?)',
+    );
+    // 1. Populated fields
+    insertLegacy.run(
+      'track',
+      trackId(1),
+      JSON.stringify({
+        kind: 'track',
+        id: trackId(1),
+        name: 'Populated',
+        artist: 'A',
+        album: 'Al',
+        album_id: albumId(1),
+        image,
+        genres: [],
+        release_date: '2024-05-01',
+        source: 'spotify-api',
+        recovered_at: '2026-01-01T00:00:00.000Z',
+      }),
+    );
+    // 2. All null fields
+    insertLegacy.run(
+      'track',
+      trackId(2),
+      JSON.stringify({
+        kind: 'track',
+        id: trackId(2),
+        name: 'Nulls',
+        artist: 'A',
+        album: null,
+        album_id: null,
+        image: null,
+        genres: [],
+        release_date: null,
+        source: 'spotify-api',
+        recovered_at: '2026-01-01T00:00:00.000Z',
+      }),
+    );
+    // 3. Hidden-image override on populated top-level image (has_image MUST remain 1)
+    insertLegacy.run(
+      'track',
+      trackId(3),
+      JSON.stringify({
+        kind: 'track',
+        id: trackId(3),
+        name: 'Hidden Override',
+        artist: 'A',
+        album: 'Al',
+        album_id: albumId(3),
+        image,
+        genres: [],
+        release_date: null,
+        source: 'spotify-api',
+        recovered_at: '2026-01-01T00:00:00.000Z',
+        overrides: { image: null },
+      }),
+    );
+    // 4. Custom-image override on null top-level image (has_image MUST remain 0)
+    insertLegacy.run(
+      'track',
+      trackId(4),
+      JSON.stringify({
+        kind: 'track',
+        id: trackId(4),
+        name: 'Custom Override',
+        artist: 'A',
+        album: null,
+        album_id: null,
+        image: null,
+        genres: [],
+        release_date: '2020-01-01',
+        source: 'spotify-api',
+        recovered_at: '2026-01-01T00:00:00.000Z',
+        overrides: { image: customImage },
+      }),
+    );
+    // 5. Artist with image
+    insertLegacy.run(
+      'artist',
+      artistId(1),
+      JSON.stringify({
+        kind: 'artist',
+        id: artistId(1),
+        name: 'Artist 1',
+        artist: '',
+        album: null,
+        album_id: null,
+        image,
+        genres: [],
+        release_date: null,
+        source: 'spotify-api',
+        recovered_at: '2026-01-01T00:00:00.000Z',
+      }),
+    );
+    initial.close();
+
+    // Reopen via openDatabase to trigger in-place v2 migration.
+    const migrated = trackDatabase(openDatabase(dbPath));
+    expect(
+      migrated
+        .query<{ version: number }, []>('SELECT version FROM schema_info')
+        .all(),
+    ).toEqual([{ version: 2 }]);
+
+    const cols = migrated
+      .query<{ name: string }, []>('PRAGMA table_info(catalog)')
+      .all()
+      .map((c) => c.name);
+    expect(cols).toContain('has_image');
+    expect(cols).toContain('has_album_id');
+    expect(cols).toContain('has_release_date');
+
+    expect(
+      migrated
+        .query<{ name: string }, []>(
+          "SELECT name FROM sqlite_master WHERE type='index' AND name='catalog_kind_image_id'",
+        )
+        .all(),
+    ).toEqual([{ name: 'catalog_kind_image_id' }]);
+
+    const rows = migrated
+      .query<
+        {
+          kind: string;
+          id: string;
+          has_image: number;
+          has_album_id: number;
+          has_release_date: number;
+        },
+        []
+      >(
+        'SELECT kind, id, has_image, has_album_id, has_release_date FROM catalog ORDER BY kind, id',
+      )
+      .all();
+    expect(rows).toEqual([
+      {
+        kind: 'artist',
+        id: artistId(1),
+        has_image: 1,
+        has_album_id: 0,
+        has_release_date: 0,
+      },
+      {
+        kind: 'track',
+        id: trackId(1),
+        has_image: 1,
+        has_album_id: 1,
+        has_release_date: 1,
+      },
+      {
+        kind: 'track',
+        id: trackId(2),
+        has_image: 0,
+        has_album_id: 0,
+        has_release_date: 0,
+      },
+      {
+        kind: 'track',
+        id: trackId(3),
+        has_image: 1,
+        has_album_id: 1,
+        has_release_date: 0,
+      },
+      {
+        kind: 'track',
+        id: trackId(4),
+        has_image: 0,
+        has_album_id: 0,
+        has_release_date: 1,
+      },
+    ]);
+
+    // Re-opening a second time is idempotent.
+    migrated.close();
+    const reopened = trackDatabase(openDatabase(dbPath));
+    expect(
+      reopened
+        .query<
+          {
+            kind: string;
+            id: string;
+            has_image: number;
+            has_album_id: number;
+            has_release_date: number;
+          },
+          []
+        >(
+          'SELECT kind, id, has_image, has_album_id, has_release_date FROM catalog ORDER BY kind, id',
+        )
+        .all(),
+    ).toEqual(rows);
+  });
+
+  test('EXPLAIN QUERY PLAN uses COVERING INDEX catalog_kind_image_id for catalogStats() and coverage()', () => {
+    const db = memory();
+
+    const statsPlan = planDetails(
+      db,
+      'SELECT kind, COUNT(*) AS count, SUM(has_image) AS images FROM catalog GROUP BY kind ORDER BY kind',
+    );
+    expect(
+      statsPlan.some((d) =>
+        d.includes('USING COVERING INDEX catalog_kind_image_id'),
+      ),
+    ).toBe(true);
+    expect(
+      statsPlan.some((d) => d.includes('sqlite_autoindex_catalog_1')),
+    ).toBe(false);
+
+    const coveragePlan = planDetails(
+      db,
+      "SELECT id FROM catalog WHERE kind='track' AND has_image=1",
+    );
+    expect(
+      coveragePlan.some((d) =>
+        d.includes('SEARCH catalog USING COVERING INDEX catalog_kind_image_id'),
+      ),
+    ).toBe(true);
+    expect(
+      coveragePlan.some((d) => d.includes('sqlite_autoindex_catalog_1')),
+    ).toBe(false);
+  });
+
+  test('catalogStats, metadata.coverage, and startBacklog match json_extract SQL across missing rows, nulls, populated fields, and overrides', () => {
+    const db = memory();
+    const nowMs = Date.UTC(2026, 0, 2, 0, 0, 0);
+
+    // 6 tracks in listening history:
+    // Track 1: missing catalog row (1 play)
+    // Track 2: null fields via mergeCatalog (2 plays)
+    // Track 3: populated fields via mergeCatalog (6 plays) -> complete, excluded from backlog
+    // Track 4: populated top-level image + hidden-image override { image: null }, missing release_date (4 plays)
+    // Track 5: null top-level image + custom-image override { image: customImage }, has album_id & release_date (3 plays)
+    // Track 6: restored via restoreCatalog with populated fields (5 plays) -> complete, excluded from backlog
+    importHistory(db, 'overrides.json', [
+      makePlay(1, 0),
+      makePlay(2, 10),
+      makePlay(2, 20),
+      makePlay(3, 30),
+      makePlay(3, 40),
+      makePlay(3, 50),
+      makePlay(3, 60),
+      makePlay(3, 70),
+      makePlay(3, 80),
+      makePlay(4, 90),
+      makePlay(4, 100),
+      makePlay(4, 110),
+      makePlay(4, 120),
+      makePlay(5, 130),
+      makePlay(5, 140),
+      makePlay(5, 150),
+      makePlay(6, 160),
+      makePlay(6, 170),
+      makePlay(6, 180),
+      makePlay(6, 190),
+      makePlay(6, 200),
+    ]);
+
+    mergeCatalog(
+      db,
+      'track',
+      trackId(2),
+      { name: 'Track 2', image: null, album_id: null, release_date: null },
+      'spotify-api',
+    );
+    mergeCatalog(
+      db,
+      'track',
+      trackId(3),
+      {
+        name: 'Track 3',
+        image,
+        album_id: albumId(3),
+        release_date: '2023-01-01',
+      },
+      'spotify-api',
+    );
+    mergeCatalog(
+      db,
+      'track',
+      trackId(4),
+      {
+        name: 'Track 4',
+        image,
+        album_id: albumId(4),
+        release_date: null,
+      },
+      'spotify-api',
+    );
+    setImageOverride(db, 'track', trackId(4), null);
+
+    mergeCatalog(
+      db,
+      'track',
+      trackId(5),
+      {
+        name: 'Track 5',
+        image: null,
+        album_id: albumId(5),
+        release_date: '2022-06-15',
+      },
+      'spotify-api',
+    );
+    setImageOverride(db, 'track', trackId(5), customImage);
+
+    restoreCatalog(db, [
+      {
+        kind: 'track',
+        id: trackId(6),
+        name: 'Track 6',
+        artist: 'Artist 6',
+        album: 'Album 6',
+        album_id: albumId(6),
+        image,
+        genres: [],
+        release_date: '2021-03-10',
+        source: 'spotify-api',
+        recovered_at: '2026-01-01T00:00:00.000Z',
+      },
+      {
+        kind: 'artist',
+        id: artistId(1),
+        name: 'Artist 1',
+        artist: '',
+        album: null,
+        album_id: null,
+        image: null,
+        genres: [],
+        release_date: null,
+        source: 'spotify-api',
+        recovered_at: '2026-01-01T00:00:00.000Z',
+        overrides: { image: customImage },
+      },
+      {
+        kind: 'artist',
+        id: artistId(2),
+        name: 'Artist 2',
+        artist: '',
+        album: null,
+        album_id: null,
+        image,
+        genres: [],
+        release_date: null,
+        source: 'spotify-api',
+        recovered_at: '2026-01-01T00:00:00.000Z',
+        overrides: { image: null },
+      },
+    ]);
+
+    // 1. catalogStats() matches json_extract reference SQL
+    const refCatalogStats = {
+      entities: db
+        .query<{ kind: string; count: number; images: number }, []>(
+          `SELECT kind, COUNT(*) AS count, SUM(json_extract(data_json,'$.image') IS NOT NULL) AS images FROM catalog GROUP BY kind ORDER BY kind`,
+        )
+        .all(),
+    };
+    expect(catalogStats(db)).toEqual(refCatalogStats);
+    expect(catalogStats(db)).toEqual({
+      entities: [
+        { kind: 'artist', count: 2, images: 1 },
+        { kind: 'track', count: 5, images: 3 },
+      ],
+    });
+
+    // 2. metadata.status().coverage matches json_extract reference SQL
+    const refCoverage = db
+      .query<
+        {
+          tracks: number;
+          events: number | null;
+          tracks_with_artwork: number | null;
+          events_with_artwork: number | null;
+        },
+        []
+      >(
+        `WITH h AS (SELECT substr(uri,15) id, COUNT(*) n FROM effective_events WHERE content_type='music' AND uri>='spotify:track:' AND uri<'spotify:track;' GROUP BY uri)
+         SELECT COUNT(*) AS tracks, SUM(h.n) AS events,
+           SUM(json_extract(c.data_json,'$.image') IS NOT NULL) AS tracks_with_artwork,
+           SUM(CASE WHEN json_extract(c.data_json,'$.image') IS NOT NULL THEN h.n ELSE 0 END) AS events_with_artwork
+         FROM h LEFT JOIN catalog c ON c.kind='track' AND c.id=h.id`,
+      )
+      .get()!;
+    const metadata = createMetadata(db, connectedSpotify(db), {
+      now: () => nowMs,
+    });
+    expect(metadata.status().coverage).toEqual(refCoverage);
+    // Tracks 3 (6 plays), 4 (4 plays, hidden override still has top-level image), 6 (5 plays) -> 3 tracks, 15 events
+    expect(metadata.status().coverage).toEqual({
+      tracks: 6,
+      events: 21,
+      tracks_with_artwork: 3,
+      events_with_artwork: 15,
+    });
+
+    // 3. startBacklog() matches json_extract reference SQL in selection and exact priority order
+    const refBacklog = db
+      .query<{ id: string; n: number }, [number, number]>(
+        `WITH h AS (
+          SELECT uri, substr(uri,15) AS id, COUNT(*) AS n FROM effective_events
+          WHERE content_type='music' AND uri>='spotify:track:' AND uri<'spotify:track;'
+          GROUP BY uri
+        )
+        SELECT h.id, h.n FROM h
+        LEFT JOIN catalog c ON c.kind='track' AND c.id=h.id
+        LEFT JOIN metadata_jobs j ON j.job_key='spotify-api:track:'||h.id
+        WHERE (j.job_key IS NULL OR (j.status IN ('done','failed','unavailable') AND j.next_attempt<=?)) AND
+        (c.id IS NULL OR json_extract(c.data_json,'$.image') IS NULL OR json_extract(c.data_json,'$.album_id') IS NULL OR json_extract(c.data_json,'$.release_date') IS NULL)
+        ORDER BY (json_extract(c.data_json,'$.image') IS NULL) DESC, h.n DESC, h.uri LIMIT ?`,
+      )
+      .all(nowMs, 10);
+    // Expected order: missing top-level image first (Track 5 n=3, Track 2 n=2, Track 1 n=1), then has top-level image missing release_date (Track 4 n=4).
+    expect(refBacklog).toEqual([
+      { id: trackId(5), n: 3 },
+      { id: trackId(2), n: 2 },
+      { id: trackId(1), n: 1 },
+      { id: trackId(4), n: 4 },
+    ]);
+
+    // Pick limit=3 first to verify Track 4 (has top-level image despite hidden override) sorts after missing-image tracks.
+    expect(metadata.startBacklog(3)).toEqual({ selected: 3 });
+    const firstBatch = db
+      .query<{ entity_id: string; priority: number }, []>(
+        "SELECT entity_id, priority FROM metadata_jobs WHERE status='queued' ORDER BY entity_id",
+      )
+      .all();
+    expect(firstBatch).toEqual([
+      { entity_id: trackId(1), priority: 1 },
+      { entity_id: trackId(2), priority: 2 },
+      { entity_id: trackId(5), priority: 3 },
+    ]);
+
+    // Pick remaining backlog item (Track 4); Tracks 3 and 6 must not be selected.
+    expect(metadata.startBacklog(10)).toEqual({ selected: 1 });
+    expect(
+      db
+        .query<{ entity_id: string; priority: number }, [string]>(
+          "SELECT entity_id, priority FROM metadata_jobs WHERE status='queued' AND entity_id=?",
+        )
+        .get(trackId(4)),
+    ).toEqual({ entity_id: trackId(4), priority: 4 });
   });
 });

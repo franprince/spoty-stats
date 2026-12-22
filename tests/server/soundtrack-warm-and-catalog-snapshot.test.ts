@@ -10,36 +10,9 @@ import {
 import { soundtrackSetup } from '../../src/server/soundtrack';
 import type { CatalogItem, CatalogKind } from '../../src/shared/types';
 import { uri as trackUri } from './fixtures/database';
+import { instrumentQueries } from './fixtures/instrumentation';
 
 const spotifyId = (n: number) => String(n).padStart(22, '0');
-
-function instrumentDb(db: ReturnType<typeof openDatabase>) {
-  const counts = {
-    effectiveEvents: 0,
-    catalogRevision: 0,
-  };
-  const wrappedStatements = new WeakSet<object>();
-  const origQuery = db.query.bind(db);
-  (db as unknown as { query: typeof db.query }).query = ((
-    sql: string,
-    ...args: unknown[]
-  ) => {
-    if (sql.includes('FROM effective_events')) counts.effectiveEvents++;
-    const stmt = (
-      origQuery as (...a: unknown[]) => ReturnType<typeof db.query>
-    )(sql, ...args);
-    if (sql.includes('FROM state WHERE key') && !wrappedStatements.has(stmt)) {
-      wrappedStatements.add(stmt);
-      const origGet = stmt.get.bind(stmt);
-      stmt.get = ((...gArgs: unknown[]) => {
-        if (gArgs[0] === 'catalog_revision') counts.catalogRevision++;
-        return (origGet as (...a: unknown[]) => unknown)(...gArgs);
-      }) as typeof stmt.get;
-    }
-    return stmt;
-  }) as typeof db.query;
-  return counts;
-}
 
 test('createCalculator /api/soundtrack reuses warm statisticalEvents with zero effective_events queries', async () => {
   const db = openDatabase(':memory:');
@@ -77,22 +50,30 @@ test('createCalculator /api/soundtrack reuses warm statisticalEvents with zero e
       Date.now(),
     );
 
-    const counts = instrumentDb(db);
-    for (const tz of ['UTC', 'America/Argentina/Buenos_Aires']) {
-      counts.effectiveEvents = 0;
-      const result = await calc(
-        {
-          kind: '/api/soundtrack',
-          query: `timezone=${encodeURIComponent(tz)}`,
-          clock: false,
-        },
-        Date.now(),
-      );
-      expect(result.status).toBe(200);
-      expect(counts.effectiveEvents).toBe(0);
+    const queries = instrumentQueries(db, {
+      predicates: {
+        effectiveEvents: (sql) => sql.includes('FROM effective_events'),
+      },
+    });
+    try {
+      for (const tz of ['UTC', 'America/Argentina/Buenos_Aires']) {
+        queries.reset();
+        const result = await calc(
+          {
+            kind: '/api/soundtrack',
+            query: `timezone=${encodeURIComponent(tz)}`,
+            clock: false,
+          },
+          Date.now(),
+        );
+        expect(result.status).toBe(200);
+        expect(queries.counts.effectiveEvents).toBe(0);
 
-      const expected = JSON.stringify(soundtrackSetup(db, tz));
-      expect(new TextDecoder().decode(result.bytes)).toBe(expected);
+        const expected = JSON.stringify(soundtrackSetup(db, tz));
+        expect(new TextDecoder().decode(result.bytes)).toBe(expected);
+      }
+    } finally {
+      queries.restore();
     }
   } finally {
     db.close();
@@ -126,38 +107,46 @@ test('soundtrackSetup reuses injected statisticalEvents and catalog without quer
       "UPDATE state SET value=CAST(value AS INTEGER)+1 WHERE key='catalog_revision'",
     );
 
-    const counts = instrumentDb(db);
-    const catalog = createCatalog(db);
-    let snapshotCalls = 0;
-    const origSnapshot = catalog.snapshot;
-    const spiedCatalog = {
-      ...catalog,
-      snapshot: () => {
-        snapshotCalls++;
-        return origSnapshot();
+    const queries = instrumentQueries(db, {
+      predicates: {
+        effectiveEvents: (sql) => sql.includes('FROM effective_events'),
       },
-    };
-    let loaderCalls = 0;
-    const setup = soundtrackSetup(db, 'UTC', {
-      statisticalEvents: () => {
-        loaderCalls++;
-        return [
-          {
-            content_type: 'music',
-            occurred_at: Date.parse('2023-05-01T12:00:00Z'),
-            title: 'Track 1',
-            artist: 'Alpha',
-            uri: trackUri(1),
-          },
-        ];
-      },
-      catalog: spiedCatalog,
     });
+    try {
+      const catalog = createCatalog(db);
+      let snapshotCalls = 0;
+      const origSnapshot = catalog.snapshot;
+      const spiedCatalog = {
+        ...catalog,
+        snapshot: () => {
+          snapshotCalls++;
+          return origSnapshot();
+        },
+      };
+      let loaderCalls = 0;
+      const setup = soundtrackSetup(db, 'UTC', {
+        statisticalEvents: () => {
+          loaderCalls++;
+          return [
+            {
+              content_type: 'music',
+              occurred_at: Date.parse('2023-05-01T12:00:00Z'),
+              title: 'Track 1',
+              artist: 'Alpha',
+              uri: trackUri(1),
+            },
+          ];
+        },
+        catalog: spiedCatalog,
+      });
 
-    expect(loaderCalls).toBe(1);
-    expect(snapshotCalls).toBe(1);
-    expect(counts.effectiveEvents).toBe(0);
-    expect(setup).toEqual(expected);
+      expect(loaderCalls).toBe(1);
+      expect(snapshotCalls).toBe(1);
+      expect(queries.counts.effectiveEvents).toBe(0);
+      expect(setup).toEqual(expected);
+    } finally {
+      queries.restore();
+    }
   } finally {
     db.close();
   }
@@ -177,52 +166,56 @@ test('genreAllocator reads catalog_revision at most once and memoizes artist fal
     );
 
     const catalog = createCatalog(db);
-    const counts = instrumentDb(db);
+    const queries = instrumentQueries(db, { catalogRevision: true });
 
-    let artistFallbackFinds = 0;
-    const origSnapshot = catalog.snapshot;
-    const spiedCatalog = {
-      ...catalog,
-      snapshot: () => {
-        const snap = origSnapshot();
-        return {
-          ...snap,
-          find: (
-            kind: CatalogKind,
-            name: string,
-            artist: string,
-            uri?: string | null,
-          ) => {
-            if (kind === 'artist') artistFallbackFinds++;
-            return snap.find(kind, name, artist, uri);
-          },
-        };
-      },
-    };
-
-    const allocate = genreAllocator(spiedCatalog, new Map());
-    let synthpopCount = 0;
-    let unknownCount = 0;
-    for (let i = 0; i < 10_000; i++) {
-      const artistIdx = i % 500;
-      const artistName = `Artist ${artistIdx}`;
-      const result = allocate(
-        {
-          content_type: 'music',
-          title: `Track ${i}`,
-          artist: artistName,
-          uri: trackUri(i),
+    try {
+      let artistFallbackFinds = 0;
+      const origSnapshot = catalog.snapshot;
+      const spiedCatalog = {
+        ...catalog,
+        snapshot: () => {
+          const snap = origSnapshot();
+          return {
+            ...snap,
+            find: (
+              kind: CatalogKind,
+              name: string,
+              artist: string,
+              uri?: string | null,
+            ) => {
+              if (kind === 'artist') artistFallbackFinds++;
+              return snap.find(kind, name, artist, uri);
+            },
+          };
         },
-        { key: artistName.toLowerCase(), name: artistName },
-      );
-      if (result.has('synthpop')) synthpopCount++;
-      if (result.has(unknownGenre)) unknownCount++;
-    }
+      };
 
-    expect(counts.catalogRevision).toBeLessThanOrEqual(1);
-    expect(artistFallbackFinds).toBeLessThanOrEqual(500);
-    expect(synthpopCount).toBe(20);
-    expect(unknownCount).toBe(9_980);
+      const allocate = genreAllocator(spiedCatalog, new Map());
+      let synthpopCount = 0;
+      let unknownCount = 0;
+      for (let i = 0; i < 10_000; i++) {
+        const artistIdx = i % 500;
+        const artistName = `Artist ${artistIdx}`;
+        const result = allocate(
+          {
+            content_type: 'music',
+            title: `Track ${i}`,
+            artist: artistName,
+            uri: trackUri(i),
+          },
+          { key: artistName.toLowerCase(), name: artistName },
+        );
+        if (result.has('synthpop')) synthpopCount++;
+        if (result.has(unknownGenre)) unknownCount++;
+      }
+
+      expect(queries.counts.catalogRevision).toBeLessThanOrEqual(1);
+      expect(artistFallbackFinds).toBeLessThanOrEqual(500);
+      expect(synthpopCount).toBe(20);
+      expect(unknownCount).toBe(9_980);
+    } finally {
+      queries.restore();
+    }
   } finally {
     db.close();
   }

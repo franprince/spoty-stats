@@ -3,18 +3,13 @@ import {
   act,
   cleanup,
   fireEvent,
-  render,
   screen,
   waitFor,
   within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import {
-  QueryClient,
-  QueryClientProvider,
-  focusManager,
-} from '@tanstack/react-query';
+import { focusManager } from '@tanstack/react-query';
 import { SoundtrackStudio } from '../../src/components/SoundtrackStudio';
 import { api } from '../../src/api';
 import { installAnalyticsFreshness } from '../../src/analytics-freshness';
@@ -23,6 +18,11 @@ import type {
   SoundtrackData,
   SoundtrackOptions,
 } from '../../src/shared/soundtrack';
+import {
+  createQueryClient,
+  json,
+  renderWithQuery,
+} from './fixtures/query-harness';
 
 vi.mock('../../src/components/SoundtrackPlayer', () => ({
   default: ({ data }: { data: SoundtrackData }) => (
@@ -32,7 +32,6 @@ vi.mock('../../src/components/SoundtrackPlayer', () => ({
   ),
 }));
 afterEach(() => {
-  cleanup();
   focusManager.setFocused(undefined);
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -50,21 +49,13 @@ const bounds = {
     { key: 'group:1', name: 'Los Verdes' },
   ],
 };
-const json = (data: unknown, status = 200) =>
-  new Response(JSON.stringify(data), { status });
 async function mount() {
-  const client = new QueryClient({
+  return renderWithQuery(<SoundtrackStudio timezone="UTC" revision={2} />, {
     defaultOptions: {
       queries: { retry: false, gcTime: 0 },
       mutations: { retry: false },
     },
   });
-  const view = render(
-    <QueryClientProvider client={client}>
-      <SoundtrackStudio timezone="UTC" revision={2} />
-    </QueryClientProvider>,
-  );
-  return { ...view, client };
 }
 it('defaults to real history bounds and sends independent configurable custom dates into a frozen preview', async () => {
   const user = userEvent.setup();
@@ -1173,16 +1164,13 @@ it('registers /api/soundtrack under the soundtrack policy, stops idle polling, a
     }),
   );
 
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const client = createQueryClient();
   const stop = installAnalyticsFreshness(client);
   try {
     await api('/api/analytics/revision?timezone=UTC');
-    render(
-      <QueryClientProvider client={client}>
-        <SoundtrackStudio timezone="UTC" revision={2} active={true} />
-      </QueryClientProvider>,
+    renderWithQuery(
+      <SoundtrackStudio timezone="UTC" revision={2} active={true} />,
+      client,
     );
 
     await act(async () => {
@@ -1246,7 +1234,6 @@ it('registers /api/soundtrack under the soundtrack policy, stops idle polling, a
     expect(screen.getByLabelText('Video ends')).toHaveValue('2026-10-05');
   } finally {
     stop();
-    client.clear();
   }
 });
 
@@ -1284,15 +1271,12 @@ it('gates job and status queries while hidden on window focus and timers, and re
     }),
   );
 
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const client = createQueryClient();
   const stop = installAnalyticsFreshness(client);
   try {
-    const { rerender } = render(
-      <QueryClientProvider client={client}>
-        <SoundtrackStudio timezone="UTC" revision={2} active={true} />
-      </QueryClientProvider>,
+    const { rerender } = renderWithQuery(
+      <SoundtrackStudio timezone="UTC" revision={2} active={true} />,
+      client,
     );
 
     await act(async () => {
@@ -1309,11 +1293,7 @@ it('gates job and status queries while hidden on window focus and timers, and re
     expect(statusCalls).toBe(2);
 
     // Hide the studio (active={false}) as Favorites does on tab switch.
-    rerender(
-      <QueryClientProvider client={client}>
-        <SoundtrackStudio timezone="UTC" revision={2} active={false} />
-      </QueryClientProvider>,
-    );
+    rerender(<SoundtrackStudio timezone="UTC" revision={2} active={false} />);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(100);
     });
@@ -1337,11 +1317,7 @@ it('gates job and status queries while hidden on window focus and timers, and re
 
     // Returning to the Video tab (active={true}) immediately resumes status updates and polling.
     jobStatus = { ...jobStatus, progress: 0.75 };
-    rerender(
-      <QueryClientProvider client={client}>
-        <SoundtrackStudio timezone="UTC" revision={2} active={true} />
-      </QueryClientProvider>,
-    );
+    rerender(<SoundtrackStudio timezone="UTC" revision={2} active={true} />);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(100);
     });
@@ -1355,7 +1331,6 @@ it('gates job and status queries while hidden on window focus and timers, and re
     expect(statusCalls).toBeGreaterThan(statusAfterReturn);
   } finally {
     stop();
-    client.clear();
   }
 });
 
@@ -1374,26 +1349,19 @@ it('emits zero /api/soundtrack/jobs requests on focus when hidden with no active
     }),
   );
 
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const client = createQueryClient();
   const stop = installAnalyticsFreshness(client);
   try {
-    const { rerender } = render(
-      <QueryClientProvider client={client}>
-        <SoundtrackStudio timezone="UTC" revision={2} active={true} />
-      </QueryClientProvider>,
+    const { rerender } = renderWithQuery(
+      <SoundtrackStudio timezone="UTC" revision={2} active={true} />,
+      client,
     );
     await act(async () => {
       await vi.advanceTimersByTimeAsync(100);
     });
     expect(jobsCalls).toBe(1);
 
-    rerender(
-      <QueryClientProvider client={client}>
-        <SoundtrackStudio timezone="UTC" revision={2} active={false} />
-      </QueryClientProvider>,
-    );
+    rerender(<SoundtrackStudio timezone="UTC" revision={2} active={false} />);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(100);
     });
@@ -1409,17 +1377,12 @@ it('emits zero /api/soundtrack/jobs requests on focus when hidden with no active
     expect(jobsCalls).toBe(1);
 
     // Flipping active back to true refreshes recent exports.
-    rerender(
-      <QueryClientProvider client={client}>
-        <SoundtrackStudio timezone="UTC" revision={2} active={true} />
-      </QueryClientProvider>,
-    );
+    rerender(<SoundtrackStudio timezone="UTC" revision={2} active={true} />);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(100);
     });
     expect(jobsCalls).toBe(2);
   } finally {
     stop();
-    client.clear();
   }
 });

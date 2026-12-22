@@ -102,6 +102,10 @@ test('pages every ranked track in the report order, with ties in one stable orde
   expect(analytics.rankings(filters(), request('artists')).total).toBe(
     report.summary.unique_artists,
   );
+  expect(report.summary.unique_albums).toBe(130);
+  expect(analytics.rankings(filters(), request('albums')).total).toBe(
+    report.summary.unique_albums,
+  );
 });
 
 test('a search covers entries below the top 100 and keeps their true rank', () => {
@@ -183,7 +187,9 @@ test('records without an album name are never ranked as albums', () => {
   const albums = analytics.rankings(filters(), request('albums'));
   expect(albums.total).toBe(1);
   expect(albums.items).toMatchObject([{ name: 'Album 1', rank: 1, count: 1 }]);
-  expect(analytics.dashboard(filters()).albums).toHaveLength(1);
+  const dashboard = analytics.dashboard(filters());
+  expect(dashboard.albums).toHaveLength(1);
+  expect(dashboard.summary.unique_albums).toBe(1);
   expect(analytics.rankings(filters(), request('tracks')).total).toBe(2);
 });
 

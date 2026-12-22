@@ -1,30 +1,19 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import {
-  fireEvent,
-  cleanup,
-  render as renderUI,
-  screen,
-  within,
-} from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import App from '../../src/App';
 import { EntityDetailsProvider } from '../../src/components/entity-details-context';
 import { OnRepeat } from '../../src/components/OnRepeat';
 import * as exports from '../../src/components/weekly-favorites';
 import type { ReactNode } from 'react';
 import type { DashboardReport, Ranking } from '../../src/shared/types';
+import { renderWithQuery } from './fixtures/query-harness';
 
 // OnRepeat hosts SoundtrackStudio, which needs a query client.
 function render(ui: ReactNode) {
-  const client = new QueryClient({
+  return renderWithQuery(ui, {
     defaultOptions: { queries: { retry: false, gcTime: 0 } },
-  });
-  return renderUI(ui, {
-    wrapper: ({ children }) => (
-      <QueryClientProvider client={client}>{children}</QueryClientProvider>
-    ),
   });
 }
 
@@ -91,7 +80,6 @@ const report: DashboardReport = {
   ],
 };
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   localStorage.clear();
@@ -282,14 +270,7 @@ it('opens the direct route, loads the report and respects changed filters', asyn
       );
     }),
   );
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  render(
-    <QueryClientProvider client={client}>
-      <App />
-    </QueryClientProvider>,
-  );
+  renderWithQuery(<App />);
   expect(
     await screen.findByRole('article', { name: 'Songs recap' }),
   ).toBeInTheDocument();
@@ -304,7 +285,6 @@ it('opens the direct route, loads the report and respects changed filters', asyn
   await user.click(screen.getByRole('button', { name: '28 days' }));
   await screen.findAllByText('Recent song');
   expect(screen.queryByText('A song')).not.toBeInTheDocument();
-  client.clear();
 });
 
 it('opens song details from the active cassette deck when wrapped in EntityDetailsProvider', async () => {

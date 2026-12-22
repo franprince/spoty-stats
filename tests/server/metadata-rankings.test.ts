@@ -7,6 +7,7 @@ import {
   onBeforeDatabaseClose,
   uri,
 } from './fixtures/database';
+import { createCountingCatalog } from './fixtures/instrumentation';
 import { importHistory } from '../../src/server/importer';
 import { createAnalytics } from '../../src/server/analytics';
 import { parseRankingRequest } from '../../src/server/analytics/rankings';
@@ -16,6 +17,10 @@ import {
   releaseYear,
 } from '../../src/server/metadata-rankings';
 import { createListeningStories } from '../../src/server/listening-stories';
+import {
+  genreAllocator,
+  unknownGenre,
+} from '../../src/server/genre-attribution';
 import { createArtists } from '../../src/server/artists';
 import {
   createCatalog,
@@ -710,28 +715,7 @@ test('decades snapshots the catalog once instead of calling catalog.find per tra
   ]);
 
   // Empty catalog: snapshot is taken once and snapshot.find is never called.
-  const realCatalog = createCatalog(current);
-  let snapshotCalls = 0;
-  let directFindCalls = 0;
-  let snapshotFindCalls = 0;
-  const spyCatalog: ReturnType<typeof createCatalog> = {
-    ...realCatalog,
-    find: (...args) => {
-      directFindCalls++;
-      return realCatalog.find(...args);
-    },
-    snapshot: () => {
-      snapshotCalls++;
-      const snap = realCatalog.snapshot();
-      return {
-        ...snap,
-        find: (...args) => {
-          snapshotFindCalls++;
-          return snap.find(...args);
-        },
-      };
-    },
-  };
+  const { catalog: spyCatalog, counts, reset } = createCountingCatalog(current);
 
   const analytics = createAnalytics(current);
   const rankings = createMetadataRankings(
@@ -750,17 +734,15 @@ test('decades snapshots the catalog once instead of calling catalog.find per tra
     known_events: 0,
     unknown_events: 6,
   });
-  expect(snapshotCalls).toBe(1);
-  expect(directFindCalls).toBe(0);
-  expect(snapshotFindCalls).toBe(0);
+  expect(counts.snapshot).toBe(1);
+  expect(counts.directFind).toBe(0);
+  expect(counts.snapshotFind).toBe(0);
 
   // Populated catalog: snapshot is called once, catalog.find 0 times, and
   // snapshot.find only once per distinct track (3) + fallback album (1).
   savedTrack(1, '1999-01-01');
   savedTrack(2, '2005-06-01');
-  snapshotCalls = 0;
-  directFindCalls = 0;
-  snapshotFindCalls = 0;
+  reset();
   const populatedPage = rankings(
     filters(),
     request('decades'),
@@ -769,11 +751,12 @@ test('decades snapshots the catalog once instead of calling catalog.find per tra
     ['1990s', 4],
     ['2000s', 2],
   ]);
-  expect(snapshotCalls).toBe(1);
-  expect(directFindCalls).toBe(0);
-  expect(snapshotFindCalls).toBe(4);
+  expect(counts.snapshot).toBe(1);
+  expect(counts.directFind).toBe(0);
+  expect(counts.snapshotFind).toBe(4);
 
   // Fallback when a catalog stub omits snapshot(): falls back to catalog.find().
+  const realCatalog = createCatalog(current);
   let stubFindCalls = 0;
   const stubWithoutSnapshot = {
     ...realCatalog,
@@ -795,4 +778,162 @@ test('decades snapshots the catalog once instead of calling catalog.find per tra
   ) as DecadeRankingPage;
   expect(fallbackPage.items).toEqual(populatedPage.items);
   expect(stubFindCalls).toBe(4);
+});
+
+test('genreAllocator two-level cache preserves parity, reference identity, and edge cases', () => {
+  current = memory();
+  artist(1, 'Alpha', ['Rock', 'Pop']);
+  artist(2, 'Beta', ['Jazz']);
+  artist(3, 'Gamma', ['Ambient']);
+  artist(4, 'a:b', ['Shoegaze']);
+  artist(5, 'a', ['Dub']);
+  savedTrack(1, '2020-01-01', 'day', [
+    { id: id(1, 'a'), name: 'Alpha' },
+    { id: id(2, 'a'), name: 'Beta' },
+    { id: id(1, 'a'), name: 'Alpha' },
+  ]);
+
+  const realCatalog = createCatalog(current);
+  let snapshotFindCalls = 0;
+  const spyCatalog: ReturnType<typeof createCatalog> = {
+    ...realCatalog,
+    snapshot: () => {
+      const snap = realCatalog.snapshot();
+      return {
+        ...snap,
+        find: (...args) => {
+          snapshotFindCalls++;
+          return snap.find(...args);
+        },
+      };
+    },
+  };
+
+  const profiles = new Map<string, string>([['gamma', id(3, 'a')]]);
+  const allocate = genreAllocator(spyCatalog, profiles);
+
+  // Non-music content returns unknownAllocation without touching the catalog.
+  const podAlloc = allocate(
+    {
+      content_type: 'podcast',
+      title: 'Ep 1',
+      artist: 'Show',
+      uri: 'spotify:episode:' + 'e'.repeat(22),
+    },
+    { key: 'show', name: 'Show' },
+  );
+  expect([...podAlloc.entries()]).toEqual([[unknownGenre, 1]]);
+  expect(snapshotFindCalls).toBe(0);
+
+  // Profiled artist bypasses track lookup and reuses artistIdAllocations map.
+  const gammaRow = {
+    content_type: 'music' as const,
+    title: 'Track G',
+    artist: 'Gamma',
+    uri: uri(99),
+  };
+  const gammaFirst = allocate(gammaRow, { key: 'gamma', name: 'Gamma' });
+  const gammaSecond = allocate(gammaRow, { key: 'gamma', name: 'Gamma' });
+  expect(gammaSecond).toBe(gammaFirst);
+  expect([...gammaFirst.entries()]).toEqual([['ambient', 1]]);
+  expect(snapshotFindCalls).toBe(0);
+
+  // Multi-credit track deduplicates credits and caches by (artist.key, uri).
+  const collabRow = {
+    content_type: 'music' as const,
+    title: 'Song 1',
+    artist: 'Alpha',
+    uri: uri(1),
+  };
+  const collabFirst = allocate(collabRow, { key: 'alpha', name: 'Alpha' });
+  const findsAfterFirst = snapshotFindCalls;
+  const collabSecond = allocate(collabRow, { key: 'alpha', name: 'Alpha' });
+  expect(collabSecond).toBe(collabFirst);
+  expect(snapshotFindCalls).toBe(findsAfterFirst);
+  expect([...collabFirst.entries()]).toEqual([
+    ['rock', 0.25],
+    ['pop', 0.25],
+    ['jazz', 0.5],
+  ]);
+
+  // Null URI with empty title maps cleanly as an inner key and caches on repeat.
+  const emptyTitleRow = {
+    content_type: 'music' as const,
+    title: '',
+    artist: 'Alpha',
+    uri: null,
+  };
+  const emptyFirst = allocate(emptyTitleRow, { key: 'alpha', name: 'Alpha' });
+  const findsAfterEmpty = snapshotFindCalls;
+  const emptySecond = allocate(emptyTitleRow, { key: 'alpha', name: 'Alpha' });
+  expect(emptySecond).toBe(emptyFirst);
+  expect(snapshotFindCalls).toBe(findsAfterEmpty);
+  expect([...emptyFirst.entries()]).toEqual([
+    ['rock', 0.5],
+    ['pop', 0.5],
+  ]);
+
+  // Same artist with null URI and non-empty title uses a separate inner entry,
+  // but shares the fallback allocation map reference.
+  const namedFallbackRow = {
+    content_type: 'music' as const,
+    title: 'Unknown Track',
+    artist: 'Alpha',
+    uri: null,
+  };
+  const namedFallbackFirst = allocate(namedFallbackRow, {
+    key: 'alpha',
+    name: 'Alpha',
+  });
+  expect(namedFallbackFirst).toBe(emptyFirst);
+
+  // Colon-containing artist keys never collide across the two-level cache.
+  const colonA = allocate(
+    { content_type: 'music', title: 'c', artist: 'a:b', uri: null },
+    { key: 'a:b', name: 'a:b' },
+  );
+  const colonB = allocate(
+    { content_type: 'music', title: 'b:c', artist: 'a', uri: null },
+    { key: 'a', name: 'a' },
+  );
+  expect([...colonA.entries()]).toEqual([['shoegaze', 1]]);
+  expect([...colonB.entries()]).toEqual([['dub', 1]]);
+});
+
+test('genres ranking matches Stories for null-uri and multi-credit listens', () => {
+  current = memory();
+  importHistory(current, 'history.json', [
+    play(1, 'Alpha'),
+    play(1, 'Alpha'),
+    play(2, 'Beta', {
+      spotify_track_uri: null,
+      master_metadata_track_name: 'Unindexed Track',
+    }),
+    play(2, 'Beta', {
+      spotify_track_uri: null,
+      master_metadata_track_name: 'Unindexed Track',
+    }),
+  ]);
+  artist(1, 'Alpha', ['rock', 'pop']);
+  artist(2, 'Beta', ['jazz']);
+  savedTrack(1, '2020-01-01', 'day', [
+    { id: id(1, 'a'), name: 'Alpha' },
+    { id: id(2, 'a'), name: 'Beta' },
+  ]);
+
+  const { analytics, genres } = lists(current);
+  const page = genres();
+  const [month] = createListeningStories(current, analytics)(filters()).months;
+
+  expect(page.items.map((item) => [item.name, item.count])).toEqual([
+    ['jazz', 3],
+    ['pop', 0.5],
+    ['rock', 0.5],
+  ]);
+  for (const item of page.items) {
+    expect(month.genres.find((g) => g.key === item.key)).toMatchObject({
+      events: item.count,
+      measured_ms: item.measured_ms,
+    });
+  }
 });

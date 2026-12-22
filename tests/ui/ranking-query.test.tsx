@@ -1,7 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import {
   act,
-  cleanup,
   fireEvent,
   render,
   screen,
@@ -9,7 +8,6 @@ import {
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   pageSize,
   searchDelayMs,
@@ -24,28 +22,26 @@ import {
   rankingSearchLimit,
   type RankingKind,
 } from '../../src/shared/rankings';
+import { renderWithQuery } from './fixtures/query-harness';
 
 interface TestPage extends RankingQueryPage {
   label: string;
 }
 
 afterEach(() => {
-  cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
-function createClient() {
-  return new QueryClient({ defaultOptions: { queries: { retry: false } } });
-}
-
 function Harness({
   kind,
   query = 'timezone=UTC',
+  shouldFetch,
   scrollIntoView,
 }: {
   kind: RankingKind;
   query?: string;
+  shouldFetch?: (params: { offset: number; term: string }) => boolean;
   scrollIntoView?: (options?: ScrollIntoViewOptions) => void;
 }) {
   const {
@@ -57,7 +53,7 @@ function Harness({
     loaded,
     tableRef,
     go,
-  } = useRankingQuery<TestPage>(kind, query);
+  } = useRankingQuery<TestPage>(kind, query, shouldFetch);
   const attachRef = (node: HTMLDivElement | null) => {
     tableRef.current = node;
     if (node && scrollIntoView) {
@@ -123,11 +119,7 @@ it('debounces search by 250 ms into one offset-0 request and clears immediately 
   });
   vi.stubGlobal('fetch', fetcher);
 
-  render(
-    <QueryClientProvider client={createClient()}>
-      <Harness kind="tracks" />
-    </QueryClientProvider>,
-  );
+  renderWithQuery(<Harness kind="tracks" />);
 
   await act(async () => {
     await vi.advanceTimersByTimeAsync(0);
@@ -205,12 +197,7 @@ it('clamps out-of-range offsets when the result count shrinks', async () => {
   });
   vi.stubGlobal('fetch', fetcher);
 
-  const client = createClient();
-  render(
-    <QueryClientProvider client={client}>
-      <Harness kind="tracks" />
-    </QueryClientProvider>,
-  );
+  const { client } = renderWithQuery(<Harness kind="tracks" />);
 
   await waitFor(() => expect(readState().loadedLabel).toBe('tracks:0:130'));
   await user.click(screen.getByRole('button', { name: 'Next' }));
@@ -250,12 +237,7 @@ it('resets offset to 0 on kind switch and never retains placeholder data from th
   });
   vi.stubGlobal('fetch', fetcher);
 
-  const client = createClient();
-  const { rerender } = render(
-    <QueryClientProvider client={client}>
-      <Harness kind="tracks" />
-    </QueryClientProvider>,
-  );
+  const { rerender } = renderWithQuery(<Harness kind="tracks" />);
 
   await waitFor(() => expect(readState().loadedLabel).toBe('tracks:0'));
   await user.click(screen.getByRole('button', { name: 'Next' }));
@@ -263,11 +245,7 @@ it('resets offset to 0 on kind switch and never retains placeholder data from th
   expect(readState().offset).toBe(50);
 
   // Switch kind without unmounting: offset resets immediately and previous kind's data is not kept.
-  rerender(
-    <QueryClientProvider client={client}>
-      <Harness kind="artists" />
-    </QueryClientProvider>,
-  );
+  rerender(<Harness kind="artists" />);
   expect(readState().offset).toBe(0);
   expect(readState().label).toBeNull();
   expect(requests(fetcher).at(-1)?.get('kind')).toBe('artists');
@@ -294,11 +272,8 @@ it('resets pagination and search when query changes without unmounting', async (
   });
   vi.stubGlobal('fetch', fetcher);
 
-  const client = createClient();
-  const { rerender } = render(
-    <QueryClientProvider client={client}>
-      <Harness kind="tracks" query="timezone=UTC&range=all" />
-    </QueryClientProvider>,
+  const { rerender } = renderWithQuery(
+    <Harness kind="tracks" query="timezone=UTC&range=all" />,
   );
 
   await waitFor(() => expect(readState().loadedLabel).toBe('all:0:'));
@@ -307,11 +282,7 @@ it('resets pagination and search when query changes without unmounting', async (
   await user.type(screen.getByLabelText('Search rankings'), 'rock');
   await waitFor(() => expect(readState().term).toBe('rock'));
 
-  rerender(
-    <QueryClientProvider client={client}>
-      <Harness kind="tracks" query="timezone=UTC&range=28d" />
-    </QueryClientProvider>,
-  );
+  rerender(<Harness kind="tracks" query="timezone=UTC&range=28d" />);
 
   expect(readState().offset).toBe(0);
   expect(readState().search).toBe('');
@@ -335,11 +306,7 @@ it('scrolls the table ref to start when paging with go()', async () => {
     }),
   );
 
-  render(
-    <QueryClientProvider client={createClient()}>
-      <Harness kind="tracks" scrollIntoView={scrollIntoView} />
-    </QueryClientProvider>,
-  );
+  renderWithQuery(<Harness kind="tracks" scrollIntoView={scrollIntoView} />);
 
   await waitFor(() => expect(readState().loadedLabel).toBe('ok'));
   await user.click(screen.getByRole('button', { name: 'Next' }));
@@ -405,4 +372,45 @@ it('renders RankingSearchField with accessible markup, maxLength, and onChange',
   expect(input).toHaveValue('rock');
   fireEvent.change(input, { target: { value: 'jazz' } });
   expect(onChange).toHaveBeenCalledWith('jazz');
+});
+
+it('skips fetching when shouldFetch returns false and fetches when offset or term enables it', async () => {
+  const user = userEvent.setup();
+  const fetcher = vi.fn(async (input: string) => {
+    const url = new URL(input, 'http://local');
+    const kind = url.searchParams.get('kind') as RankingKind;
+    const offset = Number(url.searchParams.get('offset'));
+    const search = url.searchParams.get('search') ?? '';
+    return Response.json({
+      kind,
+      total: 130,
+      offset,
+      label: `${kind}:${offset}:${search}`,
+    });
+  });
+  vi.stubGlobal('fetch', fetcher);
+
+  renderWithQuery(
+    <Harness
+      kind="tracks"
+      shouldFetch={({ offset, term }) => Boolean(term) || offset >= 100}
+    />,
+  );
+
+  // Page 1 (offset 0, empty term) is guarded off.
+  expect(fetcher).not.toHaveBeenCalled();
+  expect(readState().loadedLabel).toBeNull();
+
+  // Typing a search term enables fetching after debounce.
+  await user.type(screen.getByLabelText('Search rankings'), 'rock');
+  await waitFor(() => expect(readState().loadedLabel).toBe('tracks:0:rock'));
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(requests(fetcher)[0].get('search')).toBe('rock');
+  expect(requests(fetcher)[0].get('offset')).toBe('0');
+
+  // Clearing search returns to offset 0, empty term: guarded off again.
+  await user.clear(screen.getByLabelText('Search rankings'));
+  expect(readState().term).toBe('');
+  expect(readState().offset).toBe(0);
+  expect(fetcher).toHaveBeenCalledTimes(1);
 });

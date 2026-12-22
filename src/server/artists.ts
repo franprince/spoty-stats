@@ -6,7 +6,7 @@ import type {
   ArtistProfile,
 } from '../shared/artists';
 import { isRecord } from '../shared/guards';
-import type { Observation } from '../shared/types';
+import type { CatalogItem, Observation } from '../shared/types';
 import {
   createCatalog,
   getCatalog,
@@ -14,7 +14,7 @@ import {
   validId,
   type CatalogSnapshot,
 } from './catalog';
-import { bumpRevision, readState } from './database';
+import { bumpRevision, readRevisionState, readState } from './database';
 import { normalize } from './importer';
 import { statisticalEvents } from './activity-estimates';
 
@@ -240,6 +240,15 @@ export type ArtistEntriesSnapshot = {
   entries: ArtistEntry[];
 };
 
+export type ArtistLookupSnapshot = {
+  has: (key: string) => boolean;
+  groupMemberNames: (key: string) => string[] | undefined;
+  find: (
+    key: string,
+    catalogSnapshot?: Pick<CatalogSnapshot, 'find' | 'artistById'>,
+  ) => CatalogItem | null;
+};
+
 export type ArtistsOptions = {
   statisticalEvents?: () => readonly Pick<
     Observation,
@@ -276,8 +285,9 @@ export function createArtists(db: Database, options: ArtistsOptions = {}) {
     cachedLineage = lineage;
   }
   function load(preloaded?: ArtistEntriesSnapshot) {
-    const revision = Number(readState(db, 'revision'));
-    const lineage = readState(db, 'revision_lineage') ?? undefined;
+    const state = readRevisionState(db);
+    const revision = Number(state.revision ?? '');
+    const lineage = state.revision_lineage;
     if (cachedRevision === revision && cachedLineage === lineage) return;
     if (
       preloaded &&
@@ -332,21 +342,72 @@ export function createArtists(db: Database, options: ArtistsOptions = {}) {
     );
     applyLoaded(revision, lineage, loadedSettings, sorted, names);
   }
-  function context(key: string) {
-    load();
-    const group = groupsByKey.get(key) ?? null;
-    const entry = entriesByKey.get(key);
+  function sortedGroupMembers(
+    loadedEntriesByKey: Map<string, ArtistEntry>,
+    group: ArtistGroup,
+  ) {
+    return group.members
+      .map((member) => loadedEntriesByKey.get(member))
+      .filter((e): e is ArtistEntry => !!e)
+      .sort((a, b) => b.count - a.count || a.key.localeCompare(b.key));
+  }
+  function hasInLoaded(
+    loadedEntriesByKey: Map<string, ArtistEntry>,
+    loadedGroupsByKey: Map<string, ArtistGroup>,
+    key: string,
+  ) {
+    const entry = loadedEntriesByKey.get(key);
+    return loadedGroupsByKey.has(key) || (!!entry && !entry.group_key);
+  }
+  function contextInLoaded(
+    loadedEntriesByKey: Map<string, ArtistEntry>,
+    loadedGroupsByKey: Map<string, ArtistGroup>,
+    key: string,
+  ) {
+    const group = loadedGroupsByKey.get(key) ?? null;
+    const entry = loadedEntriesByKey.get(key);
     if (!group && (!entry || entry.group_key))
       throw new Error(
         'Choose a current music artist entry. Refresh the artist details.',
       );
     const members = group
-      ? group.members
-          .map((member) => entriesByKey.get(member))
-          .filter((e): e is ArtistEntry => !!e)
-          .sort((a, b) => b.count - a.count || a.key.localeCompare(b.key))
+      ? sortedGroupMembers(loadedEntriesByKey, group)
       : [entry!];
     return { key, name: group?.name ?? entry!.name, group, members };
+  }
+  function groupMemberNamesInLoaded(
+    loadedEntriesByKey: Map<string, ArtistEntry>,
+    loadedGroupsByKey: Map<string, ArtistGroup>,
+    key: string,
+  ): string[] | undefined {
+    const group = loadedGroupsByKey.get(key);
+    if (!group) return undefined;
+    return sortedGroupMembers(loadedEntriesByKey, group).map(
+      (member) => member.name,
+    );
+  }
+  function findInLoaded(
+    loadedEntriesByKey: Map<string, ArtistEntry>,
+    loadedGroupsByKey: Map<string, ArtistGroup>,
+    loadedProfilesByKey: Map<string, ArtistProfile>,
+    key: string,
+    catalogSnapshot?: Pick<CatalogSnapshot, 'find' | 'artistById'>,
+  ): CatalogItem | null {
+    const base = contextInLoaded(loadedEntriesByKey, loadedGroupsByKey, key);
+    const profile = loadedProfilesByKey.get(key) ?? null;
+    const lookup = catalogSnapshot ?? catalog;
+    if (profile) return lookup.artistById(profile.artist_id);
+    // Every original name must agree on one verified profile before automatic display.
+    const matches = base.members.map((m) =>
+      lookup.find('artist', m.name, m.name),
+    );
+    return matches.every((m) => m && m.id === matches[0]?.id)
+      ? matches[0]
+      : null;
+  }
+  function context(key: string) {
+    load();
+    return contextInLoaded(entriesByKey, groupsByKey, key);
   }
   function configuration(
     key: string,
@@ -365,17 +426,37 @@ export function createArtists(db: Database, options: ArtistsOptions = {}) {
     key: string,
     catalogSnapshot?: Pick<CatalogSnapshot, 'find' | 'artistById'>,
   ) {
-    const base = context(key);
-    const profile = profilesByKey.get(key) ?? null;
-    const lookup = catalogSnapshot ?? catalog;
-    if (profile) return lookup.artistById(profile.artist_id);
-    // Every original name must agree on one verified profile before automatic display.
-    const matches = base.members.map((m) =>
-      lookup.find('artist', m.name, m.name),
+    load();
+    return findInLoaded(
+      entriesByKey,
+      groupsByKey,
+      profilesByKey,
+      key,
+      catalogSnapshot,
     );
-    return matches.every((m) => m && m.id === matches[0]?.id)
-      ? matches[0]
-      : null;
+  }
+  function lookupSnapshot(): ArtistLookupSnapshot {
+    load();
+    const loadedEntriesByKey = entriesByKey;
+    const loadedGroupsByKey = groupsByKey;
+    const loadedProfilesByKey = profilesByKey;
+    return {
+      has: (key: string) =>
+        hasInLoaded(loadedEntriesByKey, loadedGroupsByKey, key),
+      groupMemberNames: (key: string) =>
+        groupMemberNamesInLoaded(loadedEntriesByKey, loadedGroupsByKey, key),
+      find: (
+        key: string,
+        catalogSnapshot?: Pick<CatalogSnapshot, 'find' | 'artistById'>,
+      ) =>
+        findInLoaded(
+          loadedEntriesByKey,
+          loadedGroupsByKey,
+          loadedProfilesByKey,
+          key,
+          catalogSnapshot,
+        ),
+    };
   }
   function check(
     input: unknown,
@@ -499,8 +580,7 @@ export function createArtists(db: Database, options: ArtistsOptions = {}) {
   }
   function has(key: string) {
     load();
-    const entry = entriesByKey.get(key);
-    return groupsByKey.has(key) || (!!entry && !entry.group_key);
+    return hasInLoaded(entriesByKey, groupsByKey, key);
   }
   function validate(input: unknown) {
     check(input);
@@ -515,5 +595,6 @@ export function createArtists(db: Database, options: ArtistsOptions = {}) {
     list,
     has,
     snapshot,
+    lookupSnapshot,
   };
 }

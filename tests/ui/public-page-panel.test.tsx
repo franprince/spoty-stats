@@ -1,14 +1,13 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { PublicPagePanel } from '../../src/components/archive/PublicPagePanel';
 import { listenToApi } from '../../src/api';
 import type { PublicPageState } from '../../src/shared/public-page';
+import { json, renderWithQuery } from './fixtures/query-harness';
 
 afterEach(() => {
-  cleanup();
   vi.unstubAllGlobals();
 });
 
@@ -27,11 +26,6 @@ const on: PublicPageState = {
   built_at: '2026-12-15T04:00:00.000Z',
   empty: false,
 };
-const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), {
-    status,
-    headers: { 'Content-Type': 'application/json' },
-  });
 function mount(
   handler: (url: string, init?: RequestInit) => Response,
   refreshMs?: number,
@@ -40,15 +34,7 @@ function mount(
     handler(url, init),
   );
   vi.stubGlobal('fetch', fetcher);
-  render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
-      <PublicPagePanel refreshMs={refreshMs} />
-    </QueryClientProvider>,
-  );
+  renderWithQuery(<PublicPagePanel refreshMs={refreshMs} />);
   return fetcher;
 }
 
@@ -248,15 +234,7 @@ it('Refresh now keeps its label and layout while pending, then shows the new Las
   vi.stubGlobal('fetch', fetcher);
   const events: string[] = [];
   const stop = listenToApi((event) => events.push(event.type));
-  render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
-      <PublicPagePanel />
-    </QueryClientProvider>,
-  );
+  renderWithQuery(<PublicPagePanel />);
 
   const button = await screen.findByRole('button', { name: 'Refresh now' });
   const region = liveRegion();

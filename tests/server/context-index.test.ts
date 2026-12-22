@@ -13,6 +13,7 @@ import {
   memory,
   trackDatabase,
 } from './fixtures/database';
+import { instrumentQueries } from './fixtures/instrumentation';
 import { createAnalytics } from '../../src/server/analytics';
 import {
   CONTEXT_INDEX_BYTES,
@@ -96,15 +97,13 @@ test('retains a 100k-event extended archive under 8 MiB (< 3 MiB) and serves all
   // Pre-load the analytics snapshot so subsequent db.query counts isolate contextIndex.
   analytics.exploreData(filters('timezone=UTC'));
 
-  let effectiveEventQueries = 0;
-  let contextTableScans = 0;
-  const originalQuery = db.query.bind(db);
-  db.query = ((sql: string, ...args: unknown[]) => {
-    if (sql.includes('effective_events')) effectiveEventQueries++;
-    if (sql.includes('JOIN observation_context') && !sql.includes('COUNT(*)'))
-      contextTableScans++;
-    return originalQuery(sql, ...(args as []));
-  }) as typeof db.query;
+  const queries = instrumentQueries(db, {
+    predicates: {
+      effectiveEventQueries: (sql) => sql.includes('effective_events'),
+      contextTableScans: (sql) =>
+        sql.includes('JOIN observation_context') && !sql.includes('COUNT(*)'),
+    },
+  });
 
   const index = createContextIndex(db);
   const context = createContext(db, analytics, index);
@@ -128,14 +127,13 @@ test('retains a 100k-event extended archive under 8 MiB (< 3 MiB) and serves all
     expect(index.bytes()).toBeGreaterThan(0);
     expect(index.bytes()).toBeLessThan(1.5 * 1024 * 1024);
     expect(index.bytes()).toBeLessThan(CONTEXT_INDEX_BYTES);
-    expect(effectiveEventQueries).toBe(0);
-    expect(contextTableScans).toBe(1);
+    expect(queries.counts.effectiveEventQueries).toBe(0);
+    expect(queries.counts.contextTableScans).toBe(1);
     expect(parseCalls).toBe(0);
 
     // Warm requests across all three views and timezones execute zero SQLite
     // queries against observation_context/effective_events and zero JSON.parse calls.
-    effectiveEventQueries = 0;
-    contextTableScans = 0;
+    queries.reset();
     parseCalls = 0;
 
     const placesUtc = places(filters('timezone=UTC'));
@@ -144,8 +142,8 @@ test('retains a 100k-event extended archive under 8 MiB (< 3 MiB) and serves all
     const placesNy = places(filters('timezone=America/New_York'));
     const startsNy = starts(filters('timezone=America/New_York'));
 
-    expect(effectiveEventQueries).toBe(0);
-    expect(contextTableScans).toBe(0);
+    expect(queries.counts.effectiveEventQueries).toBe(0);
+    expect(queries.counts.contextTableScans).toBe(0);
     expect(parseCalls).toBe(0);
     expect(placesUtc.eligible).toBe(100_000);
     expect(placesUtc.devices.supplied).toBe(100_000);
@@ -156,7 +154,7 @@ test('retains a 100k-event extended archive under 8 MiB (< 3 MiB) and serves all
     expect(startsNy.eligible).toBe(100_000);
   } finally {
     JSON.parse = originalParse;
-    db.query = originalQuery;
+    queries.restore();
   }
 }, 20_000);
 
@@ -674,3 +672,70 @@ test('retains a 600,000-row extended archive with typical cardinality under the 
     expect(col).toBeInstanceOf(Uint8Array);
   }
 }, 30_000);
+
+test('caches an empty ContextScan in prepare without querying SQLite when source has no extended rows', () => {
+  const db = memory();
+  let queryCalls = 0;
+  const originalQuery = db.query.bind(db);
+  db.query = ((sql: string, ...args: unknown[]) => {
+    queryCalls++;
+    return originalQuery(sql, ...(args as []));
+  }) as typeof db.query;
+
+  try {
+    const index = createContextIndex(db);
+    const emptySource: Observation[] = [];
+
+    const firstScan = index.prepare(emptySource);
+    expect(firstScan).toBeDefined();
+    expect(index.retained()).toBe(true);
+    expect(index.bytes()).toBe(0);
+    expect(queryCalls).toBe(0);
+
+    let visited = 0;
+    firstScan!.forEachRow(emptySource, () => {
+      visited++;
+    });
+    expect(visited).toBe(0);
+
+    // Repeating prepare on the same source reuses the cached scan handle.
+    expect(index.prepare(emptySource)).toBe(firstScan);
+    expect(queryCalls).toBe(0);
+
+    // A source containing only non-extended observations also takes the zero-row fast path.
+    const accountOnlySource: Observation[] = [
+      {
+        id: 'acc-1',
+        source: 'account',
+        content_type: 'music',
+        occurred_at: Date.UTC(2026, 0, 1, 0, 0, 0),
+        timestamp_kind: 'end',
+        precision: 'minute',
+        title: 'Song',
+        artist: 'Artist',
+        album: null,
+        uri: null,
+        ms_played: 120_000,
+        track_duration_ms: null,
+        skipped: null,
+        reason_end: null,
+        match_key: 'mk-acc-1',
+        identity_key: 'ik-acc-1',
+        occurrence: 1,
+        raw_json: '{}',
+      },
+    ];
+    const secondScan = index.prepare(accountOnlySource);
+    expect(secondScan).toBeDefined();
+    expect(secondScan).not.toBe(firstScan);
+    expect(index.retained()).toBe(true);
+    expect(index.bytes()).toBe(0);
+    expect(queryCalls).toBe(0);
+    secondScan!.forEachRow(accountOnlySource, () => {
+      visited++;
+    });
+    expect(visited).toBe(0);
+  } finally {
+    db.query = originalQuery;
+  }
+});

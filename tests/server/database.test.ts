@@ -1,9 +1,16 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import {
   bumpRevision,
+  readArchiveCatalogStamp,
+  createObservationContextWriter,
   readRevisionState,
+  upsertObservationContext,
   writeState,
 } from '../../src/server/database';
+import {
+  insertObservations,
+  parseObservation,
+} from '../../src/server/importer/observations';
 import { readStamp } from '../../src/server/analytics-cache/request';
 import { getCoverage } from '../../src/server/analytics/coverage';
 import { readBackupMarker } from '../../src/server/backups/marker';
@@ -96,6 +103,110 @@ describe('readRevisionState', () => {
       events: null,
       tracks_with_artwork: null,
       events_with_artwork: null,
+    });
+  });
+
+  test('readArchiveCatalogStamp formats revision and catalog_revision including missing keys', () => {
+    const db = database();
+    expect(readArchiveCatalogStamp(db)).toBe('0:0');
+
+    bumpRevision(db);
+    writeState(db, 'catalog_revision', '4');
+    expect(readArchiveCatalogStamp(db)).toBe('1:4');
+
+    db.run("DELETE FROM state WHERE key='revision'");
+    expect(readArchiveCatalogStamp(db)).toBe(':4');
+
+    writeState(db, 'revision', '2');
+    db.run("DELETE FROM state WHERE key='catalog_revision'");
+    expect(readArchiveCatalogStamp(db)).toBe('2:');
+
+    db.run("DELETE FROM state WHERE key='revision'");
+    expect(readArchiveCatalogStamp(db)).toBe(':');
+  });
+});
+
+describe('observation_context writers', () => {
+  test('upsertObservationContext and createObservationContextWriter pack labels with empty-string fallbacks, replace existing rows, and cache full-batch statements', () => {
+    const db = database();
+    const obs = Array.from({ length: 5 }, (_, i) =>
+      parseObservation(
+        {
+          ts: `2026-01-0${i + 1}T10:00:00Z`,
+          ms_played: 180000,
+          master_metadata_track_name: `Song ${i}`,
+          master_metadata_album_artist_name: `Artist ${i}`,
+          platform: `Platform ${i}`,
+          shuffle: i % 2 === 0,
+          offline: false,
+          reason_start: 'clickrow',
+          reason_end: 'trackdone',
+          conn_country: 'US',
+        },
+        'extended',
+      ),
+    );
+    expect(insertObservations(db, obs)).toBe(obs.length);
+
+    // Single-row upsert replaces existing row and fills missing labels with ''.
+    upsertObservationContext(db, obs[0].id, ['iOS', 'Yes']);
+    expect(
+      db
+        .query(
+          'SELECT platform, shuffle, offline, reason_start, reason_end, country FROM observation_context WHERE observation_id=?',
+        )
+        .get(obs[0].id),
+    ).toEqual({
+      platform: 'iOS',
+      shuffle: 'Yes',
+      offline: '',
+      reason_start: '',
+      reason_end: '',
+      country: '',
+    });
+
+    // Batch writer buffers, reuses full-batch prepared statement, flushes remainder, and returns total count.
+    const originalQuery = db.query.bind(db);
+    let preparedFullBatches = 0;
+    let preparedPartialBatches = 0;
+    db.query = ((sql: string, ...args: unknown[]) => {
+      if (sql.startsWith('INSERT OR REPLACE INTO observation_context')) {
+        const rows = sql.split('VALUES ')[1].split('),(').length;
+        if (rows === 2) preparedFullBatches++;
+        else preparedPartialBatches++;
+      }
+      return originalQuery(sql, ...(args as []));
+    }) as typeof db.query;
+
+    try {
+      const writer = createObservationContextWriter(db, 2);
+      expect(writer.flush()).toBe(0);
+      for (let i = 0; i < obs.length; i++) {
+        writer.add(obs[i].id, [`P${i}`, 'No', 'Yes', 'playbtn', 'fwdbtn']);
+      }
+      expect(writer.flush()).toBe(5);
+      // Repeated flush with empty buffer is a no-op returning cumulative count.
+      expect(writer.flush()).toBe(5);
+    } finally {
+      db.query = originalQuery;
+    }
+
+    // 5 rows with batchSize=2 => two full batches (1 cached stmt) + 1 partial batch.
+    expect(preparedFullBatches).toBe(1);
+    expect(preparedPartialBatches).toBe(1);
+    expect(
+      db
+        .query(
+          'SELECT platform, shuffle, offline, reason_start, reason_end, country FROM observation_context WHERE observation_id=?',
+        )
+        .get(obs[4].id),
+    ).toEqual({
+      platform: 'P4',
+      shuffle: 'No',
+      offline: 'Yes',
+      reason_start: 'playbtn',
+      reason_end: 'fwdbtn',
+      country: '',
     });
   });
 });

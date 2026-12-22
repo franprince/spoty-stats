@@ -9,6 +9,7 @@ import type {
   ReportSummary,
 } from '../../shared/types';
 import { reportRankingLimit } from '../../shared/rankings';
+import { createAlbumKeyMemoizer } from '../importer';
 import type { artistResolver } from '../artists';
 import { calendar, shiftDay } from './calendar';
 import type { RankedSelection } from './rankings';
@@ -32,6 +33,7 @@ function summarizeFromRankings(
 ) {
   summary.unique_tracks = rankings.tracks.length;
   summary.unique_artists = rankings.artists.length;
+  summary.unique_albums = rankings.albums.length;
   summary.first_observed_artists = rankings.artists.filter(
     (a) =>
       (!from || a.first_observed >= from) && (!to || a.first_observed <= to),
@@ -55,6 +57,7 @@ function summarizeEvents(
     estimated_events: 0,
     unique_tracks: 0,
     unique_artists: 0,
+    unique_albums: 0,
     active_days: 0,
     longest_observed_streak: 0,
     first_observed_artists: 0,
@@ -138,6 +141,7 @@ export function buildHabitsSummary({
   keyForTrack,
   resolveArtist,
   rankings,
+  firstArtistTimestamps,
 }: {
   rows: Observation[];
   contentRows: Observation[];
@@ -147,6 +151,7 @@ export function buildHabitsSummary({
   keyForTrack: (row: Observation) => string;
   resolveArtist: ReturnType<typeof artistResolver>;
   rankings?: RankedSelection;
+  firstArtistTimestamps?: ReadonlyMap<string, number>;
 }): { summary: ReportSummary; hours: HourlyPoint[] } {
   const { summary, hours } = summarizeEvents(rows, local, true);
   if (rankings) {
@@ -155,16 +160,29 @@ export function buildHabitsSummary({
   }
   const uniqueTracks = new Set<string>();
   const uniqueArtists = new Set<string>();
+  const uniqueAlbums = new Set<string>();
+  const albumKey = createAlbumKeyMemoizer();
   for (const row of rows) {
     uniqueTracks.add(keyForTrack(row));
     uniqueArtists.add(resolveArtist(row).key);
+    if (row.album) uniqueAlbums.add(albumKey(row.artist, row.album));
   }
   summary.unique_tracks = uniqueTracks.size;
   summary.unique_artists = uniqueArtists.size;
+  summary.unique_albums = uniqueAlbums.size;
   if (!uniqueArtists.size) {
     summary.first_observed_artists = 0;
   } else if (!from && !to) {
     summary.first_observed_artists = uniqueArtists.size;
+  } else if (firstArtistTimestamps) {
+    let firstObserved = 0;
+    for (const artist of uniqueArtists) {
+      const firstTs = firstArtistTimestamps.get(artist);
+      if (firstTs === undefined) continue;
+      const first = local(firstTs).day;
+      if ((!from || first >= from) && (!to || first <= to)) firstObserved++;
+    }
+    summary.first_observed_artists = firstObserved;
   } else {
     const firstArtist = new Map<string, string>();
     for (const row of contentRows) {

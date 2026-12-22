@@ -5,6 +5,7 @@ import { compare } from './explore/compare';
 import { rediscovery } from './explore/rediscovery';
 import {
   coverage,
+  coverageCompact,
   type ArchiveCoverage,
   type YearCoverage,
 } from './explore/coverage';
@@ -38,6 +39,7 @@ export function createExplore(db: Database, analytics: Analytics) {
       (timezone: string, year?: undefined): ArchiveCoverage;
       (timezone: string, year?: number): YearCoverage | ArchiveCoverage;
     },
+    coverageCompact: (timezone: string) => coverageCompact(analytics, timezone),
     sessions: (filters: Filters) => sessions(analytics, filters),
   };
 }

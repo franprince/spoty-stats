@@ -76,7 +76,7 @@ export function favoriteSelection(params: URLSearchParams) {
   return { kind: kind as FavoriteKind, metric: metric as FavoriteMetric };
 }
 
-function extractFavoriteStoryEvents(
+export function extractFavoriteStoryEvents(
   data: ExploreData,
   filters: Filters,
   kind?: FavoriteKind,
@@ -99,167 +99,142 @@ function extractFavoriteStoryEvents(
   const trackLabels = new Map<string, { title: string; artist: string }>();
   let firstEligible = -1;
 
+  const dayForRow = (row: ExploreData['rows'][number]): string =>
+    row === firstRow
+      ? firstDay!
+      : row === lastRow
+        ? lastDay!
+        : data.local(row.occurred_at).day;
+
+  const pushEvent = (
+    row: ExploreData['rows'][number],
+    day: string,
+    artistKey: string,
+    artistName: string,
+    trackKey: string,
+  ) => {
+    if (
+      wantArtist &&
+      row.content_type === 'music' &&
+      !musicArtists.has(artistKey)
+    )
+      musicArtists.set(artistKey, artistName);
+    let trackName = '';
+    if (wantTrack) {
+      trackName = row.title + ' — ' + row.artist;
+      if (row.content_type === 'music' && !trackLabels.has(trackKey))
+        trackLabels.set(trackKey, { title: row.title, artist: row.artist });
+    }
+    events.push({
+      day,
+      artist_key: artistKey,
+      artist_name: artistName,
+      track_key: trackKey,
+      track_name: trackName,
+      ms: row.ms_played ?? 0,
+      measured: row.ms_played !== null,
+    });
+  };
+
   const minMs = filters.minimum_ms > 0 ? filters.minimum_ms : 0;
   const snapshotCache = getSnapshotCache(data.statisticalAll);
   const firstKey = `${filters.content}:${minMs}:${kind ?? 'all'}`;
   const cachedEntry = snapshotCache.get(firstKey);
+  let firstRecorded: Map<string, string>;
 
   if (cachedEntry) {
-    const firstRecorded = resolveFirstRecordedForTimezone(
+    firstRecorded = resolveFirstRecordedForTimezone(
       cachedEntry,
       filters.timezone,
       data.local,
     );
     for (let r = 0; r < rows.length; r++) {
       const row = rows[r];
-      const day =
-        r === 0
-          ? firstDay!
-          : r === rows.length - 1
-            ? lastDay!
-            : data.local(row.occurred_at).day;
+      const day = dayForRow(row);
       // Stories shows at most the latest 240 calendar months.
       if (startDay && day < startDay) continue;
       if (firstEligible === -1) firstEligible = r;
 
       let artistKey = '',
         artistName = '',
-        trackKey = '',
-        trackName = '';
+        trackKey = '';
       if (wantArtist) {
         const artist = data.resolveArtist(row);
         artistKey = artist.key;
         artistName = artist.name;
-        if (row.content_type === 'music' && !musicArtists.has(artistKey))
-          musicArtists.set(artistKey, artistName);
       }
       if (wantTrack) {
         trackKey = data.keyForTrack(row);
-        trackName = row.title + ' — ' + row.artist;
-        if (row.content_type === 'music' && !trackLabels.has(trackKey))
-          trackLabels.set(trackKey, { title: row.title, artist: row.artist });
       }
-      events.push({
-        day,
-        artist_key: artistKey,
-        artist_name: artistName,
-        track_key: trackKey,
-        track_name: trackName,
-        ms: row.ms_played ?? 0,
-        measured: row.ms_played !== null,
-      });
+      pushEvent(row, day, artistKey, artistName, trackKey);
     }
-    return {
-      data,
-      events,
-      firstRecorded,
-      firstEligible,
-      musicArtists,
-      trackLabels,
+  } else {
+    const firstTimestamps = new Map<string, number>();
+    firstRecorded = new Map<string, string>();
+    const recordFirst = (
+      prefixed: string,
+      row: ExploreData['rows'][number],
+      day: string | null,
+    ): string | null => {
+      if (firstTimestamps.has(prefixed)) return day;
+      const resolvedDay = day ?? dayForRow(row);
+      firstTimestamps.set(prefixed, row.occurred_at);
+      firstRecorded.set(prefixed, resolvedDay);
+      return resolvedDay;
     };
-  }
+    let r = 0;
 
-  const firstTimestamps = new Map<string, number>();
-  const firstRecorded = new Map<string, string>();
-  let r = 0;
+    for (let i = 0; i < data.statisticalAll.length; i++) {
+      const row = data.statisticalAll[i];
+      if (filters.content !== 'all' && row.content_type !== filters.content)
+        continue;
+      if (minMs > 0 && (row.ms_played === null || row.ms_played < minMs))
+        continue;
+      const inRange = r < rows.length && row === rows[r];
+      const currentRowIndex = inRange ? r++ : -1;
 
-  for (let i = 0; i < data.statisticalAll.length; i++) {
-    const row = data.statisticalAll[i];
-    if (filters.content !== 'all' && row.content_type !== filters.content)
-      continue;
-    if (minMs > 0 && (row.ms_played === null || row.ms_played < minMs))
-      continue;
-    const inRange = r < rows.length && row === rows[r];
-    const currentRowIndex = inRange ? r++ : -1;
-
-    let day: string | null = null;
-    let inWindow = false;
-    if (inRange) {
-      day =
-        row === firstRow
-          ? firstDay!
-          : row === lastRow
-            ? lastDay!
-            : data.local(row.occurred_at).day;
-      // Stories shows at most the latest 240 calendar months.
-      inWindow = !startDay || day >= startDay;
-      if (inWindow && firstEligible === -1) firstEligible = currentRowIndex;
-    }
-
-    let artistKey = '',
-      artistName = '',
-      trackKey = '',
-      trackName = '';
-    if (wantArtist) {
-      const artist = data.resolveArtist(row);
-      artistKey = artist.key;
-      const prefixed = 'artist:' + artistKey;
-      if (!firstTimestamps.has(prefixed)) {
-        if (day === null) {
-          day =
-            row === firstRow
-              ? firstDay!
-              : row === lastRow
-                ? lastDay!
-                : data.local(row.occurred_at).day;
-        }
-        firstTimestamps.set(prefixed, row.occurred_at);
-        firstRecorded.set(prefixed, day);
+      let day: string | null = null;
+      let inWindow = false;
+      if (inRange) {
+        day = dayForRow(row);
+        // Stories shows at most the latest 240 calendar months.
+        inWindow = !startDay || day >= startDay;
+        if (inWindow && firstEligible === -1) firstEligible = currentRowIndex;
       }
-      if (inWindow) {
+
+      let artistKey = '',
+        artistName = '',
+        trackKey = '';
+      if (wantArtist) {
+        const artist = data.resolveArtist(row);
+        artistKey = artist.key;
         artistName = artist.name;
-        if (row.content_type === 'music' && !musicArtists.has(artistKey))
-          musicArtists.set(artistKey, artistName);
+        day = recordFirst('artist:' + artistKey, row, day);
       }
-    }
-    if (wantTrack) {
-      trackKey = data.keyForTrack(row);
-      const prefixed = 'track:' + trackKey;
-      if (!firstTimestamps.has(prefixed)) {
-        if (day === null) {
-          day =
-            row === firstRow
-              ? firstDay!
-              : row === lastRow
-                ? lastDay!
-                : data.local(row.occurred_at).day;
-        }
-        firstTimestamps.set(prefixed, row.occurred_at);
-        firstRecorded.set(prefixed, day);
+      if (wantTrack) {
+        trackKey = data.keyForTrack(row);
+        day = recordFirst('track:' + trackKey, row, day);
       }
       if (inWindow) {
-        trackName = row.title + ' — ' + row.artist;
-        if (row.content_type === 'music' && !trackLabels.has(trackKey))
-          trackLabels.set(trackKey, { title: row.title, artist: row.artist });
+        pushEvent(row, day!, artistKey, artistName, trackKey);
       }
     }
-    if (inWindow) {
-      events.push({
-        day: day!,
-        artist_key: artistKey,
-        artist_name: artistName,
-        track_key: trackKey,
-        track_name: trackName,
-        ms: row.ms_played ?? 0,
-        measured: row.ms_played !== null,
-      });
-    }
-  }
 
-  const byTimezone = new MemoryCache<Map<string, string>>(
-    FIRST_RECORDED_MAX_BYTES,
-    FIRST_RECORDED_TZ_MAX_ENTRIES,
-  );
-  byTimezone.set(
-    filters.timezone,
-    firstRecorded,
-    firstRecorded.size * 64 + 256,
-  );
-  snapshotCache.set(
-    firstKey,
-    { timestamps: firstTimestamps, byTimezone },
-    firstTimestamps.size * 64 + 256,
-  );
+    const byTimezone = new MemoryCache<Map<string, string>>(
+      FIRST_RECORDED_MAX_BYTES,
+      FIRST_RECORDED_TZ_MAX_ENTRIES,
+    );
+    byTimezone.set(
+      filters.timezone,
+      firstRecorded,
+      firstRecorded.size * 64 + 256,
+    );
+    snapshotCache.set(
+      firstKey,
+      { timestamps: firstTimestamps, byTimezone },
+      firstTimestamps.size * 64 + 256,
+    );
+  }
 
   return {
     data,
@@ -269,21 +244,6 @@ function extractFavoriteStoryEvents(
     musicArtists,
     trackLabels,
   };
-}
-
-/** What the timelines rank: the events Stories counts, and each first recorded day. */
-export function favoriteStoryEvents(
-  db: Database,
-  analytics: Analytics,
-  filters: Filters,
-  kind?: FavoriteKind,
-) {
-  void db;
-  return extractFavoriteStoryEvents(
-    analytics.exploreData(filters),
-    filters,
-    kind,
-  );
 }
 
 /** One favorites timeline; Stories requests it when that stage is shown. */

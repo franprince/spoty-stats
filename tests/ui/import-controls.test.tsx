@@ -1,12 +1,11 @@
 import { StrictMode, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import { QueryClientProvider } from '@tanstack/react-query';
 import { ImportControls } from '../../src/components/ImportControls';
 import type { ImportJob } from '../../src/shared/import-jobs';
-import { createQueryClient } from './fixtures/app-harness';
+import { json, renderWithQuery } from './fixtures/query-harness';
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => {
@@ -50,13 +49,6 @@ function complete(
   };
 }
 
-function json(value: unknown, status = 200) {
-  return new Response(JSON.stringify(value), {
-    status,
-    headers: { 'Content-Type': 'application/json' },
-  });
-}
-
 function mockApi(handler: (url: string, init: RequestInit) => unknown) {
   const fetcher = vi.fn(async (url: string, init: RequestInit) => {
     const response = await handler(url, init);
@@ -81,14 +73,11 @@ async function tick(ms = 10) {
 }
 
 async function mount(element: ReactNode = <ImportControls />) {
-  const client = createQueryClient({
+  const view = renderWithQuery(element, {
     defaultOptions: { queries: { gcTime: Infinity } },
   });
-  const view = render(
-    <QueryClientProvider client={client}>{element}</QueryClientProvider>,
-  );
   await tick();
-  return { ...view, client };
+  return view;
 }
 
 function file(name = 'history.json', content = '[]') {

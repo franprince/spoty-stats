@@ -1,17 +1,11 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import {
-  cleanup,
-  render,
-  screen,
-  waitFor,
-  within,
-} from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Rankings } from '../../src/components/Rankings';
 import type { Report, Ranking } from '../../src/shared/types';
 import type { RankingKind } from '../../src/shared/rankings';
+import { renderWithQuery } from './fixtures/query-harness';
 
 vi.mock('../../src/components/EntityDetails', () => ({
   EntityDetails: ({
@@ -29,7 +23,6 @@ vi.mock('../../src/components/EntityDetails', () => ({
   ),
 }));
 afterEach(() => {
-  cleanup();
   vi.unstubAllGlobals();
 });
 
@@ -76,6 +69,7 @@ const reportOf = (lists: Record<RankingKind, Ranking[]>) =>
     summary: {
       unique_tracks: lists.tracks.length,
       unique_artists: lists.artists.length,
+      unique_albums: lists.albums.length,
     },
     filters: { timezone: 'UTC' },
   }) as Report;
@@ -117,14 +111,8 @@ function mount(
   lists: Record<RankingKind, Ranking[]>,
   props: Partial<Parameters<typeof Rankings>[0]> = {},
 ) {
-  return render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
-      <Rankings report={reportOf(lists)} query="timezone=UTC" {...props} />
-    </QueryClientProvider>,
+  return renderWithQuery(
+    <Rankings report={reportOf(lists)} query="timezone=UTC" {...props} />,
   );
 }
 // Role queries walk the whole accessibility tree; on 50-row pages these
@@ -190,23 +178,38 @@ it('opens highlighted entities with the selected kind and current filters', asyn
   ).toHaveTextContent('track · range=28d&timezone=UTC');
 });
 
-it('searches the list, explains no matches, and updates highlights when changing ranking kind', async () => {
+it('searches the list, hides the empty table with recovery actions, and updates highlights when changing ranking kind', async () => {
   const user = userEvent.setup();
   const onKindChange = vi.fn();
   serve(archive);
   mount(archive, { onKindChange });
   await user.type(search(), 'missing');
   expect(
-    await screen.findByText(
-      'No rankings match “missing”. Try another artist or title.',
-    ),
+    await screen.findByRole('heading', { name: 'No rankings match “missing”' }),
   ).toBeInTheDocument();
   expect(screen.getByText('0 results for “missing”')).toBeInTheDocument();
+  expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  // Clicking the empty-state Clear search button restores the list at once.
+  const emptySection = screen
+    .getByRole('heading', { name: 'No rankings match “missing”' })
+    .closest('section')!;
+  await user.click(
+    within(emptySection).getByRole('button', { name: 'Clear search' }),
+  );
   expect(
-    within(screen.getByRole('table')).queryByText('Favorite song'),
-  ).not.toBeInTheDocument();
-  // Clearing the search restores the list at once, without waiting to settle.
-  await user.clear(search());
+    within(screen.getByRole('table')).getByText('Favorite song'),
+  ).toBeInTheDocument();
+  // The inline clear button clears the input, restores results, and returns focus.
+  await user.type(search(), 'missing');
+  expect(
+    await screen.findByRole('heading', { name: 'No rankings match “missing”' }),
+  ).toBeInTheDocument();
+  const inlineClear = search().parentElement!.querySelector<HTMLButtonElement>(
+    'button.ui-search-clear',
+  )!;
+  await user.click(inlineClear);
+  expect(search()).toHaveValue('');
+  expect(search()).toHaveFocus();
   expect(
     within(screen.getByRole('table')).getByText('Favorite song'),
   ).toBeInTheDocument();
@@ -230,46 +233,95 @@ it('searches the list, explains no matches, and updates highlights when changing
   expect(
     await screen.findByText('No rankings for this selection.'),
   ).toBeInTheDocument();
+  expect(screen.queryByRole('table')).not.toBeInTheDocument();
   expect(screen.getByText(/Standard exports do not include/)).toBeVisible();
 });
 
-it('paints the first page from the report, then pages through every ranked entry', async () => {
+it('offers filter-broadening recovery actions on zero-match search and empty narrowed selections', async () => {
   const user = userEvent.setup();
-  let release = () => {};
-  const held = new Promise<void>((resolve) => (release = resolve));
-  const fetcher = serve({ ...archive, tracks: songs }, async (url) => {
-    if (url.searchParams.get('offset') === '0') await held;
-    return undefined;
+  const onAllHistory = vi.fn();
+  const onResetFilters = vi.fn();
+  const narrowedFilters = {
+    timezone: 'UTC',
+    range: '28d' as const,
+    anchor: 'latest' as const,
+    from: '',
+    to: '',
+    content: 'music' as const,
+    minimum_ms: 0,
+  };
+  serve(archive);
+  mount(archive, {
+    query: 'range=28d&timezone=UTC&content=music',
+    filters: narrowedFilters,
+    archive: { first_day: '2024-01-01', last_day: '2026-11-25' },
+    recovery: { onAllHistory, onResetFilters },
   });
+  await user.type(search(), 'missing');
+  expect(
+    await screen.findByRole('heading', { name: 'No rankings match “missing”' }),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  expect(
+    screen.getByText(
+      'No rankings match your search in the current filter selection. Clear the search or broaden your filters.',
+    ),
+  ).toBeInTheDocument();
+  await user.click(
+    screen.getByRole('button', { name: 'Switch to All history' }),
+  );
+  expect(onAllHistory).toHaveBeenCalledTimes(1);
+  await user.click(screen.getByRole('button', { name: 'Reset filters' }));
+  expect(onResetFilters).toHaveBeenCalledTimes(1);
+
+  // Clearing the search and switching to an empty category under narrowed filters renders EmptySelectionState.
+  await user.click(screen.getAllByRole('button', { name: 'Clear search' })[0]);
+  await user.click(screen.getByRole('button', { name: 'albums', exact: true }));
+  expect(
+    await screen.findByRole('heading', {
+      name: 'No rankings for this selection',
+    }),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  await user.click(
+    screen.getByRole('button', { name: 'Switch to All history' }),
+  );
+  expect(onAllHistory).toHaveBeenCalledTimes(2);
+});
+
+it('paints pages 1 and 2 from the report without fetching, then fetches page 3 and beyond', async () => {
+  const user = userEvent.setup();
+  const fetcher = serve({ ...archive, tracks: songs });
   mount(
     { ...archive, tracks: songs },
     { query: 'range=28d&timezone=UTC', initialKind: 'tracks' },
   );
-  // Nothing has answered yet: the report's leaders are already on screen.
+  // Page 1 renders directly from the report with zero /api/rankings requests.
   expect(rows()).toHaveLength(50);
   expect(rows()[0]).toBe('01');
   expect(screen.getByText('130 results')).toBeInTheDocument();
   expect(screen.getByText('1–50 of 130')).toBeInTheDocument();
   expect(document.querySelector('[role="status"]')).toBeNull();
   expect(button('Previous')).toBeDisabled();
-  release();
-  await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
-  expect(fetcher.mock.calls[0][0]).toMatch(
-    /^\/api\/rankings\?range=28d&timezone=UTC&kind=tracks&offset=0&limit=50&search=$/,
-  );
+  expect(fetcher).not.toHaveBeenCalled();
+
+  // Page 2 (offset=50) is also served from the report with zero requests.
   await user.click(button('Next'));
-  expect(await screen.findByText('51–100 of 130')).toBeInTheDocument();
-  await waitFor(() => expect(rows()[0]).toBe('51'));
+  expect(screen.getByText('51–100 of 130')).toBeInTheDocument();
+  expect(rows()[0]).toBe('51');
+  expect(rows()).toHaveLength(50);
+  expect(fetcher).not.toHaveBeenCalled();
+
+  // Page 3 (offset=100) exceeds reportRankingLimit and fetches /api/rankings.
   await user.click(button('Next'));
   await waitFor(() => expect(rows()[0]).toBe('101'));
   expect(rows()).toHaveLength(30);
   expect(screen.getByText('101–130 of 130')).toBeInTheDocument();
   expect(button('Next')).toBeDisabled();
-  expect(requests(fetcher).map((params) => params.get('offset'))).toEqual([
-    '0',
-    '50',
-    '100',
-  ]);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(fetcher.mock.calls[0][0]).toMatch(
+    /^\/api\/rankings\?range=28d&timezone=UTC&kind=tracks&offset=100&limit=50&search=$/,
+  );
   // An entry the report never carried opens under the current filters.
   await user.click(button('Song 130'));
   expect(await screen.findByLabelText('Song 130')).toHaveTextContent(
@@ -277,6 +329,7 @@ it('paints the first page from the report, then pages through every ranked entry
   );
   await user.click(button('Previous'));
   await waitFor(() => expect(rows()[0]).toBe('51'));
+  expect(fetcher).toHaveBeenCalledTimes(1);
 });
 
 it('sends one settled search to the server and shows true ranks beyond the top 100', async () => {
@@ -304,12 +357,18 @@ it('sends one settled search to the server and shows true ranks beyond the top 1
 it('offers a retry when a page cannot be loaded and keeps the report page usable', async () => {
   const user = userEvent.setup();
   let failing = true;
-  serve({ ...archive, tracks: songs }, () =>
+  const albums = songs.map((item) => ({ ...item, key: 'album-' + item.key }));
+  serve({ ...archive, albums }, () =>
     failing
       ? Response.json({ error: 'Analytics are busy.' }, { status: 503 })
       : undefined,
   );
-  mount({ ...archive, tracks: songs });
+  const legacyReport = reportOf({ ...archive, albums });
+  delete legacyReport.summary.unique_albums;
+  mount(
+    { ...archive, albums },
+    { initialKind: 'albums', report: legacyReport },
+  );
   expect(
     await screen.findByText("Couldn't update. Showing previous results."),
   ).toBeInTheDocument();
@@ -318,13 +377,14 @@ it('offers a retry when a page cannot be loaded and keeps the report page usable
   );
   expect(rows()).toHaveLength(50);
   await user.click(button('Next'));
+  await user.click(button('Next'));
   expect(await screen.findByRole('alert')).toHaveTextContent(
     "Couldn't load these results.Analytics are busy.",
   );
   expect(screen.queryByRole('table')).not.toBeInTheDocument();
   failing = false;
   await user.click(button('Try again'));
-  await waitFor(() => expect(rows()[0]).toBe('51'));
+  await waitFor(() => expect(rows()[0]).toBe('101'));
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 
@@ -336,19 +396,17 @@ it('steps back to the last page when the ranking shrinks underneath it', async (
     fetcher(url.searchParams.get('offset'));
     return undefined;
   });
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  render(
-    <QueryClientProvider client={client}>
-      <Rankings report={reportOf(lists)} query="timezone=UTC" />
-    </QueryClientProvider>,
+  const { client, rerender } = renderWithQuery(
+    <Rankings report={reportOf(lists)} query="timezone=UTC" />,
   );
   await user.click(button('Next'));
   await user.click(button('Next'));
   await waitFor(() => expect(rows()[0]).toBe('101'));
   lists = { ...archive, tracks: songs.slice(0, 60) };
   serve(lists);
+  rerender(
+    <Rankings report={reportOf(lists)} query="timezone=UTC" />,
+  );
   await client.invalidateQueries({ queryKey: ['rankings'] });
   await waitFor(() => expect(rows()[0]).toBe('51'));
   expect(rows()).toHaveLength(10);
@@ -358,11 +416,16 @@ it('steps back to the last page when the ranking shrinks underneath it', async (
 it('opens a deep-linked ranking kind and waits for a total the report cannot know', async () => {
   const albums = songs.map((item) => ({ ...item, key: 'album-' + item.key }));
   const fetcher = serve({ ...archive, albums });
-  mount({ ...archive, albums }, { initialKind: 'albums' });
+  const legacyReport = reportOf({ ...archive, albums });
+  delete legacyReport.summary.unique_albums;
+  mount(
+    { ...archive, albums },
+    { initialKind: 'albums', report: legacyReport },
+  );
   expect(
     screen.getByRole('button', { name: 'albums', exact: true }),
   ).toHaveAttribute('aria-pressed', 'true');
-  // The report lists 100 albums but not how many more exist.
+  // An older cached report lists 100 albums without unique_albums.
   expect(screen.getByText('Counting results…')).toBeInTheDocument();
   expect(screen.getByText('1–50')).toBeInTheDocument();
   expect(rows()).toHaveLength(50);
@@ -421,8 +484,8 @@ it('labels track-length estimates apart from measured time, and keeps Unknown wh
   ];
   const fetcher = serve({ ...archive, tracks: cases });
   mount({ ...archive, tracks: cases });
-  // The server page replaces the report page without changing a cell.
-  await waitFor(() => expect(fetcher).toHaveBeenCalled());
+  // All 5 entries come from the report without fetching /api/rankings.
+  expect(fetcher).not.toHaveBeenCalled();
   expect(
     screen.getByRole('columnheader', { name: 'Time listened' }),
   ).toBeInTheDocument();
@@ -486,4 +549,89 @@ it('opens the countdown modal from the compact number-one spotlight and hides it
   expect(
     screen.queryByRole('region', { name: 'Number one spotlight' }),
   ).not.toBeInTheDocument();
+});
+
+it('serves unfiltered pages 1 and 2 across tracks, artists, and albums from the report with zero /api/rankings calls', async () => {
+  const user = userEvent.setup();
+  const artists = songs.map((item, index) => ({
+    ...item,
+    key: 'artist-' + (index + 1),
+    name: 'Artist ' + (index + 1),
+    artist: 'Artist ' + (index + 1),
+  }));
+  const albums = songs.map((item, index) => ({
+    ...item,
+    key: 'album-' + (index + 1),
+    name: 'Album ' + (index + 1),
+  }));
+  const fullLists = { tracks: songs, artists, albums };
+  const fetcher = serve(fullLists, (url) => {
+    const kind = url.searchParams.get('kind');
+    if (kind === 'genres' || kind === 'decades') {
+      return Response.json({
+        kind,
+        total: 0,
+        offset: 0,
+        limit: 50,
+        items: [],
+        coverage: {
+          music_events: 0,
+          known_events: 0,
+          unknown_events: 0,
+          unknown_measured_ms: 0,
+        },
+      });
+    }
+    return undefined;
+  });
+  mount(fullLists);
+
+  // Tracks page 1 and page 2: zero /api/rankings calls.
+  expect(screen.getByText('1–50 of 130')).toBeInTheDocument();
+  expect(rows()[0]).toBe('01');
+  await user.click(button('Next'));
+  expect(screen.getByText('51–100 of 130')).toBeInTheDocument();
+  expect(rows()[0]).toBe('51');
+  expect(fetcher).not.toHaveBeenCalled();
+
+  // Switch to artists: page 1 and page 2 served from report with zero calls.
+  await user.click(
+    screen.getByRole('button', { name: 'artists', exact: true }),
+  );
+  expect(screen.getByText('1–50 of 130')).toBeInTheDocument();
+  expect(rows()[0]).toBe('01');
+  await user.click(button('Next'));
+  expect(screen.getByText('51–100 of 130')).toBeInTheDocument();
+  expect(rows()[0]).toBe('51');
+  expect(fetcher).not.toHaveBeenCalled();
+
+  // Switch to albums: page 1 and page 2 served from report with zero calls.
+  await user.click(screen.getByRole('button', { name: 'albums', exact: true }));
+  expect(screen.getByText('1–50 of 130')).toBeInTheDocument();
+  expect(rows()[0]).toBe('01');
+  await user.click(button('Next'));
+  expect(screen.getByText('51–100 of 130')).toBeInTheDocument();
+  expect(rows()[0]).toBe('51');
+  expect(fetcher).not.toHaveBeenCalled();
+
+  // Page 3 (offset=100) fetches /api/rankings.
+  await user.click(button('Next'));
+  await waitFor(() => expect(rows()[0]).toBe('101'));
+  expect(requests(fetcher)).toHaveLength(1);
+  expect(requests(fetcher)[0].get('kind')).toBe('albums');
+  expect(requests(fetcher)[0].get('offset')).toBe('100');
+
+  // Searching fetches /api/rankings.
+  await user.type(search(), 'Album 125');
+  expect(
+    await screen.findByText('1 result for “Album 125”'),
+  ).toBeInTheDocument();
+  expect(requests(fetcher).at(-1)?.get('kind')).toBe('albums');
+  expect(requests(fetcher).at(-1)?.get('search')).toBe('Album 125');
+
+  // Selecting genres fetches /api/rankings.
+  await user.click(screen.getByRole('button', { name: 'genres', exact: true }));
+  await waitFor(() =>
+    expect(requests(fetcher).at(-1)?.get('kind')).toBe('genres'),
+  );
 });

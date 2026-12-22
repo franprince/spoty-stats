@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import {
   defaultCoverage as coverage,
@@ -29,6 +30,7 @@ function respond(url: string): unknown {
       artists: [],
     };
   if (url.startsWith('/api/spoken')) return emptySpoken;
+  if (url.startsWith('/api/weekly-favorites')) return { weekly: [] };
   if (url.startsWith('/api/chapters')) return { chapters: [] };
   if (url.startsWith('/api/explore/rediscovery'))
     return { anchor: '2026-06-15', items: [] };
@@ -111,7 +113,40 @@ function respond(url: string): unknown {
     return {
       first: '2024-01-01',
       last: '2026-06-15',
-      years: { '2024': [], '2025': [], '2026': [] },
+      year: 2026,
+      days: [],
+      yearSummaries: [
+        {
+          year: 2024,
+          onTape: 366,
+          recorded: 0,
+          records: 0,
+          monthOnTape: [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31],
+          monthRecorded: Array(12).fill(0),
+          gapCount: 1,
+          longestGap: { from: '2024-01-02', to: '2024-12-31', days: 365 },
+        },
+        {
+          year: 2025,
+          onTape: 365,
+          recorded: 0,
+          records: 0,
+          monthOnTape: [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31],
+          monthRecorded: Array(12).fill(0),
+          gapCount: 1,
+          longestGap: { from: '2025-01-01', to: '2025-12-31', days: 365 },
+        },
+        {
+          year: 2026,
+          onTape: 166,
+          recorded: 0,
+          records: 0,
+          monthOnTape: [31, 28, 31, 30, 31, 15, 0, 0, 0, 0, 0, 0],
+          monthRecorded: Array(12).fill(0),
+          gapCount: 1,
+          longestGap: { from: '2026-01-01', to: '2026-06-14', days: 165 },
+        },
+      ],
     };
   return {};
 }
@@ -122,6 +157,11 @@ const mountApp = (path: string) =>
 describe('report-free navigation views', () => {
   it.each([
     ['favorites/video', '/?tab=favorites&section=video', '/api/soundtrack'],
+    [
+      'favorites/weekly',
+      '/?tab=favorites&section=weekly',
+      '/api/weekly-favorites',
+    ],
     ['favorites/spoken', '/?tab=favorites&section=spoken', '/api/spoken'],
     ['explore/chapters', '/?tab=explore&section=chapters', '/api/chapters'],
     [
@@ -162,7 +202,6 @@ describe('report-free navigation views', () => {
   it.each([
     ['favorites/top', '/?tab=favorites&section=top', true],
     ['favorites/on-repeat', '/?tab=favorites&section=on-repeat', true],
-    ['favorites/weekly', '/?tab=favorites&section=weekly', true],
   ])(
     '%s still fetches /api/report with expected insights flag',
     async (_name, path, withoutInsights) => {
@@ -174,6 +213,30 @@ describe('report-free navigation views', () => {
       expect(reportUrl.includes('insights=0')).toBe(withoutInsights);
     },
   );
+
+  it('fetches /api/weekly-favorites on filter changes in favorites/weekly with zero /api/report requests', async () => {
+    const user = userEvent.setup();
+    const calls = mountApp('/?tab=favorites&section=weekly');
+    await waitFor(() =>
+      expect(
+        calls.some((url) => url.startsWith('/api/weekly-favorites?')),
+      ).toBe(true),
+    );
+    await user.click(
+      screen.getByRole('button', { name: /^Period and filters/ }),
+    );
+    await user.click(screen.getByRole('button', { name: '28 days' }));
+    await waitFor(() =>
+      expect(
+        calls.some(
+          (url) =>
+            url.startsWith('/api/weekly-favorites?') &&
+            url.includes('range=28d'),
+        ),
+      ).toBe(true),
+    );
+    expect(calls.filter((url) => url.startsWith('/api/report'))).toEqual([]);
+  });
 
   it('renders both CoverageCalendar and ArchiveCoverage on data/coverage without /api/report', async () => {
     const calls = mountApp('/?tab=data&section=coverage');

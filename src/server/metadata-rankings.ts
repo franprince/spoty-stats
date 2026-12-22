@@ -14,7 +14,7 @@ import { formatLocalDay } from './analytics/calendar';
 import { pageRanking, type RankingRequest } from './analytics/rankings';
 import { createCatalog } from './catalog';
 import { exportArtistSettings } from './artists';
-import { readState } from './database';
+import { readArchiveCatalogStamp } from './database';
 import { createAlbumKeyMemoizer, normalize } from './importer';
 import { genreAllocator, unknownGenre } from './genre-attribution';
 
@@ -340,10 +340,7 @@ export function createMetadataRankings(
     filters: Filters,
     request: RankingRequest & { kind: MetadataRankingKind },
   ): MetadataRankingPage => {
-    const current = [
-      readState(db, 'revision'),
-      readState(db, 'catalog_revision'),
-    ].join(':');
+    const current = readArchiveCatalogStamp(db);
     if (current !== stamp) {
       built.clear();
       stamp = current;

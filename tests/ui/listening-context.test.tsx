@@ -1,8 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ListeningContext } from '../../src/components/explore/ListeningContext';
 import { ReadOnlyContext } from '../../src/read-only';
 import type { Filters, Ranking } from '../../src/shared/types';
@@ -10,6 +9,7 @@ import type {
   ContextStarts,
   StartEntity,
 } from '../../src/shared/explore-context';
+import { renderWithQuery } from './fixtures/query-harness';
 
 vi.mock('../../src/components/EntityDetails', () => ({
   EntityDetails: ({
@@ -111,19 +111,10 @@ function mount(responses: Record<string, unknown>) {
       });
     }),
   );
-  render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
-      <ListeningContext active query={query} />
-    </QueryClientProvider>,
-  );
+  renderWithQuery(<ListeningContext active query={query} />);
   return requests;
 }
 afterEach(() => {
-  cleanup();
   vi.unstubAllGlobals();
 });
 
@@ -303,25 +294,19 @@ it('renders EmptySelectionState with recovery actions in details and starts view
     }),
   );
 
-  render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
-      <ListeningContext
-        active
-        query={narrowedQuery}
-        filters={narrowedFilters}
-        archive={{ first_day: '2023-01-01', last_day: '2026-12-16' }}
-        recovery={{
-          onAllHistory,
-          onClearMinimumMs,
-          onResetFilters,
-          onOpenData: onOpenImport,
-        }}
-      />
-    </QueryClientProvider>,
+  renderWithQuery(
+    <ListeningContext
+      active
+      query={narrowedQuery}
+      filters={narrowedFilters}
+      archive={{ first_day: '2023-01-01', last_day: '2026-12-16' }}
+      recovery={{
+        onAllHistory,
+        onClearMinimumMs,
+        onResetFilters,
+        onOpenData: onOpenImport,
+      }}
+    />,
   );
 
   expect(
@@ -373,19 +358,13 @@ it('shows extended-export note and Open your data without recovery buttons on de
     ),
   );
 
-  const view = render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
-      <ListeningContext
-        active
-        query={query}
-        archive={{ first_day: '2023-01-01', last_day: '2026-12-16' }}
-        recovery={{ onAllHistory, onOpenData: onOpenImport }}
-      />
-    </QueryClientProvider>,
+  const view = renderWithQuery(
+    <ListeningContext
+      active
+      query={query}
+      archive={{ first_day: '2023-01-01', last_day: '2026-12-16' }}
+      recovery={{ onAllHistory, onOpenData: onOpenImport }}
+    />,
   );
 
   expect(
@@ -409,20 +388,14 @@ it('shows extended-export note and Open your data without recovery buttons on de
   ).toBeInTheDocument();
 
   view.rerender(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
-      <ReadOnlyContext value={{}}>
-        <ListeningContext
-          active
-          query={query}
-          archive={{ first_day: '2023-01-01', last_day: '2026-12-16' }}
-          recovery={{ onAllHistory, onOpenData: onOpenImport }}
-        />
-      </ReadOnlyContext>
-    </QueryClientProvider>,
+    <ReadOnlyContext value={{}}>
+      <ListeningContext
+        active
+        query={query}
+        archive={{ first_day: '2023-01-01', last_day: '2026-12-16' }}
+        recovery={{ onAllHistory, onOpenData: onOpenImport }}
+      />
+    </ReadOnlyContext>,
   );
   expect(
     screen.queryByRole('button', { name: 'Open your data' }),

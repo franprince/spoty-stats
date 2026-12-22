@@ -5,7 +5,38 @@ import type {
   CatalogSource,
 } from '../../shared/types';
 import { fieldNames, validId, validate } from './validation';
-import { readRevisionState } from '../database';
+import { readRevisionState, readState } from '../database';
+
+export function bumpCatalogRevision(db: Database): number {
+  const row = db
+    .query<{ value: string }, []>(
+      "UPDATE state SET value=CAST(value AS INTEGER)+1 WHERE key='catalog_revision' RETURNING value",
+    )
+    .get();
+  if (row) return Number(row.value);
+  db.run("INSERT OR REPLACE INTO state VALUES ('catalog_revision', '1')");
+  return 1;
+}
+
+export function bumpAssociationsRevision(db: Database): void {
+  const res = db.run(
+    "UPDATE state SET value=CAST(value AS INTEGER)+1 WHERE key='associations_revision'",
+  );
+  if (res.changes === 0)
+    db.run(
+      "INSERT OR REPLACE INTO state VALUES ('associations_revision', '1')",
+    );
+}
+
+function catalogMetadataFlags(
+  item: Pick<CatalogItem, 'image' | 'album_id' | 'release_date'>,
+) {
+  return {
+    hasImage: item.image != null ? 1 : 0,
+    hasAlbumId: item.album_id != null ? 1 : 0,
+    hasReleaseDate: item.release_date != null ? 1 : 0,
+  };
+}
 
 export function getCatalog(
   db: Database,
@@ -101,11 +132,25 @@ export function mergeCatalog(
     next.source = source;
     if (source !== 'legacy-cache' && source !== 'owner-selection')
       next.fetched_at = at;
+    const nextRev = bumpCatalogRevision(db);
+    const flags = catalogMetadataFlags(next);
     db.query(
-      'INSERT INTO catalog VALUES (?,?,?) ON CONFLICT(kind,id) DO UPDATE SET data_json=excluded.data_json',
-    ).run(kind, id, JSON.stringify(next));
-    db.run(
-      "UPDATE state SET value=CAST(value AS INTEGER)+1 WHERE key='catalog_revision'",
+      `INSERT INTO catalog (kind, id, data_json, updated_rev, has_image, has_album_id, has_release_date)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(kind, id) DO UPDATE SET
+         data_json=excluded.data_json,
+         updated_rev=excluded.updated_rev,
+         has_image=excluded.has_image,
+         has_album_id=excluded.has_album_id,
+         has_release_date=excluded.has_release_date`,
+    ).run(
+      kind,
+      id,
+      JSON.stringify(next),
+      nextRev,
+      flags.hasImage,
+      flags.hasAlbumId,
+      flags.hasReleaseDate,
     );
     return 1;
   })();
@@ -123,16 +168,24 @@ export function restoreCatalog(db: Database, values: unknown): number {
   if (!Array.isArray(values)) throw new Error('Invalid catalog backup.');
   const items = values.map(validate);
   return db.transaction(() => {
+    const nextRev = Number(readState(db, 'catalog_revision') ?? '0') + 1;
     let added = 0;
     const insert = db.query(
-      'INSERT OR IGNORE INTO catalog (kind,id,data_json) VALUES (?,?,?)',
+      'INSERT OR IGNORE INTO catalog (kind,id,data_json,updated_rev,has_image,has_album_id,has_release_date) VALUES (?,?,?,?,?,?,?)',
     );
-    for (const item of items)
-      added += insert.run(item.kind, item.id, JSON.stringify(item)).changes;
-    if (added)
-      db.run(
-        "UPDATE state SET value=CAST(value AS INTEGER)+1 WHERE key='catalog_revision'",
-      );
+    for (const item of items) {
+      const flags = catalogMetadataFlags(item);
+      added += insert.run(
+        item.kind,
+        item.id,
+        JSON.stringify(item),
+        nextRev,
+        flags.hasImage,
+        flags.hasAlbumId,
+        flags.hasReleaseDate,
+      ).changes;
+    }
+    if (added) bumpCatalogRevision(db);
     return added;
   })();
 }
@@ -160,7 +213,7 @@ export function catalogStats(db: Database): CatalogStats {
   const value: CatalogStats = {
     entities: db
       .query<{ kind: string; count: number; images: number }, []>(
-        `SELECT kind,COUNT(*) AS count,SUM(json_extract(data_json,'$.image') IS NOT NULL) AS images FROM catalog GROUP BY kind ORDER BY kind`,
+        'SELECT kind, COUNT(*) AS count, SUM(has_image) AS images FROM catalog GROUP BY kind ORDER BY kind',
       )
       .all(),
   };

@@ -1,44 +1,14 @@
 import type { ReactNode } from 'react';
-import { afterEach, vi } from 'vitest';
-import { cleanup, render } from '@testing-library/react';
-import {
-  QueryClient,
-  QueryClientProvider,
-  type QueryClientConfig,
-} from '@tanstack/react-query';
+import { vi } from 'vitest';
 import App from '../../../src/App';
+import {
+  clearTrackedClients,
+  createQueryClient,
+  json,
+  renderWithQuery,
+} from './query-harness';
 
-const clients: QueryClient[] = [];
-
-export function createQueryClient(options: QueryClientConfig = {}) {
-  const client = new QueryClient({
-    ...options,
-    defaultOptions: {
-      ...options.defaultOptions,
-      queries: {
-        retry: false,
-        ...options.defaultOptions?.queries,
-      },
-    },
-  });
-  clients.push(client);
-  return client;
-}
-
-export function clearTrackedClients() {
-  for (const client of clients.splice(0)) client.clear();
-}
-
-afterEach(() => {
-  cleanup();
-  clearTrackedClients();
-});
-
-export const json = (value: unknown, status = 200, headers: HeadersInit = {}) =>
-  new Response(JSON.stringify(value), {
-    status,
-    headers: { 'Content-Type': 'application/json', ...headers },
-  });
+export { clearTrackedClients, createQueryClient, json, renderWithQuery };
 
 export const defaultSession = {
   authenticated: true,
@@ -155,13 +125,11 @@ export function mountApp(options: MountAppOptions = {}) {
       }),
     );
   }
-  const client = createQueryClient(
+  const view = renderWithQuery(
+    element,
     staleTime === undefined
       ? {}
       : { defaultOptions: { queries: { staleTime } } },
   );
-  const view = render(
-    <QueryClientProvider client={client}>{element}</QueryClientProvider>,
-  );
-  return { ...view, calls, client };
+  return { ...view, calls };
 }

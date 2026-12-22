@@ -11,8 +11,16 @@ import {
   type MetadataRankingPage,
 } from '../../shared/metadata-rankings';
 import { hours, number } from '../../api';
-import { locationSearch } from '../../navigation';
+import { locationSearch, type FilterCapabilities } from '../../navigation';
+import type { RecordedSpan } from '../filters/period-years';
 import { QueryFeedback } from '../QueryFeedback';
+import {
+  Button,
+  Empty,
+  EmptySelectionState,
+  diagnoseEmptySelection,
+  type FilterRecoveryActions,
+} from '../ui';
 import { TimeListened } from './TimeListened';
 import { useRankingQuery } from './ranking-query';
 import { RankingPagination, RankingSearchField } from './RankingControls';
@@ -63,20 +71,27 @@ const contentNames: Record<Filters['content'], string> = {
   unknown: 'Unidentified',
 };
 
+const listensFormat = new Intl.NumberFormat(undefined, {
+  maximumFractionDigits: 1,
+});
+const percentFormat = new Intl.NumberFormat(undefined, {
+  style: 'percent',
+  maximumFractionDigits: 1,
+});
+
 /** Listens can be fractions here; one decimal keeps them readable. */
 const listens = (value: number) =>
-  value > 0 && value < 0.05
-    ? '<0.1'
-    : new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(
-        value,
-      );
+  value > 0 && value < 0.05 ? '<0.1' : listensFormat.format(value);
 const plural = (value: number, one: string, many: string) =>
   `${listens(value)} ${value === 1 ? one : many}`;
-const percent = (value: number) =>
-  new Intl.NumberFormat(undefined, {
-    style: 'percent',
-    maximumFractionDigits: 1,
-  }).format(value);
+const percent = (value: number) => percentFormat.format(value);
+
+const metadataFilterCapabilities: FilterCapabilities = {
+  period: true,
+  content: false,
+  count: true,
+  timezone: true,
+};
 
 type Item = GenreRankedItem | DecadeRankedItem;
 
@@ -84,10 +99,14 @@ export function MetadataRankings({
   kind,
   query,
   filters,
+  archive,
+  recovery,
 }: {
   kind: MetadataRankingKind;
   query: string;
   filters: Filters;
+  archive?: RecordedSpan;
+  recovery?: FilterRecoveryActions;
 }) {
   const words = wording[kind];
   const { search, term, offset, onSearchChange, rankings, tableRef, go } =
@@ -114,6 +133,20 @@ export function MetadataRankings({
       },
     });
   const coverage = shown?.coverage;
+  const isEmpty = Boolean(shown && shown.total === 0 && !stale);
+  const emptyDiagnostics = isEmpty
+    ? diagnoseEmptySelection({
+        filters,
+        capabilities: metadataFilterCapabilities,
+        archive,
+      })
+    : null;
+  const hasNarrowedFilters = Boolean(
+    emptyDiagnostics &&
+    (emptyDiagnostics.periodNarrowed ||
+      emptyDiagnostics.anchorToday ||
+      emptyDiagnostics.countNarrowed),
+  );
   const columns = 6;
   return (
     <>
@@ -223,120 +256,167 @@ export function MetadataRankings({
               {`${number(shown.total)} ${shown.total === 1 ? words.one : words.many}` +
                 (term && !stale ? ` for “${term}”` : '')}
             </p>
-            <div
-              className="ui-table-scroll ranking-table"
-              ref={tableRef}
-              aria-busy={stale}
-            >
-              <table>
-                <thead>
-                  <tr>
-                    <th>Rank</th>
-                    <th>{words.column}</th>
-                    <th>Listens</th>
-                    <th>Share of music listens</th>
-                    <th>{words.members}</th>
-                    <th>Time listened</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(shown.items as Item[]).map((item) => {
-                    const isOpen = expanded === item.key;
-                    const panel = 'metadata-detail-' + item.rank;
-                    return (
-                      <Fragment key={item.key}>
-                        <tr>
-                          <td className="ui-table-rank">
-                            {String(item.rank).padStart(2, '0')}
-                          </td>
-                          <td>
-                            <button
-                              className="ui-button is-text metadata-toggle"
-                              aria-expanded={isOpen}
-                              aria-controls={panel}
-                              onClick={() =>
-                                setExpanded(isOpen ? null : item.key)
-                              }
-                            >
-                              {isOpen ? (
-                                <ChevronDown size={14} aria-hidden="true" />
-                              ) : (
-                                <ChevronRight size={14} aria-hidden="true" />
-                              )}
-                              {item.name}
-                            </button>
-                          </td>
-                          <td>{listens(item.count)}</td>
-                          <td>{percent(item.share)}</td>
-                          <td>
-                            {number(
-                              'artists' in item
-                                ? item.artist_count
-                                : item.album_count,
-                            )}
-                          </td>
-                          <td>
-                            <TimeListened
-                              item={item}
-                              unit="listens"
-                              format={listens}
-                            />
-                          </td>
-                        </tr>
-                        {isOpen && (
-                          <tr className="metadata-detail" id={panel}>
-                            <td colSpan={columns}>
-                              {'artists' in item ? (
-                                <Leaders
-                                  title={`Leading artists in ${item.name}`}
-                                  note={`${number(item.artists.length)} of ${number(item.artist_count)} ${item.artist_count === 1 ? 'artist' : 'artists'}, by the listens credited to this genre`}
-                                  leaders={item.artists}
-                                  open={(leader) => open('artist', leader)}
-                                />
-                              ) : (
-                                <>
-                                  <h3>Release years in the {item.name}</h3>
-                                  <ul className="metadata-years">
-                                    {item.years.map((entry) => (
-                                      <li key={entry.year}>
-                                        <strong>{entry.year}</strong>{' '}
-                                        {plural(
-                                          entry.count,
-                                          'listen',
-                                          'listens',
-                                        )}
-                                      </li>
-                                    ))}
-                                  </ul>
-                                  <Leaders
-                                    title={`Leading albums of the ${item.name}`}
-                                    note={
-                                      `${number(item.albums.length)} of ${number(item.album_count)} ${item.album_count === 1 ? 'album' : 'albums'}, by listens in this decade` +
-                                      (item.album_events < item.count
-                                        ? ` · ${number(item.album_events)} of ${number(item.count)} listens identify an album`
-                                        : '')
-                                    }
-                                    leaders={item.albums}
-                                    open={(leader) => open('album', leader)}
-                                  />
-                                </>
+            {(shown.total > 0 || stale) && (
+              <div
+                className="ui-table-scroll ranking-table"
+                ref={tableRef}
+                aria-busy={stale}
+              >
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Rank</th>
+                      <th>{words.column}</th>
+                      <th>Listens</th>
+                      <th>Share of music listens</th>
+                      <th>{words.members}</th>
+                      <th>Time listened</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(shown.items as Item[]).map((item) => {
+                      const isOpen = expanded === item.key;
+                      const panel = 'metadata-detail-' + item.rank;
+                      return (
+                        <Fragment key={item.key}>
+                          <tr>
+                            <td className="ui-table-rank">
+                              {String(item.rank).padStart(2, '0')}
+                            </td>
+                            <td>
+                              <button
+                                className="ui-button is-text metadata-toggle"
+                                aria-expanded={isOpen}
+                                aria-controls={panel}
+                                onClick={() =>
+                                  setExpanded(isOpen ? null : item.key)
+                                }
+                              >
+                                {isOpen ? (
+                                  <ChevronDown size={14} aria-hidden="true" />
+                                ) : (
+                                  <ChevronRight size={14} aria-hidden="true" />
+                                )}
+                                {item.name}
+                              </button>
+                            </td>
+                            <td>{listens(item.count)}</td>
+                            <td>{percent(item.share)}</td>
+                            <td>
+                              {number(
+                                'artists' in item
+                                  ? item.artist_count
+                                  : item.album_count,
                               )}
                             </td>
+                            <td>
+                              <TimeListened
+                                item={item}
+                                unit="listens"
+                                format={listens}
+                              />
+                            </td>
                           </tr>
-                        )}
-                      </Fragment>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-            {shown.total === 0 && !stale && (
-              <p className="ui-empty-note">
-                {term
-                  ? `No ${words.many} match “${term}”.`
-                  : `No ${words.many} for this selection.`}
-              </p>
+                          {isOpen && (
+                            <tr className="metadata-detail" id={panel}>
+                              <td colSpan={columns}>
+                                {'artists' in item ? (
+                                  <Leaders
+                                    title={`Leading artists in ${item.name}`}
+                                    note={`${number(item.artists.length)} of ${number(item.artist_count)} ${item.artist_count === 1 ? 'artist' : 'artists'}, by the listens credited to this genre`}
+                                    leaders={item.artists}
+                                    open={(leader) => open('artist', leader)}
+                                  />
+                                ) : (
+                                  <>
+                                    <h3>Release years in the {item.name}</h3>
+                                    <ul className="metadata-years">
+                                      {item.years.map((entry) => (
+                                        <li key={entry.year}>
+                                          <strong>{entry.year}</strong>{' '}
+                                          {plural(
+                                            entry.count,
+                                            'listen',
+                                            'listens',
+                                          )}
+                                        </li>
+                                      ))}
+                                    </ul>
+                                    <Leaders
+                                      title={`Leading albums of the ${item.name}`}
+                                      note={
+                                        `${number(item.albums.length)} of ${number(item.album_count)} ${item.album_count === 1 ? 'album' : 'albums'}, by listens in this decade` +
+                                        (item.album_events < item.count
+                                          ? ` · ${number(item.album_events)} of ${number(item.count)} listens identify an album`
+                                          : '')
+                                      }
+                                      leaders={item.albums}
+                                      open={(leader) => open('album', leader)}
+                                    />
+                                  </>
+                                )}
+                              </td>
+                            </tr>
+                          )}
+                        </Fragment>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
             )}
+            {isEmpty &&
+              (term ? (
+                <Empty
+                  className="is-inset"
+                  title={`No ${words.many} match “${term}”`}
+                  action={
+                    <div className="ui-empty-selection-actions">
+                      <Button
+                        variant="primary"
+                        onClick={() => onSearchChange('')}
+                      >
+                        Clear search
+                      </Button>
+                      {emptyDiagnostics?.periodNarrowed &&
+                        recovery?.onAllHistory && (
+                          <Button
+                            variant="secondary"
+                            onClick={recovery.onAllHistory}
+                          >
+                            Switch to All history
+                          </Button>
+                        )}
+                      {hasNarrowedFilters && recovery?.onResetFilters && (
+                        <Button
+                          variant="secondary"
+                          onClick={recovery.onResetFilters}
+                        >
+                          Reset filters
+                        </Button>
+                      )}
+                    </div>
+                  }
+                >
+                  {hasNarrowedFilters
+                    ? `No ${words.many} match your search in the current filter selection. Clear the search or broaden your filters.`
+                    : `No ${words.many} match your search. Try a different ${words.one} or clear the search.`}
+                </Empty>
+              ) : hasNarrowedFilters ? (
+                <EmptySelectionState
+                  variant="inset"
+                  filters={filters}
+                  capabilities={metadataFilterCapabilities}
+                  archive={archive}
+                  title={`No ${words.many} for this selection`}
+                  recovery={recovery}
+                />
+              ) : (
+                <Empty
+                  className="is-inset"
+                  title={`No ${words.many} for this selection.`}
+                />
+              ))}
             <RankingPagination
               offset={offset}
               total={shown.total}

@@ -1,10 +1,10 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { YourData } from '../../src/components/YourData';
 import { report } from './fixtures/report';
+import { renderWithQuery } from './fixtures/query-harness';
 
 const archivePayload = {
   coverage: report.coverage,
@@ -26,7 +26,6 @@ const archivePayload = {
 };
 
 afterEach(() => {
-  cleanup();
   vi.unstubAllGlobals();
 });
 const mount = (section: string) => {
@@ -34,7 +33,7 @@ const mount = (section: string) => {
     'fetch',
     vi.fn(async (input: string) => {
       const body = input.startsWith('/api/explore/coverage')
-        ? { first: null, last: null, years: {} }
+        ? { first: null, last: null, year: null, days: [], yearSummaries: [] }
         : input.startsWith('/api/imports')
           ? { total: 0, imports: [] }
           : {};
@@ -44,20 +43,14 @@ const mount = (section: string) => {
       });
     }),
   );
-  return render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
-      <YourData
-        section={section}
-        query="timezone=UTC"
-        timezone="UTC"
-        report={report}
-        onSection={vi.fn()}
-      />
-    </QueryClientProvider>,
+  return renderWithQuery(
+    <YourData
+      section={section}
+      query="timezone=UTC"
+      timezone="UTC"
+      report={report}
+      onSection={vi.fn()}
+    />,
   );
 };
 
@@ -127,7 +120,28 @@ it('reuses the shared archive cache when switching from Import & backup to Cover
         input === '/api/archive'
           ? archivePayload
           : input.startsWith('/api/explore/coverage')
-            ? { first: '2026-09-01', last: '2026-09-25', years: { '2026': [] } }
+            ? {
+                first: '2026-09-01',
+                last: '2026-09-25',
+                year: 2026,
+                days: [],
+                yearSummaries: [
+                  {
+                    year: 2026,
+                    onTape: 25,
+                    recorded: 0,
+                    records: 0,
+                    monthOnTape: [0, 0, 0, 0, 0, 0, 0, 0, 25, 0, 0, 0],
+                    monthRecorded: Array(12).fill(0),
+                    gapCount: 1,
+                    longestGap: {
+                      from: '2026-09-02',
+                      to: '2026-09-24',
+                      days: 23,
+                    },
+                  },
+                ],
+              }
             : input.startsWith('/api/imports')
               ? { total: 0, imports: [] }
               : {};
@@ -137,22 +151,19 @@ it('reuses the shared archive cache when switching from Import & backup to Cover
       });
     }),
   );
-  const client = new QueryClient({
+  const view = (section: string) => (
+    <YourData
+      section={section}
+      query="timezone=UTC"
+      timezone="UTC"
+      archive={{ first_day: '2026-09-01', last_day: '2026-09-25' }}
+      archiveSettled
+      onSection={vi.fn()}
+    />
+  );
+  const { rerender } = renderWithQuery(view('import'), {
     defaultOptions: { queries: { retry: false, staleTime: 60_000 } },
   });
-  const view = (section: string) => (
-    <QueryClientProvider client={client}>
-      <YourData
-        section={section}
-        query="timezone=UTC"
-        timezone="UTC"
-        archive={{ first_day: '2026-09-01', last_day: '2026-09-25' }}
-        archiveSettled
-        onSection={vi.fn()}
-      />
-    </QueryClientProvider>
-  );
-  const { rerender } = render(view('import'));
   expect(
     await screen.findByRole('heading', { name: 'Add your listening history' }),
   ).toBeInTheDocument();
@@ -201,7 +212,28 @@ it('shows loading and retry feedback when /api/archive is pending or fails on Co
         );
       }
       const body = input.startsWith('/api/explore/coverage')
-        ? { first: '2026-09-01', last: '2026-09-25', years: { '2026': [] } }
+        ? {
+            first: '2026-09-01',
+            last: '2026-09-25',
+            year: 2026,
+            days: [],
+            yearSummaries: [
+              {
+                year: 2026,
+                onTape: 25,
+                recorded: 0,
+                records: 0,
+                monthOnTape: [0, 0, 0, 0, 0, 0, 0, 0, 25, 0, 0, 0],
+                monthRecorded: Array(12).fill(0),
+                gapCount: 1,
+                longestGap: {
+                  from: '2026-09-02',
+                  to: '2026-09-24',
+                  days: 23,
+                },
+              },
+            ],
+          }
         : {};
       return Promise.resolve(
         new Response(JSON.stringify(body), {
@@ -212,20 +244,15 @@ it('shows loading and retry feedback when /api/archive is pending or fails on Co
     }),
   );
 
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  render(
-    <QueryClientProvider client={client}>
-      <YourData
-        section="coverage"
-        query="timezone=UTC"
-        timezone="UTC"
-        archive={{ first_day: '2026-09-01', last_day: '2026-09-25' }}
-        archiveSettled
-        onSection={vi.fn()}
-      />
-    </QueryClientProvider>,
+  renderWithQuery(
+    <YourData
+      section="coverage"
+      query="timezone=UTC"
+      timezone="UTC"
+      archive={{ first_day: '2026-09-01', last_day: '2026-09-25' }}
+      archiveSettled
+      onSection={vi.fn()}
+    />,
   );
 
   expect(

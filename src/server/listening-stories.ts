@@ -32,7 +32,7 @@ import { createStoryArtwork } from './story-artwork';
 import { createAlbumKeyMemoizer } from './importer';
 import { genreAllocator, unknownGenre } from './genre-attribution';
 import { artistProfileMap } from './artists';
-import { readState } from './database';
+import { readArchiveCatalogStamp } from './database';
 import { listEraNames } from './listening-stories-eras';
 import { listArtistOrigins } from './listening-stories-origins';
 
@@ -445,10 +445,7 @@ export function createListeningStories(
   let cacheKey = '';
   let cached: ListeningStories | null = null;
   return (filters: Filters): ListeningStories => {
-    const revision = [
-      readState(db, 'revision'),
-      readState(db, 'catalog_revision'),
-    ].join(':');
+    const revision = readArchiveCatalogStamp(db);
     const ck = JSON.stringify([
       revision,
       filters,
@@ -996,6 +993,9 @@ export function createListeningStoriesGenreArtists(
       totalMs = 0,
       firstEligible = -1;
     const isOther = genre === 'other';
+    const byAlloc = isOther
+      ? new Map<Map<string, number>, { events: number; ms: number }>()
+      : null;
     const targetTag = isOther
       ? ''
       : genre === 'unknown'
@@ -1021,10 +1021,13 @@ export function createListeningStoriesGenreArtists(
       if (isOther) {
         total++;
         totalMs += ms;
-        for (const [tag, weight] of allocations) {
-          const key = tag === unknownGenre ? 'unknown' : 'genre:' + tag;
-          add(totalGenres, key, tag, weight, ms * weight);
+        let bucket = byAlloc!.get(allocations);
+        if (!bucket) {
+          bucket = { events: 0, ms: 0 };
+          byAlloc!.set(allocations, bucket);
         }
+        bucket.events++;
+        bucket.ms += ms;
       }
       if (
         isOther
@@ -1042,6 +1045,20 @@ export function createListeningStoriesGenreArtists(
           artist.name,
           allocations,
         );
+      }
+    }
+    if (byAlloc) {
+      for (const [allocations, bucket] of byAlloc) {
+        for (const [tag, weight] of allocations) {
+          const key = tag === unknownGenre ? 'unknown' : 'genre:' + tag;
+          add(
+            totalGenres,
+            key,
+            tag,
+            weight * bucket.events,
+            bucket.ms * weight,
+          );
+        }
       }
     }
     const visibleKeys = isOther

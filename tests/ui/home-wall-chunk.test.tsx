@@ -1,9 +1,9 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Home } from '../../src/components/home/Home';
 import { homeReply } from './fixtures/home-panels';
+import { renderWithQuery } from './fixtures/query-harness';
 
 // The record wall's chunk cannot be fetched (offline, stale deploy).
 vi.mock('../../src/components/home/RecordWall', () => {
@@ -11,7 +11,6 @@ vi.mock('../../src/components/home/RecordWall', () => {
 });
 
 afterEach(() => {
-  cleanup();
   vi.unstubAllGlobals();
 });
 
@@ -24,15 +23,13 @@ it('renders Home as before when the wall cannot be loaded', async () => {
       return homeReply(url);
     }),
   );
-  render(
-    <QueryClientProvider client={new QueryClient()}>
-      <Home
-        query="range=12m&timezone=UTC"
-        timezone="UTC"
-        onPlayStory={vi.fn()}
-        onAllHistory={vi.fn()}
-      />
-    </QueryClientProvider>,
+  renderWithQuery(
+    <Home
+      query="range=12m&timezone=UTC"
+      timezone="UTC"
+      onPlayStory={vi.fn()}
+      onAllHistory={vi.fn()}
+    />,
   );
   await screen.findByRole('heading', { name: 'Now playing · Last 12 months' });
   expect(

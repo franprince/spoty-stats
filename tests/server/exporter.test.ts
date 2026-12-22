@@ -582,7 +582,7 @@ test('limits prepared/running artifacts, uses private modes, rejects unsafe IDs,
 test('reports a failed child and frees its slot; restart cleanup only removes UUID artifacts', async () => {
   const f = await fixture();
   f.db
-    .query('INSERT INTO catalog VALUES (?,?,?)')
+    .query('INSERT INTO catalog (kind, id, data_json) VALUES (?,?,?)')
     .run('track', id('a'), 'malformed JSON');
   await expect(f.exports.prepare({})).rejects.toThrow(
     'Export preparation failed',

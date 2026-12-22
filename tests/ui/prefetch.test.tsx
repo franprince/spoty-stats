@@ -1,14 +1,13 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, render, waitFor } from '@testing-library/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { waitFor } from '@testing-library/react';
 import App from '../../src/App';
+import { renderWithQuery } from './fixtures/query-harness';
 
 // The destination chunks render nothing here, so any data request comes from App.
 vi.mock('../../src/components/home/Home', () => ({ Home: () => null }));
 vi.mock('../../src/components/Explore', () => ({ Explore: () => null }));
 
 afterEach(() => {
-  cleanup();
   vi.unstubAllGlobals();
   history.replaceState(null, '', '/');
 });
@@ -26,15 +25,7 @@ function mount() {
       );
     }),
   );
-  render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
-      <App />
-    </QueryClientProvider>,
-  );
+  renderWithQuery(<App />);
   return calls;
 }
 

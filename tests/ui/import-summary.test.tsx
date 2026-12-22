@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ArchiveImportPanel } from '../../src/components/archive/ArchiveImportPanel';
+import { renderWithQuery } from './fixtures/query-harness';
 import {
   importedOn,
   rangeLines,
@@ -29,7 +29,6 @@ beforeEach(() => {
   sessionStorage.clear();
 });
 afterEach(() => {
-  cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -98,13 +97,8 @@ function stub({
 
 function mount(summary: StoredSummary | null = finished()) {
   if (summary) localStorage.setItem(SUMMARY, JSON.stringify(summary));
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  return render(
-    <QueryClientProvider client={client}>
-      <ArchiveImportPanel query="timezone=UTC&content=music&range=12m" />
-    </QueryClientProvider>,
+  return renderWithQuery(
+    <ArchiveImportPanel query="timezone=UTC&content=music&range=12m" />,
   );
 }
 
@@ -311,26 +305,21 @@ describe('from import to summary', () => {
         headers: { 'Content-Type': 'application/json' },
       });
     });
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
-    render(
-      <QueryClientProvider client={client}>
-        <ArchiveImportPanel
-          query="timezone=UTC"
-          coverage={{
-            first: '2017-01-01T09:00:00Z',
-            last: '2026-09-01T09:00:00Z',
-            observations: 0,
-            effective: 1000,
-            sources: [],
-            reconciled: 0,
-            review: 0,
-            rejected: 0,
-            revision: 7,
-          }}
-        />
-      </QueryClientProvider>,
+    renderWithQuery(
+      <ArchiveImportPanel
+        query="timezone=UTC"
+        coverage={{
+          first: '2017-01-01T09:00:00Z',
+          last: '2026-09-01T09:00:00Z',
+          observations: 0,
+          effective: 1000,
+          sources: [],
+          reconciled: 0,
+          review: 0,
+          rejected: 0,
+          revision: 7,
+        }}
+      />,
     );
     await screen.findByText(/1 \/ 4 rows processed/);
     expect(screen.queryByRole('article')).not.toBeInTheDocument();

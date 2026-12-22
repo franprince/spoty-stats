@@ -1,17 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { useState, type ComponentProps } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
-import {
-  act,
-  cleanup,
-  render,
-  screen,
-  waitFor,
-  within,
-} from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import * as format from '../../src/components/home/format';
 import { RecordWall } from '../../src/components/home/RecordWall';
 import type { TimelineNames } from '../../src/components/home/names-types';
@@ -20,6 +12,7 @@ import { identityColor } from '../../src/components/motion/identityColor';
 import type { HomeTimeline } from '../../src/shared/home-timeline';
 import { leader, month, silent, timeline } from './fixtures/home-timeline';
 import { stubObserver } from './fixtures/observer';
+import { createQueryClient, renderWithQuery } from './fixtures/query-harness';
 /** Two years: every state, a gap with no listening and three leaders. */
 const archive = timeline([
   month('2024-10', { partial: true }),
@@ -37,7 +30,6 @@ const archive = timeline([
 const QUERY = 'range=all&timezone=UTC';
 
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -62,25 +54,20 @@ function mountWall(
   );
   const onChoose = vi.fn();
   const onOpen = vi.fn();
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
   const wall = (next: Partial<WallProps>) => (
-    <QueryClientProvider client={client}>
-      <RecordWall
-        query={QUERY}
-        shared
-        deck={null}
-        period={null}
-        selected={null}
-        opened={false}
-        onOpen={onOpen}
-        onChoose={onChoose}
-        {...next}
-      />
-    </QueryClientProvider>
+    <RecordWall
+      query={QUERY}
+      shared
+      deck={null}
+      period={null}
+      selected={null}
+      opened={false}
+      onOpen={onOpen}
+      onChoose={onChoose}
+      {...next}
+    />
   );
-  const view = render(wall(props));
+  const view = renderWithQuery(wall(props));
   return {
     calls,
     onChoose,
@@ -515,12 +502,8 @@ it('moves focus to the first month the button brings in', async () => {
       />
     );
   }
-  const client = new QueryClient();
-  const view = render(
-    <QueryClientProvider client={client}>
-      <Parent start={false} />
-    </QueryClientProvider>,
-  );
+  const client = createQueryClient();
+  const view = renderWithQuery(<Parent start={false} />, { client });
   await findWall();
   await user.click(screen.getByRole('button', { name: 'Show all 8 years' }));
   expect(yearHeadings()).toHaveLength(8);
@@ -529,11 +512,7 @@ it('moves focus to the first month the button brings in', async () => {
 
   // A wall drawn with its years already open leaves focus where it is.
   view.unmount();
-  render(
-    <QueryClientProvider client={client}>
-      <Parent start />
-    </QueryClientProvider>,
-  );
+  renderWithQuery(<Parent start />, { client });
   await findWall();
   expect(yearHeadings()).toHaveLength(8);
   expect(document.body).toHaveFocus();

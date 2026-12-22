@@ -33,7 +33,7 @@ export function genreAllocator(
   // A catalog with artists but no genres still splits each event by credit,
   // and those shares must add up exactly as they always have.
   if ('isEmpty' in source && source.isEmpty) return () => unknownAllocation;
-  const cache = new Map<string, Map<string, number>>();
+  const cache = new Map<string, Map<string, Map<string, number>>>();
   const artistIdAllocations = new Map<string, Map<string, number>>();
   const fallbackAllocations = new Map<string, Map<string, number>>();
   const creditSetAllocations = new Map<string, Map<string, number>>();
@@ -88,8 +88,9 @@ export function genreAllocator(
     if (row.content_type !== 'music') return unknownAllocation;
     const id = profiles.get(artist.key);
     if (id) return allocationForArtistId(id);
-    const cacheKey = artist.key + ':' + (row.uri ?? row.title);
-    let allocations = cache.get(cacheKey);
+    const trackKey = row.uri ?? row.title;
+    let byTrack = cache.get(artist.key);
+    let allocations = byTrack?.get(trackKey);
     if (allocations) return allocations;
     const track = source.find('track', row.title, row.artist, row.uri);
     if (track?.artists?.length) {
@@ -123,7 +124,11 @@ export function genreAllocator(
         fallbackAllocations.set(artist.key, allocations);
       }
     }
-    cache.set(cacheKey, allocations);
+    if (!byTrack) {
+      byTrack = new Map<string, Map<string, number>>();
+      cache.set(artist.key, byTrack);
+    }
+    byTrack.set(trackKey, allocations);
     return allocations;
   };
 }

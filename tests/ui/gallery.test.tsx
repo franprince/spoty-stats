@@ -11,8 +11,8 @@ import {
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { useState } from 'react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { House, Library } from 'lucide-react';
+import { renderWithQuery } from './fixtures/query-harness';
 import {
   PeriodControl,
   periodSummary,
@@ -57,7 +57,6 @@ const gap = (m: string) =>
   month(m, { events: 0, leaders: [], active_days: 0, supported: false });
 
 afterEach(() => {
-  cleanup();
   vi.unstubAllGlobals();
   document.documentElement.removeAttribute('style');
 });
@@ -488,18 +487,12 @@ function mountHome(body: HomeTimeline = timeline) {
     ),
   );
   const onPlayStory = vi.fn();
-  render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
-      <Home
-        query="range=all&timezone=UTC"
-        timezone="UTC"
-        onPlayStory={onPlayStory}
-      />
-    </QueryClientProvider>,
+  renderWithQuery(
+    <Home
+      query="range=all&timezone=UTC"
+      timezone="UTC"
+      onPlayStory={onPlayStory}
+    />,
   );
   return onPlayStory;
 }

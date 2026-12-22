@@ -267,11 +267,17 @@ test('catalog changes invalidate decorated results while numeric Explore hits re
   const cache = service(db);
   await get(cache);
   await get(cache, '/api/explore/coverage?year=2026');
+  await get(cache, '/api/explore/coverage?compact=1');
   await get(cache, '/api/explore/coverage');
   writeState(db, 'catalog_revision', '1');
   expect((await get(cache)).headers.get('X-Analytics-Cache')).toBe('miss');
   expect(
     (await get(cache, '/api/explore/coverage?year=2026')).headers.get(
+      'X-Analytics-Cache',
+    ),
+  ).toBe('hit');
+  expect(
+    (await get(cache, '/api/explore/coverage?compact=1')).headers.get(
       'X-Analytics-Cache',
     ),
   ).toBe('hit');
@@ -1405,4 +1411,100 @@ test('/api/weekly-favorites caches, canonicalizes defaults, invalidates on catal
   ])
     await expect(get(cache, invalid)).rejects.toThrow();
   expect(cache.stats.computations).toBe(3);
+});
+
+test('calculationFor returns canonical query, timezone, catalog, and clock across specialized and ignore-period routes', () => {
+  expect(calculationFor(new URL('/api/soundtrack', base))).toEqual({
+    kind: '/api/soundtrack',
+    query: 'timezone=UTC',
+    timezone: 'UTC',
+    catalog: true,
+    clock: false,
+  });
+  expect(
+    calculationFor(new URL('/api/soundtrack?timezone=America/New_York', base)),
+  ).toEqual({
+    kind: '/api/soundtrack',
+    query: 'timezone=America%2FNew_York',
+    timezone: 'America/New_York',
+    catalog: true,
+    clock: false,
+  });
+
+  expect(
+    calculationFor(
+      new URL(
+        '/api/track-groups?uri=spotify:track:abc&search=%20Beatles%20&page=2&limit=50&mode=groups',
+        base,
+      ),
+    ),
+  ).toEqual({
+    kind: '/api/track-groups',
+    query:
+      'limit=50&mode=groups&page=2&search=beatles&uri=spotify%3Atrack%3Aabc',
+    timezone: 'UTC',
+    catalog: true,
+    clock: false,
+  });
+
+  expect(calculationFor(new URL('/api/artists', base))).toEqual({
+    kind: '/api/artists',
+    query: '',
+    timezone: 'UTC',
+    catalog: false,
+    clock: false,
+  });
+  expect(
+    calculationFor(new URL('/api/artists?search=%20Radiohead%20', base)),
+  ).toEqual({
+    kind: '/api/artists',
+    query: 'search=radiohead',
+    timezone: 'UTC',
+    catalog: false,
+    clock: false,
+  });
+
+  expect(
+    calculationFor(
+      new URL(
+        '/api/explore/rediscovery?range=custom&anchor=today&from=2026-01-01&to=2026-01-31&minimum_ms=30000&content=podcast&timezone=Europe/Madrid',
+        base,
+      ),
+    ),
+  ).toEqual({
+    kind: '/api/explore/rediscovery',
+    query: 'timezone=Europe%2FMadrid',
+    timezone: 'Europe/Madrid',
+    catalog: true,
+    clock: false,
+  });
+  expect(
+    calculationFor(
+      new URL(
+        '/api/explore/coverage?range=28d&minimum_ms=30000&content=podcast&year=2026&timezone=Europe/Madrid',
+        base,
+      ),
+    ),
+  ).toEqual({
+    kind: '/api/explore/coverage',
+    query: 'timezone=Europe%2FMadrid&year=2026',
+    timezone: 'Europe/Madrid',
+    catalog: false,
+    clock: false,
+  });
+  expect(
+    calculationFor(
+      new URL(
+        '/api/explore/compare?earlier_from=2025-01-01&earlier_to=2025-12-31&later_from=2026-01-01&later_to=2026-12-31&range=28d&minimum_ms=30000&content=music&timezone=UTC',
+        base,
+      ),
+    ),
+  ).toEqual({
+    kind: '/api/explore/compare',
+    query:
+      'content=music&earlier_from=2025-01-01&earlier_to=2025-12-31&later_from=2026-01-01&later_to=2026-12-31&minimum_ms=30000&timezone=UTC',
+    timezone: 'UTC',
+    catalog: true,
+    clock: false,
+  });
 });

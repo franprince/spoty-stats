@@ -1,29 +1,24 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { EraName } from '../../src/components/listening-stories/EraName';
+import { createQueryClient, renderWithQuery } from './fixtures/query-harness';
 
 afterEach(() => {
-  cleanup();
   vi.unstubAllGlobals();
 });
 
 function renderEraName(props: { month: string; initial: string }) {
-  const client = new QueryClient({
+  const client = createQueryClient({
     defaultOptions: {
       queries: { retry: false },
       mutations: { retry: false },
     },
   });
   const invalidateSpy = vi.spyOn(client, 'invalidateQueries');
-  const view = render(
-    <QueryClientProvider client={client}>
-      <EraName {...props} />
-    </QueryClientProvider>,
-  );
-  return { ...view, client, invalidateSpy };
+  const view = renderWithQuery(<EraName {...props} />, client);
+  return { ...view, invalidateSpy };
 }
 
 it('saves a trimmed era name with POST, shows saved status, and invalidates queries', async () => {

@@ -1,16 +1,15 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { refreshAfterExclusion } from '../../src/analytics-queries';
 import { EntityDetails } from '../../src/components/EntityDetails';
 import { ExclusionsPanel } from '../../src/components/archive/ExclusionsPanel';
 import type { ListeningExclusion } from '../../src/shared/exclusions';
 import type { Ranking } from '../../src/shared/types';
+import { createQueryClient, renderWithQuery } from './fixtures/query-harness';
 
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   for (const name of ['showModal', 'close'])
@@ -50,11 +49,7 @@ const detail = {
   albums: [],
 };
 function mount(element: React.ReactNode) {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  render(<QueryClientProvider client={client}>{element}</QueryClientProvider>);
-  return client;
+  return renderWithQuery(element).client;
 }
 function dialogs() {
   Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
@@ -212,16 +207,14 @@ it('offers artist exclusion for music and no song control for podcasts', async (
       }),
     ),
   );
-  const mounted = render(
-    <QueryClientProvider client={new QueryClient()}>
-      <EntityDetails
-        kind="artist"
-        item={{ ...item, key: 'artist', name: 'Artist' }}
-        query="content=music"
-        timezone="UTC"
-        close={vi.fn()}
-      />
-    </QueryClientProvider>,
+  const mounted = renderWithQuery(
+    <EntityDetails
+      kind="artist"
+      item={{ ...item, key: 'artist', name: 'Artist' }}
+      query="content=music"
+      timezone="UTC"
+      close={vi.fn()}
+    />,
   );
   await user.click(screen.getByRole('button', { name: 'Catalog & options' }));
   expect(
@@ -320,9 +313,7 @@ it('shows empty and retry states for the exclusion list', async () => {
 });
 
 it('discards a late calculation started before an exclusion change', async () => {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const client = createQueryClient();
   let resolveOld!: (value: { events: number }) => void;
   const pending = client
     .fetchQuery({
@@ -341,5 +332,4 @@ it('discards a late calculation started before an exclusion change', async () =>
   resolveOld({ events: 3 });
   await pending;
   expect(client.getQueryData(['report', 'all'])).toEqual({ events: 2 });
-  client.clear();
 });

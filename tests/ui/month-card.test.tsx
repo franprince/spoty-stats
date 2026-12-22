@@ -8,7 +8,6 @@ import {
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Home } from '../../src/components/home/Home';
 import { MonthCard } from '../../src/components/home/MonthCard';
 import {
@@ -19,6 +18,7 @@ import * as exporter from '../../src/components/weekly-favorites';
 import type { HomeMonth, HomeTimeline } from '../../src/shared/home-timeline';
 import { homeReply } from './fixtures/home-panels';
 import { leader, month as baseMonth } from './fixtures/home-timeline';
+import { renderWithQuery } from './fixtures/query-harness';
 
 vi.mock('../../src/components/home/record-wall-loader', () => ({
   useRecordWall: () => null,
@@ -74,7 +74,6 @@ function stubDownload() {
 }
 
 afterEach(() => {
-  cleanup();
   Reflect.deleteProperty(URL, 'createObjectURL');
   Reflect.deleteProperty(URL, 'revokeObjectURL');
   vi.restoreAllMocks();
@@ -300,14 +299,12 @@ it('opens from the month detail on demand, after Home has loaded without it', as
     'fetch',
     vi.fn(async (url: string) => homeReply(url, { timeline })),
   );
-  render(
-    <QueryClientProvider client={new QueryClient()}>
-      <Home
-        query="range=all&timezone=UTC"
-        timezone="UTC"
-        onPlayStory={vi.fn()}
-      />
-    </QueryClientProvider>,
+  renderWithQuery(
+    <Home
+      query="range=all&timezone=UTC"
+      timezone="UTC"
+      onPlayStory={vi.fn()}
+    />,
   );
   await user.click(
     await screen.findByRole('button', { name: /^February 2025/ }),

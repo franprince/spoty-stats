@@ -1,12 +1,15 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import { QueryClientProvider } from '@tanstack/react-query';
 import { browserSupportsWebAuthn } from '@simplewebauthn/browser';
 import App from '../../src/App';
 import type { SavedPasskey } from '../../src/shared/auth';
-import { createQueryClient } from './fixtures/app-harness';
+import {
+  createQueryClient,
+  json,
+  renderWithQuery,
+} from './fixtures/app-harness';
 import { emptyTimeline } from './fixtures/home-timeline';
 import { report } from './fixtures/report';
 
@@ -48,12 +51,6 @@ function createHarness({
   let loggedIn = authenticated;
   let expireNextProtected = false;
   let storedPasskeys = [...passkeys];
-
-  const json = (body: unknown, status = 200) =>
-    new Response(JSON.stringify(body), {
-      status,
-      headers: { 'Content-Type': 'application/json' },
-    });
 
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     const input = init?.body ? JSON.parse(String(init.body)) : {};
@@ -163,12 +160,7 @@ function createHarness({
     expireNext: () => {
       expireNextProtected = true;
     },
-    mount: () =>
-      render(
-        <QueryClientProvider client={client}>
-          <App />
-        </QueryClientProvider>,
-      ),
+    mount: () => renderWithQuery(<App />, client),
   };
 }
 

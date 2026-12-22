@@ -1,16 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   act,
-  cleanup,
   fireEvent,
-  render,
   screen,
   waitFor,
   within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { DashboardReport } from '../../src/shared/types';
 import { CoverageCalendar } from '../../src/components/explore/CoverageCalendar';
 import {
@@ -20,6 +17,7 @@ import {
   type CoverageDay,
 } from '../../src/components/explore/coverage-tape';
 import { MOMENT_MS } from '../../src/components/motion/useMoment';
+import { json, renderWithQuery } from './fixtures/query-harness';
 import { report } from './fixtures/report';
 
 vi.mock('../../src/components/explore/coverage-tape', { spy: true });
@@ -182,12 +180,6 @@ const archiveAnswer = (
   last,
   years,
 });
-const json = (value: unknown) =>
-  new Response(JSON.stringify(value), {
-    status: 200,
-    headers: { 'Content-Type': 'application/json' },
-  });
-
 function mount(
   respond: (url: string) => Promise<Response> = async () =>
     json(archiveAnswer()),
@@ -201,15 +193,8 @@ function mount(
       return respond(input);
     }),
   );
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  const view = render(
-    <QueryClientProvider client={client}>
-      <CoverageCalendar active report={shown} />
-    </QueryClientProvider>,
-  );
-  return { ...view, client, requests };
+  const view = renderWithQuery(<CoverageCalendar active report={shown} />);
+  return { ...view, requests };
 }
 // The month tapes hold about 370 day buttons, and a role query over the
 // whole page checks every one of them, so queries are scoped to a part (the
@@ -256,7 +241,6 @@ beforeEach(() => {
   localStorage.clear();
 });
 afterEach(() => {
-  cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   sessionStorage.clear();

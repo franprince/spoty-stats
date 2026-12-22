@@ -1,16 +1,10 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import {
-  cleanup,
-  render,
-  screen,
-  waitFor,
-  within,
-} from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Favorites } from '../../src/components/favorites/Favorites';
 import type { DashboardReport } from '../../src/shared/types';
+import { renderWithQuery } from './fixtures/query-harness';
 import { report } from './fixtures/report';
 
 const withWeek: DashboardReport = {
@@ -36,7 +30,6 @@ const withWeek: DashboardReport = {
 };
 
 afterEach(() => {
-  cleanup();
   vi.unstubAllGlobals();
   for (const name of ['showModal', 'close'])
     Reflect.deleteProperty(HTMLDialogElement.prototype, name);
@@ -45,20 +38,17 @@ afterEach(() => {
 function mount(section: string, rankingKind: 'tracks' | 'artists' = 'tracks') {
   const onSection = vi.fn();
   const onKindChange = vi.fn();
-  const client = new QueryClient();
   const view = (currentSection: string) => (
-    <QueryClientProvider client={client}>
-      <Favorites
-        report={withWeek}
-        query="timezone=UTC"
-        section={currentSection}
-        rankingKind={rankingKind}
-        onSection={onSection}
-        onKindChange={onKindChange}
-      />
-    </QueryClientProvider>
+    <Favorites
+      report={withWeek}
+      query="timezone=UTC"
+      section={currentSection}
+      rankingKind={rankingKind}
+      onSection={onSection}
+      onKindChange={onKindChange}
+    />
   );
-  const { rerender } = render(view(section));
+  const { rerender } = renderWithQuery(view(section));
   return {
     onSection,
     onKindChange,
@@ -176,23 +166,18 @@ it('keeps Rankings mounted and preserves the search input when rankingKind chang
       });
     }),
   );
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
   const onKindChange = vi.fn();
   const renderFavorites = (rankingKind: 'tracks' | 'artists') => (
-    <QueryClientProvider client={client}>
-      <Favorites
-        report={withWeek}
-        query="timezone=UTC"
-        section="top"
-        rankingKind={rankingKind}
-        onSection={vi.fn()}
-        onKindChange={onKindChange}
-      />
-    </QueryClientProvider>
+    <Favorites
+      report={withWeek}
+      query="timezone=UTC"
+      section="top"
+      rankingKind={rankingKind}
+      onSection={vi.fn()}
+      onKindChange={onKindChange}
+    />
   );
-  const { rerender } = render(renderFavorites('tracks'));
+  const { rerender } = renderWithQuery(renderFavorites('tracks'));
   const searchInput = screen.getByLabelText('Search these rankings');
   await user.type(searchInput, 'radiohead');
   expect(searchInput).toHaveValue('radiohead');

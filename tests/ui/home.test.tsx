@@ -1,21 +1,14 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import {
-  act,
-  cleanup,
-  render,
-  screen,
-  waitFor,
-  within,
-} from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import '@testing-library/jest-dom/vitest';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   isAllHistory,
   selectionLabel,
   selectionPhrase,
 } from '../../src/components/filters/selection-label';
+import { renderWithQuery } from './fixtures/query-harness';
 import { Home } from '../../src/components/home/Home';
 import { monthQuery, spanDates } from '../../src/components/home/month-query';
 import { identityColor } from '../../src/components/motion/identityColor';
@@ -91,7 +84,6 @@ const timeline: HomeTimeline = makeTimeline(
 const showModal = HTMLDialogElement.prototype.showModal;
 const closeDialog = HTMLDialogElement.prototype.close;
 afterEach(() => {
-  cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   localStorage.clear();
@@ -111,13 +103,10 @@ function mount(
       return homeReply(url, { timeline: body });
     }),
   );
-  const client = new QueryClient();
   const home = (query: string) => (
-    <QueryClientProvider client={client}>
-      <Home query={query} timezone="UTC" onPlayStory={onPlayStory} />
-    </QueryClientProvider>
+    <Home query={query} timezone="UTC" onPlayStory={onPlayStory} />
   );
-  const { rerender } = render(home(query));
+  const { client, rerender } = renderWithQuery(home(query));
   return { calls, client, rerender: (next: string) => rerender(home(next)) };
 }
 /** The month strip, where at most one month is pressed. */
@@ -1105,11 +1094,7 @@ function mountSpans(
       />
     );
   }
-  render(
-    <QueryClientProvider client={new QueryClient()}>
-      <Harness />
-    </QueryClientProvider>,
-  );
+  renderWithQuery(<Harness />);
   const timelines = () =>
     calls.filter((url) => url.startsWith('/api/home-timeline'));
   return { timelines, onSelectPeriod, onBack };

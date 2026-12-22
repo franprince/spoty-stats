@@ -3,9 +3,7 @@ import { readFileSync } from 'node:fs';
 import { parse } from 'postcss';
 import {
   act,
-  cleanup,
   fireEvent,
-  render,
   screen,
   waitFor,
   within,
@@ -13,12 +11,12 @@ import {
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { useState } from 'react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { Report } from '../../src/shared/types';
 import { Explore } from '../../src/components/Explore';
 import { ArtworkLookup } from '../../src/components/explore/ArtworkLookup';
 import { DiscoveryJourneys } from '../../src/components/explore/DiscoveryJourneys';
 import { searchDelayMs } from '../../src/retained-query';
+import { createQueryClient, renderWithQuery } from './fixtures/query-harness';
 
 const report = {
   coverage: {
@@ -51,17 +49,9 @@ function ControlledExplore() {
   );
 }
 function mount() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  render(
-    <QueryClientProvider client={client}>
-      <ControlledExplore />
-    </QueryClientProvider>,
-  );
+  renderWithQuery(<ControlledExplore />);
 }
 afterEach(() => {
-  cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -316,9 +306,7 @@ it('opens chapters, saves a private note and shows the saved period', async () =
 
 it('looks up artwork only after an explicit click and refreshes saved results', async () => {
   const user = userEvent.setup();
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const client = createQueryClient();
   client.setQueryData(['explore-rediscovery'], { items: [] });
   const fetch = vi.fn(
     async () =>
@@ -326,11 +314,7 @@ it('looks up artwork only after an explicit click and refreshes saved results', 
   );
   vi.stubGlobal('fetch', fetch);
   const id = 'A'.repeat(22);
-  const view = render(
-    <QueryClientProvider client={client}>
-      <ArtworkLookup kind="track" id={id} />
-    </QueryClientProvider>,
-  );
+  const view = renderWithQuery(<ArtworkLookup kind="track" id={id} />, client);
   expect(fetch).not.toHaveBeenCalled();
   await user.click(screen.getByRole('button', { name: 'Find cover' }));
   expect(await screen.findByText('Artwork updated.')).toBeInTheDocument();
@@ -344,22 +328,14 @@ it('looks up artwork only after an explicit click and refreshes saved results', 
   expect(client.getQueryState(['explore-rediscovery'])?.isInvalidated).toBe(
     true,
   );
-  view.rerender(
-    <QueryClientProvider client={client}>
-      <ArtworkLookup kind="track" id="unknown" />
-    </QueryClientProvider>,
-  );
+  view.rerender(<ArtworkLookup kind="track" id="unknown" />);
   expect(
     screen.queryByRole('button', { name: 'Find cover' }),
   ).not.toBeInTheDocument();
-  client.clear();
 });
 
 it('renders artwork lookup failures as error alerts and clears them on retry', async () => {
   const user = userEvent.setup();
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
   const fetch = vi
     .fn()
     .mockResolvedValueOnce(
@@ -378,11 +354,7 @@ it('renders artwork lookup failures as error alerts and clears them on retry', a
       new Response(JSON.stringify({ job: { status: 'done', error: null } })),
     );
   vi.stubGlobal('fetch', fetch);
-  render(
-    <QueryClientProvider client={client}>
-      <ArtworkLookup kind="track" id={'B'.repeat(22)} />
-    </QueryClientProvider>,
-  );
+  renderWithQuery(<ArtworkLookup kind="track" id={'B'.repeat(22)} />);
 
   await user.click(screen.getByRole('button', { name: 'Find cover' }));
   const jobAlert = await screen.findByRole('alert');
@@ -401,7 +373,6 @@ it('renders artwork lookup failures as error alerts and clears them on retry', a
     'Artwork updated.',
   );
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-  client.clear();
 });
 
 it.each([
@@ -411,25 +382,17 @@ it.each([
   'reports a %s artwork job as plain status, not an error',
   async (status, error) => {
     const user = userEvent.setup();
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
     vi.stubGlobal(
       'fetch',
       vi.fn(
         async () => new Response(JSON.stringify({ job: { status, error } })),
       ),
     );
-    render(
-      <QueryClientProvider client={client}>
-        <ArtworkLookup kind="track" id={'B'.repeat(22)} />
-      </QueryClientProvider>,
-    );
+    renderWithQuery(<ArtworkLookup kind="track" id={'B'.repeat(22)} />);
     await user.click(screen.getByRole('button', { name: 'Find cover' }));
     expect(await screen.findByRole('status')).toHaveTextContent(error);
     expect(screen.getByRole('status')).not.toHaveClass('is-error');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    client.clear();
   },
 );
 
@@ -438,20 +401,13 @@ it('holds Compare eras in its own loading state until the archive span arrives',
     'fetch',
     vi.fn(async () => new Response(JSON.stringify({ error: 'unused' }))),
   );
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
   const props = {
     query: 'timezone=UTC&range=all&content=music&minimum_ms=0',
     section: 'compare',
     month: '',
     onSection: () => {},
   };
-  const view = render(
-    <QueryClientProvider client={client}>
-      <Explore {...props} />
-    </QueryClientProvider>,
-  );
+  const view = renderWithQuery(<Explore {...props} />);
   // The tabs are usable at once; the tool keeps its place with a status line.
   expect(
     screen.getByRole('navigation', { name: 'Explore sections' }),
@@ -460,24 +416,17 @@ it('holds Compare eras in its own loading state until the archive span arrives',
     'Loading compare eras…',
   );
   view.rerender(
-    <QueryClientProvider client={client}>
-      <Explore
-        {...props}
-        archive={{ first_day: '2025-01-01', last_day: '2026-06-01' }}
-      />
-    </QueryClientProvider>,
+    <Explore
+      {...props}
+      archive={{ first_day: '2025-01-01', last_day: '2026-06-01' }}
+    />,
   );
   await waitFor(() =>
     expect(screen.queryByText('Loading compare eras…')).not.toBeInTheDocument(),
   );
   // Other tools never show it, with or without the archive span.
-  view.rerender(
-    <QueryClientProvider client={client}>
-      <Explore {...props} section="chapters" />
-    </QueryClientProvider>,
-  );
+  view.rerender(<Explore {...props} section="chapters" />);
   expect(screen.queryByText('Loading compare eras…')).not.toBeInTheDocument();
-  client.clear();
 });
 
 it('keeps Compare eras and its choices mounted across report-free tools', async () => {
@@ -498,9 +447,6 @@ it('keeps Compare eras and its choices mounted across report-free tools', async 
       ),
     ),
   );
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
   // As in the app: the report-free tools get the archive span, never the report.
   const props = {
     query: 'timezone=UTC&range=all&content=music&minimum_ms=0',
@@ -509,31 +455,18 @@ it('keeps Compare eras and its choices mounted across report-free tools', async 
     month: '',
     onSection: () => {},
   };
-  const view = render(
-    <QueryClientProvider client={client}>
-      <Explore {...props} section="compare" />
-    </QueryClientProvider>,
-  );
+  const view = renderWithQuery(<Explore {...props} section="compare" />);
   const swap = await screen.findByRole('button', { name: 'Swap sides' });
   await user.click(swap);
   expect(swap).toHaveAttribute('aria-pressed', 'true');
-  view.rerender(
-    <QueryClientProvider client={client}>
-      <Explore {...props} section="chapters" />
-    </QueryClientProvider>,
-  );
+  view.rerender(<Explore {...props} section="chapters" />);
   await screen.findByRole('heading', { name: 'Your discography' });
   expect(screen.queryByRole('button', { name: 'Swap sides' })).toBeNull();
-  view.rerender(
-    <QueryClientProvider client={client}>
-      <Explore {...props} section="compare" />
-    </QueryClientProvider>,
-  );
+  view.rerender(<Explore {...props} section="compare" />);
   // A remount would have reset the swap.
   expect(
     await screen.findByRole('button', { name: 'Swap sides' }),
   ).toHaveAttribute('aria-pressed', 'true');
-  client.clear();
 });
 
 const ERA = (from: string, to: string, events: number) => ({
@@ -730,14 +663,7 @@ it('debounces DiscoveryJourneys search, aborts superseded requests, retains resu
     );
   }
 
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  render(
-    <QueryClientProvider client={client}>
-      <Wrapper />
-    </QueryClientProvider>,
-  );
+  renderWithQuery(<Wrapper />);
 
   await act(async () => {
     pending[0].resolve(Response.json(journeyPayload('alpha', 'Alpha Artist')));
@@ -804,7 +730,6 @@ it('debounces DiscoveryJourneys search, aborts superseded requests, retains resu
   });
   expect(fetcher).toHaveBeenCalledTimes(4);
   expect(pending[3].url).not.toContain('search=');
-  client.clear();
 });
 
 it('spaces Discovery journeys results on the panel rhythm while they can dim', async () => {
@@ -829,18 +754,13 @@ it('spaces Discovery journeys results on the panel rhythm while they can dim', a
       }),
     ),
   );
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  render(
-    <QueryClientProvider client={client}>
-      <DiscoveryJourneys
-        active
-        query="timezone=UTC&range=all&content=music&minimum_ms=0"
-        selectedKey=""
-        onSelectKey={() => {}}
-      />
-    </QueryClientProvider>,
+  renderWithQuery(
+    <DiscoveryJourneys
+      active
+      query="timezone=UTC&range=all&content=music&minimum_ms=0"
+      selectedKey=""
+      onSelectKey={() => {}}
+    />,
   );
   await screen.findByRole('heading', { name: 'Alpha' });
   // The dimming wrapper sits where the results did: straight in the panel.
@@ -862,7 +782,6 @@ it('spaces Discovery journeys results on the panel rhythm while they can dim', a
   expect(declarations.get('.explore-journey-results:empty :: display')).toBe(
     'none',
   );
-  client.clear();
 });
 
 it('buffers invalid Compare eras dates inline, keeps previous data mounted, and recovers via Swap dates', async () => {
@@ -1131,20 +1050,15 @@ it('shows EmptySelectionState inset with content-only diagnostics in DiscoveryJo
       }),
     ),
   );
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  render(
-    <QueryClientProvider client={client}>
-      <DiscoveryJourneys
-        active
-        query="timezone=UTC&content=audiobook"
-        archive={{ first_day: '2022-01-15', last_day: '2026-12-18' }}
-        recovery={{ onShowAllMusic, onOpenData }}
-        selectedKey=""
-        onSelectKey={vi.fn()}
-      />
-    </QueryClientProvider>,
+  renderWithQuery(
+    <DiscoveryJourneys
+      active
+      query="timezone=UTC&content=audiobook"
+      archive={{ first_day: '2022-01-15', last_day: '2026-12-18' }}
+      recovery={{ onShowAllMusic, onOpenData }}
+      selectedKey=""
+      onSelectKey={vi.fn()}
+    />,
   );
 
   const heading = await screen.findByRole('heading', {
@@ -1197,19 +1111,14 @@ it('separates artist search misses in DiscoveryJourneys and restores choices via
       });
     }),
   );
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  render(
-    <QueryClientProvider client={client}>
-      <DiscoveryJourneys
-        active
-        query="timezone=UTC&content=podcast"
-        recovery={{ onShowAllMusic }}
-        selectedKey=""
-        onSelectKey={vi.fn()}
-      />
-    </QueryClientProvider>,
+  renderWithQuery(
+    <DiscoveryJourneys
+      active
+      query="timezone=UTC&content=podcast"
+      recovery={{ onShowAllMusic }}
+      selectedKey=""
+      onSelectKey={vi.fn()}
+    />,
   );
 
   expect(await screen.findByText('A LISTENING HISTORY')).toBeInTheDocument();

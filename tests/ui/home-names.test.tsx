@@ -2,7 +2,6 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Home } from '../../src/components/home/Home';
 import { TimelineChapters } from '../../src/components/home/ChapterMarks';
 import { LifeChapters } from '../../src/components/explore/LifeChapters';
@@ -16,6 +15,7 @@ import type { LifeChapter } from '../../src/shared/explore';
 import type { HomeMonth, HomeTimeline } from '../../src/shared/home-timeline';
 import type { EraName } from '../../src/shared/listening-stories';
 import { homeReply } from './fixtures/home-panels';
+import { renderWithQuery } from './fixtures/query-harness';
 import {
   leader,
   month as baseMonth,
@@ -92,12 +92,9 @@ function mount(
       return reply(url, init);
     }),
   );
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
   const onOpenChapters = vi.fn();
-  render(
-    <QueryClientProvider client={client}>
+  const { client } = renderWithQuery(
+    <>
       <Home
         query="range=all&timezone=UTC"
         timezone="UTC"
@@ -105,7 +102,7 @@ function mount(
         onOpenChapters={onOpenChapters}
       />
       {extra}
-    </QueryClientProvider>,
+    </>,
   );
   return { calls, client, onOpenChapters };
 }
@@ -119,7 +116,6 @@ async function openMonth(name: string) {
 }
 
 afterEach(() => {
-  cleanup();
   vi.unstubAllGlobals();
 });
 

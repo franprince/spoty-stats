@@ -214,6 +214,7 @@ it('shares one selected calendar month across genres and countries and keeps gap
   expect(
     within(genre).getByRole('heading', { name: '2025-02 · genres' }),
   ).toBeInTheDocument();
+  await user.click(within(genre).getByText(/^Monthly values/));
   expect(within(genre).getAllByText('No records')).toHaveLength(2);
   expect(
     within(origin).queryByRole('button', { name: /Uruguay\s*100%/ }),

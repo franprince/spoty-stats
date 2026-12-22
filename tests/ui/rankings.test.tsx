@@ -177,23 +177,38 @@ it('opens highlighted entities with the selected kind and current filters', asyn
   ).toHaveTextContent('track · range=28d&timezone=UTC');
 });
 
-it('searches the list, explains no matches, and updates highlights when changing ranking kind', async () => {
+it('searches the list, hides the empty table with recovery actions, and updates highlights when changing ranking kind', async () => {
   const user = userEvent.setup();
   const onKindChange = vi.fn();
   serve(archive);
   mount(archive, { onKindChange });
   await user.type(search(), 'missing');
   expect(
-    await screen.findByText(
-      'No rankings match “missing”. Try another artist or title.',
-    ),
+    await screen.findByRole('heading', { name: 'No rankings match “missing”' }),
   ).toBeInTheDocument();
   expect(screen.getByText('0 results for “missing”')).toBeInTheDocument();
+  expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  // Clicking the empty-state Clear search button restores the list at once.
+  const emptySection = screen
+    .getByRole('heading', { name: 'No rankings match “missing”' })
+    .closest('section')!;
+  await user.click(
+    within(emptySection).getByRole('button', { name: 'Clear search' }),
+  );
   expect(
-    within(screen.getByRole('table')).queryByText('Favorite song'),
-  ).not.toBeInTheDocument();
-  // Clearing the search restores the list at once, without waiting to settle.
-  await user.clear(search());
+    within(screen.getByRole('table')).getByText('Favorite song'),
+  ).toBeInTheDocument();
+  // The inline clear button clears the input, restores results, and returns focus.
+  await user.type(search(), 'missing');
+  expect(
+    await screen.findByRole('heading', { name: 'No rankings match “missing”' }),
+  ).toBeInTheDocument();
+  const inlineClear = search().parentElement!.querySelector<HTMLButtonElement>(
+    'button.ui-search-clear',
+  )!;
+  await user.click(inlineClear);
+  expect(search()).toHaveValue('');
+  expect(search()).toHaveFocus();
   expect(
     within(screen.getByRole('table')).getByText('Favorite song'),
   ).toBeInTheDocument();
@@ -217,7 +232,60 @@ it('searches the list, explains no matches, and updates highlights when changing
   expect(
     await screen.findByText('No rankings for this selection.'),
   ).toBeInTheDocument();
+  expect(screen.queryByRole('table')).not.toBeInTheDocument();
   expect(screen.getByText(/Standard exports do not include/)).toBeVisible();
+});
+
+it('offers filter-broadening recovery actions on zero-match search and empty narrowed selections', async () => {
+  const user = userEvent.setup();
+  const onAllHistory = vi.fn();
+  const onResetFilters = vi.fn();
+  const narrowedFilters = {
+    timezone: 'UTC',
+    range: '28d' as const,
+    anchor: 'latest' as const,
+    from: '',
+    to: '',
+    content: 'music' as const,
+    minimum_ms: 0,
+  };
+  serve(archive);
+  mount(archive, {
+    query: 'range=28d&timezone=UTC&content=music',
+    filters: narrowedFilters,
+    archive: { first_day: '2024-01-01', last_day: '2026-11-25' },
+    recovery: { onAllHistory, onResetFilters },
+  });
+  await user.type(search(), 'missing');
+  expect(
+    await screen.findByRole('heading', { name: 'No rankings match “missing”' }),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  expect(
+    screen.getByText(
+      'No rankings match your search in the current filter selection. Clear the search or broaden your filters.',
+    ),
+  ).toBeInTheDocument();
+  await user.click(
+    screen.getByRole('button', { name: 'Switch to All history' }),
+  );
+  expect(onAllHistory).toHaveBeenCalledTimes(1);
+  await user.click(screen.getByRole('button', { name: 'Reset filters' }));
+  expect(onResetFilters).toHaveBeenCalledTimes(1);
+
+  // Clearing the search and switching to an empty category under narrowed filters renders EmptySelectionState.
+  await user.click(screen.getAllByRole('button', { name: 'Clear search' })[0]);
+  await user.click(screen.getByRole('button', { name: 'albums', exact: true }));
+  expect(
+    await screen.findByRole('heading', {
+      name: 'No rankings for this selection',
+    }),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  await user.click(
+    screen.getByRole('button', { name: 'Switch to All history' }),
+  );
+  expect(onAllHistory).toHaveBeenCalledTimes(2);
 });
 
 it('paints the first page from the report, then pages through every ranked entry', async () => {

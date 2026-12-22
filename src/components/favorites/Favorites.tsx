@@ -90,6 +90,9 @@ export function Favorites({
             <Rankings
               report={report}
               query={queryOf(query, 'top')}
+              filters={filters}
+              archive={archive}
+              recovery={recovery}
               initialKind={rankingKind}
               onKindChange={onKindChange}
               onOpenWeekly={() => {

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import {
   defaultCoverage as coverage,
@@ -29,6 +30,7 @@ function respond(url: string): unknown {
       artists: [],
     };
   if (url.startsWith('/api/spoken')) return emptySpoken;
+  if (url.startsWith('/api/weekly-favorites')) return { weekly: [] };
   if (url.startsWith('/api/chapters')) return { chapters: [] };
   if (url.startsWith('/api/explore/rediscovery'))
     return { anchor: '2026-06-15', items: [] };
@@ -122,6 +124,11 @@ const mountApp = (path: string) =>
 describe('report-free navigation views', () => {
   it.each([
     ['favorites/video', '/?tab=favorites&section=video', '/api/soundtrack'],
+    [
+      'favorites/weekly',
+      '/?tab=favorites&section=weekly',
+      '/api/weekly-favorites',
+    ],
     ['favorites/spoken', '/?tab=favorites&section=spoken', '/api/spoken'],
     ['explore/chapters', '/?tab=explore&section=chapters', '/api/chapters'],
     [
@@ -162,7 +169,6 @@ describe('report-free navigation views', () => {
   it.each([
     ['favorites/top', '/?tab=favorites&section=top', true],
     ['favorites/on-repeat', '/?tab=favorites&section=on-repeat', true],
-    ['favorites/weekly', '/?tab=favorites&section=weekly', true],
   ])(
     '%s still fetches /api/report with expected insights flag',
     async (_name, path, withoutInsights) => {
@@ -174,6 +180,30 @@ describe('report-free navigation views', () => {
       expect(reportUrl.includes('insights=0')).toBe(withoutInsights);
     },
   );
+
+  it('fetches /api/weekly-favorites on filter changes in favorites/weekly with zero /api/report requests', async () => {
+    const user = userEvent.setup();
+    const calls = mountApp('/?tab=favorites&section=weekly');
+    await waitFor(() =>
+      expect(
+        calls.some((url) => url.startsWith('/api/weekly-favorites?')),
+      ).toBe(true),
+    );
+    await user.click(
+      screen.getByRole('button', { name: /^Period and filters/ }),
+    );
+    await user.click(screen.getByRole('button', { name: '28 days' }));
+    await waitFor(() =>
+      expect(
+        calls.some(
+          (url) =>
+            url.startsWith('/api/weekly-favorites?') &&
+            url.includes('range=28d'),
+        ),
+      ).toBe(true),
+    );
+    expect(calls.filter((url) => url.startsWith('/api/report'))).toEqual([]);
+  });
 
   it('renders both CoverageCalendar and ArchiveCoverage on data/coverage without /api/report', async () => {
     const calls = mountApp('/?tab=data&section=coverage');

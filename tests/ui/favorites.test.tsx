@@ -188,31 +188,26 @@ it('shows QueryFeedback retry on error and EmptySelectionState with recovery whe
     }),
   );
   const onAllHistory = vi.fn();
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  render(
-    <QueryClientProvider client={client}>
-      <Favorites
-        query="range=28d&timezone=UTC"
-        filters={{
-          range: '28d',
-          anchor: 'latest',
-          from: '',
-          to: '',
-          content: 'music',
-          minimum_ms: 0,
-          timezone: 'UTC',
-        }}
-        archive={{ first_day: '2024-01-01', last_day: '2026-06-15' }}
-        timezone="UTC"
-        section="weekly"
-        rankingKind="tracks"
-        recovery={{ onAllHistory }}
-        onSection={vi.fn()}
-        onKindChange={vi.fn()}
-      />
-    </QueryClientProvider>,
+  renderWithQuery(
+    <Favorites
+      query="range=28d&timezone=UTC"
+      filters={{
+        range: '28d',
+        anchor: 'latest',
+        from: '',
+        to: '',
+        content: 'music',
+        minimum_ms: 0,
+        timezone: 'UTC',
+      }}
+      archive={{ first_day: '2024-01-01', last_day: '2026-06-15' }}
+      timezone="UTC"
+      section="weekly"
+      rankingKind="tracks"
+      recovery={{ onAllHistory }}
+      onSection={vi.fn()}
+      onKindChange={vi.fn()}
+    />,
   );
 
   expect(
@@ -262,14 +257,10 @@ it('keeps Home WeekFavorite (3 weeks) and Favorites weekly (12 weeks) cache entr
     }),
   );
 
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
-  });
   const query = 'range=all&timezone=UTC';
-  const { rerender } = render(
-    <QueryClientProvider client={client}>
-      <WeekFavorite query={query} timezone="UTC" />
-    </QueryClientProvider>,
+  const { rerender, client } = renderWithQuery(
+    <WeekFavorite query={query} timezone="UTC" />,
+    { defaultOptions: { queries: { staleTime: Infinity } } },
   );
 
   const homeCards = await screen.findByRole('list', {
@@ -278,16 +269,14 @@ it('keeps Home WeekFavorite (3 weeks) and Favorites weekly (12 weeks) cache entr
   expect(within(homeCards).getAllByRole('article')).toHaveLength(3);
 
   rerender(
-    <QueryClientProvider client={client}>
-      <Favorites
-        query={query}
-        timezone="UTC"
-        section="weekly"
-        rankingKind="tracks"
-        onSection={vi.fn()}
-        onKindChange={vi.fn()}
-      />
-    </QueryClientProvider>,
+    <Favorites
+      query={query}
+      timezone="UTC"
+      section="weekly"
+      rankingKind="tracks"
+      onSection={vi.fn()}
+      onKindChange={vi.fn()}
+    />,
   );
 
   expect(

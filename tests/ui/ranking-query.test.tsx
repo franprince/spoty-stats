@@ -390,13 +390,11 @@ it('skips fetching when shouldFetch returns false and fetches when offset or ter
   });
   vi.stubGlobal('fetch', fetcher);
 
-  render(
-    <QueryClientProvider client={createClient()}>
-      <Harness
-        kind="tracks"
-        shouldFetch={({ offset, term }) => Boolean(term) || offset >= 100}
-      />
-    </QueryClientProvider>,
+  renderWithQuery(
+    <Harness
+      kind="tracks"
+      shouldFetch={({ offset, term }) => Boolean(term) || offset >= 100}
+    />,
   );
 
   // Page 1 (offset 0, empty term) is guarded off.

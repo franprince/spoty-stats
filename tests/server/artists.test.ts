@@ -1306,10 +1306,10 @@ test('ArtistLookupSnapshot preserves decoration parity, skips artistCandidates, 
   }) as typeof db.query);
 
   try {
-    // Isolated batch decoration of 39 items: 1 catalog_revision + 2 artist revision/lineage = 3 queries.
+    // Isolated batch decoration of 39 items: 1 catalog_revision + 1 combined artist revision/lineage = 2 queries.
     sqlCount = 0;
     rankingDecorators(catalog, library.artists).artists(allArtists);
-    expect(sqlCount).toBe(3);
+    expect(sqlCount).toBe(2);
 
     // Non-music-only batch skips artists.lookupSnapshot() completely: only 1 catalog_revision query.
     const podcastOnly = allArtists.filter((a) => !a.music_artist);

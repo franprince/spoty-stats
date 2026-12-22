@@ -1,4 +1,4 @@
-import { memo, useMemo } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { identityColor } from '../motion/identityColor';
 
 export interface LandscapeSeries {
@@ -148,40 +148,44 @@ const LandscapeTable = memo(function LandscapeTable({
   unit: string;
   onSeek: (index: number) => void;
 }) {
+  const [open, setOpen] = useState(false);
+
   return (
-    <details>
+    <details onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>Monthly values ({unit})</summary>
-      <div className="story-table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Month</th>
-              {series.map((item) => (
-                <th key={item.key}>{item.name}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {points.map((point, i) => (
-              <tr key={point.month}>
-                <th>
-                  <button onClick={() => onSeek(i)}>{point.month}</button>
-                </th>
+      {open && (
+        <div className="story-table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Month</th>
                 {series.map((item) => (
-                  <td key={item.key}>
-                    {point.missing
-                      ? 'No records'
-                      : (point.values[item.key] || 0).toLocaleString(
-                          undefined,
-                          { maximumFractionDigits: 1 },
-                        )}
-                  </td>
+                  <th key={item.key}>{item.name}</th>
                 ))}
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody>
+              {points.map((point, i) => (
+                <tr key={point.month}>
+                  <th>
+                    <button onClick={() => onSeek(i)}>{point.month}</button>
+                  </th>
+                  {series.map((item) => (
+                    <td key={item.key}>
+                      {point.missing
+                        ? 'No records'
+                        : (point.values[item.key] || 0).toLocaleString(
+                            undefined,
+                            { maximumFractionDigits: 1 },
+                          )}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </details>
   );
 });

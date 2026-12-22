@@ -552,6 +552,7 @@ it('updates Landscape charts, monthly tables, and MonthStage scale when date ran
     .getByRole('button', { name: /ArtistA/ })
     .querySelector('.month-rank-track span') as HTMLElement;
   expect(artistABarAfter.style.width).toBe('100%');
+  await user.click(within(genreSection).getByText(/^Monthly values/));
   expect(within(genreSection).getAllByRole('row')).toHaveLength(3); // header + 2 months
 
   // Change measure to events and verify both Landscape tables update.
@@ -949,4 +950,89 @@ it('gates collapsed Favorites details and nested moments, skips hidden mutations
   expect(reopenedMomentsDetails.querySelector('.story-moments')).toBeNull();
 
   view.unmount();
+});
+
+it('defers LandscapeTable rendering until its details disclosure opens and unmounts cleanly on collapse', async () => {
+  const user = userEvent.setup();
+  const series: LandscapeSeries[] = [
+    { key: 'Rock', name: 'Rock' },
+    { key: 'Jazz', name: 'Jazz' },
+  ];
+  const initialPoints: LandscapePoint[] = [
+    { month: '2025-01', values: { Rock: 70, Jazz: 30 } },
+    { month: '2025-02', values: {}, missing: true },
+    { month: '2025-03', values: { Rock: 20, Jazz: 80 } },
+  ];
+  const updatedPoints: LandscapePoint[] = [
+    { month: '2025-02', values: {}, missing: true },
+    { month: '2025-03', values: { Rock: 15, Jazz: 45 } },
+    { month: '2025-04', values: { Rock: 50, Jazz: 10 } },
+  ];
+  const onSelect = vi.fn();
+  const onSeek = vi.fn();
+
+  const { rerender, container } = render(
+    <Landscape
+      series={series}
+      points={initialPoints}
+      index={0}
+      selected=""
+      onSelect={onSelect}
+      onSeek={onSeek}
+      unit="% of recorded events"
+    />,
+  );
+
+  const summary = screen.getByText('Monthly values (% of recorded events)');
+  const details = summary.closest('details')!;
+
+  // Collapsed on initial mount: no table or rows are mounted.
+  expect(details).not.toHaveAttribute('open');
+  expect(within(details).queryByRole('table')).not.toBeInTheDocument();
+  expect(details.querySelectorAll('tr')).toHaveLength(0);
+
+  // Updating points and unit while collapsed updates <summary> without mounting table rows.
+  rerender(
+    <Landscape
+      series={series}
+      points={updatedPoints}
+      index={1}
+      selected=""
+      onSelect={onSelect}
+      onSeek={onSeek}
+      unit="recorded events"
+    />,
+  );
+  expect(
+    screen.getByText('Monthly values (recorded events)'),
+  ).toBeInTheDocument();
+  expect(within(details).queryByRole('table')).not.toBeInTheDocument();
+  expect(details.querySelectorAll('tr')).toHaveLength(0);
+
+  // Opening <details> mounts all fresh month rows, preserves No records fallback, and wires onSeek.
+  await user.click(screen.getByText('Monthly values (recorded events)'));
+  expect(details).toHaveAttribute('open');
+  const rows = within(details).getAllByRole('row');
+  expect(rows).toHaveLength(4); // header + 3 updated months
+  expect(within(details).getAllByText('No records')).toHaveLength(2);
+  expect(rows[2]).toHaveTextContent('2025-03');
+  expect(rows[2]).toHaveTextContent('15');
+  expect(rows[2]).toHaveTextContent('45');
+
+  await user.click(within(details).getByRole('button', { name: '2025-04' }));
+  expect(onSeek).toHaveBeenCalledTimes(1);
+  expect(onSeek).toHaveBeenLastCalledWith(2);
+
+  // Collapsing <details> unmounts the table subtree cleanly.
+  await user.click(screen.getByText('Monthly values (recorded events)'));
+  expect(details).not.toHaveAttribute('open');
+  expect(within(details).queryByRole('table')).not.toBeInTheDocument();
+  expect(container.querySelector('.story-table-wrap')).toBeNull();
+
+  // Reopening mounts fresh rows with accurate onSeek indices.
+  await user.click(screen.getByText('Monthly values (recorded events)'));
+  expect(details).toHaveAttribute('open');
+  await user.click(within(details).getByRole('button', { name: '2025-02' }));
+  expect(onSeek).toHaveBeenCalledTimes(2);
+  expect(onSeek).toHaveBeenLastCalledWith(0);
 });

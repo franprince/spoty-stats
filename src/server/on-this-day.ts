@@ -12,6 +12,33 @@ import { artistProfileMap } from './artists';
 import { createStoryArtwork } from './story-artwork';
 
 const TOP = 3;
+const MS_PER_DAY = 86_400_000;
+
+function lowerBound(rows: readonly Observation[], target: number): number {
+  let lo = 0;
+  let hi = rows.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (rows[mid].occurred_at < target) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+function upperBound(rows: readonly Observation[], target: number): number {
+  let lo = 0;
+  let hi = rows.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (rows[mid].occurred_at <= target) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+function isLeapYear(year: number): boolean {
+  return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+}
 
 /** A real calendar date between 1900 and 2100, or null when none was sent. */
 export function parseDay(value: string | null): string | null {
@@ -54,13 +81,22 @@ export function computeOnThisDayYears(
     trackKey: string,
   ) => void,
 ): OnThisDayYear[] {
-  const monthDay = day.slice(5),
-    before = day.slice(0, 4);
+  if (rows.length === 0) return [];
+  const targetYear = Number(day.slice(0, 4));
+  const month = Number(day.slice(5, 7));
+  const dayOfMonth = Number(day.slice(8, 10));
+  const monthDay = day.slice(5);
+  const firstYear = Number(local(rows[0].occurred_at).day.slice(0, 4));
+  if (firstYear >= targetYear) return [];
+  const lastYear = Math.min(
+    targetYear - 1,
+    Number(local(rows[rows.length - 1].occurred_at).day.slice(0, 4)),
+  );
   type Bucket = Omit<OnThisDayYear, 'artists' | 'songs'> & {
     artists: Map<string, OnThisDayEntry>;
     songs: Map<string, OnThisDayEntry>;
   };
-  const buckets = new Map<string, Bucket>();
+  const buckets: Bucket[] = [];
   const count = (
     map: Map<string, OnThisDayEntry>,
     entry: OnThisDayEntry,
@@ -72,59 +108,65 @@ export function computeOnThisDayYears(
     item.measured_events += Number(ms !== null);
     map.set(entry.key, item);
   };
-  for (const row of rows) {
-    const localDay = local(row.occurred_at).day;
-    // Local days never decrease, so nothing from the given year on can match.
-    if (localDay.slice(0, 4) >= before) break;
-    if (localDay.slice(5) !== monthDay) continue;
-    let bucket = buckets.get(localDay);
-    if (!bucket) {
-      bucket = {
-        year: Number(localDay.slice(0, 4)),
-        day: localDay,
-        events: 0,
-        measured_ms: 0,
-        measured_events: 0,
-        artists: new Map(),
-        songs: new Map(),
-      };
-      buckets.set(localDay, bucket);
-    }
-    bucket.events++;
-    bucket.measured_ms += row.ms_played ?? 0;
-    bucket.measured_events += Number(row.ms_played !== null);
-    const artist = resolveArtist(row);
-    if (identifiedArtist(artist.key))
+  // Iterate years ascending so onMusicRow callbacks fire in chronological order.
+  for (let year = firstYear; year <= lastYear; year++) {
+    if (month === 2 && dayOfMonth === 29 && !isLeapYear(year)) continue;
+    const targetLocalDay = `${String(year).padStart(4, '0')}-${monthDay}`;
+    const utcMidnight = Date.UTC(year, month - 1, dayOfMonth);
+    const lo = lowerBound(rows, utcMidnight - MS_PER_DAY);
+    const hi = upperBound(rows, utcMidnight + 2 * MS_PER_DAY);
+    let bucket: Bucket | null = null;
+    for (let i = lo; i < hi; i++) {
+      const row = rows[i];
+      if (local(row.occurred_at).day !== targetLocalDay) continue;
+      if (!bucket) {
+        bucket = {
+          year,
+          day: targetLocalDay,
+          events: 0,
+          measured_ms: 0,
+          measured_events: 0,
+          artists: new Map(),
+          songs: new Map(),
+        };
+      }
+      bucket.events++;
+      bucket.measured_ms += row.ms_played ?? 0;
+      bucket.measured_events += Number(row.ms_played !== null);
+      const artist = resolveArtist(row);
+      if (identifiedArtist(artist.key))
+        count(
+          bucket.artists,
+          {
+            key: artist.key,
+            name: artist.name,
+            events: 0,
+            measured_ms: 0,
+            measured_events: 0,
+          },
+          row.ms_played,
+        );
+      if (row.content_type !== 'music') continue;
+      const trackKey = keyForTrack(row);
+      onMusicRow?.(row, artist, trackKey);
       count(
-        bucket.artists,
+        bucket.songs,
         {
-          key: artist.key,
-          name: artist.name,
+          key: trackKey,
+          name: row.title,
+          artist: row.artist,
           events: 0,
           measured_ms: 0,
           measured_events: 0,
         },
         row.ms_played,
       );
-    if (row.content_type !== 'music') continue;
-    const trackKey = keyForTrack(row);
-    onMusicRow?.(row, artist, trackKey);
-    count(
-      bucket.songs,
-      {
-        key: trackKey,
-        name: row.title,
-        artist: row.artist,
-        events: 0,
-        measured_ms: 0,
-        measured_events: 0,
-      },
-      row.ms_played,
-    );
+    }
+    if (bucket) buckets.push(bucket);
   }
   const top = (map: Map<string, OnThisDayEntry>) =>
     [...map.values()].sort(byListens).slice(0, TOP);
-  return [...buckets.values()]
+  return buckets
     .sort((a, b) => b.year - a.year)
     .map((bucket) => ({
       ...bucket,

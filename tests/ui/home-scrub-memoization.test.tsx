@@ -165,7 +165,20 @@ function stubHomeFetch(all: HomeTimeline) {
             : all;
         return new Response(JSON.stringify(body));
       }
-      return homeReply(url);
+      return homeReply(url, {
+        chapters: [
+          {
+            id: 'winter',
+            title: 'Winter',
+            note: '',
+            from_day: '2025-12-01',
+            to_day: '2025-12-31',
+            created_at: '',
+            updated_at: '',
+          },
+        ],
+        eraNames: [{ month: '2025-12', name: 'Snow', updated_at: '' }],
+      });
     }),
   );
 }
@@ -201,6 +214,14 @@ it('re-renders only changed WallSlot tiles and skips timeline derivations while 
 
   // Wait for the lazy RecordWall and all background queries to settle.
   await screen.findByText(/^Every month since 2019/, { selector: 'h2' });
+  // The names chunk can still be importing when isFetching first reaches zero.
+  // Measure scrubbing only after both query results have reached MonthScrubber.
+  await waitFor(() => {
+    expect(monthBarsSpy.mock.lastCall?.[1]).toMatchObject({
+      chapters: [{ title: 'Winter' }],
+      eras: { '2025-12': 'Snow' },
+    });
+  });
   await waitFor(() => expect(client.isFetching()).toBe(0));
 
   const wall = screen.getByRole('region', { name: /^Every month since 2019/ });

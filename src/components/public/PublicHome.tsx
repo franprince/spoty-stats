@@ -1,6 +1,7 @@
 import { defaultFilters, filterQuery } from '../../home-bootstrap';
 import { PreferenceContext } from '../../preferences';
 import { ReadOnlyContext } from '../../read-only';
+import { createFormatterCache } from '../../shared/intl-cache';
 import type { PublicHomeBootstrap } from '../../shared/public-page';
 import { useTheme } from '../../theme';
 import { Brand } from '../Brand';
@@ -9,11 +10,15 @@ import { useReduceMotionAttribute } from '../motion/motion-preference';
 import { ThemeToggle } from '../ThemeToggle';
 import './public-home.css';
 
+const updatedDateFormat = createFormatterCache(
+  (timeZone: string) =>
+    new Intl.DateTimeFormat('en', {
+      dateStyle: 'long',
+      timeZone,
+    }),
+);
 const updated = (builtAt: string, timezone: string) =>
-  new Intl.DateTimeFormat('en', {
-    dateStyle: 'long',
-    timeZone: timezone,
-  }).format(new Date(builtAt));
+  updatedDateFormat.get(timezone).format(new Date(builtAt));
 
 function Shell({ initial }: { initial: PublicHomeBootstrap }) {
   const appearance = useTheme();

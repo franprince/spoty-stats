@@ -17,6 +17,7 @@ import type {
 import { allFilters } from '../navigation';
 import type { RecordedSpan } from './filters/period-years';
 import { number } from '../api';
+import { createFormatterCache } from '../shared/intl-cache';
 import { useDebouncedValue, useRetainedQuery } from '../retained-query';
 import {
   counted,
@@ -30,6 +31,14 @@ import { EntityDetailsDialog } from './EntityDetailsDialog';
 import { Search } from 'lucide-react';
 
 const PAGE_SIZE = 50;
+const activityDateTimeFormat = createFormatterCache(
+  (timeZone: string) =>
+    new Intl.DateTimeFormat(undefined, {
+      timeZone,
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    }),
+);
 
 export function Activity({
   query,
@@ -123,11 +132,7 @@ export function Activity({
       searchDiagnostics.contentNarrowed ||
       searchDiagnostics.countNarrowed),
   );
-  const format = new Intl.DateTimeFormat(undefined, {
-    timeZone: timezone,
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  });
+  const format = activityDateTimeFormat.get(timezone);
   return (
     <section className="ui-panel ui-section-body">
       <div className="ui-panel-heading is-section">

@@ -1,6 +1,7 @@
 import { Suspense, useId, type CSSProperties } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { hours, number } from '../../api';
+import { createFormatterCache } from '../../shared/intl-cache';
 import type {
   AlbumArtwork,
   CatalogItem,
@@ -35,6 +36,14 @@ import {
   numberOneRuns,
   waveSummary,
 } from './deck-model';
+
+const mediumDateFormat = createFormatterCache(
+  (timeZone: string) =>
+    new Intl.DateTimeFormat(undefined, {
+      timeZone,
+      dateStyle: 'medium',
+    }),
+);
 
 const FrameEditor = lazyWithRetry(
   () =>
@@ -117,10 +126,7 @@ export function DetailsDeck({
   const peak = chartPeak(months);
   const cert = data && certification(kind, data.events, allHistory);
   const date = (s: string) =>
-    new Intl.DateTimeFormat(undefined, {
-      timeZone: timezone,
-      dateStyle: 'medium',
-    }).format(new Date(s));
+    mediumDateFormat.get(timezone).format(new Date(s));
   return (
     <div
       className="details-deck"

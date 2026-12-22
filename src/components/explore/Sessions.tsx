@@ -2,6 +2,7 @@ import { useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Headphones } from 'lucide-react';
 import { api, formatMeasuredDuration, number } from '../../api';
+import { createFormatterCache } from '../../shared/intl-cache';
 import { navigation } from '../../navigation';
 import type { CatalogKind, Filters } from '../../shared/types';
 import type { InsightEntity } from '../../shared/insights';
@@ -32,8 +33,19 @@ export type SessionName = (
   kind: CatalogKind,
 ) => ReactNode;
 
-const decimal = (value: number) =>
-  new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(value);
+const decimalFormat = new Intl.NumberFormat(undefined, {
+  maximumFractionDigits: 1,
+});
+const decimal = (value: number) => decimalFormat.format(value);
+const startTimeFormat = createFormatterCache(
+  (timeZone: string) =>
+    new Intl.DateTimeFormat(undefined, {
+      timeZone,
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }),
+);
 const percent = (count: number, total: number) => {
   const value = total ? (count / total) * 100 : 0;
   return value > 0 && value < 1 ? 'under 1%' : `${Math.round(value)}%`;
@@ -153,12 +165,7 @@ function SessionsBody({
     ...(unmeasured ? [{ label: 'Unknown', count: unmeasured }] : []),
   ];
   const startTime = (value: string) =>
-    new Intl.DateTimeFormat(undefined, {
-      timeZone: timezone,
-      hour: '2-digit',
-      minute: '2-digit',
-      hourCycle: 'h23',
-    }).format(new Date(value));
+    startTimeFormat.get(timezone).format(new Date(value));
   return (
     <>
       <div className="ui-summary-grid session-summary">

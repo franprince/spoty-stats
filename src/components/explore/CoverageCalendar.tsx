@@ -46,10 +46,12 @@ import './coverage-tape.css';
 /** How long the reels wind after a year is loaded. */
 const WIND_MS = 600;
 const pad = (n: number) => String(n).padStart(2, '0');
+const monthNameFormat = new Intl.DateTimeFormat(undefined, {
+  month: 'long',
+  timeZone: 'UTC',
+});
 const monthName = (year: number, month: number) =>
-  new Intl.DateTimeFormat(undefined, { month: 'long', timeZone: 'UTC' }).format(
-    new Date(Date.UTC(year, month, 1)),
-  );
+  monthNameFormat.format(new Date(Date.UTC(year, month, 1)));
 const days = (tape: { recorded: number; onTape: number }) =>
   `${number(tape.recorded)} of ${number(tape.onTape)} days`;
 const records = (n: number) => (
@@ -604,14 +606,15 @@ function Month({
             const day = `${prefix}-${pad(index + 1)}`;
             const count = totals.get(day) ?? 0;
             const state = dayState(day, count > 0, first, last);
+            const label = `${day}: ${sentence(count, 'record')}`;
             return (
               <button
                 key={day}
                 {...getCellProps(dayIndex)}
                 className={count ? `recorded level-${dayLevel(count)}` : ''}
                 aria-pressed={selectedDay === day}
-                aria-label={`${day}: ${sentence(count, 'record')}`}
-                title={`${day}: ${sentence(count, 'record')}`}
+                aria-label={label}
+                title={label}
                 data-gap={state === 'gap' ? '' : undefined}
                 data-off={state === 'off' ? '' : undefined}
                 onClick={() => onSelect(day, dayIndex)}

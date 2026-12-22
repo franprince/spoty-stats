@@ -4,16 +4,17 @@ import { CARD_PALETTES } from './card-palettes';
 /** The four card inks, lavender, lime, peach and sky blue. */
 export const favoriteAccents = Object.values(CARD_PALETTES);
 
+const weekDateFormat = new Intl.DateTimeFormat('en', {
+  month: 'short',
+  day: 'numeric',
+  timeZone: 'UTC',
+});
+
 export function favoriteWeekLabel(week: string) {
   const first = new Date(`${week}T12:00:00Z`);
   const last = new Date(first);
   last.setUTCDate(last.getUTCDate() + 6);
-  const format = new Intl.DateTimeFormat('en', {
-    month: 'short',
-    day: 'numeric',
-    timeZone: 'UTC',
-  });
-  return `${format.format(first)} – ${format.format(last)}, ${last.getUTCFullYear()}`;
+  return `${weekDateFormat.format(first)} – ${weekDateFormat.format(last)}, ${last.getUTCFullYear()}`;
 }
 
 /** Conservative glyph widths also leave room for Japanese and other wide scripts. */

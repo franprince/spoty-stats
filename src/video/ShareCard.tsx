@@ -69,6 +69,8 @@ function Picture({
   );
 }
 
+const countFormat = new Intl.NumberFormat('en');
+
 export function ShareCard({ data }: { data: ShareCardData }) {
   const [fonts] = useState(() => delayRender('Card fonts'));
   useEffect(() => {
@@ -81,10 +83,10 @@ export function ShareCard({ data }: { data: ShareCardData }) {
   const [first, ...rest] = data.leaders;
   const facts = [
     data.since && `since ${data.since}`,
-    `${new Intl.NumberFormat('en').format(data.months)} months`,
+    `${countFormat.format(data.months)} months`,
     data.hours !== null &&
       data.hours > 0 &&
-      `${new Intl.NumberFormat('en').format(data.events)} listens`,
+      `${countFormat.format(data.events)} listens`,
   ].filter(Boolean);
   return (
     <AbsoluteFill

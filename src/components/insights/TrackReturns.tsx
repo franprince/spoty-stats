@@ -1,6 +1,16 @@
 import type { ListeningInsights } from '../../shared/insights';
+import { createFormatterCache } from '../../shared/intl-cache';
 import { number } from '../../api';
 import type { EntityName } from './types';
+
+const localTimeFormat = createFormatterCache(
+  (timeZone: string) =>
+    new Intl.DateTimeFormat(undefined, {
+      timeZone,
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    }),
+);
 
 export function TrackReturns({
   repeat_runs,
@@ -12,11 +22,7 @@ export function TrackReturns({
   name: EntityName;
 }) {
   const localTime = (value: string) =>
-    new Intl.DateTimeFormat(undefined, {
-      timeZone: timezone,
-      dateStyle: 'medium',
-      timeStyle: 'short',
-    }).format(new Date(value));
+    localTimeFormat.get(timezone).format(new Date(value));
   return (
     <div className="two-columns">
       <section className="ui-panel">

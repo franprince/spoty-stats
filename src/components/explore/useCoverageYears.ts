@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../api';
+import { createFormatterCache } from '../../shared/intl-cache';
 import type { DashboardReport } from '../../shared/types';
 import type { RecordedSpan } from '../filters/period-years';
 import { yearTape, type CoverageDay, type YearTape } from './coverage-tape';
@@ -16,6 +17,14 @@ const day10 = (value: string | null | undefined) => value?.slice(0, 10) || null;
 /** Every year from `last` down to `first`, newest first. */
 const span = (first: number, last: number) =>
   Array.from({ length: Math.max(1, last - first + 1) }, (_, i) => last - i);
+const yearFormat = createFormatterCache(
+  (timeZone: string) =>
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+    }),
+);
+
 /**
  * The years an instant can fall in: its UTC year and its local year in
  * `timezone`, the way the server counts days (or the years either side, if
@@ -26,12 +35,7 @@ function yearsOf(instant: string | null, timezone: string) {
   const utc = yearOf(instant);
   if (!instant || /^\d{4}-\d{2}-\d{2}$/.test(instant)) return [utc];
   try {
-    const local = Number(
-      new Intl.DateTimeFormat('en-CA', {
-        timeZone: timezone,
-        year: 'numeric',
-      }).format(new Date(instant)),
-    );
+    const local = Number(yearFormat.get(timezone).format(new Date(instant)));
     if (Number.isInteger(local)) return [utc, local];
   } catch {
     // An unknown zone: ask for the years either side as well.

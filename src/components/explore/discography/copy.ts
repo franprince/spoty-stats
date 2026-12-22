@@ -57,16 +57,20 @@ export const clock = (ms: number) => {
 };
 /** Whole hours. */
 export const wholeHours = (ms: number) => number(Math.round(ms / 3600000));
+const percentFormat = new Intl.NumberFormat(undefined, {
+  maximumFractionDigits: 1,
+});
+const dayTextFormat = new Intl.DateTimeFormat('en-GB', {
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+  timeZone: 'UTC',
+});
 export const percent = (share: number) =>
-  `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(share * 100)}%`;
+  `${percentFormat.format(share * 100)}%`;
 /** '6 September 2015', for a calendar day. */
 export const dayText = (day: string) =>
-  new Intl.DateTimeFormat('en-GB', {
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-    timeZone: 'UTC',
-  }).format(new Date(day + 'T12:00:00Z'));
+  dayTextFormat.format(new Date(day + 'T12:00:00Z'));
 
 /** A record's colour: its leader's, else its own. */
 export const recordColor = (record: PressedRecord) =>

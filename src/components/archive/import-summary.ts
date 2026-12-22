@@ -1,4 +1,5 @@
 import { number } from '../../api';
+import { createFormatterCache } from '../../shared/intl-cache';
 import type { Milestone } from '../../shared/milestones';
 import { tierOf } from '../motion/certification';
 import { dayName } from '../moments/panel-query';
@@ -107,17 +108,21 @@ export function shortCount(n: number): string {
   return number(n);
 }
 
-/** The day an import settled, in the app's timezone: "Nov 20, 2026". */
-export function importedOn(at: string, timeZone?: string): string {
-  const format = (zone?: string) =>
+const importedOnFormat = createFormatterCache(
+  (timeZone: string | undefined) =>
     new Intl.DateTimeFormat('en', {
       dateStyle: 'medium',
-      timeZone: zone,
-    }).format(new Date(at));
+      timeZone,
+    }),
+);
+
+/** The day an import settled, in the app's timezone: "Nov 20, 2026". */
+export function importedOn(at: string, timeZone?: string): string {
+  const instant = new Date(at);
   try {
-    return format(timeZone);
+    return importedOnFormat.get(timeZone).format(instant);
   } catch {
-    return format('UTC');
+    return importedOnFormat.get('UTC').format(instant);
   }
 }
 

@@ -2,7 +2,7 @@ import { afterEach, expect, test } from 'bun:test';
 import { bumpRevision, type openDatabase } from '../../src/server/database';
 import { createAnalytics, parseFilters } from '../../src/server/analytics';
 import { importHistory, parseObservation } from '../../src/server/importer';
-import { insertObservation } from '../../src/server/importer/observations';
+import { insertObservations } from '../../src/server/importer/observations';
 import { addExclusion } from '../../src/server/exclusions';
 import { createSpoken, SPOKEN_RECENT } from '../../src/server/spoken';
 import { createAnalyticsService } from '../../src/server/analytics-cache/service';
@@ -58,14 +58,13 @@ test('shows rank by measured time, then recorded events, then key; unmeasured sh
     episode('2025-01-08T10:00:00Z', 'Tie A', 'One', 300000),
   ]);
   // No export leaves spoken time unmeasured; a fixture row covers the unknown case.
-  for (const [i, ts] of [
-    '2025-01-09T10:00:00Z',
-    '2025-01-10T10:00:00Z',
-  ].entries())
-    insertObservation(db, {
+  insertObservations(
+    db,
+    ['2025-01-09T10:00:00Z', '2025-01-10T10:00:00Z'].map((ts, i) => ({
       ...parseObservation(episode(ts, 'Silent Show', 'Part ' + i), 'extended'),
       ms_played: null,
-    });
+    })),
+  );
   bumpRevision(db);
   const { podcast, audiobook } = spoken(db).overview(filters());
   expect(podcast.shows.map((s) => s.name)).toEqual([

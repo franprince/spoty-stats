@@ -25,7 +25,9 @@ import { artistResolver, exportArtistSettings } from '../artists';
 import {
   buildNeighborIntervals,
   computeSkippedMusicEventIds,
+  findNeighborInterval,
   loadEffectiveEvents,
+  type NeighborIntervalCache,
 } from '../activity-estimates';
 import { calendar, monthsBefore, shiftDay, sixMonthsBefore } from './calendar';
 import { getCoverage } from './coverage';
@@ -129,6 +131,7 @@ export function createAnalytics(db: Database, clock = Date.now) {
   let includedAll: Observation[] = [];
   let excludedIds = new Set<string>();
   let neighborIntervals: Map<string, number> | null = null;
+  let neighborIntervalCache: NeighborIntervalCache = {};
   let archiveCoverage: Coverage;
   let aliases = new Map<string, string>();
   let resolveArtist = artistResolver(db);
@@ -176,6 +179,7 @@ export function createAnalytics(db: Database, clock = Date.now) {
     });
     all = events;
     neighborIntervals = null;
+    neighborIntervalCache = {};
     const skipped = computeSkippedMusicEventIds(all, getNeighborIntervals);
     const exclusions = listExclusions(db);
     const hasExclusionRules = exclusions.length > 0;
@@ -641,12 +645,15 @@ export function createAnalytics(db: Database, clock = Date.now) {
           }
         }
       }
-      const intervals = page.length > 0 ? getNeighborIntervals() : null;
+      const intervals = neighborIntervals;
       return {
         total,
         items: page.map((row) => ({
           ...row,
-          neighbor_interval_ms: intervals?.get(row.id) ?? null,
+          neighbor_interval_ms:
+            intervals !== null
+              ? (intervals.get(row.id) ?? null)
+              : findNeighborInterval(all, row, neighborIntervalCache),
         })),
         offset,
         limit,

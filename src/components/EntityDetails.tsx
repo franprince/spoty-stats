@@ -11,10 +11,12 @@ import { QueryFeedback } from './QueryFeedback';
 import { api, hours } from '../api';
 import { createFormatterCache } from '../shared/intl-cache';
 import type {
+  CatalogItem,
   CatalogKind,
   EntityDetailItem,
   EntityDetails as Detail,
   Ranking,
+  SlimCatalogItem,
 } from '../shared/types';
 import {
   formatCatalogFieldStatus,
@@ -56,6 +58,12 @@ const DETAIL_TABS = [
   { id: 'overview', label: 'Overview' },
   { id: 'catalog', label: 'Catalog & options' },
 ];
+
+function isFullCatalogItem(
+  item: SlimCatalogItem | null | undefined,
+): item is CatalogItem {
+  return !!item && 'genres' in item && Array.isArray(item.genres);
+}
 
 export function EntityDetails({
   kind,
@@ -176,10 +184,15 @@ export function EntityDetails({
   const activeKind = current.kind;
   const activeItem = current.item;
   const uri = activeItem.uri ?? null;
-  const catalog = data ? data.catalog : activeItem.catalog;
+  const previewCatalog = data ? data.catalog : activeItem.catalog;
+  const catalog = data
+    ? data.catalog
+    : isFullCatalogItem(activeItem.catalog)
+      ? activeItem.catalog
+      : null;
   const albumArtwork = data ? data.album_artwork : activeItem.album_artwork;
   const spotifyId =
-    catalog?.id ??
+    previewCatalog?.id ??
     (activeKind === 'track'
       ? uri?.match(/^spotify:track:([a-zA-Z0-9]{22})$/)?.[1]
       : undefined);
@@ -249,7 +262,7 @@ export function EntityDetails({
           kind={activeKind}
           item={activeItem}
           data={data}
-          catalog={catalog}
+          catalog={previewCatalog}
           albumArtwork={albumArtwork}
           query={query}
           timezone={timezone}
@@ -422,6 +435,8 @@ export function EntityDetails({
                       </p>
                     )}
                   </>
+                ) : !data && detail.isLoading ? (
+                  <p className="ui-muted">Loading saved catalog data…</p>
                 ) : (
                   <p>
                     No unambiguous catalog match is saved. Your listening

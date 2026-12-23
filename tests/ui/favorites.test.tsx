@@ -110,7 +110,21 @@ it('switches sections through the shared tabs', async () => {
 });
 
 it('the soundtrack video and weekly favorites each have their own tab', async () => {
-  const fetcher = vi.fn(async () => new Response('{}'));
+  const calls: string[] = [];
+  const fetcher = vi.fn(async (input: string) => {
+    calls.push(input);
+    if (input.startsWith('/api/on-repeat')) {
+      return Response.json({
+        filters: withWeek.filters,
+        period: withWeek.period,
+        empty: false,
+        tracks: withWeek.tracks,
+        artists: withWeek.artists,
+        albums: withWeek.albums,
+      });
+    }
+    return new Response('{}');
+  });
   vi.stubGlobal('fetch', fetcher);
   const { select } = mount('on-repeat');
   expect(
@@ -119,8 +133,10 @@ it('the soundtrack video and weekly favorites each have their own tab', async ()
   expect(
     screen.queryByRole('heading', { name: 'Weeks at number one' }),
   ).not.toBeInTheDocument();
-  // The video studio only fetches on its own tab.
-  expect(fetcher).not.toHaveBeenCalled();
+  // On repeat fetches /api/on-repeat, not /api/report or /api/soundtrack.
+  expect(calls).toContain('/api/on-repeat?timezone=UTC');
+  expect(calls.some((url) => url.startsWith('/api/report'))).toBe(false);
+  expect(calls.some((url) => url.startsWith('/api/soundtrack'))).toBe(false);
   select('video');
   expect(
     await screen.findByRole('heading', { name: 'Soundtrack video' }),
@@ -128,7 +144,79 @@ it('the soundtrack video and weekly favorites each have their own tab', async ()
   expect(
     screen.queryByRole('heading', { name: 'On repeat.' }),
   ).not.toBeInTheDocument();
-  await waitFor(() => expect(fetcher).toHaveBeenCalled());
+  await waitFor(() =>
+    expect(calls.some((url) => url.startsWith('/api/soundtrack'))).toBe(true),
+  );
+});
+
+it('shows QueryFeedback retry on error and EmptySelectionState with server-resolved period when on-repeat is empty', async () => {
+  const user = userEvent.setup();
+  let attempt = 0;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string) => {
+      if (input.startsWith('/api/on-repeat')) {
+        attempt += 1;
+        if (attempt === 1)
+          return new Response(JSON.stringify({ error: 'Database busy' }), {
+            status: 503,
+          });
+        return Response.json({
+          filters: {
+            range: '28d',
+            anchor: 'latest',
+            from: '',
+            to: '',
+            content: 'music',
+            minimum_ms: 0,
+            timezone: 'UTC',
+          },
+          period: { from: '2026-05-19', to: '2026-06-15' },
+          empty: true,
+          tracks: [],
+          artists: [],
+          albums: [],
+        });
+      }
+      return Response.json({});
+    }),
+  );
+  const onAllHistory = vi.fn();
+  renderWithQuery(
+    <Favorites
+      query="range=28d&timezone=UTC"
+      filters={{
+        range: '28d',
+        anchor: 'latest',
+        from: '',
+        to: '',
+        content: 'music',
+        minimum_ms: 0,
+        timezone: 'UTC',
+      }}
+      archive={{ first_day: '2024-01-01', last_day: '2026-06-15' }}
+      timezone="UTC"
+      section="on-repeat"
+      rankingKind="tracks"
+      recovery={{ onAllHistory }}
+      onSection={vi.fn()}
+      onKindChange={vi.fn()}
+    />,
+  );
+
+  expect(
+    await screen.findByText("Couldn't load these results."),
+  ).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(
+    await screen.findByRole('heading', {
+      name: 'No listening events in this selection',
+    }),
+  ).toBeInTheDocument();
+  await user.click(
+    screen.getByRole('button', { name: 'Switch to All history' }),
+  );
+  expect(onAllHistory).toHaveBeenCalledOnce();
 });
 
 it('opens and focuses the weekly board without the video studio from Top lists', async () => {

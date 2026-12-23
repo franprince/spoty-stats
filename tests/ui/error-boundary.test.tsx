@@ -462,8 +462,6 @@ describe('Explore sibling tool isolation', () => {
               active_days: 2,
             },
             relationship: {
-              earlier_artists: 1,
-              later_artists: 1,
               shared_artists: 1,
               new_artists: 0,
               returning_artists: 0,

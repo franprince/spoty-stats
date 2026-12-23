@@ -1,8 +1,7 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ImagePlus } from 'lucide-react';
-import { api } from '../../api';
-import { jobFailed } from '../metadata-job';
+import { resolveMetadataJob } from '../metadata-job';
 
 export function ArtworkLookup({
   kind,
@@ -16,31 +15,26 @@ export function ArtworkLookup({
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   if (!id || !/^[a-zA-Z0-9]{22}$/.test(id)) return null;
+  const entityId = id;
 
   async function findArtwork() {
     setBusy(true);
     setError('');
     setMessage('');
     try {
-      const result = await api<{
-        job: { status: string; error: string | null };
-      }>('/api/metadata/resolve', {
-        method: 'POST',
-        body: JSON.stringify({ kind, id, provider: 'spotify-oembed' }),
+      await resolveMetadataJob({
+        kind,
+        id: entityId,
+        provider: 'spotify-oembed',
+        queryClient: client,
+        doneMessage: 'Artwork updated.',
+        statusPrefix: 'Artwork',
+        fallbackError: 'Artwork lookup failed.',
+        onOutcome(outcome) {
+          if (outcome.kind === 'error') setError(outcome.message);
+          else setMessage(outcome.message);
+        },
       });
-      if (result.job.status === 'done') {
-        setMessage('Artwork updated.');
-      } else if (jobFailed(result.job.status)) {
-        setError(result.job.error || `Artwork ${result.job.status}.`);
-      } else {
-        // Queued for a retry or unavailable at the provider reads as status.
-        setMessage(result.job.error || `Artwork ${result.job.status}.`);
-      }
-      await client.invalidateQueries();
-    } catch (caught) {
-      setError(
-        caught instanceof Error ? caught.message : 'Artwork lookup failed.',
-      );
     } finally {
       setBusy(false);
     }

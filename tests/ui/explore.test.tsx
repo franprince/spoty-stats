@@ -133,8 +133,6 @@ it('compares editable local date ranges and explains measured time', async () =>
             active_days: 2,
           },
           relationship: {
-            earlier_artists: 1,
-            later_artists: 1,
             shared_artists: 1,
             new_artists: 0,
             past_artists: 0,
@@ -396,6 +394,64 @@ it.each([
   },
 );
 
+it('shows artwork status and errors before query invalidation settles while keeping the button disabled', async () => {
+  const user = userEvent.setup();
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(
+      new Response(JSON.stringify({ job: { status: 'done', error: null } })),
+    )
+    .mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          job: { status: 'failed', error: 'Spotify oEmbed unavailable.' },
+        }),
+      ),
+    );
+  vi.stubGlobal('fetch', fetch);
+
+  let resolveInvalidation!: () => void;
+  const { client } = renderWithQuery(
+    <ArtworkLookup kind="track" id={'C'.repeat(22)} />,
+  );
+  vi.spyOn(client, 'invalidateQueries').mockImplementation(
+    () =>
+      new Promise<void>((resolve) => {
+        resolveInvalidation = resolve;
+      }),
+  );
+
+  await user.click(screen.getByRole('button', { name: 'Find cover' }));
+  expect(await screen.findByRole('status')).toHaveTextContent(
+    'Artwork updated.',
+  );
+  expect(
+    screen.getByRole('button', { name: 'Finding artwork…' }),
+  ).toBeDisabled();
+
+  await act(async () => {
+    resolveInvalidation();
+  });
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Find cover' })).toBeEnabled(),
+  );
+
+  await user.click(screen.getByRole('button', { name: 'Find cover' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Spotify oEmbed unavailable.',
+  );
+  expect(
+    screen.getByRole('button', { name: 'Finding artwork…' }),
+  ).toBeDisabled();
+
+  await act(async () => {
+    resolveInvalidation();
+  });
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Find cover' })).toBeEnabled(),
+  );
+});
+
 it('holds Compare eras in its own loading state until the archive span arrives', async () => {
   vi.stubGlobal(
     'fetch',
@@ -504,8 +560,6 @@ it('plays each era on its own turntable, a groove per top artist', async () => {
             earlier: ERA('2025-01-01', '2025-12-31', 100),
             later: ERA('2026-01-01', '2026-06-01', 50),
             relationship: {
-              earlier_artists: 2,
-              later_artists: 2,
               shared_artists: 1,
               new_artists: 1,
               past_artists: 1,
@@ -810,8 +864,6 @@ it('buffers invalid Compare eras dates inline, keeps previous data mounted, and 
           active_days: 150,
         },
         relationship: {
-          earlier_artists: 10,
-          later_artists: 12,
           shared_artists: 5,
           new_artists: 7,
           past_artists: 5,
@@ -928,8 +980,6 @@ it('commits sequential cross-year edits automatically and keeps previous data wh
           active_days: 40,
         },
         relationship: {
-          earlier_artists: 4,
-          later_artists: 5,
           shared_artists: 2,
           new_artists: 3,
           past_artists: 2,
@@ -1010,8 +1060,6 @@ it('commits sequential cross-year edits automatically and keeps previous data wh
         active_days: 40,
       },
       relationship: {
-        earlier_artists: 4,
-        later_artists: 5,
         shared_artists: 3,
         new_artists: 2,
         past_artists: 1,

@@ -227,7 +227,9 @@ describe('createObservationContextWriter', () => {
 describe('observation_arrivals backfill on openDatabase', () => {
   const tempDirs: string[] = [];
 
-  afterEach(() => {
+  afterEach(async () => {
+    // Nested hooks run before the file-level one, so close archives before removing them.
+    await closeDatabases();
     for (const dir of tempDirs.splice(0)) {
       rmSync(dir, { recursive: true, force: true });
     }

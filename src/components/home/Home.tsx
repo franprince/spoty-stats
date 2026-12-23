@@ -14,11 +14,9 @@ import {
 import { flushSync } from 'react-dom';
 import { useQuery } from '@tanstack/react-query';
 import type { HomeTimeline } from '../../shared/home-timeline';
-import type { Filters } from '../../shared/types';
 import { api } from '../../api';
 import { allFilters } from '../../navigation';
 import { useReadOnly } from '../../read-only';
-import type { RecordedSpan } from '../filters/period-years';
 import {
   isAllHistory,
   selectionLabel,
@@ -34,7 +32,7 @@ import {
   EmptySelectionState,
   ErrorBoundary,
   filtersFromQuery,
-  type FilterRecoveryActions,
+  type FilteredViewProps,
 } from '../ui';
 import { monthNote, wholeHours } from './deck-copy';
 import { homeGoal, paceNote } from './deck-goal';
@@ -64,10 +62,7 @@ const WeekFavorite = lazyWithRetry(
 /** The room kept above the deck's heading when it scrolls back (its scroll-margin-top). */
 const HEADING_ROOM = 32;
 
-type Props = {
-  query: string;
-  filters?: Filters;
-  archive?: RecordedSpan;
+type Props = FilteredViewProps & {
   timezone: string;
   month?: string;
   onMonthChange?: (month: string | null) => void;
@@ -79,7 +74,6 @@ type Props = {
   onOpenWeekly?: () => void;
   /** Sets the period to All history, for a month chosen on the record wall. */
   onAllHistory?: () => void;
-  recovery?: FilterRecoveryActions;
   /** Makes local days, from and to, the period: a span dragged on the timeline. */
   onSelectPeriod?: (from: string, to: string) => void;
   /** The period held before a span was dragged, and the way back to it. */

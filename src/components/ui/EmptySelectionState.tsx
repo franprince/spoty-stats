@@ -19,6 +19,17 @@ export interface FilterRecoveryActions {
   onOpenData?: () => void;
 }
 
+export interface FilteredViewProps {
+  query: string;
+  filters?: Filters;
+  archive?: RecordedSpan;
+  recovery?: FilterRecoveryActions;
+}
+
+export interface ActiveFilteredViewProps extends FilteredViewProps {
+  active: boolean;
+}
+
 export interface EmptySelectionStateProps {
   filters: Filters;
   capabilities?: FilterCapabilities;

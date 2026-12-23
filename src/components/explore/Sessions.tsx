@@ -11,7 +11,6 @@ import type {
   SessionOpener,
   SessionSummary,
 } from '../../shared/explore';
-import type { RecordedSpan } from '../filters/period-years';
 import { identityColor } from '../motion/identityColor';
 import { MomentReplay } from '../motion/MomentReplay';
 import { TapeSpine } from '../motion/TapeSpine';
@@ -21,7 +20,8 @@ import { QueryFeedback } from '../QueryFeedback';
 import {
   EmptySelectionState,
   filtersFromQuery,
-  type FilterRecoveryActions,
+  type ActiveFilteredViewProps,
+  type FilteredViewProps,
 } from '../ui';
 import { AlbumRuns } from './AlbumRuns';
 import { sentence } from './format';
@@ -62,13 +62,7 @@ export function Sessions({
   filters,
   archive,
   recovery,
-}: {
-  active: boolean;
-  query: string;
-  filters?: Filters;
-  archive?: RecordedSpan;
-  recovery?: FilterRecoveryActions;
-}) {
+}: ActiveFilteredViewProps) {
   const sessions = useQuery({
     queryKey: ['explore-sessions', query],
     queryFn: () =>
@@ -136,14 +130,12 @@ function SessionsBody({
   period,
   archive,
   recovery,
-}: {
+}: Pick<FilteredViewProps, 'archive' | 'recovery'> & {
   data: SessionSummary;
   timezone: string;
   name: SessionName;
   filters: Filters;
   period: { from: string | null; to: string | null } | null;
-  archive?: RecordedSpan;
-  recovery?: FilterRecoveryActions;
 }) {
   if (!data.sessions)
     return (

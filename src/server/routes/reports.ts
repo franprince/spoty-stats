@@ -68,11 +68,6 @@ export function decorateWeeklyFavorites(
     return {
       ...week,
       image,
-      image_kind: image
-        ? track?.image || albumImage
-          ? 'album'
-          : 'artist'
-        : null,
       spotify_url: track
         ? `https://open.spotify.com/track/${track.id}`
         : /^spotify:track:[a-zA-Z0-9]{22}$/.test(week.key)

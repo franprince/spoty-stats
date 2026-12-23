@@ -22,7 +22,7 @@ export function ArtworkLookup({
     setError('');
     setMessage('');
     try {
-      const outcome = await resolveMetadataJob({
+      await resolveMetadataJob({
         kind,
         id: entityId,
         provider: 'spotify-oembed',
@@ -30,9 +30,11 @@ export function ArtworkLookup({
         doneMessage: 'Artwork updated.',
         statusPrefix: 'Artwork',
         fallbackError: 'Artwork lookup failed.',
+        onOutcome(outcome) {
+          if (outcome.kind === 'error') setError(outcome.message);
+          else setMessage(outcome.message);
+        },
       });
-      if (outcome.kind === 'error') setError(outcome.message);
-      else setMessage(outcome.message);
     } finally {
       setBusy(false);
     }

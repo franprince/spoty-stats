@@ -13,6 +13,7 @@ export type MetadataResolveOptions = {
   doneMessage: string;
   statusPrefix: string;
   fallbackError: string;
+  onOutcome?: (outcome: MetadataResolveOutcome) => void;
 };
 
 export type MetadataResolveOutcome =
@@ -39,6 +40,7 @@ export async function resolveMetadataJob({
   doneMessage,
   statusPrefix,
   fallbackError,
+  onOutcome,
 }: MetadataResolveOptions): Promise<MetadataResolveOutcome> {
   const payload =
     typeof force === 'boolean'
@@ -68,12 +70,15 @@ export async function resolveMetadataJob({
               message:
                 result.job.error || `${statusPrefix} ${result.job.status}.`,
             };
+    onOutcome?.(outcome);
     await queryClient.invalidateQueries();
     return outcome;
   } catch (caught) {
-    return {
+    const outcome: MetadataResolveOutcome = {
       kind: 'error',
       message: caught instanceof Error ? caught.message : fallbackError,
     };
+    onOutcome?.(outcome);
+    return outcome;
   }
 }

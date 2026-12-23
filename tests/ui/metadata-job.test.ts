@@ -186,4 +186,114 @@ describe('resolveMetadataJob', () => {
     });
     expect(queryClient.invalidateQueries).not.toHaveBeenCalled();
   });
+
+  it('delivers the outcome via onOutcome before awaiting query invalidation', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({ job: { status: 'done', error: null } }),
+          ),
+      ),
+    );
+    let resolveInvalidation!: () => void;
+    const events: string[] = [];
+    const queryClient = {
+      invalidateQueries: vi.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            events.push('invalidate:start');
+            resolveInvalidation = () => {
+              events.push('invalidate:end');
+              resolve();
+            };
+          }),
+      ),
+    };
+    const onOutcome = vi.fn((outcome) => {
+      events.push(`outcome:${outcome.kind}:${outcome.message}`);
+    });
+
+    let settled = false;
+    const pending = resolveMetadataJob({
+      kind: 'track',
+      id,
+      provider: 'spotify-oembed',
+      queryClient,
+      doneMessage: 'Artwork updated.',
+      statusPrefix: 'Artwork',
+      fallbackError: 'Artwork lookup failed.',
+      onOutcome,
+    }).then((result) => {
+      settled = true;
+      return result;
+    });
+
+    await vi.waitFor(() => expect(onOutcome).toHaveBeenCalledTimes(1));
+    expect(onOutcome).toHaveBeenCalledWith({
+      kind: 'done',
+      message: 'Artwork updated.',
+    });
+    expect(events).toEqual([
+      'outcome:done:Artwork updated.',
+      'invalidate:start',
+    ]);
+    expect(settled).toBe(false);
+
+    resolveInvalidation();
+    await expect(pending).resolves.toEqual({
+      kind: 'done',
+      message: 'Artwork updated.',
+    });
+    expect(settled).toBe(true);
+    expect(events).toEqual([
+      'outcome:done:Artwork updated.',
+      'invalidate:start',
+      'invalidate:end',
+    ]);
+  });
+
+  it('delivers error outcomes to onOutcome when fetch or query invalidation fails', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({ job: { status: 'done', error: null } }),
+          ),
+      ),
+    );
+    const onOutcome = vi.fn();
+    const queryClient = {
+      invalidateQueries: vi.fn(async () => {
+        throw new Error('Cache refresh failed.');
+      }),
+    };
+
+    const outcome = await resolveMetadataJob({
+      kind: 'track',
+      id,
+      provider: 'spotify-api',
+      force: false,
+      queryClient,
+      doneMessage: 'Available catalog fields saved.',
+      statusPrefix: 'Metadata',
+      fallbackError: 'Metadata lookup failed.',
+      onOutcome,
+    });
+
+    expect(outcome).toEqual({
+      kind: 'error',
+      message: 'Cache refresh failed.',
+    });
+    expect(onOutcome).toHaveBeenNthCalledWith(1, {
+      kind: 'done',
+      message: 'Available catalog fields saved.',
+    });
+    expect(onOutcome).toHaveBeenNthCalledWith(2, {
+      kind: 'error',
+      message: 'Cache refresh failed.',
+    });
+  });
 });

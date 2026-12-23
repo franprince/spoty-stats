@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { MetadataControls } from '../../src/components/MetadataControls';
@@ -99,6 +99,79 @@ it.each([
     expect(document.querySelector('.ui-notice.is-error')).toBeNull();
   },
 );
+it('shows completion message, Spotify player, and errors before query invalidation settles while keeping buttons disabled', async () => {
+  const user = userEvent.setup();
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          job: { status: 'done', error: null },
+          embed_url: null,
+        }),
+      ),
+    )
+    .mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          job: {
+            status: 'blocked',
+            error: 'Connect Spotify to fetch catalog details.',
+          },
+        }),
+      ),
+    );
+  vi.stubGlobal('fetch', fetcher);
+
+  let resolveInvalidation!: () => void;
+  const { client } = mount(<MetadataControls kind="track" id={id} />);
+  vi.spyOn(client, 'invalidateQueries').mockImplementation(
+    () =>
+      new Promise<void>((resolve) => {
+        resolveInvalidation = resolve;
+      }),
+  );
+
+  await user.click(
+    screen.getByRole('button', { name: 'Load artwork / Spotify player' }),
+  );
+  expect(await screen.findByText('Artwork lookup saved.')).toBeInTheDocument();
+  expect(screen.getByTitle('Spotify player')).toBeInTheDocument();
+  expect(
+    screen.getByRole('button', { name: 'Hide Spotify player' }),
+  ).toBeDisabled();
+  expect(
+    screen.getByRole('button', { name: 'Fetch missing details' }),
+  ).toBeDisabled();
+
+  await act(async () => {
+    resolveInvalidation();
+  });
+  await waitFor(() =>
+    expect(
+      screen.getByRole('button', { name: 'Fetch missing details' }),
+    ).toBeEnabled(),
+  );
+
+  await user.click(
+    screen.getByRole('button', { name: 'Fetch missing details' }),
+  );
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Connect Spotify to fetch catalog details.',
+  );
+  expect(
+    screen.getByRole('button', { name: 'Fetch missing details' }),
+  ).toBeDisabled();
+
+  await act(async () => {
+    resolveInvalidation();
+  });
+  await waitFor(() =>
+    expect(
+      screen.getByRole('button', { name: 'Fetch missing details' }),
+    ).toBeEnabled(),
+  );
+});
 it('keeps a Spotify link available from a known URI without a catalog row', () => {
   render(<SpotifyLink uri={'spotify:track:' + id} />);
   const link = screen.getByRole('link', { name: 'Open on Spotify' });

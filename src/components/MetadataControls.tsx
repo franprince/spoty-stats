@@ -28,7 +28,7 @@ export function MetadataControls({
     setError('');
     setMessage('');
     try {
-      const outcome = await resolveMetadataJob({
+      await resolveMetadataJob({
         kind,
         id,
         provider,
@@ -40,14 +40,16 @@ export function MetadataControls({
             : 'Artwork lookup saved.',
         statusPrefix: 'Metadata',
         fallbackError: 'Metadata lookup failed.',
+        onOutcome(outcome) {
+          if (outcome.kind === 'error') {
+            setError(outcome.message);
+          } else {
+            setMessage(outcome.message);
+            if (outcome.kind === 'done' && provider === 'spotify-oembed')
+              setEmbed(true);
+          }
+        },
       });
-      if (outcome.kind === 'error') {
-        setError(outcome.message);
-      } else {
-        setMessage(outcome.message);
-        if (outcome.kind === 'done' && provider === 'spotify-oembed')
-          setEmbed(true);
-      }
     } finally {
       setBusy(false);
     }

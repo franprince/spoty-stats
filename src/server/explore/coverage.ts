@@ -1,3 +1,4 @@
+import { isLeapYear } from '../../shared/calendar';
 import type { Source } from '../../shared/types';
 import { parseFilters } from '../analytics';
 import { lowerBound, upperBound } from '../observation-bounds';
@@ -50,10 +51,7 @@ export type CompactArchiveCoverage = {
 const MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] as const;
 
 function daysInMonth(year: number, month: number): number {
-  if (
-    month === 1 &&
-    ((year % 4 === 0 && year % 100 !== 0) || year % 400 === 0)
-  ) {
+  if (month === 1 && isLeapYear(year)) {
     return 29;
   }
   return MONTH_DAYS[month];

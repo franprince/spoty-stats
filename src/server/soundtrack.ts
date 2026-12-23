@@ -1,3 +1,4 @@
+import { isValidIsoDate } from '../shared/calendar';
 import { isRecord } from '../shared/guards';
 import { soundtrackLanguages, soundtrackThemes } from '../shared/soundtrack';
 import type { Database } from 'bun:sqlite';
@@ -18,7 +19,11 @@ import {
 } from './artists';
 import { createCatalog } from './catalog';
 import { genreAllocator, unknownGenre } from './genre-attribution';
-import { readArchiveCatalogStamp, readRevisionState, readState } from './database';
+import {
+  readArchiveCatalogStamp,
+  readRevisionState,
+  readState,
+} from './database';
 import { listExclusions } from './exclusions';
 import { statisticalEvents } from './activity-estimates';
 
@@ -53,14 +58,6 @@ function timezone(value: unknown): string {
     throw new SoundtrackValidationError('Choose a valid timezone.');
   }
   return value;
-}
-function validDate(value: unknown): value is string {
-  return (
-    typeof value === 'string' &&
-    /^\d{4}-\d{2}-\d{2}$/.test(value) &&
-    Number.isFinite(Date.parse(value)) &&
-    new Date(value).toISOString().slice(0, 10) === value
-  );
 }
 function musicEvents(db: Database): StatisticalEvent[] {
   return statisticalEvents(db).filter(
@@ -168,8 +165,8 @@ export function soundtrackOptions(
   const from = value.period === 'full' ? bounds.from : value.from;
   const to = value.period === 'full' ? bounds.to : value.to;
   if (
-    !validDate(from) ||
-    !validDate(to) ||
+    !isValidIsoDate(from) ||
+    !isValidIsoDate(to) ||
     from > to ||
     from < bounds.from ||
     to > bounds.to

@@ -1322,6 +1322,39 @@ it('keeps destructive triggers at the size of the buttons they replaced', () => 
     expect(danger[name], name).toBe(sibling[name]);
 });
 
+it('clamps discography sleeve titles to two lines with descender-safe line height inside a flex stack', () => {
+  const disco = 'src/components/explore/discography/discography.css';
+  const decl = (selector: string) =>
+    Object.fromEntries(
+      sheet(disco)
+        .declarations.filter((d) => d.selector === selector)
+        .map((d) => [d.name, d.value]),
+    );
+  const cover = decl('.disco-cover');
+  expect(cover.display).toBe('flex');
+  expect(cover['flex-direction']).toBe('column');
+
+  const stage = decl('.disco-cover-stage');
+  expect(stage.position).toBe('relative');
+  expect(stage['min-height']).toBe('0');
+  expect(stage.overflow).toBe('hidden');
+
+  const band = decl('.disco-cover-band');
+  expect(band.position).toBe('relative');
+  expect(band['min-height']).toBe('30%');
+  expect(band.overflow).toBe('hidden');
+
+  const name = decl('.disco-cover-name');
+  expect(name.display).toBe('-webkit-box');
+  expect(name.overflow).toBe('hidden');
+  expect(name['-webkit-box-orient']).toBe('vertical');
+  expect(name['-webkit-line-clamp']).toBe('2');
+  expect(name['font-family']).toBe('var(--font-display)');
+  expect(name['font-size']).toBe('max(13px, var(--fs, 12cqi))');
+  expect(Number(name['line-height'])).toBeGreaterThanOrEqual(1.15);
+  expect(Number(name['line-height'])).toBeLessThanOrEqual(1.3);
+});
+
 it('gives the frame editor tokenized top and mobile bottom-bar scroll margins', () => {
   const declarations = sheet(
     'src/components/artwork/frame-editor.css',

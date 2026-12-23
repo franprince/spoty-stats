@@ -242,7 +242,7 @@
     font-size: max(13px, var(--fs, 12cqi));
     font-weight: 800;
     letter-spacing: -0.03em;
-    line-height: 0.92;
+    line-height: 1.2;
     overflow-wrap: anywhere;
   }
   .disco-cover-meta {

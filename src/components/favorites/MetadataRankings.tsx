@@ -213,30 +213,44 @@ export function MetadataRankings({
         </div>
       )}
       {coverage && coverage.known_events === 0 ? (
-        <div className="ui-empty-note metadata-empty">
-          {coverage.music_events === 0 ? (
-            <p>No counted music listens in this selection.</p>
-          ) : (
-            <>
-              <p>
-                No {words.one} to show yet: none of the{' '}
-                {number(coverage.music_events)} counted music listens in this
-                selection has {words.known}.
-              </p>
-              <p>
-                {words.many[0].toUpperCase() + words.many.slice(1)} come from{' '}
-                {words.source} in your saved catalog, never from guesses. Fill
-                it in under{' '}
-                <a
-                  href={locationSearch({ tab: 'data', section: 'connections' })}
-                >
-                  Your data → Connections &amp; artwork
-                </a>
-                . Your other rankings and statistics do not need it.
-              </p>
-            </>
-          )}
-        </div>
+        coverage.music_events === 0 && hasNarrowedFilters ? (
+          <EmptySelectionState
+            variant="inset"
+            filters={filters}
+            capabilities={metadataFilterCapabilities}
+            archive={archive}
+            title={`No ${words.many} for this selection`}
+            recovery={recovery}
+          />
+        ) : (
+          <div className="ui-empty-note metadata-empty">
+            {coverage.music_events === 0 ? (
+              <p>No counted music listens in this selection.</p>
+            ) : (
+              <>
+                <p>
+                  No {words.one} to show yet: none of the{' '}
+                  {number(coverage.music_events)} counted music listens in this
+                  selection has {words.known}.
+                </p>
+                <p>
+                  {words.many[0].toUpperCase() + words.many.slice(1)} come from{' '}
+                  {words.source} in your saved catalog, never from guesses. Fill
+                  it in under{' '}
+                  <a
+                    href={locationSearch({
+                      tab: 'data',
+                      section: 'connections',
+                    })}
+                  >
+                    Your data → Connections &amp; artwork
+                  </a>
+                  . Your other rankings and statistics do not need it.
+                </p>
+              </>
+            )}
+          </div>
+        )
       ) : (
         shown && (
           <>

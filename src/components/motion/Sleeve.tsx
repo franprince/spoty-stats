@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from 'react';
+import { memo, type CSSProperties, type ReactNode } from 'react';
 import type { Tier } from './certification';
 import { Vinyl } from './Vinyl';
 import './sleeve.css';
@@ -37,7 +37,7 @@ export type SleeveRecord = 'in' | 'peek' | 'out' | 'up';
  * The sleeve is read as its art says; the record is a decorative duplicate,
  * hidden from screen readers. Every element is a span.
  */
-export function Sleeve({
+export const Sleeve = memo(function Sleeve({
   art,
   record,
   label,
@@ -93,4 +93,4 @@ export function Sleeve({
       <span className="kit-sleeve-art">{art}</span>
     </span>
   );
-}
+});

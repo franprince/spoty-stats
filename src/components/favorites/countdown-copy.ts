@@ -1,4 +1,4 @@
-import type { Ranking } from '../../shared/types';
+import type { Ranking, SlimCatalogItem } from '../../shared/types';
 import { listens } from '../../api';
 export { listens };
 
@@ -75,7 +75,10 @@ export function nameSize(name: string): 'xl' | 'l' | 'm' | 's' {
  * A ranking entry's picture: its own, or for a song or album its album's,
  * honouring an owner's override that hides it.
  */
-export function cover(item: Ranking, kind: ChartKind): string | null {
+export function cover(
+  item: Pick<Ranking, 'album_artwork'> & { catalog?: SlimCatalogItem | null },
+  kind: ChartKind,
+): string | null {
   if (item.catalog?.overrides?.image === null) return null;
   return (
     item.catalog?.image ??

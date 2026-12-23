@@ -1,6 +1,6 @@
 import { useState, useId, type ReactNode } from 'react';
 import { useCardDownload } from './useCardDownload';
-import type { Ranking } from '../shared/types';
+import type { OnRepeatRanking } from '../shared/types';
 import { posterLines } from './weekly-favorites';
 import { SaveSpinner } from './share-poster-chrome';
 import { number } from '../api';
@@ -10,7 +10,7 @@ import { CARD_PALETTES, type CardPalette } from './card-export';
 export type Collection = {
   label: string;
   singular: string;
-  items: Ranking[];
+  items: OnRepeatRanking[];
   palette: CardPalette;
 };
 
@@ -95,7 +95,7 @@ function PosterSleeve({
   y,
   size,
 }: {
-  item?: Ranking;
+  item?: OnRepeatRanking;
   accent: string;
   x: number;
   y: number;

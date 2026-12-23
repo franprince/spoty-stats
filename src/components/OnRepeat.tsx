@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { RankingCard, TrioCard, type Collection } from './RepeatCards';
-import type { DashboardReport, Ranking } from '../shared/types';
+import type { OnRepeatRanking, OnRepeatResponse } from '../shared/types';
 import { number } from '../api';
 import { Button } from './ui';
 import { useEntityDetails } from './entity-details-context';
@@ -24,11 +24,16 @@ const RACK = 10;
 const reelTurn = (count: number, top: number) =>
   Math.round(3600 - (2800 * count) / Math.max(1, top));
 
+export type OnRepeatData = Pick<
+  OnRepeatResponse,
+  'filters' | 'period' | 'tracks' | 'artists' | 'albums'
+>;
+
 export function OnRepeat({
   report,
   onOpenEntity,
 }: {
-  report: DashboardReport;
+  report: OnRepeatData;
   onOpenEntity?: (target: EntityDetailTarget) => void;
 }) {
   const [layout, setLayout] = useState<'cards' | 'trio'>('cards');
@@ -130,7 +135,7 @@ function RepeatTapes({
   period,
   onOpenEntity,
 }: {
-  report: DashboardReport;
+  report: OnRepeatData;
   period: string;
   onOpenEntity?: (target: EntityDetailTarget) => void;
 }) {
@@ -145,13 +150,14 @@ function RepeatTapes({
   });
   const noun = report.filters.content === 'music' ? 'Songs' : 'Tracks';
   const keys = new Map(report.artists.map((a) => [a.name, a.key]));
-  const color = (item: Ranking) =>
-    identityColor(keys.get(item.artist) ?? item.artist);
+  const artistIdentity = (item: OnRepeatRanking) =>
+    item.artist_key ?? keys.get(item.artist) ?? item.artist;
+  const color = (item: OnRepeatRanking) => identityColor(artistIdentity(item));
   const top = songs[0]?.count ?? 1;
   const at = Math.min(picked, songs.length - 1);
   const song = songs[at];
   const rank = song
-    ? 1 + report.tracks.filter((other) => other.count > song.count).length
+    ? 1 + songs.filter((other) => other.count > song.count).length
     : 0;
   return (
     <section
@@ -181,7 +187,7 @@ function RepeatTapes({
                 <Frame
                   image={cover(song, 'tracks')}
                   name={song.name}
-                  identity={keys.get(song.artist) ?? song.artist}
+                  identity={artistIdentity(song)}
                   width="96px"
                 />
               }

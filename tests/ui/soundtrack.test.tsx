@@ -1386,3 +1386,86 @@ it('emits zero /api/soundtrack/jobs requests on focus when hidden with no active
     stop();
   }
 });
+
+it('gates collapsed exclusion pickers and avoids re-lowercasing or resorting during ArrowDown navigation', async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (url.startsWith('/api/soundtrack?')) return json(bounds);
+      return json({ jobs: [] });
+    }),
+  );
+  const { container } = await mount();
+  await screen.findByLabelText('Video starts');
+
+  // While details.soundtrack-more is collapsed, zero exclusion comboboxes are mounted.
+  expect(container.querySelectorAll('input[role="combobox"]')).toHaveLength(0);
+  expect(
+    screen.queryByRole('combobox', { name: 'Exclude genres' }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole('combobox', { name: 'Exclude artists' }),
+  ).not.toBeInTheDocument();
+
+  // Unrelated studio control updates keep exclusion comboboxes unmounted while collapsed.
+  await user.selectOptions(screen.getByLabelText('Ranking window'), 'year');
+  await user.selectOptions(screen.getByLabelText('Rank artists by'), 'events');
+  expect(container.querySelectorAll('input[role="combobox"]')).toHaveLength(0);
+
+  // Expanding More video options mounts both exclusion pickers.
+  await user.click(screen.getByText('More video options'));
+  const genres = screen.getByRole('combobox', { name: 'Exclude genres' });
+  expect(
+    screen.getByRole('combobox', { name: 'Exclude artists' }),
+  ).toBeInTheDocument();
+  expect(container.querySelectorAll('input[role="combobox"]')).toHaveLength(2);
+
+  await user.type(genres, 'ro');
+  const listbox = screen.getByRole('listbox', { name: 'Matching genres' });
+  const options = within(listbox).getAllByRole('option');
+  expect(options.map((option) => option.textContent)).toEqual([
+    'rock',
+    'rock argentino',
+    'indie rock',
+  ]);
+
+  // Navigating with ArrowDown / ArrowUp must not rerun toLocaleLowerCase or sort.
+  const lowerSpy = vi.spyOn(String.prototype, 'toLocaleLowerCase');
+  const sortSpy = vi.spyOn(Array.prototype, 'sort');
+  try {
+    fireEvent.keyDown(genres, { key: 'ArrowDown' });
+    expect(options[0]).toHaveAttribute('aria-selected', 'true');
+    expect(genres).toHaveAttribute('aria-activedescendant', options[0].id);
+
+    fireEvent.keyDown(genres, { key: 'ArrowDown' });
+    expect(options[1]).toHaveAttribute('aria-selected', 'true');
+    expect(genres).toHaveAttribute('aria-activedescendant', options[1].id);
+
+    fireEvent.keyDown(genres, { key: 'ArrowUp' });
+    expect(options[0]).toHaveAttribute('aria-selected', 'true');
+    expect(genres).toHaveAttribute('aria-activedescendant', options[0].id);
+
+    expect(lowerSpy).not.toHaveBeenCalled();
+    expect(sortSpy).not.toHaveBeenCalled();
+  } finally {
+    lowerSpy.mockRestore();
+    sortSpy.mockRestore();
+  }
+
+  // Selecting an exclusion, collapsing, and reopening unmounts while collapsed
+  // and preserves the excluded chip on reopen.
+  await user.keyboard('{Enter}');
+  expect(
+    screen.getByRole('button', { name: 'Stop excluding rock' }),
+  ).toBeInTheDocument();
+
+  await user.click(screen.getByText('More video options'));
+  expect(container.querySelectorAll('input[role="combobox"]')).toHaveLength(0);
+
+  await user.click(screen.getByText('More video options'));
+  expect(container.querySelectorAll('input[role="combobox"]')).toHaveLength(2);
+  expect(
+    screen.getByRole('button', { name: 'Stop excluding rock' }),
+  ).toBeInTheDocument();
+});

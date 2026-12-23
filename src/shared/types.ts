@@ -49,7 +49,7 @@ export interface EntityDetailItem {
   name: string;
   artist?: string;
   uri?: string | null;
-  catalog?: CatalogItem | null;
+  catalog?: SlimCatalogItem | null;
   album_artwork?: AlbumArtwork | null;
 }
 export interface Ranking {
@@ -103,6 +103,22 @@ export interface CatalogItem {
   isrc?: string | null;
   fields?: Record<string, CatalogField>;
   overrides?: { image?: string | null };
+}
+export type SlimCatalogItem = Pick<
+  CatalogItem,
+  'kind' | 'id' | 'name' | 'image' | 'overrides' | 'fetched_at' | 'recovered_at'
+>;
+export type OnRepeatRanking = Omit<Ranking, 'catalog'> & {
+  catalog?: SlimCatalogItem | null;
+  artist_key?: string;
+};
+export interface OnRepeatResponse {
+  filters: Filters;
+  period: { from: string | null; to: string | null };
+  empty: boolean;
+  tracks: OnRepeatRanking[];
+  artists: OnRepeatRanking[];
+  albums: OnRepeatRanking[];
 }
 export interface ActivityHistoryItem extends Observation {
   catalog: CatalogItem | null;
@@ -249,6 +265,7 @@ export interface DailyTrend {
 export interface Report extends DashboardReport {
   daily: DailyPoint[];
   hours: HourlyPoint[];
+  weekly: WeeklyFavorite[];
   insights: import('./insights').ListeningInsights;
 }
 export interface DashboardReport {
@@ -261,5 +278,5 @@ export interface DashboardReport {
   albums: Ranking[];
   daily?: DailyPoint[];
   hours?: HourlyPoint[];
-  weekly: WeeklyFavorite[];
+  weekly?: WeeklyFavorite[];
 }

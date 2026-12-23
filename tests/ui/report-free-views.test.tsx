@@ -7,6 +7,7 @@ import {
   emptySpoken,
   mountApp as renderApp,
 } from './fixtures/app-harness';
+import { threeYearCoverage } from './fixtures/explore';
 import { report } from './fixtures/report';
 
 afterEach(() => {
@@ -30,6 +31,15 @@ function respond(url: string): unknown {
       artists: [],
     };
   if (url.startsWith('/api/spoken')) return emptySpoken;
+  if (url.startsWith('/api/on-repeat'))
+    return {
+      filters: report.filters,
+      period: report.period,
+      empty: false,
+      tracks: report.tracks,
+      artists: report.artists,
+      albums: report.albums,
+    };
   if (url.startsWith('/api/weekly-favorites')) return { weekly: [] };
   if (url.startsWith('/api/chapters')) return { chapters: [] };
   if (url.startsWith('/api/explore/rediscovery'))
@@ -110,44 +120,14 @@ function respond(url: string): unknown {
       },
     };
   if (url.startsWith('/api/explore/coverage'))
-    return {
-      first: '2024-01-01',
-      last: '2026-06-15',
-      year: 2026,
+    return threeYearCoverage({
       days: [],
-      yearSummaries: [
-        {
-          year: 2024,
-          onTape: 366,
-          recorded: 0,
-          records: 0,
-          monthOnTape: [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31],
-          monthRecorded: Array(12).fill(0),
-          gapCount: 1,
-          longestGap: { from: '2024-01-02', to: '2024-12-31', days: 365 },
-        },
-        {
-          year: 2025,
-          onTape: 365,
-          recorded: 0,
-          records: 0,
-          monthOnTape: [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31],
-          monthRecorded: Array(12).fill(0),
-          gapCount: 1,
-          longestGap: { from: '2025-01-01', to: '2025-12-31', days: 365 },
-        },
-        {
-          year: 2026,
-          onTape: 166,
-          recorded: 0,
-          records: 0,
-          monthOnTape: [31, 28, 31, 30, 31, 15, 0, 0, 0, 0, 0, 0],
-          monthRecorded: Array(12).fill(0),
-          gapCount: 1,
-          longestGap: { from: '2026-01-01', to: '2026-06-14', days: 165 },
-        },
-      ],
-    };
+      latestYear: {
+        recorded: 0,
+        records: 0,
+        monthRecorded: Array(12).fill(0),
+      },
+    });
   return {};
 }
 
@@ -156,6 +136,11 @@ const mountApp = (path: string) =>
 
 describe('report-free navigation views', () => {
   it.each([
+    [
+      'favorites/on-repeat',
+      '/?tab=favorites&section=on-repeat',
+      '/api/on-repeat',
+    ],
     ['favorites/video', '/?tab=favorites&section=video', '/api/soundtrack'],
     [
       'favorites/weekly',
@@ -199,10 +184,7 @@ describe('report-free navigation views', () => {
     },
   );
 
-  it.each([
-    ['favorites/top', '/?tab=favorites&section=top', true],
-    ['favorites/on-repeat', '/?tab=favorites&section=on-repeat', true],
-  ])(
+  it.each([['favorites/top', '/?tab=favorites&section=top', true]])(
     '%s still fetches /api/report with expected insights flag',
     async (_name, path, withoutInsights) => {
       const calls = mountApp(path);
@@ -213,6 +195,27 @@ describe('report-free navigation views', () => {
       expect(reportUrl.includes('insights=0')).toBe(withoutInsights);
     },
   );
+
+  it('fetches /api/on-repeat on filter changes in favorites/on-repeat with zero /api/report requests', async () => {
+    const user = userEvent.setup();
+    const calls = mountApp('/?tab=favorites&section=on-repeat');
+    await waitFor(() =>
+      expect(calls.some((url) => url.startsWith('/api/on-repeat?'))).toBe(true),
+    );
+    await user.click(
+      screen.getByRole('button', { name: /^Period and filters/ }),
+    );
+    await user.click(screen.getByRole('button', { name: '28 days' }));
+    await waitFor(() =>
+      expect(
+        calls.some(
+          (url) =>
+            url.startsWith('/api/on-repeat?') && url.includes('range=28d'),
+        ),
+      ).toBe(true),
+    );
+    expect(calls.filter((url) => url.startsWith('/api/report'))).toEqual([]);
+  });
 
   it('fetches /api/weekly-favorites on filter changes in favorites/weekly with zero /api/report requests', async () => {
     const user = userEvent.setup();

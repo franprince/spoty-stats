@@ -4,15 +4,13 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { useState } from 'react';
-import { QueryClientProvider } from '@tanstack/react-query';
-import App from '../../src/App';
 import { PeriodPicker } from '../../src/components/filters/PeriodPicker';
 import {
   selectedYear,
   yearChoices,
 } from '../../src/components/filters/period-years';
 import type { Filters } from '../../src/shared/types';
-import { createQueryClient } from './fixtures/app-harness';
+import { mountApp } from './fixtures/app-harness';
 import { report } from './fixtures/report';
 import { emptyTimeline } from './fixtures/home-timeline';
 
@@ -29,6 +27,13 @@ const archive = {
   day: '2026-11-18',
   first_day: '2015-03-03',
   last_day: '2026-11-17',
+};
+const revision = {
+  revision: 1,
+  catalog_revision: 0,
+  instance: 'test',
+  version: 'test',
+  ...archive,
 };
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -257,36 +262,12 @@ it('lists years from the app shell revision and keeps the year across views', as
     'archive-filters',
     JSON.stringify({ timezone: 'Asia/Tokyo' }),
   );
-  const calls: string[] = [];
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async (url: string) => {
-      calls.push(url);
-      return new Response(
-        JSON.stringify(
-          url === '/api/session'
-            ? { authenticated: true }
-            : url.startsWith('/api/analytics/revision')
-              ? {
-                  revision: 1,
-                  catalog_revision: 0,
-                  instance: 'test',
-                  version: 'test',
-                  ...archive,
-                }
-              : url.startsWith('/api/home-timeline')
-                ? emptyTimeline
-                : report,
-        ),
-      );
-    }),
-  );
-  const client = createQueryClient();
-  render(
-    <QueryClientProvider client={client}>
-      <App />
-    </QueryClientProvider>,
-  );
+  const { calls } = mountApp({
+    session: { authenticated: true },
+    revision,
+    responder: (url) =>
+      url.startsWith('/api/home-timeline') ? emptyTimeline : report,
+  });
   // The period and filters sit behind one control in the top bar.
   await user.click(
     await screen.findByRole('button', { name: /^Period and filters/ }),
@@ -333,37 +314,13 @@ it('lists years from the app shell revision and keeps the year across views', as
 
 it('buffers custom dates on Home with inline swap and commits once on Apply', async () => {
   const user = userEvent.setup();
-  history.replaceState(null, '', '/?tab=home');
-  const calls: string[] = [];
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async (url: string) => {
-      calls.push(url);
-      return new Response(
-        JSON.stringify(
-          url === '/api/session'
-            ? { authenticated: true }
-            : url.startsWith('/api/analytics/revision')
-              ? {
-                  revision: 1,
-                  catalog_revision: 0,
-                  instance: 'test',
-                  version: 'test',
-                  ...archive,
-                }
-              : url.startsWith('/api/home-timeline')
-                ? emptyTimeline
-                : report,
-        ),
-      );
-    }),
-  );
-  const client = createQueryClient();
-  render(
-    <QueryClientProvider client={client}>
-      <App />
-    </QueryClientProvider>,
-  );
+  const { calls } = mountApp({
+    path: '/?tab=home',
+    session: { authenticated: true },
+    revision,
+    responder: (url) =>
+      url.startsWith('/api/home-timeline') ? emptyTimeline : report,
+  });
 
   const toggle = await screen.findByRole('button', {
     name: /^Period and filters:/,
@@ -417,40 +374,13 @@ it('buffers custom dates on Home with inline swap and commits once on Apply', as
 
 it('shows actionable recovery controls for a malformed deep-linked custom date URL', async () => {
   const user = userEvent.setup();
-  history.replaceState(
-    null,
-    '',
-    '/?tab=home&range=custom&from=2026-06-01&to=2025-01-01',
-  );
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(
-      async (url: string) =>
-        new Response(
-          JSON.stringify(
-            url === '/api/session'
-              ? { authenticated: true }
-              : url.startsWith('/api/analytics/revision')
-                ? {
-                    revision: 1,
-                    catalog_revision: 0,
-                    instance: 'test',
-                    version: 'test',
-                    ...archive,
-                  }
-                : url.startsWith('/api/home-timeline')
-                  ? emptyTimeline
-                  : report,
-          ),
-        ),
-    ),
-  );
-  const client = createQueryClient();
-  render(
-    <QueryClientProvider client={client}>
-      <App />
-    </QueryClientProvider>,
-  );
+  mountApp({
+    path: '/?tab=home&range=custom&from=2026-06-01&to=2025-01-01',
+    session: { authenticated: true },
+    revision,
+    responder: (url) =>
+      url.startsWith('/api/home-timeline') ? emptyTimeline : report,
+  });
 
   const alert = await screen.findByRole('alert');
   expect(alert).toHaveTextContent('2026-06-01 – 2025-01-01');

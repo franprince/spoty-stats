@@ -427,3 +427,38 @@ it('keeps Rankings mounted and preserves the search input when rankingKind chang
   expect(screen.getByLabelText('Search these rankings')).toBe(searchInput);
   expect(searchInput).toHaveValue('radiohead');
 });
+
+it('renders the weekly favorites link from summary.events when report.weekly is absent', () => {
+  const withoutWeekly: DashboardReport = { ...report };
+  delete withoutWeekly.weekly;
+  const { rerender } = renderWithQuery(
+    <Favorites
+      report={withoutWeekly}
+      query="timezone=UTC"
+      section="top"
+      rankingKind="tracks"
+      onSection={vi.fn()}
+      onKindChange={vi.fn()}
+    />,
+  );
+  expect(
+    screen.getByRole('button', { name: 'See weekly favorites' }),
+  ).toBeInTheDocument();
+
+  rerender(
+    <Favorites
+      report={{
+        ...withoutWeekly,
+        summary: { ...withoutWeekly.summary, events: 0 },
+      }}
+      query="timezone=UTC"
+      section="top"
+      rankingKind="tracks"
+      onSection={vi.fn()}
+      onKindChange={vi.fn()}
+    />,
+  );
+  expect(
+    screen.queryByRole('button', { name: 'See weekly favorites' }),
+  ).not.toBeInTheDocument();
+});

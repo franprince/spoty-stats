@@ -265,6 +265,7 @@ export interface DailyTrend {
 export interface Report extends DashboardReport {
   daily: DailyPoint[];
   hours: HourlyPoint[];
+  weekly: WeeklyFavorite[];
   insights: import('./insights').ListeningInsights;
 }
 export interface DashboardReport {
@@ -277,5 +278,5 @@ export interface DashboardReport {
   albums: Ranking[];
   daily?: DailyPoint[];
   hours?: HourlyPoint[];
-  weekly: WeeklyFavorite[];
+  weekly?: WeeklyFavorite[];
 }

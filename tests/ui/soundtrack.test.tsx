@@ -1549,8 +1549,19 @@ it('shows inline override badge and summary text on More video options and reset
     'Top 5 · 30s · Night Drive · Español · Custom title · 2 genres excluded · 1 artist excluded',
   );
 
-  // Reset to defaults restores all 7 secondary fields, clears badge, and preserves primary fields.
-  await user.click(screen.getByRole('button', { name: 'Reset to defaults' }));
+  // Reset to defaults via keyboard restores all 7 secondary fields, clears badge,
+  // moves focus to the summary, keeps the panel open, and preserves primary fields.
+  const details = container.querySelector(
+    'details.soundtrack-more',
+  ) as HTMLDetailsElement;
+  const resetButton = screen.getByRole('button', { name: 'Reset to defaults' });
+  act(() => {
+    resetButton.focus();
+  });
+  expect(resetButton).toHaveFocus();
+  await user.keyboard('{Enter}');
+  expect(summary).toHaveFocus();
+  expect(details.open).toBe(true);
   expect(summary.querySelector('.soundtrack-more-badge')).toBeNull();
   expect(summary).toHaveTextContent(
     'Artists, length, theme, language, title, exclusions',

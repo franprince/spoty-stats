@@ -75,6 +75,7 @@ export function SoundtrackStudio({
   >({});
   const [attempted, setAttempted] = useState(false);
   const detailsRef = useRef<HTMLDetailsElement>(null);
+  const moreSummaryRef = useRef<HTMLElement>(null);
   const fromInputRef = useRef<HTMLInputElement>(null);
   const toInputRef = useRef<HTMLInputElement>(null);
   const secondsInputRef = useRef<HTMLInputElement>(null);
@@ -216,6 +217,7 @@ export function SoundtrackStudio({
     }));
     setSecondsDraft('45');
     setTouched((old) => ({ ...old, seconds: undefined, title: undefined }));
+    moreSummaryRef.current?.focus();
   };
   const genreChoices = useMemo(
     () =>
@@ -476,7 +478,7 @@ export function SoundtrackStudio({
                 setMoreOpen(event.currentTarget.open);
               }}
             >
-              <summary className="soundtrack-more-summary">
+              <summary ref={moreSummaryRef} className="soundtrack-more-summary">
                 <span className="soundtrack-more-heading">
                   <span className="soundtrack-more-title-row">
                     <span className="soundtrack-more-title">

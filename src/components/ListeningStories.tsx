@@ -193,6 +193,7 @@ function StoryWorkspace({
   // panel keeps its metric, selected country and half-filled correction form.
   const [worldSeen, setWorldSeen] = useState(false);
   const [worldOpen, setWorldOpen] = useState(false);
+  const finePrintSummaryRef = useRef<HTMLElement>(null);
   const from = Math.max(
     0,
     data.months.findIndex((month) => month.month === fromMonth),
@@ -229,6 +230,7 @@ function StoryWorkspace({
     setThroughMonth('');
     setMetric('share');
     setTurnId('');
+    finePrintSummaryRef.current?.focus();
   };
   const { attachRef, ...playback } = useStoryPlayback({
     count: months.length,
@@ -381,7 +383,7 @@ function StoryWorkspace({
           query={query}
         />
         <details className="story-fine-print">
-          <summary>
+          <summary ref={finePrintSummaryRef}>
             <span className="story-fine-print-title-row">
               <span>Date range, measures & recording details</span>
               {finePrintOverrideCount > 0 && (

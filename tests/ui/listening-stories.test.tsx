@@ -2119,8 +2119,14 @@ it('shows inline override badge and summary text on Date range, measures & recor
     summary.querySelector('.story-fine-print-overrides'),
   ).toHaveTextContent('Through 2025-02 · Measured listening hours');
 
-  // Reset to defaults restores full bounds and share measure, clearing badge and summary.
-  await user.click(screen.getByRole('button', { name: 'Reset to defaults' }));
+  // Reset to defaults via keyboard restores full bounds and share measure,
+  // moves focus to the summary, keeps the panel open, and clears badge and summary.
+  const resetButton = screen.getByRole('button', { name: 'Reset to defaults' });
+  resetButton.focus();
+  expect(resetButton).toHaveFocus();
+  await user.keyboard('{Enter}');
+  expect(summary).toHaveFocus();
+  expect((details as HTMLDetailsElement).open).toBe(true);
   expect(summary.querySelector('.story-fine-print-badge')).toBeNull();
   expect(summary.querySelector('.story-fine-print-overrides')).toBeNull();
   expect(

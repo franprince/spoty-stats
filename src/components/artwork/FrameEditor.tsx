@@ -1,4 +1,10 @@
-import { useState, useEffect, useRef, type ChangeEvent } from 'react';
+import {
+  useState,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  type ChangeEvent,
+} from 'react';
 import { Check, ImagePlus } from 'lucide-react';
 import { ArtistArt } from './ArtistArt';
 import { Button, Checkbox, Notice } from '../ui';
@@ -21,20 +27,19 @@ export function FrameEditor({
   const { reducedMotion } = useMotionPreference();
   const editor = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const reducedMotionRef = useRef(reducedMotion);
-  useEffect(() => {
-    reducedMotionRef.current = reducedMotion;
-  }, [reducedMotion]);
-  useEffect(() => {
+  const focusEditor = useEffectEvent(() => {
     heading.current?.focus({ preventScroll: true });
     const panel = editor.current;
     const box = panel?.getBoundingClientRect();
     if (panel && box && (box.top < 0 || box.bottom > window.innerHeight)) {
       panel.scrollIntoView?.({
         block: 'start',
-        behavior: reducedMotionRef.current ? 'auto' : 'smooth',
+        behavior: reducedMotion ? 'auto' : 'smooth',
       });
     }
+  });
+  useEffect(() => {
+    focusEditor();
   }, []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');

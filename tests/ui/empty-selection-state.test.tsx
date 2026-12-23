@@ -9,9 +9,11 @@ import {
 import '@testing-library/jest-dom/vitest';
 import userEvent from '@testing-library/user-event';
 import {
+  EmptySearchState,
   EmptySelectionState,
   diagnoseEmptySelection,
   filtersFromQuery,
+  hasNarrowedFilters,
 } from '../../src/components/ui';
 import { allFilters } from '../../src/navigation';
 import { ReadOnlyContext } from '../../src/read-only';
@@ -137,6 +139,63 @@ describe('diagnoseEmptySelection', () => {
       minimum_ms: 30000,
     });
   });
+
+  it('reports whether any enabled filter narrows the selection with hasNarrowedFilters', () => {
+    expect(
+      hasNarrowedFilters(
+        diagnoseEmptySelection({
+          filters: baseFilters(),
+          capabilities: allFilters,
+        }),
+      ),
+    ).toBe(false);
+
+    expect(
+      hasNarrowedFilters({
+        periodNarrowed: true,
+        anchorToday: false,
+        contentNarrowed: false,
+        countNarrowed: false,
+      }),
+    ).toBe(true);
+    expect(
+      hasNarrowedFilters({
+        periodNarrowed: false,
+        anchorToday: true,
+        contentNarrowed: false,
+        countNarrowed: false,
+      }),
+    ).toBe(true);
+    expect(
+      hasNarrowedFilters({
+        periodNarrowed: false,
+        anchorToday: false,
+        contentNarrowed: true,
+        countNarrowed: false,
+      }),
+    ).toBe(true);
+    expect(
+      hasNarrowedFilters({
+        periodNarrowed: false,
+        anchorToday: false,
+        contentNarrowed: false,
+        countNarrowed: true,
+      }),
+    ).toBe(true);
+    expect(
+      hasNarrowedFilters(
+        diagnoseEmptySelection({
+          filters: baseFilters({ content: 'podcast' }),
+          capabilities: {
+            period: true,
+            content: false,
+            count: true,
+            timezone: true,
+          },
+        }),
+      ),
+    ).toBe(false);
+  });
 });
 
 describe('EmptySelectionState component', () => {
@@ -225,6 +284,185 @@ describe('EmptySelectionState component', () => {
     );
 
     expect(screen.queryByRole('button', { name: 'Open your data' })).toBeNull();
+  });
+});
+
+describe('EmptySearchState component', () => {
+  it('renders accessible default state with Clear search primary button and omits filter summary and Open your data', async () => {
+    const user = userEvent.setup();
+    const onClearSearch = vi.fn();
+    const onAllHistory = vi.fn();
+    const onResetFilters = vi.fn();
+    const onOpenData = vi.fn();
+
+    render(
+      <EmptySearchState
+        filters={baseFilters()}
+        capabilities={allFilters}
+        archive={archiveSpan}
+        title="No events match “missing”"
+        narrowedDescription="Narrowed copy."
+        defaultDescription="Default copy."
+        onClearSearch={onClearSearch}
+        recovery={{ onAllHistory, onResetFilters, onOpenData }}
+      />,
+    );
+
+    const region = screen.getByRole('region', {
+      name: 'No events match “missing”',
+    });
+    expect(region).toHaveClass('ui-empty-selection', 'ui-empty');
+    expect(region).not.toHaveClass('is-inset');
+    const heading = screen.getByRole('heading', {
+      level: 2,
+      name: 'No events match “missing”',
+    });
+    expect(heading).toHaveClass('ui-title');
+    expect(screen.getByText('Default copy.')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Active filter summary')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Open your data' })).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: 'Switch to All history' }),
+    ).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reset filters' })).toBeNull();
+
+    const clearBtn = screen.getByRole('button', { name: 'Clear search' });
+    expect(clearBtn).toHaveClass('is-primary');
+    await user.click(clearBtn);
+    expect(onClearSearch).toHaveBeenCalledOnce();
+  });
+
+  it('shows Switch to All history and Reset filters as secondary actions on period-capable narrowed views', async () => {
+    const user = userEvent.setup();
+    const onClearSearch = vi.fn();
+    const onAllHistory = vi.fn();
+    const onResetFilters = vi.fn();
+
+    render(
+      <EmptySearchState
+        variant="inset"
+        filters={baseFilters({ range: '28d' })}
+        capabilities={allFilters}
+        archive={archiveSpan}
+        title="No rankings match “missing”"
+        narrowedDescription="Narrowed rankings copy."
+        defaultDescription="Default rankings copy."
+        onClearSearch={onClearSearch}
+        recovery={{ onAllHistory, onResetFilters, onOpenData: vi.fn() }}
+      />,
+    );
+
+    const region = screen.getByRole('region', {
+      name: 'No rankings match “missing”',
+    });
+    expect(region).toHaveClass('ui-empty-selection', 'ui-empty', 'is-inset');
+    expect(screen.getByText('Narrowed rankings copy.')).toBeInTheDocument();
+
+    const clearBtn = screen.getByRole('button', { name: 'Clear search' });
+    const allHistoryBtn = screen.getByRole('button', {
+      name: 'Switch to All history',
+    });
+    const resetBtn = screen.getByRole('button', { name: 'Reset filters' });
+
+    expect(clearBtn).toHaveClass('is-primary');
+    expect(allHistoryBtn).not.toHaveClass('is-primary');
+    expect(resetBtn).not.toHaveClass('is-primary');
+    expect(screen.queryByRole('button', { name: 'Open your data' })).toBeNull();
+
+    await user.click(allHistoryBtn);
+    await user.click(resetBtn);
+    expect(onAllHistory).toHaveBeenCalledOnce();
+    expect(onResetFilters).toHaveBeenCalledOnce();
+  });
+
+  it('prefers Show all music and falls back to Reset filters on content-only views', async () => {
+    const user = userEvent.setup();
+    const contentOnly = {
+      period: false,
+      content: true,
+      count: false,
+      timezone: true,
+    };
+    const onClearSearch = vi.fn();
+    const onShowAllMusic = vi.fn();
+    const onResetFilters = vi.fn();
+
+    render(
+      <EmptySearchState
+        variant="inset"
+        headingLevel={3}
+        icon={<span data-testid="search-icon" aria-hidden="true" />}
+        filters={baseFilters({ content: 'podcast' })}
+        capabilities={contentOnly}
+        archive={archiveSpan}
+        title="No artists match “zzzz”"
+        narrowedDescription="Content narrowed copy."
+        defaultDescription="Default artist copy."
+        onClearSearch={onClearSearch}
+        recovery={{ onShowAllMusic, onResetFilters }}
+      />,
+    );
+
+    const heading = screen.getByRole('heading', {
+      level: 3,
+      name: 'No artists match “zzzz”',
+    });
+    expect(heading).not.toHaveClass('ui-title');
+    expect(screen.getByTestId('search-icon')).toBeInTheDocument();
+    expect(screen.getByText('Content narrowed copy.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reset filters' })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Show all music' }));
+    expect(onShowAllMusic).toHaveBeenCalledOnce();
+
+    cleanup();
+
+    render(
+      <EmptySearchState
+        variant="inset"
+        headingLevel={3}
+        filters={baseFilters({ content: 'podcast' })}
+        capabilities={contentOnly}
+        archive={archiveSpan}
+        title="No artists match “zzzz”"
+        narrowedDescription="Content narrowed copy."
+        defaultDescription="Default artist copy."
+        onClearSearch={onClearSearch}
+        recovery={{ onResetFilters }}
+      />,
+    );
+
+    expect(screen.queryByRole('button', { name: 'Show all music' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Reset filters' }));
+    expect(onResetFilters).toHaveBeenCalledOnce();
+  });
+
+  it('hands focus to the view heading when a recovery action runs', async () => {
+    const user = userEvent.setup();
+    const onClearSearch = vi.fn();
+
+    render(
+      <main>
+        <h1>Listening history</h1>
+        <EmptySearchState
+          filters={baseFilters()}
+          capabilities={allFilters}
+          title="No events match “missing”"
+          narrowedDescription="Narrowed copy."
+          defaultDescription="Default copy."
+          onClearSearch={onClearSearch}
+        />
+      </main>,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Clear search' }));
+    expect(onClearSearch).toHaveBeenCalledOnce();
+    const h1 = screen.getByRole('heading', {
+      level: 1,
+      name: 'Listening history',
+    });
+    expect(h1).toHaveFocus();
+    expect(h1).toHaveAttribute('tabindex', '-1');
   });
 });
 

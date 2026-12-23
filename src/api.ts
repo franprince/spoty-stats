@@ -145,11 +145,12 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     requests.delete(controller);
   }
 }
-export const number = (value: number) => new Intl.NumberFormat().format(value);
-export const hours = (ms: number) =>
-  new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(
-    ms / 3600000,
-  );
+const wholeNumberFormat = new Intl.NumberFormat();
+const oneDecimalFormat = new Intl.NumberFormat(undefined, {
+  maximumFractionDigits: 1,
+});
+export const number = (value: number) => wholeNumberFormat.format(value);
+export const hours = (ms: number) => oneDecimalFormat.format(ms / 3600000);
 export const listens = (count: number) =>
   `${number(count)} ${count === 1 ? 'listen' : 'listens'}`;
 /** Measured listening time; never a span on the clock. */

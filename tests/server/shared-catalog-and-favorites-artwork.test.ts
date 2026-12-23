@@ -14,7 +14,7 @@ import {
 } from '../../src/server/catalog';
 import {
   createFavoriteStories,
-  favoriteStoryEvents,
+  extractFavoriteStoryEvents,
 } from '../../src/server/favorite-stories';
 import { importHistory } from '../../src/server/importer';
 import { favoriteTimelines } from '../../src/server/listening-stories-favorites';
@@ -27,6 +27,7 @@ import {
 } from '../../src/shared/listening-stories-favorites';
 import type { StoryMedia } from '../../src/shared/listening-stories';
 import { filters, uri } from './fixtures/database';
+import { createCountingCatalog } from './fixtures/instrumentation';
 
 const id = (n: number) => String(n).padStart(22, '0');
 
@@ -191,7 +192,7 @@ test('createFavoriteStories matches eager art.music for hidden overrides, aliase
         eagerArt.music(row, data.resolveArtist(row), data.keyForTrack(row));
     }
 
-    const source = favoriteStoryEvents(db, analytics, f);
+    const source = extractFavoriteStoryEvents(data, f);
     const favorite = createFavoriteStories(db, analytics);
     for (const kind of favoriteKinds) {
       for (const metric of favoriteMetrics) {
@@ -318,31 +319,8 @@ test('createFavoriteStories resolves artwork only for ranked keys rather than al
     importHistory(db, 'ranked-only.json', events);
     const analytics = createAnalytics(db);
 
-    const makeCountingCatalog = () => {
-      const base = createCatalog(db);
-      const counts = { album: 0, artist: 0, track: 0 };
-      const wrapped = {
-        ...base,
-        find: ((kind, name, artist, trackUri) => {
-          counts[kind]++;
-          return base.find(kind, name, artist, trackUri);
-        }) as typeof base.find,
-        snapshot: () => {
-          const snap = base.snapshot();
-          return {
-            ...snap,
-            find: ((kind, name, artist, trackUri) => {
-              counts[kind]++;
-              return snap.find(kind, name, artist, trackUri);
-            }) as typeof snap.find,
-          };
-        },
-      };
-      return { wrapped, counts };
-    };
-
-    const artistCat = makeCountingCatalog();
-    const artistPart = createFavoriteStories(db, analytics, artistCat.wrapped)(
+    const artistCat = createCountingCatalog(db);
+    const artistPart = createFavoriteStories(db, analytics, artistCat.catalog)(
       filters(),
       'artist',
       'events',
@@ -352,8 +330,8 @@ test('createFavoriteStories resolves artwork only for ranked keys rather than al
     expect(artistCat.counts.artist).toBe(rankedArtists);
     expect(artistCat.counts.track).toBe(0);
 
-    const trackCat = makeCountingCatalog();
-    const trackPart = createFavoriteStories(db, analytics, trackCat.wrapped)(
+    const trackCat = createCountingCatalog(db);
+    const trackPart = createFavoriteStories(db, analytics, trackCat.catalog)(
       filters(),
       'track',
       'events',

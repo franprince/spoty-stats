@@ -8,7 +8,10 @@ import { parseFilters } from '../analytics';
 import { parseRankingRequest } from '../analytics/rankings';
 import { parseWeeklyFavoritesRequest } from '../analytics/weekly';
 import { parseComparePeriods } from '../explore/compare';
-import { parseOptionalCoverageYear } from '../explore/coverage';
+import {
+  parseCoverageCompact,
+  parseOptionalCoverageYear,
+} from '../explore/coverage';
 import { parseJourneyRequest } from '../explore/journeys';
 import {
   analyticalPaths,
@@ -111,6 +114,29 @@ export function parseTrackGroupsRequest(
   return { uri, paginated, mode, search, page, limit };
 }
 
+function buildCalculation(
+  kind: CalculationKind,
+  params: URLSearchParams,
+  options?: { timezone?: string; stripIgnoredPeriod?: boolean },
+): Calculation {
+  const policy = pathPolicy(kind);
+  if (options?.stripIgnoredPeriod && policy.clock === 'ignore-period') {
+    // These calculations deliberately ignore dashboard date/minimum-duration filters.
+    for (const key of ['range', 'anchor', 'from', 'to']) params.delete(key);
+    if (kind !== '/api/explore/compare') params.delete('minimum_ms');
+    if (kind === '/api/explore/rediscovery' || kind === '/api/explore/coverage')
+      params.delete('content');
+  }
+  params.sort();
+  return {
+    kind,
+    query: params.toString(),
+    timezone: options?.timezone ?? 'UTC',
+    catalog: policy.catalog,
+    clock: dependsOnDay(policy, params),
+  };
+}
+
 /** Validate before storage lookup; canonicalize only where response semantics agree. */
 export function calculationFor(url: URL): Calculation | null {
   if (!analyticalPaths.includes(url.pathname as CalculationKind)) return null;
@@ -125,14 +151,7 @@ export function calculationFor(url: URL): Calculation | null {
       throw new Error('Choose a valid timezone.');
     }
     const params = new URLSearchParams({ timezone: tz });
-    const policy = pathPolicy(kind);
-    return {
-      kind,
-      query: params.toString(),
-      timezone: tz,
-      catalog: policy.catalog,
-      clock: dependsOnDay(policy, params),
-    };
+    return buildCalculation(kind, params, { timezone: tz });
   }
   if (kind === '/api/track-groups') {
     const parsed = parseTrackGroupsRequest(url.searchParams);
@@ -144,28 +163,13 @@ export function calculationFor(url: URL): Calculation | null {
       params.set('limit', String(parsed.limit));
       if (parsed.search) params.set('search', parsed.search);
     }
-    params.sort();
-    const policy = pathPolicy(kind);
-    return {
-      kind,
-      query: params.toString(),
-      timezone: 'UTC',
-      catalog: policy.catalog,
-      clock: dependsOnDay(policy, params),
-    };
+    return buildCalculation(kind, params);
   }
   if (kind === '/api/artists') {
     const params = new URLSearchParams();
     const search = normalize(url.searchParams.get('search') || '');
     if (search) params.set('search', search);
-    const policy = pathPolicy(kind);
-    return {
-      kind,
-      query: params.toString(),
-      timezone: 'UTC',
-      catalog: policy.catalog,
-      clock: dependsOnDay(policy, params),
-    };
+    return buildCalculation(kind, params);
   }
   const filters = parseFilters(url.searchParams);
   const params = new URLSearchParams(
@@ -200,7 +204,9 @@ export function calculationFor(url: URL): Calculation | null {
       params.set(key, value);
   if (kind === '/api/explore/coverage') {
     const year = parseOptionalCoverageYear(url.searchParams);
+    const compact = parseCoverageCompact(url.searchParams);
     if (year !== undefined) params.set('year', String(year));
+    else if (compact) params.set('compact', '1');
   }
   if (kind === '/api/explore/journeys')
     for (const [key, value] of Object.entries(
@@ -241,20 +247,8 @@ export function calculationFor(url: URL): Calculation | null {
       ))
         params.set(name, String(value));
   }
-  // These calculations deliberately ignore dashboard date/minimum-duration filters.
-  const policy = pathPolicy(kind);
-  if (policy.clock === 'ignore-period') {
-    for (const key of ['range', 'anchor', 'from', 'to']) params.delete(key);
-    if (kind !== '/api/explore/compare') params.delete('minimum_ms');
-    if (kind === '/api/explore/rediscovery' || kind === '/api/explore/coverage')
-      params.delete('content');
-  }
-  params.sort();
-  return {
-    kind,
-    query: params.toString(),
+  return buildCalculation(kind, params, {
     timezone: filters.timezone,
-    catalog: policy.catalog,
-    clock: dependsOnDay(policy, params),
-  };
+    stripIgnoredPeriod: true,
+  });
 }

@@ -24,6 +24,7 @@ import {
   filters,
   memory as database,
 } from './fixtures/database';
+import { instrumentQueries } from './fixtures/instrumentation';
 
 afterEach(closeDatabases);
 const ext = (
@@ -483,22 +484,18 @@ describe('lossless archive', () => {
     expect(backup.source_records.some((r) => r.raw_json === null)).toBe(true);
 
     const restored = database();
-    const originalQuery = restored.query.bind(restored);
-    let rawJsonLookups = 0;
-    const querySpy = spyOn(restored, 'query').mockImplementation(((
-      sql: string,
-    ) => {
-      if (/SELECT\s+raw_json\s+FROM\s+observations/i.test(sql)) {
-        rawJsonLookups++;
-      }
-      return originalQuery(sql);
-    }) as typeof restored.query);
+    const queries = instrumentQueries(restored, {
+      predicates: {
+        rawJsonLookups: (sql) =>
+          /SELECT\s+raw_json\s+FROM\s+observations/i.test(sql),
+      },
+    });
     try {
       const result = importHistory(restored, 'backup.json', backup);
       expect(result.inserted).toBe(65);
-      expect(rawJsonLookups).toBe(0);
+      expect(queries.counts.rawJsonLookups).toBe(0);
     } finally {
-      querySpy.mockRestore();
+      queries.restore();
     }
 
     expect(exportBackup(restored).source_records).toEqual(
@@ -1034,22 +1031,18 @@ describe('lossless archive', () => {
     };
 
     const restored = database();
-    const originalQuery = restored.query.bind(restored);
-    let rawJsonLookups = 0;
-    const querySpy = spyOn(restored, 'query').mockImplementation(((
-      sql: string,
-    ) => {
-      if (/SELECT\s+raw_json\s+FROM\s+observations/i.test(sql)) {
-        rawJsonLookups++;
-      }
-      return originalQuery(sql);
-    }) as typeof restored.query);
+    const queries = instrumentQueries(restored, {
+      predicates: {
+        rawJsonLookups: (sql) =>
+          /SELECT\s+raw_json\s+FROM\s+observations/i.test(sql),
+      },
+    });
     try {
       const result = importHistory(restored, 'bench.json', backup);
       expect(result.inserted).toBe(count);
-      expect(rawJsonLookups).toBe(0);
+      expect(queries.counts.rawJsonLookups).toBe(0);
     } finally {
-      querySpy.mockRestore();
+      queries.restore();
     }
     expect(
       restored.query('SELECT COUNT(*) AS n FROM observation_arrivals').get(),

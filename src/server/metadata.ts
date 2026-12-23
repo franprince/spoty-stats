@@ -371,7 +371,7 @@ export function createMetadata(
       let events_with_artwork = 0;
       const rows = db
         .query<{ id: string }, []>(
-          "SELECT id FROM catalog WHERE kind='track' AND json_extract(data_json,'$.image') IS NOT NULL",
+          "SELECT id FROM catalog WHERE kind='track' AND has_image=1",
         )
         .all();
       for (const row of rows) {
@@ -440,8 +440,8 @@ export function createMetadata(
         LEFT JOIN catalog c ON c.kind='track' AND c.id=h.id
         LEFT JOIN metadata_jobs j ON j.job_key='spotify-api:track:'||h.id
         WHERE (j.job_key IS NULL OR (j.status IN ('done','failed','unavailable') AND j.next_attempt<=?)) AND
-        (c.id IS NULL OR json_extract(c.data_json,'$.image') IS NULL OR json_extract(c.data_json,'$.album_id') IS NULL OR json_extract(c.data_json,'$.release_date') IS NULL)
-        ORDER BY (json_extract(c.data_json,'$.image') IS NULL) DESC,h.n DESC,h.uri LIMIT ?`,
+        (c.id IS NULL OR c.has_image=0 OR c.has_album_id=0 OR c.has_release_date=0)
+        ORDER BY (c.id IS NULL OR c.has_image=0) DESC, h.n DESC, h.uri LIMIT ?`,
         )
         .all(now(), limit);
       db.transaction(() => {

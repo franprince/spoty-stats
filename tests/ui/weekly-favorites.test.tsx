@@ -9,7 +9,6 @@ import {
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { EntityDetailsProvider } from '../../src/components/entity-details-context';
 import { WeeklyFavorites } from '../../src/components/WeeklyFavorites';
 import { runBands } from '../../src/components/weekly-board';
@@ -19,6 +18,7 @@ import {
   posterLines,
 } from '../../src/components/weekly-favorites';
 import type { WeeklyFavorite } from '../../src/shared/types';
+import { renderWithQuery } from './fixtures/query-harness';
 
 const week: WeeklyFavorite = {
   week: '2026-09-21',
@@ -64,7 +64,6 @@ const at = (
 });
 
 afterEach(() => {
-  cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   sessionStorage.clear();
@@ -357,22 +356,17 @@ it('opens song and artist details from the featured week, callout, and tallies',
       return new Response('{}', { status: 404 });
     }),
   );
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  render(
-    <QueryClientProvider client={client}>
-      <EntityDetailsProvider query="timezone=UTC&range=all" timezone="UTC">
-        <WeeklyFavorites
-          weeks={[
-            at('2026-09-21', 'Again', 'Often'),
-            at('2026-09-14', 'Between', 'Often'),
-            at('2026-08-31', 'Again', 'Often'),
-          ]}
-          timezone="UTC"
-        />
-      </EntityDetailsProvider>
-    </QueryClientProvider>,
+  renderWithQuery(
+    <EntityDetailsProvider query="timezone=UTC&range=all" timezone="UTC">
+      <WeeklyFavorites
+        weeks={[
+          at('2026-09-21', 'Again', 'Often'),
+          at('2026-09-14', 'Between', 'Often'),
+          at('2026-08-31', 'Again', 'Often'),
+        ]}
+        timezone="UTC"
+      />
+    </EntityDetailsProvider>,
   );
 
   await user.click(screen.getByRole('button', { name: 'Song details' }));

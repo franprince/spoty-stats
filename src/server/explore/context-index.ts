@@ -280,6 +280,33 @@ export function createContextIndex(db: Database, limit = CONTEXT_INDEX_BYTES) {
   let cached: CachedIndex | undefined;
   let cachedScan: ContextScan | undefined;
 
+  function resetCache(): void {
+    cached = undefined;
+    cachedScan = undefined;
+  }
+
+  function commitCache(source: Observation[], builder: Builder): ContextScan {
+    cached = {
+      source,
+      count: builder.maxRows,
+      positions: builder.positions,
+      columns: builder.columns,
+      dicts: builder.dicts,
+      bytes: builder.bytes,
+    };
+    cachedScan = createScan(cached);
+    return cachedScan;
+  }
+
+  function fillLabels(labels: string[], row: ContextDbRow): void {
+    labels[0] = row.platform;
+    labels[1] = row.shuffle;
+    labels[2] = row.offline;
+    labels[3] = row.reason_start;
+    labels[4] = row.reason_end;
+    labels[5] = row.country;
+  }
+
   return {
     /** Whether the last read fitted the limit and is being reused. */
     retained: () => cached !== undefined,
@@ -291,37 +318,16 @@ export function createContextIndex(db: Database, limit = CONTEXT_INDEX_BYTES) {
      */
     prepare(source: Observation[]): ContextScan | undefined {
       if (cached?.source === source && cachedScan) return cachedScan;
-      cached = undefined;
-      cachedScan = undefined;
+      resetCache();
       const builder = initBuilder(source, limit);
       if (!builder) return undefined;
-      if (builder.maxRows === 0) {
-        cached = {
-          source,
-          count: 0,
-          positions: builder.positions,
-          columns: builder.columns,
-          dicts: builder.dicts,
-          bytes: builder.bytes,
-        };
-        cachedScan = createScan(cached);
-        return cachedScan;
-      }
+      if (builder.maxRows === 0) return commitCache(source, builder);
       for (const row of queryContextRows(db)) {
         if (!writeRowToBuilder(builder, row, limit)) {
           return undefined;
         }
       }
-      cached = {
-        source,
-        count: builder.maxRows,
-        positions: builder.positions,
-        columns: builder.columns,
-        dicts: builder.dicts,
-        bytes: builder.bytes,
-      };
-      cachedScan = createScan(cached);
-      return cachedScan;
+      return commitCache(source, builder);
     },
     /**
      * Uncached fallback: streams matching extended rows from `observation_context`
@@ -341,12 +347,7 @@ export function createContextIndex(db: Database, limit = CONTEXT_INDEX_BYTES) {
       for (const row of queryContextRows(db)) {
         const obs = rowById.get(row.observation_id);
         if (!obs) continue;
-        labels[0] = row.platform;
-        labels[1] = row.shuffle;
-        labels[2] = row.offline;
-        labels[3] = row.reason_start;
-        labels[4] = row.reason_end;
-        labels[5] = row.country;
+        fillLabels(labels, row);
         visit(obs, labels);
       }
     },
@@ -366,33 +367,17 @@ export function createContextIndex(db: Database, limit = CONTEXT_INDEX_BYTES) {
         }
         return;
       }
-      cached = undefined;
-      cachedScan = undefined;
+      resetCache();
       let builder = initBuilder(source, limit);
       const labels = new Array<string>(FIELD_COUNT);
       for (const row of queryContextRows(db)) {
-        labels[0] = row.platform;
-        labels[1] = row.shuffle;
-        labels[2] = row.offline;
-        labels[3] = row.reason_start;
-        labels[4] = row.reason_end;
-        labels[5] = row.country;
+        fillLabels(labels, row);
         visit(row.observation_id, labels);
         if (builder && !writeRowToBuilder(builder, row, limit)) {
           builder = undefined;
         }
       }
-      if (builder) {
-        cached = {
-          source,
-          count: builder.maxRows,
-          positions: builder.positions,
-          columns: builder.columns,
-          dicts: builder.dicts,
-          bytes: builder.bytes,
-        };
-        cachedScan = createScan(cached);
-      }
+      if (builder) commitCache(source, builder);
     },
   };
 }

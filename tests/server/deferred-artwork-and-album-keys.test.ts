@@ -23,6 +23,7 @@ import { saveArtistOrigin } from '../../src/server/listening-stories-origins';
 import { createStoryArtwork } from '../../src/server/story-artwork';
 import { seedArtworkEdgeCases } from './fixtures/artwork-dataset';
 import { filters, uri } from './fixtures/database';
+import { createCountingCatalog } from './fixtures/instrumentation';
 
 const id = (n: number) => String(n).padStart(22, '0');
 
@@ -209,35 +210,12 @@ test('catalog.find is called only for displayed mediaKeys rather than every albu
     importHistory(db, 'many-albums.json', events);
     const analytics = createAnalytics(db);
 
-    const makeCountingCatalog = () => {
-      const base = createCatalog(db);
-      const counts = { album: 0, artist: 0, track: 0 };
-      const wrapped = {
-        ...base,
-        find: ((kind, name, artist, trackUri) => {
-          counts[kind]++;
-          return base.find(kind, name, artist, trackUri);
-        }) as typeof base.find,
-        snapshot: () => {
-          const snap = base.snapshot();
-          return {
-            ...snap,
-            find: ((kind, name, artist, trackUri) => {
-              counts[kind]++;
-              return snap.find(kind, name, artist, trackUri);
-            }) as typeof snap.find,
-          };
-        },
-      };
-      return { wrapped, counts };
-    };
-
-    const homeCat = makeCountingCatalog();
+    const homeCat = createCountingCatalog(db);
     const home = createHomeTimeline(
       db,
       analytics,
       false,
-      homeCat.wrapped,
+      homeCat.catalog,
     )(filters());
     const homeDisplayedAlbums = Object.keys(home.media).filter((k) =>
       k.startsWith('album:'),
@@ -246,13 +224,13 @@ test('catalog.find is called only for displayed mediaKeys rather than every albu
     expect(homeCat.counts.album).toBe(homeDisplayedAlbums);
     expect(homeCat.counts.album).toBeLessThan(25);
 
-    const storyCat = makeCountingCatalog();
+    const storyCat = createCountingCatalog(db);
     const stories = createListeningStories(
       db,
       analytics,
       Date.now,
       false,
-      storyCat.wrapped,
+      storyCat.catalog,
     )(filters());
     const storyDisplayedAlbums = Object.keys(stories.media ?? {}).filter((k) =>
       k.startsWith('album:'),
@@ -291,21 +269,7 @@ test('createStoryArtwork caches album catalog lookups and accepts a precomputed 
       },
       'spotify-api',
     );
-    const base = createCatalog(db);
-    let albumFindCalls = 0;
-    const catalog = {
-      ...base,
-      snapshot: () => {
-        const snap = base.snapshot();
-        return {
-          ...snap,
-          find: ((kind, name, artist, trackUri) => {
-            if (kind === 'album') albumFindCalls++;
-            return snap.find(kind, name, artist, trackUri);
-          }) as typeof snap.find,
-        };
-      },
-    };
+    const { catalog, counts } = createCountingCatalog(db);
     const art = createStoryArtwork(catalog, new Map());
     const row = {
       id: 1,
@@ -332,7 +296,7 @@ test('createStoryArtwork caches album catalog lookups and accepts a precomputed 
     expect(first.key).toBe(precomputed);
     expect(second.key).toBe(precomputed);
     expect(first.image).toBe('https://i.scdn.co/image/cafe1');
-    expect(albumFindCalls).toBe(1);
+    expect(counts.album).toBe(1);
   } finally {
     db.close();
   }
@@ -410,31 +374,8 @@ test('fallback artwork resolution executes zero catalog.find("track", ...) probe
     const analytics = createAnalytics(db);
     const f = filters();
 
-    const makeCountingCatalog = () => {
-      const base = createCatalog(db);
-      const counts = { album: 0, artist: 0, track: 0 };
-      const wrapped = {
-        ...base,
-        find: ((kind, name, artist, trackUri) => {
-          counts[kind]++;
-          return base.find(kind, name, artist, trackUri);
-        }) as typeof base.find,
-        snapshot: () => {
-          const snap = base.snapshot();
-          return {
-            ...snap,
-            find: ((kind, name, artist, trackUri) => {
-              counts[kind]++;
-              return snap.find(kind, name, artist, trackUri);
-            }) as typeof snap.find,
-          };
-        },
-      };
-      return { wrapped, counts };
-    };
-
-    const homeCat = makeCountingCatalog();
-    const home = createHomeTimeline(db, analytics, false, homeCat.wrapped)(f);
+    const homeCat = createCountingCatalog(db);
+    const home = createHomeTimeline(db, analytics, false, homeCat.catalog)(f);
     expect(homeCat.counts.track).toBe(0);
     expect(home.summary.events).toBe(56);
     expect(Object.keys(home.media)).toEqual(
@@ -452,17 +393,17 @@ test('fallback artwork resolution executes zero catalog.find("track", ...) probe
       artwork_kind: null,
     });
 
-    const favArtistCat = makeCountingCatalog();
+    const favArtistCat = createCountingCatalog(db);
     const favArtist = createFavoriteStories(
       db,
       analytics,
-      favArtistCat.wrapped,
+      favArtistCat.catalog,
     )(f, 'artist', 'events');
     expect(favArtistCat.counts.track).toBe(0);
     expect(Object.keys(favArtist.media).length).toBeGreaterThan(0);
 
-    const favTrackCat = makeCountingCatalog();
-    const favTrack = createFavoriteStories(db, analytics, favTrackCat.wrapped)(
+    const favTrackCat = createCountingCatalog(db);
+    const favTrack = createFavoriteStories(db, analytics, favTrackCat.catalog)(
       f,
       'track',
       'events',
@@ -478,13 +419,13 @@ test('fallback artwork resolution executes zero catalog.find("track", ...) probe
 
     // On a completely empty catalog, genreAllocator short-circuits (every play
     // is Unknown) and fallback artwork resolution adds zero track probes.
-    const emptyStoryCat = makeCountingCatalog();
+    const emptyStoryCat = createCountingCatalog(db);
     const emptyStories = createListeningStories(
       db,
       analytics,
       Date.now,
       false,
-      emptyStoryCat.wrapped,
+      emptyStoryCat.catalog,
     )(f);
     expect(emptyStoryCat.counts.track).toBe(0);
     expect(emptyStories.months).toHaveLength(1);
@@ -500,13 +441,13 @@ test('fallback artwork resolution executes zero catalog.find("track", ...) probe
         revision: Number(readState(db, 'revision')),
       });
     }
-    const storyCat = makeCountingCatalog();
+    const storyCat = createCountingCatalog(db);
     const stories = createListeningStories(
       db,
       analytics,
       Date.now,
       false,
-      storyCat.wrapped,
+      storyCat.catalog,
     )(f);
     expect(storyCat.counts.track).toBe(0);
     expect(stories.months).toHaveLength(1);

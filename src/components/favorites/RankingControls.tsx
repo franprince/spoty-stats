@@ -1,4 +1,5 @@
-import { Search } from 'lucide-react';
+import { useRef } from 'react';
+import { Search, X } from 'lucide-react';
 import { rankingSearchLimit } from '../../shared/rankings';
 import { number } from '../../api';
 import { pageSize } from './ranking-query';
@@ -14,17 +15,32 @@ export function RankingSearchField({
   value: string;
   onChange: (value: string) => void;
 }) {
+  const inputRef = useRef<HTMLInputElement>(null);
   return (
     <label className="ui-search">
       {label}
       <span className="ui-search-field">
         <Search size={17} aria-hidden="true" />
         <input
+          ref={inputRef}
           value={value}
           maxLength={rankingSearchLimit}
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
         />
+        {value && (
+          <button
+            type="button"
+            className="ui-search-clear"
+            aria-label="Clear search"
+            onClick={() => {
+              onChange('');
+              inputRef.current?.focus();
+            }}
+          >
+            <X size={14} aria-hidden="true" />
+          </button>
+        )}
       </span>
     </label>
   );

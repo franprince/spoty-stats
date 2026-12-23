@@ -7,7 +7,7 @@ import type {
   TrackGroupReview,
   TrackGroupSet,
 } from '../shared/types';
-import { bumpRevision, readState } from './database';
+import { bumpRevision, readRevisionState, readState } from './database';
 import { normalize } from './importer';
 import { statisticalEvents } from './activity-estimates';
 
@@ -131,20 +131,6 @@ export function createTrackGroups(
 ) {
   const loadStatisticalEvents =
     options.statisticalEvents ?? (() => statisticalEvents(db));
-  const readRevisionStamp = (): { revision: number; lineage: string } => {
-    const rows = db
-      .query<{ key: string; value: string }, []>(
-        "SELECT key,value FROM state WHERE key IN ('revision','revision_lineage')",
-      )
-      .all();
-    let revision = '';
-    let lineage = '';
-    for (const row of rows) {
-      if (row.key === 'revision') revision = row.value;
-      else if (row.key === 'revision_lineage') lineage = row.value;
-    }
-    return { revision: Number(revision), lineage };
-  };
   let cached:
     { revision: number; lineage: string; review: TrackGroupReview } | undefined;
   let cachedGroups:
@@ -300,7 +286,9 @@ export function createTrackGroups(
     return { members, identities };
   }
   function findGroup(groupKey: string): TrackGroupSet | null {
-    const { revision, lineage } = readRevisionStamp();
+    const state = readRevisionState(db);
+    const revision = Number(state.revision ?? '');
+    const lineage = state.revision_lineage ?? '';
     if (
       cachedGroups?.revision === revision &&
       cachedGroups.lineage === lineage
@@ -340,7 +328,9 @@ export function createTrackGroups(
     return byKey.get(groupKey) ?? null;
   }
   function review(): TrackGroupReview {
-    const { revision, lineage } = readRevisionStamp();
+    const state = readRevisionState(db);
+    const revision = Number(state.revision ?? '');
+    const lineage = state.revision_lineage ?? '';
     if (cached?.revision === revision && cached.lineage === lineage) {
       return cached.review;
     }
@@ -427,9 +417,13 @@ export function createTrackGroups(
       throw new Error('Select between 1 and 1000 suggested groups.');
     const selected = input.groups;
     return db.transaction(() => {
-      checkRevision(input);
-      const revision = Number(readState(db, 'revision'));
-      const lineage = readState(db, 'revision_lineage') ?? undefined;
+      const state = readRevisionState(db);
+      const revision = Number(state.revision ?? '');
+      if (input.revision !== revision)
+        throw new Error(
+          'The archive changed. Refresh the suggestions and review your selection again.',
+        );
+      const lineage = state.revision_lineage;
       const suggestions =
         preloaded &&
         preloaded.revision === revision &&

@@ -8,14 +8,12 @@ import {
 } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import userEvent from '@testing-library/user-event';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import App from '../../src/App';
 import { EmptyArchiveState } from '../../src/components/ui';
 import { ReadOnlyContext } from '../../src/read-only';
+import { mountApp as renderApp } from './fixtures/app-harness';
 import { emptyTimeline } from './fixtures/home-timeline';
 
 afterEach(() => {
-  cleanup();
   vi.unstubAllGlobals();
   window.history.replaceState(null, '', '/');
 });
@@ -146,15 +144,7 @@ function mockApi(options: { populated?: boolean } = {}) {
 }
 
 function mountApp(search = '/') {
-  window.history.replaceState(null, '', search);
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  return render(
-    <QueryClientProvider client={client}>
-      <App />
-    </QueryClientProvider>,
-  );
+  return renderApp({ path: search });
 }
 
 describe('empty-archive onboarding and import routing', () => {
@@ -254,6 +244,37 @@ describe('empty-archive onboarding and import routing', () => {
         expect(window.location.search).toBe('?tab=data&section=import'),
       );
     }
+  });
+
+  it('opens the empty-archive onboarding on report-free Favorites weekly without /api/report', async () => {
+    const user = userEvent.setup();
+    const archiveApi = mockApi();
+    const fetcher = vi.fn((input: string) =>
+      input.startsWith('/api/weekly-favorites')
+        ? new Promise<Response>(() => {})
+        : archiveApi(input),
+    );
+    vi.stubGlobal('fetch', fetcher);
+    mountApp('/?tab=favorites&section=weekly');
+
+    expect(
+      await screen.findByRole('heading', { name: 'Your archive is empty' }),
+    ).toBeInTheDocument();
+    expect(
+      fetcher.mock.calls.some(([url]) => url.startsWith('/api/report')),
+    ).toBe(false);
+    expect(
+      screen.queryByText(
+        'Your archive is empty. Import history to get started.',
+      ),
+    ).toBeNull();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Import listening history' }),
+    );
+    await waitFor(() =>
+      expect(window.location.search).toBe('?tab=data&section=import'),
+    );
   });
 
   it.each([

@@ -1,10 +1,10 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ListeningContext } from '../../src/components/explore/ListeningContext';
 import type { ContextPlaces } from '../../src/shared/explore-context';
+import { renderWithQuery } from './fixtures/query-harness';
 
 const query = 'timezone=UTC&range=all&content=all&minimum_ms=0&anchor=latest';
 const places: ContextPlaces = {
@@ -130,19 +130,10 @@ function mount(body: ContextPlaces) {
       );
     }),
   );
-  render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
-      <ListeningContext active query={query} />
-    </QueryClientProvider>,
-  );
+  renderWithQuery(<ListeningContext active query={query} />);
   return requests;
 }
 afterEach(() => {
-  cleanup();
   vi.unstubAllGlobals();
 });
 
@@ -338,19 +329,13 @@ it('offers one-click filter recovery in Places and devices when narrowed to zero
       return new Response(JSON.stringify(body), { status: 200 });
     }),
   );
-  render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
-      <ListeningContext
-        active
-        query="timezone=UTC&range=28d&content=music&minimum_ms=0&anchor=latest"
-        archive={{ first_day: '2023-01-01', last_day: '2026-12-16' }}
-        recovery={{ onAllHistory, onResetFilters }}
-      />
-    </QueryClientProvider>,
+  renderWithQuery(
+    <ListeningContext
+      active
+      query="timezone=UTC&range=28d&content=music&minimum_ms=0&anchor=latest"
+      archive={{ first_day: '2023-01-01', last_day: '2026-12-16' }}
+      recovery={{ onAllHistory, onResetFilters }}
+    />,
   );
 
   await user.click(

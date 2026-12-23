@@ -7,6 +7,9 @@ import '../query-feedback.css';
 
 const queryKey = ['archive', 'backups'];
 const when = (iso: string) => new Date(iso).toLocaleString();
+const sizeFormat = new Intl.NumberFormat(undefined, {
+  maximumFractionDigits: 1,
+});
 function size(bytes: number) {
   const units = ['KiB', 'MiB', 'GiB'];
   if (bytes < 1024) return `${number(bytes)} bytes`;
@@ -16,7 +19,7 @@ function size(bytes: number) {
     value /= 1024;
     unit++;
   }
-  return `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(value)} ${units[unit]}`;
+  return `${sizeFormat.format(value)} ${units[unit]}`;
 }
 
 function nextBackup(status: BackupStatus) {

@@ -228,6 +228,7 @@ export interface ReportSummary {
   estimated_events: number;
   unique_tracks: number;
   unique_artists: number;
+  unique_albums?: number;
   active_days: number;
   longest_observed_streak: number;
   first_observed_artists: number;

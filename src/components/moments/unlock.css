@@ -75,7 +75,6 @@
   }
   .unlock-count > span {
     color: var(--muted);
-    font-family: var(--font-body, inherit);
     font-size: var(--fs-lead);
     font-weight: 500;
   }

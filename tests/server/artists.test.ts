@@ -1101,3 +1101,284 @@ test('artist saves still succeed when the analytics worker is busy', async () =>
   ).json();
   expect(detail.catalog.id).toBe(id('b'));
 });
+
+test('ArtistLookupSnapshot preserves decoration parity, skips artistCandidates, bounds warm SQLite queries, and refreshes after mutations', async () => {
+  const db = memory();
+  const rows: Array<Record<string, unknown>> = [];
+  // Seed 40 music artists across 2025 and 2026 so rankings, weekly favorites, compare, and journeys all have multi-item batches.
+  for (let i = 0; i < 40; i++) {
+    const artistName = `Artist ${String(i).padStart(2, '0')}`;
+    const trackId = String(i).padStart(22, '1');
+    const year = i % 2 === 0 ? 2025 : 2026;
+    const day = (i % 28) + 1;
+    rows.push({
+      ts: `${year}-01-${String(day).padStart(2, '0')}T12:00:00Z`,
+      ms_played: 180000,
+      master_metadata_track_name: `Song ${i}`,
+      master_metadata_album_artist_name: artistName,
+      master_metadata_album_album_name: `Album ${i}`,
+      spotify_track_uri: `spotify:track:${trackId}`,
+    });
+    mergeCatalog(
+      db,
+      'artist',
+      String(i).padStart(22, 'a'),
+      { name: artistName, image: `https://i.scdn.co/image/artist-${i}` },
+      'spotify-api',
+    );
+  }
+  // Extra plays for group members to verify tie-breaking sort order: b.count - a.count || a.key.localeCompare(b.key).
+  rows.push(
+    {
+      ts: '2026-02-01T12:00:00Z',
+      ms_played: 180000,
+      master_metadata_track_name: 'Song 02b',
+      master_metadata_album_artist_name: 'Artist 02',
+      master_metadata_album_album_name: 'Album 02',
+      spotify_track_uri: `spotify:track:${'2'.padStart(22, '1')}`,
+    },
+    {
+      ts: '2026-02-02T12:00:00Z',
+      ms_played: 180000,
+      master_metadata_track_name: 'Song 02c',
+      master_metadata_album_artist_name: 'Artist 02',
+      master_metadata_album_album_name: 'Album 02',
+      spotify_track_uri: `spotify:track:${'2'.padStart(22, '1')}`,
+    },
+    {
+      ts: '2026-02-03T12:00:00Z',
+      ms_played: 180000,
+      episode_name: 'Episode 1',
+      episode_show_name: 'Podcast Show',
+      spotify_episode_uri: `spotify:episode:${id('p')}`,
+    },
+  );
+  importHistory(db, 'batch-snapshot.json', rows);
+  // Add an ambiguous second catalog match for Artist 05 and a dedicated profile for Artist 04.
+  mergeCatalog(
+    db,
+    'artist',
+    id('z'),
+    { name: 'Artist 05', image: 'https://i.scdn.co/image/artist-5-alt' },
+    'spotify-api',
+  );
+  mergeCatalog(
+    db,
+    'artist',
+    id('y'),
+    {
+      name: 'Profiled Artist 04',
+      image: 'https://i.scdn.co/image/artist-4-prof',
+    },
+    'spotify-api',
+  );
+
+  const analytics = createAnalytics(db);
+  const catalog = createCatalog(db);
+  const library = createLibrary(db, catalog, {
+    statisticalEvents: analytics.statisticalEvents,
+  });
+  const explore = createExplore(db, analytics);
+  const services = {
+    analytics,
+    catalog,
+    ...library,
+    explore,
+    metadataRankings: createMetadataRankings(db, analytics),
+  };
+
+  // Group Artist 01 (1 play), Artist 02 (3 plays), Artist 03 (1 play) -> sorted names: ['Artist 02', 'Artist 01', 'Artist 03'].
+  const group = library.artists.group({
+    key: 'artist 01',
+    revision: library.artists.configuration('artist 01').revision,
+    name: 'Combined Trio',
+    members: ['artist 03', 'artist 01', 'artist 02'],
+  });
+  library.artists.profile({
+    key: 'artist 04',
+    revision: library.artists.configuration('artist 04').revision,
+    id: id('y'),
+  });
+
+  // 1. Output parity against direct per-item lookups (including group member sort order and non-music items).
+  const allArtists = analytics.report(
+    parseFilters(new URLSearchParams('content=all')),
+  ).artists;
+  expect(allArtists.length).toBeGreaterThanOrEqual(30);
+  const decorated = rankingDecorators(catalog, library.artists).artists(
+    allArtists,
+  );
+  const expected = allArtists.map((item) => {
+    const owned = !!item.music_artist && library.artists.has(item.key);
+    const config = owned ? library.artists.configuration(item.key) : null;
+    return {
+      ...item,
+      artist_names: config?.group
+        ? config.members.map((member) => member.name)
+        : undefined,
+      catalog: owned
+        ? library.artists.find(item.key)
+        : catalog.find('artist', item.name, item.artist),
+    };
+  });
+  expect(decorated).toEqual(expected);
+  expect(decorated.find((a) => a.key === group.key)?.artist_names).toEqual([
+    'Artist 02',
+    'Artist 01',
+    'Artist 03',
+  ]);
+  expect(decorated.find((a) => a.key === 'artist 04')?.catalog?.id).toBe(
+    id('y'),
+  );
+  expect(decorated.find((a) => a.key === 'artist 05')?.catalog).toBeNull();
+  expect(
+    decorated.find((a) => a.name === 'Podcast Show')?.artist_names,
+  ).toBeUndefined();
+
+  // 2. Zero artistCandidates() calls during ranking decoration, while /api/entity still returns candidates.
+  let candidateCalls = 0;
+  const origSnapshot = catalog.snapshot;
+  const catalogWithSpy = {
+    ...catalog,
+    snapshot: () => {
+      const snap = origSnapshot();
+      return {
+        ...snap,
+        artistCandidates: (names: string[]) => {
+          candidateCalls++;
+          return snap.artistCandidates(names);
+        },
+      };
+    },
+    artistCandidates: (names: string[]) => {
+      candidateCalls++;
+      return catalog.artistCandidates(names);
+    },
+  };
+  rankingDecorators(catalogWithSpy, library.artists).artists(allArtists);
+  expect(candidateCalls).toBe(0);
+  const entityUrl = new URL(
+    '/api/entity?kind=artist&key=artist%2005',
+    'http://127.0.0.1:3005',
+  );
+  const entityRes = routeReports(new Request(entityUrl), entityUrl, services)!;
+  const entityBody = await entityRes.json();
+  expect(entityBody.artist_config.candidates).toHaveLength(2);
+
+  // 3. Warm caches, then assert bounded SQLite query counts across batch decoration and routes.
+  const warmPaths = [
+    '/api/report',
+    '/api/rankings?kind=artists&limit=100',
+    '/api/weekly-favorites',
+    '/api/chapter-summary',
+  ];
+  for (const path of warmPaths) {
+    const url = new URL(path, 'http://127.0.0.1:3005');
+    routeReports(new Request(url), url, services);
+  }
+  const explorePaths = [
+    '/api/explore/compare?earlier_from=2025-01-01&earlier_to=2025-12-31&later_from=2026-01-01&later_to=2026-12-31',
+    '/api/explore/journeys',
+  ];
+  for (const path of explorePaths) {
+    const url = new URL(path, 'http://127.0.0.1:3005');
+    routeExploreReports(
+      new Request(url),
+      url,
+      explore,
+      catalog,
+      library.artists,
+    );
+  }
+
+  let sqlCount = 0;
+  const querySpy = spyOn(db, 'query').mockImplementation(((
+    sql: string,
+    ...rest: unknown[]
+  ) => {
+    sqlCount++;
+    return (
+      Object.getPrototypeOf(db).query as (
+        s: string,
+        ...args: unknown[]
+      ) => unknown
+    ).call(db, sql, ...rest);
+  }) as typeof db.query);
+
+  try {
+    // Isolated batch decoration of 39 items: 1 catalog_revision + 1 combined artist revision/lineage = 2 queries.
+    sqlCount = 0;
+    rankingDecorators(catalog, library.artists).artists(allArtists);
+    expect(sqlCount).toBe(2);
+
+    // Non-music-only batch skips artists.lookupSnapshot() completely: only 1 catalog_revision query.
+    const podcastOnly = allArtists.filter((a) => !a.music_artist);
+    expect(podcastOnly.length).toBeGreaterThan(0);
+    sqlCount = 0;
+    rankingDecorators(catalog, library.artists).artists(podcastOnly);
+    expect(sqlCount).toBe(1);
+
+    // Warm route query counts stay O(1) instead of scaling with artist count.
+    for (const path of warmPaths) {
+      sqlCount = 0;
+      const url = new URL(path, 'http://127.0.0.1:3005');
+      const res = routeReports(new Request(url), url, services)!;
+      expect(res.status).toBe(200);
+      expect(sqlCount).toBeLessThanOrEqual(10);
+    }
+    for (const path of explorePaths) {
+      sqlCount = 0;
+      const url = new URL(path, 'http://127.0.0.1:3005');
+      const res = routeExploreReports(
+        new Request(url),
+        url,
+        explore,
+        catalog,
+        library.artists,
+      )!;
+      expect(res.status).toBe(200);
+      expect(sqlCount).toBeLessThanOrEqual(10);
+    }
+  } finally {
+    querySpy.mockRestore();
+  }
+
+  // 4. Fresh reads after profile(), group(), and undo() mutations while prior snapshots stay immutable.
+  const beforeProfileSnap = library.artists.lookupSnapshot();
+  expect(beforeProfileSnap.find('artist 05')).toBeNull();
+  library.artists.profile({
+    key: 'artist 05',
+    revision: library.artists.configuration('artist 05').revision,
+    id: id('z'),
+  });
+  expect(beforeProfileSnap.find('artist 05')).toBeNull();
+  expect(library.artists.lookupSnapshot().find('artist 05')?.id).toBe(id('z'));
+
+  const beforeGroupSnap = library.artists.lookupSnapshot();
+  expect(beforeGroupSnap.has('artist 06')).toBe(true);
+  const newGroup = library.artists.group({
+    key: 'artist 06',
+    revision: library.artists.configuration('artist 06').revision,
+    name: 'Duo 6+7',
+    members: ['artist 06', 'artist 07'],
+  });
+  expect(beforeGroupSnap.has('artist 06')).toBe(true);
+  expect(beforeGroupSnap.has(newGroup.key)).toBe(false);
+  const afterGroupSnap = library.artists.lookupSnapshot();
+  expect(afterGroupSnap.has('artist 06')).toBe(false);
+  expect(afterGroupSnap.has(newGroup.key)).toBe(true);
+  expect(afterGroupSnap.groupMemberNames(newGroup.key)).toEqual([
+    'Artist 06',
+    'Artist 07',
+  ]);
+
+  library.artists.undo({
+    key: newGroup.key,
+    revision: library.artists.configuration(newGroup.key).revision,
+  });
+  expect(afterGroupSnap.has(newGroup.key)).toBe(true);
+  const afterUndoSnap = library.artists.lookupSnapshot();
+  expect(afterUndoSnap.has(newGroup.key)).toBe(false);
+  expect(afterUndoSnap.has('artist 06')).toBe(true);
+  expect(afterUndoSnap.groupMemberNames(newGroup.key)).toBeUndefined();
+});

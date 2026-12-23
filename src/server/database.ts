@@ -2,7 +2,7 @@ import { Database } from 'bun:sqlite';
 import { existsSync, mkdirSync, realpathSync } from 'node:fs';
 import { basename, dirname, resolve, sep } from 'node:path';
 import { tmpdir } from 'node:os';
-import { allowedLabels } from './context-fields';
+import { allowedLabels, contextFields } from './context-fields';
 
 const BACKFILL_OBSERVATION_ARRIVALS_SQL = `
   INSERT OR IGNORE INTO observation_arrivals(observation_id)
@@ -87,13 +87,63 @@ export function createArchiveTriggers(db: Database) {
 }
 
 const CONTEXT_BACKFILL_BATCH_SIZE = 100;
-const CONTEXT_ROW_PLACEHOLDERS = '(?,?,?,?,?,?,?)';
+const CONTEXT_COLUMNS = ['observation_id', ...contextFields] as const;
+const CONTEXT_WIDTH = CONTEXT_COLUMNS.length;
+const CONTEXT_ROW_PLACEHOLDERS = `(${CONTEXT_COLUMNS.map(() => '?').join(',')})`;
 
 function observationContextInsertSql(rowCount: number) {
-  return `INSERT OR REPLACE INTO observation_context (observation_id, platform, shuffle, offline, reason_start, reason_end, country) VALUES ${Array.from(
+  return `INSERT OR REPLACE INTO observation_context (${CONTEXT_COLUMNS.join(', ')}) VALUES ${Array.from(
     { length: rowCount },
     () => CONTEXT_ROW_PLACEHOLDERS,
   ).join(',')}`;
+}
+
+function packContextRow(
+  target: string[],
+  id: string,
+  labels: readonly string[],
+) {
+  target.push(id);
+  for (let i = 0; i < contextFields.length; i++) target.push(labels[i] ?? '');
+}
+
+export function upsertObservationContext(
+  db: Database,
+  id: string,
+  labels: readonly string[],
+) {
+  const params: string[] = [];
+  packContextRow(params, id, labels);
+  db.query(observationContextInsertSql(1)).run(...params);
+}
+
+export function createObservationContextWriter(
+  db: Database,
+  batchSize = CONTEXT_BACKFILL_BATCH_SIZE,
+) {
+  let fullBatchStmt: ReturnType<typeof db.query> | null = null;
+  const params: string[] = [];
+  const maxParams = batchSize * CONTEXT_WIDTH;
+  let written = 0;
+  const flush = () => {
+    if (params.length === 0) return written;
+    const count = params.length / CONTEXT_WIDTH;
+    const stmt =
+      count === batchSize
+        ? (fullBatchStmt ??= db.query(observationContextInsertSql(batchSize)))
+        : db.query(observationContextInsertSql(count));
+    stmt.run(...params);
+    written += count;
+    params.length = 0;
+    return written;
+  };
+  return {
+    add(id: string, labels: readonly string[]) {
+      packContextRow(params, id, labels);
+      if (params.length >= maxParams) flush();
+    },
+    flush,
+  };
 }
 
 /**
@@ -125,38 +175,9 @@ export function syncObservationContext(db: Database): number {
            AND NOT EXISTS (SELECT 1 FROM observation_context c WHERE c.observation_id=o.id)`,
       )
       .iterate();
-    let fullBatchStmt: ReturnType<typeof db.query> | null = null;
-    const params: string[] = [];
-    const maxParams = CONTEXT_BACKFILL_BATCH_SIZE * 7;
-    let synced = 0;
-    const flush = () => {
-      if (params.length === 0) return;
-      const count = params.length / 7;
-      const stmt =
-        count === CONTEXT_BACKFILL_BATCH_SIZE
-          ? (fullBatchStmt ??= db.query(
-              observationContextInsertSql(CONTEXT_BACKFILL_BATCH_SIZE),
-            ))
-          : db.query(observationContextInsertSql(count));
-      stmt.run(...params);
-      synced += count;
-      params.length = 0;
-    };
-    for (const row of missing) {
-      const labels = allowedLabels(row.raw_json);
-      params.push(
-        row.id,
-        labels[0] ?? '',
-        labels[1] ?? '',
-        labels[2] ?? '',
-        labels[3] ?? '',
-        labels[4] ?? '',
-        labels[5] ?? '',
-      );
-      if (params.length >= maxParams) flush();
-    }
-    flush();
-    return synced;
+    const writer = createObservationContextWriter(db);
+    for (const row of missing) writer.add(row.id, allowedLabels(row.raw_json));
+    return writer.flush();
   })();
 }
 
@@ -322,9 +343,14 @@ export function openDatabase(
     );
     CREATE TABLE IF NOT EXISTS catalog (
       kind TEXT NOT NULL, id TEXT NOT NULL, data_json TEXT NOT NULL,
+      updated_rev INTEGER NOT NULL DEFAULT 0,
+      has_image INTEGER NOT NULL DEFAULT 0,
+      has_album_id INTEGER NOT NULL DEFAULT 0,
+      has_release_date INTEGER NOT NULL DEFAULT 0,
       PRIMARY KEY(kind,id)
     );
     INSERT OR IGNORE INTO state VALUES ('catalog_revision', '0');
+    INSERT OR IGNORE INTO state VALUES ('associations_revision', '0');
     -- Random per-write lineages let persistent analytics caches outlive restarts:
     -- a restored or replaced archive diverges from any cached history on its next write.
     INSERT OR IGNORE INTO state VALUES ('revision_lineage', lower(hex(randomblob(16))));
@@ -372,8 +398,52 @@ export function openDatabase(
     CREATE INDEX IF NOT EXISTS metadata_jobs_recent ON metadata_jobs(updated_at DESC, job_key);
     CREATE INDEX IF NOT EXISTS metadata_jobs_tick ON metadata_jobs(provider, status, next_attempt, priority DESC, updated_at);
   `);
+  const hasCatalogUpdatedRev = db
+    .query<{ name: string }, []>('PRAGMA table_info(catalog)')
+    .all()
+    .some((col) => col.name === 'updated_rev');
+  if (!hasCatalogUpdatedRev) {
+    db.run(
+      'ALTER TABLE catalog ADD COLUMN updated_rev INTEGER NOT NULL DEFAULT 0',
+    );
+  }
+  db.run(
+    'CREATE INDEX IF NOT EXISTS catalog_updated_rev ON catalog(updated_rev)',
+  );
+  migrateCatalogMetadataColumns(db);
   syncObservationContext(db);
   return db;
+}
+
+function migrateCatalogMetadataColumns(db: Database) {
+  const columns = new Set(
+    db
+      .query<{ name: string }, []>('PRAGMA table_info(catalog)')
+      .all()
+      .map((column) => column.name),
+  );
+  const missing: string[] = [];
+  if (!columns.has('has_image')) missing.push('has_image');
+  if (!columns.has('has_album_id')) missing.push('has_album_id');
+  if (!columns.has('has_release_date')) missing.push('has_release_date');
+  if (missing.length > 0) {
+    db.transaction(() => {
+      for (const column of missing) {
+        db.run(
+          `ALTER TABLE catalog ADD COLUMN ${column} INTEGER NOT NULL DEFAULT 0`,
+        );
+      }
+      db.run(`
+        UPDATE catalog SET
+          has_image = CASE WHEN json_extract(data_json, '$.image') IS NOT NULL THEN 1 ELSE 0 END,
+          has_album_id = CASE WHEN json_extract(data_json, '$.album_id') IS NOT NULL THEN 1 ELSE 0 END,
+          has_release_date = CASE WHEN json_extract(data_json, '$.release_date') IS NOT NULL THEN 1 ELSE 0 END
+      `);
+    })();
+  }
+  db.run(
+    'CREATE INDEX IF NOT EXISTS catalog_kind_image_id ON catalog(kind, has_image, id)',
+  );
 }
 
 export interface RevisionState {
@@ -392,6 +462,11 @@ export function readRevisionState(db: Database): RevisionState {
   const state: RevisionState = {};
   for (const row of rows) state[row.key] = row.value;
   return state;
+}
+
+export function readArchiveCatalogStamp(db: Database): string {
+  const state = readRevisionState(db);
+  return `${state.revision ?? ''}:${state.catalog_revision ?? ''}`;
 }
 
 export function readState(db: Database, key: string): string | null {

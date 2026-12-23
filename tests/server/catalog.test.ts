@@ -26,6 +26,7 @@ import {
   event as baseEvent,
   memory,
 } from './fixtures/database';
+import { instrumentQueries } from './fixtures/instrumentation';
 
 const dirs: string[] = [];
 afterEach(closeDatabases);
@@ -517,89 +518,66 @@ test('catalog associations are cached per catalog_revision and refreshed after s
   const catalog = createCatalog(db);
   catalog.select('Song', 'Artist', second);
 
-  let associationSelects = 0;
-  const originalQuery = db.query.bind(db);
-  db.query = ((sql: string, ...rest: unknown[]) => {
-    if (
-      sql.includes('catalog_associations') &&
-      sql.trimStart().toUpperCase().startsWith('SELECT')
-    )
-      associationSelects++;
-    return originalQuery(sql, ...(rest as []));
-  }) as typeof db.query;
-
-  // First lookup loads the snapshot (1 SELECT); repeated lookups hit memory (0 additional SELECTs).
-  expect(catalog.find('track', 'Song', 'Artist')?.id).toBe(second);
-  expect(associationSelects).toBe(1);
-  for (let i = 0; i < 20; i++) {
-    expect(catalog.find('track', 'Song', 'Artist')?.id).toBe(second);
-    expect(catalog.find('track', 'Unmatched', 'Artist')).toBeNull();
-  }
-  const returned = catalog.association(' SONG ', ' artist ');
-  expect(returned?.track_id).toBe(second);
-  expect(associationSelects).toBe(1);
-
-  // Mutating the returned association object must not corrupt the cached entry.
-  returned!.track_id = 'x'.repeat(22);
-  expect(catalog.association('Song', 'Artist')?.track_id).toBe(second);
-  expect(catalog.find('track', 'Song', 'Artist')?.id).toBe(second);
-  expect(associationSelects).toBe(1);
-
-  // catalog.select() increments catalog_revision and refreshes cached results immediately.
-  catalog.select('Song', 'Artist', id);
-  expect(catalog.find('track', 'Song', 'Artist')?.id).toBe(id);
-  expect(associationSelects).toBe(2);
-  expect(catalog.association('Song', 'Artist')?.track_id).toBe(id);
-  expect(associationSelects).toBe(2);
-
-  // Removing via catalog.select(..., true) also refreshes immediately.
-  catalog.select('Song', 'Artist', undefined, true);
-  expect(catalog.find('track', 'Song', 'Artist')).toBeNull();
-  expect(catalog.association('Song', 'Artist')).toBeNull();
-  expect(associationSelects).toBe(3);
-
-  // restoreAssociations() increments catalog_revision and refreshes cached results immediately.
-  expect(
-    restoreAssociations(db, [
-      {
-        name: 'Second Song',
-        artist: 'Artist',
-        track_id: third,
-        selected_at: '2026-09-08T12:00:00Z',
-      },
-    ]),
-  ).toBe(1);
-  expect(catalog.find('track', 'Second Song', 'Artist')?.id).toBe(third);
-  expect(catalog.association('Second Song', 'Artist')).toEqual({
-    track_id: third,
-    selected_at: '2026-09-08T12:00:00Z',
+  const queries = instrumentQueries(db, {
+    predicates: {
+      associationSelects: (sql) =>
+        sql.includes('catalog_associations') &&
+        sql.trimStart().toUpperCase().startsWith('SELECT'),
+    },
   });
-  expect(associationSelects).toBe(4);
-});
 
-function instrumentCatalogRevision(db: Database) {
-  const counts = { catalogRevision: 0 };
-  const wrappedStatements = new WeakSet<object>();
-  const origQuery = db.query.bind(db);
-  (db as unknown as { query: typeof db.query }).query = ((
-    sql: string,
-    ...args: unknown[]
-  ) => {
-    const stmt = (
-      origQuery as (...a: unknown[]) => ReturnType<typeof db.query>
-    )(sql, ...args);
-    if (sql.includes('FROM state WHERE key') && !wrappedStatements.has(stmt)) {
-      wrappedStatements.add(stmt);
-      const origGet = stmt.get.bind(stmt);
-      stmt.get = ((...gArgs: unknown[]) => {
-        if (gArgs[0] === 'catalog_revision') counts.catalogRevision++;
-        return (origGet as (...a: unknown[]) => unknown)(...gArgs);
-      }) as typeof stmt.get;
+  try {
+    // First lookup loads the snapshot (1 SELECT); repeated lookups hit memory (0 additional SELECTs).
+    expect(catalog.find('track', 'Song', 'Artist')?.id).toBe(second);
+    expect(queries.counts.associationSelects).toBe(1);
+    for (let i = 0; i < 20; i++) {
+      expect(catalog.find('track', 'Song', 'Artist')?.id).toBe(second);
+      expect(catalog.find('track', 'Unmatched', 'Artist')).toBeNull();
     }
-    return stmt;
-  }) as typeof db.query;
-  return counts;
-}
+    const returned = catalog.association(' SONG ', ' artist ');
+    expect(returned?.track_id).toBe(second);
+    expect(queries.counts.associationSelects).toBe(1);
+
+    // Mutating the returned association object must not corrupt the cached entry.
+    returned!.track_id = 'x'.repeat(22);
+    expect(catalog.association('Song', 'Artist')?.track_id).toBe(second);
+    expect(catalog.find('track', 'Song', 'Artist')?.id).toBe(second);
+    expect(queries.counts.associationSelects).toBe(1);
+
+    // catalog.select() increments catalog_revision and refreshes cached results immediately.
+    catalog.select('Song', 'Artist', id);
+    expect(catalog.find('track', 'Song', 'Artist')?.id).toBe(id);
+    expect(queries.counts.associationSelects).toBe(2);
+    expect(catalog.association('Song', 'Artist')?.track_id).toBe(id);
+    expect(queries.counts.associationSelects).toBe(2);
+
+    // Removing via catalog.select(..., true) also refreshes immediately.
+    catalog.select('Song', 'Artist', undefined, true);
+    expect(catalog.find('track', 'Song', 'Artist')).toBeNull();
+    expect(catalog.association('Song', 'Artist')).toBeNull();
+    expect(queries.counts.associationSelects).toBe(3);
+
+    // restoreAssociations() increments catalog_revision and refreshes cached results immediately.
+    expect(
+      restoreAssociations(db, [
+        {
+          name: 'Second Song',
+          artist: 'Artist',
+          track_id: third,
+          selected_at: '2026-09-08T12:00:00Z',
+        },
+      ]),
+    ).toBe(1);
+    expect(catalog.find('track', 'Second Song', 'Artist')?.id).toBe(third);
+    expect(catalog.association('Second Song', 'Artist')).toEqual({
+      track_id: third,
+      selected_at: '2026-09-08T12:00:00Z',
+    });
+    expect(queries.counts.associationSelects).toBe(4);
+  } finally {
+    queries.restore();
+  }
+});
 
 test('albumArtwork and decorate read catalog_revision once per batch and stay fresh across mutations', () => {
   const db = memory();
@@ -652,87 +630,95 @@ test('albumArtwork and decorate read catalog_revision once per batch and stay fr
   ]);
 
   const catalog = createCatalog(db);
-  const counts = instrumentCatalogRevision(db);
+  const queries = instrumentQueries(db, { catalogRevision: true });
 
-  // albumArtwork() runs exactly 1 revision check on cold miss and 1 on warm hit.
-  expect(catalog.albumArtwork('Album 1', 'Artist 1')).toEqual({
-    image: img1,
-    source_track_id: track1,
-  });
-  expect(counts.catalogRevision).toBe(1);
-  counts.catalogRevision = 0;
-  expect(catalog.albumArtwork('Album 1', 'Artist 1')).toEqual({
-    image: img1,
-    source_track_id: track1,
-  });
-  expect(counts.catalogRevision).toBe(1);
+  try {
+    // albumArtwork() runs exactly 1 revision check on cold miss and 1 on warm hit.
+    expect(catalog.albumArtwork('Album 1', 'Artist 1')).toEqual({
+      image: img1,
+      source_track_id: track1,
+    });
+    expect(queries.counts.catalogRevision).toBe(1);
+    queries.reset();
+    expect(catalog.albumArtwork('Album 1', 'Artist 1')).toEqual({
+      image: img1,
+      source_track_id: track1,
+    });
+    expect(queries.counts.catalogRevision).toBe(1);
 
-  // decorate() returns early with 0 queries for empty input.
-  counts.catalogRevision = 0;
-  expect(catalog.decorate('album', [])).toEqual([]);
-  expect(counts.catalogRevision).toBe(0);
+    // decorate() returns early with 0 queries for empty input.
+    queries.reset();
+    expect(catalog.decorate('album', [])).toEqual([]);
+    expect(queries.counts.catalogRevision).toBe(0);
 
-  // decorate() runs 1 revision query for a multi-album batch (including cold misses).
-  const albumRankings = [
-    {
-      key: 'artist 1:album 1',
-      name: 'Album 1',
-      artist: 'Artist 1',
-      events: 5,
-      measured_ms: 1000,
-    },
-    {
-      key: 'artist 2:album 2',
-      name: 'Album 2',
-      artist: 'Artist 2',
-      events: 3,
-      measured_ms: 800,
-    },
-  ];
-  counts.catalogRevision = 0;
-  const decoratedAlbums = catalog.decorate('album', albumRankings);
-  expect(counts.catalogRevision).toBe(1);
-  expect(decoratedAlbums.map((a) => a.album_artwork)).toEqual([
-    { image: img1, source_track_id: track1 },
-    { image: img2, source_track_id: track2 },
-  ]);
+    // decorate() runs 1 revision query for a multi-album batch (including cold misses).
+    const albumRankings = [
+      {
+        key: 'artist 1:album 1',
+        name: 'Album 1',
+        artist: 'Artist 1',
+        events: 5,
+        measured_ms: 1000,
+      },
+      {
+        key: 'artist 2:album 2',
+        name: 'Album 2',
+        artist: 'Artist 2',
+        events: 3,
+        measured_ms: 800,
+      },
+    ];
+    queries.reset();
+    const decoratedAlbums = catalog.decorate('album', albumRankings);
+    expect(queries.counts.catalogRevision).toBe(1);
+    expect(decoratedAlbums.map((a) => a.album_artwork)).toEqual([
+      { image: img1, source_track_id: track1 },
+      { image: img2, source_track_id: track2 },
+    ]);
 
-  // Snapshot albumArtwork() cache isolation across revisions: capture a snapshot before
-  // a mutation, mutate, then verify a new snapshot sees the updated cover even if the old
-  // snapshot computes albumArtwork() on a cold key.
-  const staleSnap = catalog.snapshot();
-  setImageOverride(db, 'album', alb1, null);
-  expect(staleSnap.albumArtwork('Album 2', 'Artist 2')?.image).toBe(img2);
-  expect(catalog.snapshot().albumArtwork('Album 1', 'Artist 1')).toBeNull();
-  expect(catalog.decorate('album', albumRankings)[0].album_artwork).toBeNull();
+    // Snapshot albumArtwork() cache isolation across revisions: capture a snapshot before
+    // a mutation, mutate, then verify a new snapshot sees the updated cover even if the old
+    // snapshot computes albumArtwork() on a cold key.
+    const staleSnap = catalog.snapshot();
+    setImageOverride(db, 'album', alb1, null);
+    expect(staleSnap.albumArtwork('Album 2', 'Artist 2')?.image).toBe(img2);
+    expect(catalog.snapshot().albumArtwork('Album 1', 'Artist 1')).toBeNull();
+    expect(
+      catalog.decorate('album', albumRankings)[0].album_artwork,
+    ).toBeNull();
 
-  // mergeCatalog() and catalog.select() appear immediately on the next decorate()/snapshot().
-  mergeCatalog(
-    db,
-    'album',
-    alb2,
-    { name: 'Album 2', artist: 'Artist 2', image: img3 },
-    'spotify-api',
-  );
-  expect(catalog.snapshot().find('album', 'Album 2', 'Artist 2')?.image).toBe(
-    img3,
-  );
-  expect(catalog.decorate('album', albumRankings)[1].catalog?.image).toBe(img3);
+    // mergeCatalog() and catalog.select() appear immediately on the next decorate()/snapshot().
+    mergeCatalog(
+      db,
+      'album',
+      alb2,
+      { name: 'Album 2', artist: 'Artist 2', image: img3 },
+      'spotify-api',
+    );
+    expect(catalog.snapshot().find('album', 'Album 2', 'Artist 2')?.image).toBe(
+      img3,
+    );
+    expect(catalog.decorate('album', albumRankings)[1].catalog?.image).toBe(
+      img3,
+    );
 
-  const localTrackRankings = [
-    {
-      key: 'local:music:artist 2:track 2',
-      name: 'Track 2',
-      artist: 'Artist 2',
-      events: 2,
-      measured_ms: 500,
-    },
-  ];
-  expect(catalog.decorate('track', localTrackRankings)[0].catalog).toBeNull();
-  catalog.select('Track 2', 'Artist 2', track3);
-  expect(catalog.decorate('track', localTrackRankings)[0].catalog?.id).toBe(
-    track3,
-  );
+    const localTrackRankings = [
+      {
+        key: 'local:music:artist 2:track 2',
+        name: 'Track 2',
+        artist: 'Artist 2',
+        events: 2,
+        measured_ms: 500,
+      },
+    ];
+    expect(catalog.decorate('track', localTrackRankings)[0].catalog).toBeNull();
+    catalog.select('Track 2', 'Artist 2', track3);
+    expect(catalog.decorate('track', localTrackRankings)[0].catalog?.id).toBe(
+      track3,
+    );
+  } finally {
+    queries.restore();
+  }
 });
 
 test('/api/report and /api/history run one catalog_revision query per request and match output', async () => {
@@ -785,35 +771,39 @@ test('/api/report and /api/history run one catalog_revision query per request an
 
   const base = 'http://127.0.0.1:3005';
   const app = createApp(db, { publicUrl: base });
-  const counts = instrumentCatalogRevision(db);
+  const queries = instrumentQueries(db, { catalogRevision: true });
 
-  counts.catalogRevision = 0;
-  const reportRes = await app.handle(new Request(`${base}/api/report`));
-  expect(reportRes.status).toBe(200);
-  const report = await reportRes.json();
-  expect(counts.catalogRevision).toBe(1);
-  expect(report.tracks).toHaveLength(12);
-  expect(report.artists).toHaveLength(12);
-  expect(report.albums).toHaveLength(12);
-  expect(report.tracks[0].catalog?.image).toMatch(
-    /^https:\/\/i\.scdn\.co\/image\/trk\d+$/,
-  );
-  expect(report.artists[0].catalog?.image).toMatch(
-    /^https:\/\/i\.scdn\.co\/image\/art\d+$/,
-  );
-  expect(report.albums[0].album_artwork?.image).toMatch(
-    /^https:\/\/i\.scdn\.co\/image\/trk\d+$/,
-  );
+  try {
+    queries.reset();
+    const reportRes = await app.handle(new Request(`${base}/api/report`));
+    expect(reportRes.status).toBe(200);
+    const report = await reportRes.json();
+    expect(queries.counts.catalogRevision).toBe(1);
+    expect(report.tracks).toHaveLength(12);
+    expect(report.artists).toHaveLength(12);
+    expect(report.albums).toHaveLength(12);
+    expect(report.tracks[0].catalog?.image).toMatch(
+      /^https:\/\/i\.scdn\.co\/image\/trk\d+$/,
+    );
+    expect(report.artists[0].catalog?.image).toMatch(
+      /^https:\/\/i\.scdn\.co\/image\/art\d+$/,
+    );
+    expect(report.albums[0].album_artwork?.image).toMatch(
+      /^https:\/\/i\.scdn\.co\/image\/trk\d+$/,
+    );
 
-  counts.catalogRevision = 0;
-  const historyRes = await app.handle(
-    new Request(`${base}/api/history?limit=12`),
-  );
-  expect(historyRes.status).toBe(200);
-  const history = await historyRes.json();
-  expect(counts.catalogRevision).toBe(1);
-  expect(history.items).toHaveLength(12);
-  expect(
-    history.items.every((item: { catalog: unknown }) => item.catalog),
-  ).toBe(true);
+    queries.reset();
+    const historyRes = await app.handle(
+      new Request(`${base}/api/history?limit=12`),
+    );
+    expect(historyRes.status).toBe(200);
+    const history = await historyRes.json();
+    expect(queries.counts.catalogRevision).toBe(1);
+    expect(history.items).toHaveLength(12);
+    expect(
+      history.items.every((item: { catalog: unknown }) => item.catalog),
+    ).toBe(true);
+  } finally {
+    queries.restore();
+  }
 });

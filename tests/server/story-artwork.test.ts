@@ -11,6 +11,10 @@ import { openDatabase, readState } from '../../src/server/database';
 import { importHistory } from '../../src/server/importer';
 import { createStoryArtwork } from '../../src/server/story-artwork';
 import { uri } from './fixtures/database';
+import {
+  createCountingCatalog,
+  instrumentQueries,
+} from './fixtures/instrumentation';
 
 const id = (n: number) => String(n).padStart(22, '0');
 
@@ -228,21 +232,7 @@ test('resolveBatch scans from startIndex, calls track lookup once per matching r
       }),
     ];
 
-    const base = createCatalog(db);
-    let trackFindCalls = 0;
-    const countingCatalog = {
-      ...base,
-      snapshot: () => {
-        const snap = base.snapshot();
-        return {
-          ...snap,
-          find: ((kind, name, artist, trackUri) => {
-            if (kind === 'track') trackFindCalls++;
-            return snap.find(kind, name, artist, trackUri);
-          }) as typeof snap.find,
-        };
-      },
-    };
+    const { catalog: countingCatalog, counts } = createCountingCatalog(db);
 
     const scannedRowIds: number[] = [];
     const art = createStoryArtwork(countingCatalog, new Map());
@@ -280,7 +270,7 @@ test('resolveBatch scans from startIndex, calls track lookup once per matching r
     // Row 0 was skipped via startIndex=1, row 1 resolved all three keys, and row 2 was never scanned.
     expect(scannedRowIds).toEqual([2]);
     // catalog.find('track', ...) was called only once for row 2 even though artist, album, and track all matched it.
-    expect(trackFindCalls).toBe(1);
+    expect(counts.track).toBe(1);
     expect(media['artist:shared artist']).toEqual({
       kind: 'artist',
       name: 'Shared Artist',
@@ -610,30 +600,6 @@ test('artistProfileMap returns saved artist_key to artist_id mappings', () => {
   }
 });
 
-function instrumentCatalogRevision(db: ReturnType<typeof openDatabase>) {
-  const counts = { catalogRevision: 0 };
-  const wrappedStatements = new WeakSet<object>();
-  const origQuery = db.query.bind(db);
-  (db as unknown as { query: typeof db.query }).query = ((
-    sql: string,
-    ...args: unknown[]
-  ) => {
-    const stmt = (
-      origQuery as (...a: unknown[]) => ReturnType<typeof db.query>
-    )(sql, ...args);
-    if (sql.includes('FROM state WHERE key') && !wrappedStatements.has(stmt)) {
-      wrappedStatements.add(stmt);
-      const origGet = stmt.get.bind(stmt);
-      stmt.get = ((...gArgs: unknown[]) => {
-        if (gArgs[0] === 'catalog_revision') counts.catalogRevision++;
-        return (origGet as (...a: unknown[]) => unknown)(...gArgs);
-      }) as typeof stmt.get;
-    }
-    return stmt;
-  }) as typeof db.query;
-  return counts;
-}
-
 test('createStoryArtwork.resolveBatch reads catalog_revision once across many artists, albums, and tracks', () => {
   const db = openDatabase(':memory:');
   try {
@@ -707,50 +673,54 @@ test('createStoryArtwork.resolveBatch reads catalog_revision once across many ar
     }
 
     const catalog = createCatalog(db);
-    const counts = instrumentCatalogRevision(db);
-    const art = createStoryArtwork(catalog, profiles);
-    const result = art.resolveBatch({
-      keys,
-      rows,
-      artistNames,
-      albumLabels,
-      trackLabels,
-    });
+    const queries = instrumentQueries(db, { catalogRevision: true });
+    try {
+      const art = createStoryArtwork(catalog, profiles);
+      const result = art.resolveBatch({
+        keys,
+        rows,
+        artistNames,
+        albumLabels,
+        trackLabels,
+      });
 
-    expect(counts.catalogRevision).toBe(1);
-    expect(result['artist:artist 4']).toEqual({
-      kind: 'artist',
-      name: 'Artist 4',
-      image: 'https://i.scdn.co/image/artist4',
-      artwork_kind: 'artist',
-    });
-    expect(result['artist:artist 1']).toEqual({
-      kind: 'artist',
-      name: 'Artist 1',
-      image: 'https://i.scdn.co/image/track1',
-      artwork_kind: 'album',
-    });
-    expect(result['album:artist 3:album 3']).toEqual({
-      kind: 'album',
-      name: 'Album 3',
-      artist: 'Artist 3',
-      image: 'https://i.scdn.co/image/album3',
-      artwork_kind: 'album',
-    });
-    expect(result['album:artist 1:album 1']).toEqual({
-      kind: 'album',
-      name: 'Album 1',
-      artist: 'Artist 1',
-      image: 'https://i.scdn.co/image/track1',
-      artwork_kind: 'album',
-    });
-    expect(result['track:' + uri(1)]).toEqual({
-      kind: 'track',
-      name: 'Song 1',
-      artist: 'Artist 1',
-      image: 'https://i.scdn.co/image/track1',
-      artwork_kind: 'album',
-    });
+      expect(queries.counts.catalogRevision).toBe(1);
+      expect(result['artist:artist 4']).toEqual({
+        kind: 'artist',
+        name: 'Artist 4',
+        image: 'https://i.scdn.co/image/artist4',
+        artwork_kind: 'artist',
+      });
+      expect(result['artist:artist 1']).toEqual({
+        kind: 'artist',
+        name: 'Artist 1',
+        image: 'https://i.scdn.co/image/track1',
+        artwork_kind: 'album',
+      });
+      expect(result['album:artist 3:album 3']).toEqual({
+        kind: 'album',
+        name: 'Album 3',
+        artist: 'Artist 3',
+        image: 'https://i.scdn.co/image/album3',
+        artwork_kind: 'album',
+      });
+      expect(result['album:artist 1:album 1']).toEqual({
+        kind: 'album',
+        name: 'Album 1',
+        artist: 'Artist 1',
+        image: 'https://i.scdn.co/image/track1',
+        artwork_kind: 'album',
+      });
+      expect(result['track:' + uri(1)]).toEqual({
+        kind: 'track',
+        name: 'Song 1',
+        artist: 'Artist 1',
+        image: 'https://i.scdn.co/image/track1',
+        artwork_kind: 'album',
+      });
+    } finally {
+      queries.restore();
+    }
   } finally {
     db.close();
   }

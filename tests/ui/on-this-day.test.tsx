@@ -5,14 +5,12 @@ import {
   act,
   cleanup,
   fireEvent,
-  render,
   screen,
   waitFor,
   within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Moments } from '../../src/components/moments/Moments';
 import {
   dayIn,
@@ -20,10 +18,12 @@ import {
   shiftMonthDay,
 } from '../../src/components/moments/panel-query';
 import type { OnThisDay, OnThisDayYear } from '../../src/shared/on-this-day';
+import { restoreDialog, stubDialog } from './fixtures/dialog';
 import {
   homeReply,
   oneMonthTimeline as timeline,
 } from './fixtures/home-panels';
+import { renderWithQuery } from './fixtures/query-harness';
 
 const year = (
   y: number,
@@ -69,13 +69,11 @@ const response = (value: unknown, status = 200) =>
 type Reply = (url: string) => Response | Promise<Response> | undefined;
 
 afterEach(() => {
-  cleanup();
   localStorage.clear();
   sessionStorage.clear();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
-  for (const name of ['showModal', 'close'])
-    Reflect.deleteProperty(HTMLDialogElement.prototype, name);
+  restoreDialog();
 });
 function mount(
   reply: Reply = () => undefined,
@@ -90,20 +88,14 @@ function mount(
       return (await reply(url)) ?? homeReply(url, { onThisDay: panel() });
     }),
   );
-  render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
-      <Moments
-        section="on-this-day"
-        query={query}
-        timezone="UTC"
-        onAllHistory={onAllHistory}
-        onSection={vi.fn()}
-      />
-    </QueryClientProvider>,
+  renderWithQuery(
+    <Moments
+      section="on-this-day"
+      query={query}
+      timezone="UTC"
+      onAllHistory={onAllHistory}
+      onSection={vi.fn()}
+    />,
   );
   return calls;
 }
@@ -558,18 +550,7 @@ it('scopes details to one day by replacing only the period', () => {
 
 it('opens details for a name, scoped to that local day within the selection', async () => {
   const user = userEvent.setup();
-  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
-    configurable: true,
-    value: function (this: HTMLDialogElement) {
-      this.setAttribute('open', '');
-    },
-  });
-  Object.defineProperty(HTMLDialogElement.prototype, 'close', {
-    configurable: true,
-    value: function (this: HTMLDialogElement) {
-      this.removeAttribute('open');
-    },
-  });
+  stubDialog();
   reduceMotion();
   const calls = mount();
   const region = await onThisDay();
@@ -647,20 +628,17 @@ it('shows a failed section again when the selection changes', async () => {
         : homeReply(url, { onThisDay: panel() }),
     ),
   );
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
   const tree = (query: string) => (
-    <QueryClientProvider client={client}>
-      <Moments
-        section="on-this-day"
-        query={query}
-        timezone="UTC"
-        onSection={vi.fn()}
-      />
-    </QueryClientProvider>
+    <Moments
+      section="on-this-day"
+      query={query}
+      timezone="UTC"
+      onSection={vi.fn()}
+    />
   );
-  const { rerender } = render(tree('range=28d&content=music&timezone=UTC'));
+  const { rerender } = renderWithQuery(
+    tree('range=28d&content=music&timezone=UTC'),
+  );
   expect(await screen.findByRole('alert')).toHaveTextContent(
     'On this day couldn’t be shown.',
   );
@@ -831,19 +809,13 @@ it('cancels superseded in-flight /api/on-this-day requests during rapid stepping
       return Promise.resolve(homeReply(url, { onThisDay: panel() }));
     }),
   );
-  render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
-      <Moments
-        section="on-this-day"
-        query="range=all&content=music&timezone=UTC"
-        timezone="UTC"
-        onSection={vi.fn()}
-      />
-    </QueryClientProvider>,
+  renderWithQuery(
+    <Moments
+      section="on-this-day"
+      query="range=all&content=music&timezone=UTC"
+      timezone="UTC"
+      onSection={vi.fn()}
+    />,
   );
   const region = await onThisDay();
   await within(region).findByText('November 18');
@@ -942,15 +914,7 @@ it('keeps the chosen day and focus in the panel when switching to All history, a
       </>
     );
   }
-  render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
-      <Harness />
-    </QueryClientProvider>,
-  );
+  renderWithQuery(<Harness />);
   let region = await onThisDay();
   await tower(region);
   await user.click(within(region).getByRole('button', { name: 'Next day' }));
@@ -1000,26 +964,20 @@ it('renders EmptySelectionState with recovery actions when populated archive has
         : homeReply(url, { onThisDay: panel() }),
     ),
   );
-  render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
-      <Moments
-        section="on-this-day"
-        query="range=all&content=unknown&timezone=UTC"
-        timezone="UTC"
-        archive={{
-          first_day: '2023-01-01',
-          last_day: '2026-12-16',
-          day: '2026-12-16',
-        }}
-        archiveEmpty={false}
-        recovery={{ onShowAllMusic, onOpenData: onOpenImport }}
-        onSection={vi.fn()}
-      />
-    </QueryClientProvider>,
+  renderWithQuery(
+    <Moments
+      section="on-this-day"
+      query="range=all&content=unknown&timezone=UTC"
+      timezone="UTC"
+      archive={{
+        first_day: '2023-01-01',
+        last_day: '2026-12-16',
+        day: '2026-12-16',
+      }}
+      archiveEmpty={false}
+      recovery={{ onShowAllMusic, onOpenData: onOpenImport }}
+      onSection={vi.fn()}
+    />,
   );
 
   const region = await onThisDay();
@@ -1079,15 +1037,7 @@ it('carries the picked day when switching to All history from OnThisDay EmptySel
       />
     );
   }
-  render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
-      <Harness />
-    </QueryClientProvider>,
-  );
+  renderWithQuery(<Harness />);
 
   let region = await onThisDay();
   await within(region).findByRole('heading', {
@@ -1115,21 +1065,15 @@ it('preserves EmptyArchiveState when archiveEmpty is true on On this day', async
         : homeReply(url, { onThisDay: panel() }),
     ),
   );
-  render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
-      <Moments
-        section="on-this-day"
-        query="range=all&content=unknown&timezone=UTC"
-        timezone="UTC"
-        archiveEmpty
-        onOpenImport={vi.fn()}
-        onSection={vi.fn()}
-      />
-    </QueryClientProvider>,
+  renderWithQuery(
+    <Moments
+      section="on-this-day"
+      query="range=all&content=unknown&timezone=UTC"
+      timezone="UTC"
+      archiveEmpty
+      onOpenImport={vi.fn()}
+      onSection={vi.fn()}
+    />,
   );
 
   const region = await onThisDay();

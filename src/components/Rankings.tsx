@@ -1,5 +1,10 @@
 import { Suspense, useState, type ReactNode } from 'react';
-import type { DashboardReport, Ranking, CatalogKind } from '../shared/types';
+import type {
+  DashboardReport,
+  Filters,
+  Ranking,
+  CatalogKind,
+} from '../shared/types';
 import {
   isMetadataRankingKind,
   rankingKinds,
@@ -9,11 +14,21 @@ import {
   type RankingKind,
   type RankingPage,
 } from '../shared/rankings';
+import { allFilters } from '../navigation';
+import type { RecordedSpan } from './filters/period-years';
 import { hours, number } from '../api';
 import { Artwork, SpotifyLink } from './Artwork';
 import { QueryFeedback } from './QueryFeedback';
 import { SectionShell } from './SectionShell';
-import { ErrorBoundary } from './ui';
+import {
+  Button,
+  Empty,
+  EmptySelectionState,
+  ErrorBoundary,
+  diagnoseEmptySelection,
+  filtersFromQuery,
+  type FilterRecoveryActions,
+} from './ui';
 import { lazyWithRetry } from '../lib/lazy-recovery';
 import { TimeListened } from './favorites/TimeListened';
 import { pageSize, useRankingQuery } from './favorites/ranking-query';
@@ -60,11 +75,13 @@ const kindDetails: Record<
 
 type Shown = { total: number | null; items: RankedItem[] };
 
-/** The first page as the loaded report already knows it; the total may not be. */
+/** A page the loaded report already holds; the total may still be unknown. */
 function reportPage(
   report: DashboardReport,
   kind: EntityRankingKind,
+  offset: number,
 ): Shown | undefined {
+  if (offset < 0 || offset + pageSize > reportRankingLimit) return undefined;
   const leaders = (report as Partial<Record<EntityRankingKind, Ranking[]>>)[
     kind
   ];
@@ -77,26 +94,36 @@ function reportPage(
           ? report.summary.unique_tracks
           : kind === 'artists'
             ? report.summary.unique_artists
-            : null,
+            : (report.summary.unique_albums ?? null),
     items: leaders
-      .slice(0, pageSize)
-      .map((item, index) => ({ ...item, rank: index + 1 })),
+      .slice(offset, offset + pageSize)
+      .map((item, index) => ({ ...item, rank: offset + index + 1 })),
   };
 }
 
 export function Rankings({
   report,
   query,
+  filters,
+  archive,
+  recovery,
   initialKind = 'tracks',
   onKindChange,
   onOpenWeekly,
 }: {
   report: DashboardReport;
   query: string;
+  filters?: Filters;
+  archive?: RecordedSpan;
+  recovery?: FilterRecoveryActions;
   initialKind?: RankingKind;
   onKindChange?: (kind: RankingKind) => void;
   onOpenWeekly?: () => void;
 }) {
+  const activeFilters: Filters = filters ?? {
+    ...filtersFromQuery(query),
+    ...report.filters,
+  };
   const [kind, setKind] = useState<RankingKind>(initialKind);
   const [prevInitialKind, setPrevInitialKind] =
     useState<RankingKind>(initialKind);
@@ -146,7 +173,9 @@ export function Rankings({
             key={kind}
             kind={kind}
             query={query}
-            filters={report.filters}
+            filters={activeFilters}
+            archive={archive}
+            recovery={recovery}
           />
         </SectionShell>
       </section>
@@ -157,6 +186,9 @@ export function Rankings({
       heading={heading}
       report={report}
       query={query}
+      filters={activeFilters}
+      archive={archive}
+      recovery={recovery}
       onOpenWeekly={onOpenWeekly}
     />
   );
@@ -167,12 +199,18 @@ function EntityRankings({
   heading,
   report,
   query,
+  filters,
+  archive,
+  recovery,
   onOpenWeekly,
 }: {
   kind: EntityRankingKind;
   heading: ReactNode;
   report: DashboardReport;
   query: string;
+  filters: Filters;
+  archive?: RecordedSpan;
+  recovery?: FilterRecoveryActions;
   onOpenWeekly?: () => void;
 }) {
   const {
@@ -184,7 +222,11 @@ function EntityRankings({
     loaded,
     tableRef,
     go,
-  } = useRankingQuery<RankingPage>(kind, query);
+  } = useRankingQuery<RankingPage>(kind, query, ({ offset, term }) => {
+    if (term) return true;
+    const page = reportPage(report, kind, offset);
+    return !page || page.total === null;
+  });
   const [selected, setSelected] = useState<{
     kind: CatalogKind;
     item: Ranking;
@@ -193,13 +235,29 @@ function EntityRankings({
   const details = kindDetails[kind];
   const leaders =
     (report as Partial<Record<EntityRankingKind, Ranking[]>>)[kind] ?? [];
-  const seed = offset === 0 && !term ? reportPage(report, kind) : undefined;
+  const seed = !term ? reportPage(report, kind, offset) : undefined;
   // Loaded results first, then what the report already holds, then the last page.
   const shown: Shown | undefined = loaded ?? seed ?? rankings.data;
   const seeded = !!shown && shown === seed;
   // An earlier page standing in while this one loads describes another request.
   const stale = !!shown && !seeded && shown !== loaded;
   const total = shown?.total ?? null;
+  const isEmpty = total === 0 && !stale;
+  const emptyDiagnostics = isEmpty
+    ? diagnoseEmptySelection({
+        filters,
+        capabilities: allFilters,
+        archive,
+        resolvedPeriod: report.period,
+      })
+    : null;
+  const hasNarrowedFilters = Boolean(
+    emptyDiagnostics &&
+    (emptyDiagnostics.periodNarrowed ||
+      emptyDiagnostics.anchorToday ||
+      emptyDiagnostics.contentNarrowed ||
+      emptyDiagnostics.countNarrowed),
+  );
   const open = (item: Ranking) => setSelected({ kind: details.entity, item });
   const leader = leaders[0];
   const tiedAtOne =
@@ -299,7 +357,7 @@ function EntityRankings({
         // The report's own first page needs no notice while its total arrives.
         enabled={!(seeded && rankings.isFetching)}
       />
-      {shown && (
+      {shown && (total === null || total > 0 || stale) && (
         <div
           className="ui-table-scroll ranking-table is-stacked"
           ref={tableRef}
@@ -376,14 +434,45 @@ function EntityRankings({
           </table>
         </div>
       )}
-      {total === 0 &&
-        !stale &&
+      {isEmpty &&
         (term ? (
-          <p className="ui-empty-note">
-            No rankings match “{term}”. Try another artist or title.
-          </p>
+          <Empty
+            className="is-inset"
+            title={`No rankings match “${term}”`}
+            action={
+              <div className="ui-empty-selection-actions">
+                <Button variant="primary" onClick={() => onSearchChange('')}>
+                  Clear search
+                </Button>
+                {emptyDiagnostics?.periodNarrowed && recovery?.onAllHistory && (
+                  <Button variant="secondary" onClick={recovery.onAllHistory}>
+                    Switch to All history
+                  </Button>
+                )}
+                {hasNarrowedFilters && recovery?.onResetFilters && (
+                  <Button variant="secondary" onClick={recovery.onResetFilters}>
+                    Reset filters
+                  </Button>
+                )}
+              </div>
+            }
+          >
+            {hasNarrowedFilters
+              ? 'No rankings match your search in the current filter selection. Clear the search or broaden your filters.'
+              : 'No rankings match your search. Try another artist, track, or album, or clear the search.'}
+          </Empty>
+        ) : hasNarrowedFilters ? (
+          <EmptySelectionState
+            variant="inset"
+            filters={filters}
+            capabilities={allFilters}
+            archive={archive}
+            resolvedPeriod={report.period}
+            title="No rankings for this selection"
+            recovery={recovery}
+          />
         ) : (
-          <p className="ui-empty-note">No rankings for this selection.</p>
+          <Empty className="is-inset" title="No rankings for this selection." />
         ))}
       {shown && (
         <RankingPagination offset={offset} total={total} onPageChange={go} />

@@ -6,6 +6,7 @@ import {
 } from '../../src/server/analytics/filters';
 import { parseComparePeriods } from '../../src/server/explore/compare';
 import {
+  parseCoverageCompact,
   parseCoverageYear,
   parseOptionalCoverageYear,
   validateCoverageYear,
@@ -146,6 +147,19 @@ test('validateCoverageYear and parseCoverageYear enforce 1900-2100 safe integer 
       'Invalid coverage year.',
     );
   }
+  expect(parseCoverageCompact(new URLSearchParams(''))).toBe(false);
+  expect(parseCoverageCompact(new URLSearchParams('compact='))).toBe(false);
+  expect(parseCoverageCompact(new URLSearchParams('compact=0'))).toBe(false);
+  expect(parseCoverageCompact(new URLSearchParams('compact=false'))).toBe(
+    false,
+  );
+  expect(parseCoverageCompact(new URLSearchParams('compact=1'))).toBe(true);
+  expect(parseCoverageCompact(new URLSearchParams('compact=true'))).toBe(true);
+  for (const query of ['compact=2', 'compact=yes']) {
+    expect(() => parseCoverageCompact(new URLSearchParams(query))).toThrow(
+      'Invalid coverage mode.',
+    );
+  }
 });
 
 test('normalizeJourneySearch and parseJourneyRequest check length before trimming', () => {
@@ -207,6 +221,24 @@ test('calculationFor delegates validation and canonicalizes all five endpoints i
     'timezone=UTC',
   );
   expect(
+    calculationFor(new URL('/api/explore/coverage?compact=1', base))?.query,
+  ).toBe('compact=1&timezone=UTC');
+  expect(
+    calculationFor(
+      new URL(
+        '/api/explore/coverage?timezone=America/New_York&compact=true&content=podcast&range=28d&minimum_ms=30000',
+        base,
+      ),
+    )?.query,
+  ).toBe('compact=1&timezone=America%2FNew_York');
+  expect(
+    calculationFor(new URL('/api/explore/coverage?compact=0', base))?.query,
+  ).toBe('timezone=UTC');
+  expect(
+    calculationFor(new URL('/api/explore/coverage?compact=1&year=2025', base))
+      ?.query,
+  ).toBe('timezone=UTC&year=2025');
+  expect(
     calculationFor(
       new URL('/api/explore/journeys?search=%20Alpha%20&key=a1', base),
     )?.query,
@@ -224,6 +256,9 @@ test('calculationFor delegates validation and canonicalizes all five endpoints i
   expect(() =>
     calculationFor(new URL('/api/explore/coverage?year=', base)),
   ).toThrow('Invalid coverage year.');
+  expect(() =>
+    calculationFor(new URL('/api/explore/coverage?compact=bad', base)),
+  ).toThrow('Invalid coverage mode.');
   expect(() =>
     calculationFor(
       new URL(

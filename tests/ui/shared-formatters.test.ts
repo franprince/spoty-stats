@@ -1,6 +1,15 @@
-import { describe, expect, it } from 'vitest';
-import { formatMeasuredDuration, listens } from '../../src/api';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { formatMeasuredDuration, hours, listens, number } from '../../src/api';
+import { importedOn } from '../../src/components/archive/import-summary';
+import {
+  dayText,
+  percent,
+} from '../../src/components/explore/discography/copy';
+import { measured } from '../../src/components/explore/format';
+import { decimal } from '../../src/components/insights/format';
+import { favoriteWeekLabel } from '../../src/components/weekly-favorites';
 import { isLeapYear, MONTHS } from '../../src/shared/calendar';
+import { createFormatterCache } from '../../src/shared/intl-cache';
 
 describe('shared calendar helpers', () => {
   it('lists all twelve English month names in calendar order', () => {
@@ -61,5 +70,143 @@ describe('listens', () => {
     expect(listens(1)).toBe('1 listen');
     expect(listens(2)).toBe('2 listens');
     expect(listens(1204)).toBe(`${(1204).toLocaleString()} listens`);
+  });
+});
+
+describe('cached Intl formatters', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('matches fresh Intl.NumberFormat output for number() and hours()', () => {
+    const whole = new Intl.NumberFormat();
+    const oneDecimal = new Intl.NumberFormat(undefined, {
+      maximumFractionDigits: 1,
+    });
+    for (const value of [0, 1, 42, 1234, 9876543]) {
+      expect(number(value)).toBe(whole.format(value));
+    }
+    for (const ms of [0, 180_000, 3_600_000, 5_580_000, 123_456_789]) {
+      expect(hours(ms)).toBe(oneDecimal.format(ms / 3_600_000));
+    }
+  });
+
+  it('matches expected output for static date and number helpers', () => {
+    const oneDecimal = new Intl.NumberFormat(undefined, {
+      maximumFractionDigits: 1,
+    });
+    expect(measured(150_000)).toBe(
+      `${oneDecimal.format(150_000 / 60_000)} measured min`,
+    );
+    expect(measured(7_200_000)).toBe(`${hours(7_200_000)} measured hours`);
+    expect(percent(0.357)).toBe(`${oneDecimal.format(35.7)}%`);
+    expect(decimal(12.34)).toBe(oneDecimal.format(12.34));
+    expect(dayText('2015-09-06')).toBe('6 September 2015');
+    expect(favoriteWeekLabel('2026-03-02')).toBe('Mar 2 – Mar 8, 2026');
+  });
+
+  it('formats dynamic timezone dates and falls back to UTC on invalid zones', () => {
+    expect(importedOn('2026-11-20T02:00:00Z', 'America/New_York')).toBe(
+      'Nov 19, 2026',
+    );
+    expect(importedOn('2026-11-20T02:00:00Z', 'UTC')).toBe('Nov 20, 2026');
+    expect(importedOn('2026-11-20T02:00:00Z', 'Not/A_Real_Zone')).toBe(
+      'Nov 20, 2026',
+    );
+  });
+
+  it('reuses static Intl formatters without constructing new instances', () => {
+    const numberSpy = vi.spyOn(Intl, 'NumberFormat');
+    const dateSpy = vi.spyOn(Intl, 'DateTimeFormat');
+
+    for (let i = 0; i < 10; i++) {
+      number(1000 + i);
+      hours(3_600_000 * (i + 1));
+      listens(i);
+      formatMeasuredDuration(90 * 60_000 + i * 60_000);
+      measured(120_000 + i * 1000);
+      percent(0.123 + i * 0.01);
+      decimal(4.56 + i);
+      dayText('2024-02-29');
+      favoriteWeekLabel('2026-03-02');
+    }
+
+    expect(numberSpy).not.toHaveBeenCalled();
+    expect(dateSpy).not.toHaveBeenCalled();
+  });
+
+  it('reuses cached dynamic timezone formatters and does not cache invalid zones', () => {
+    const dateSpy = vi.spyOn(Intl, 'DateTimeFormat');
+
+    expect(importedOn('2026-11-20T12:00:00Z', 'Asia/Tokyo')).toBe(
+      'Nov 20, 2026',
+    );
+    const afterFirst = dateSpy.mock.calls.length;
+    expect(afterFirst).toBe(1);
+
+    for (let i = 0; i < 5; i++) {
+      expect(importedOn('2026-11-20T12:00:00Z', 'Asia/Tokyo')).toBe(
+        'Nov 20, 2026',
+      );
+    }
+    expect(dateSpy.mock.calls.length).toBe(afterFirst);
+
+    // Invalid timezone still throws into the UTC fallback on every call.
+    expect(importedOn('2026-11-20T02:00:00Z', 'Invalid/Zone_One')).toBe(
+      'Nov 20, 2026',
+    );
+    const afterInvalid = dateSpy.mock.calls.length;
+    expect(afterInvalid).toBeGreaterThan(afterFirst);
+    expect(importedOn('2026-11-20T02:00:00Z', 'Invalid/Zone_One')).toBe(
+      'Nov 20, 2026',
+    );
+    expect(dateSpy.mock.calls.length).toBe(afterInvalid + 1);
+  });
+});
+
+describe('createFormatterCache', () => {
+  it('reuses entries, caps at 32 with FIFO eviction, and handles undefined keys', () => {
+    const factory = vi.fn((key: string | undefined) => ({ key }));
+    const cache = createFormatterCache(factory);
+
+    const first = cache.get(undefined);
+    expect(cache.get(undefined)).toBe(first);
+    expect(factory).toHaveBeenCalledTimes(1);
+
+    for (let i = 1; i < 32; i++) {
+      cache.get(`tz-${i}`);
+    }
+    expect(cache.size).toBe(32);
+    expect(factory).toHaveBeenCalledTimes(32);
+
+    // 33rd unique key evicts the oldest entry (undefined).
+    cache.get('tz-32');
+    expect(cache.size).toBe(32);
+    expect(factory).toHaveBeenCalledTimes(33);
+
+    // Existing entry is still cached.
+    cache.get('tz-1');
+    expect(factory).toHaveBeenCalledTimes(33);
+
+    // Evicted oldest key is recreated.
+    const recreated = cache.get(undefined);
+    expect(recreated).not.toBe(first);
+    expect(factory).toHaveBeenCalledTimes(34);
+    expect(cache.size).toBe(32);
+  });
+
+  it('does not cache failed formatter constructions', () => {
+    const cache = createFormatterCache(
+      (timeZone: string) => new Intl.DateTimeFormat('en', { timeZone }),
+    );
+
+    expect(() => cache.get('Bad/Timezone')).toThrow();
+    expect(cache.size).toBe(0);
+    expect(() => cache.get('Bad/Timezone')).toThrow();
+    expect(cache.size).toBe(0);
+
+    const utc = cache.get('UTC');
+    expect(cache.get('UTC')).toBe(utc);
+    expect(cache.size).toBe(1);
   });
 });

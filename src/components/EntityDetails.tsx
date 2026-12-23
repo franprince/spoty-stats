@@ -9,6 +9,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { QueryFeedback } from './QueryFeedback';
 import { api, hours } from '../api';
+import { createFormatterCache } from '../shared/intl-cache';
 import type {
   CatalogKind,
   EntityDetailItem,
@@ -35,6 +36,14 @@ import { identityColor } from './motion/identityColor';
 import { isAllHistory } from './filters/selection-label';
 import type { EntityDetailTarget } from './EntityDetailsDialog';
 import './details/details.css';
+
+const mediumDateFormat = createFormatterCache(
+  (timeZone: string) =>
+    new Intl.DateTimeFormat(undefined, {
+      timeZone,
+      dateStyle: 'medium',
+    }),
+);
 
 /**
  * One level of the in-modal history. `formerKeys` lists the keys this same
@@ -175,10 +184,7 @@ export function EntityDetails({
       ? uri?.match(/^spotify:track:([a-zA-Z0-9]{22})$/)?.[1]
       : undefined);
   const date = (s: string) =>
-    new Intl.DateTimeFormat(undefined, {
-      timeZone: timezone,
-      dateStyle: 'medium',
-    }).format(new Date(s));
+    mediumDateFormat.get(timezone).format(new Date(s));
 
   const header =
     stack.length > 1 ? (

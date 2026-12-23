@@ -1219,9 +1219,11 @@ it('uses no custom property that nothing defines', () => {
   for (const path of code)
     for (const m of read(path).matchAll(/['"`](--[\w-]+)['"`]|(--[\w-]+)\s*:/g))
       defined.add(m[1] ?? m[2]);
+  // Optional page-level override hooks documented in waveform.css.
+  const optional = new Set(['--wave-goal', '--wave-ground']);
   const missing = [...sheets, ...code].flatMap((path) =>
-    [...text(path).matchAll(/var\(\s*(--[\w-]+)\s*\)/g)]
-      .filter((m) => !defined.has(m[1]))
+    [...text(path).matchAll(/var\(\s*(--[\w-]+)\s*(?:,|\))/g)]
+      .filter((m) => !defined.has(m[1]) && !optional.has(m[1]))
       .map((m) => `${path}: ${m[1]}`),
   );
   expect([...new Set(missing)]).toEqual([]);

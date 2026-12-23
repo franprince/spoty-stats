@@ -1,11 +1,11 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { useState } from 'react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { Ranking } from '../../src/shared/types';
 import type { InsightEntity } from '../../src/shared/insights';
+import { renderWithQuery } from './fixtures/query-harness';
 import type {
   AlbumRunSummary,
   ExploreSessions,
@@ -38,7 +38,6 @@ vi.mock('../../src/components/EntityDetails', () => ({
   ),
 }));
 afterEach(() => {
-  cleanup();
   vi.unstubAllGlobals();
   history.replaceState(null, '', '/');
 });
@@ -211,15 +210,7 @@ function mount(
       );
     }),
   );
-  render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
-      <ControlledExplore initial={initial} />
-    </QueryClientProvider>,
-  );
+  renderWithQuery(<ControlledExplore initial={initial} />);
   return requests;
 }
 
@@ -485,15 +476,7 @@ it('deep links to Sessions through the app', async () => {
       ),
   );
   vi.stubGlobal('fetch', fetcher);
-  render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
-      <App />
-    </QueryClientProvider>,
-  );
+  renderWithQuery(<App />);
   expect(
     await screen.findByRole('heading', { name: 'Estimated sessions' }),
   ).toBeInTheDocument();

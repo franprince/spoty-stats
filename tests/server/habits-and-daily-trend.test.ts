@@ -155,6 +155,7 @@ test('Habits produces identical summary on cold rankedCache (before /api/report 
     expect(habits.summary.first_observed_artists).toBe(1);
     expect(habits.summary.unique_artists).toBe(2);
     expect(habits.summary.unique_tracks).toBe(2);
+    expect(habits.summary.unique_albums).toBe(2);
   } finally {
     db.close();
   }

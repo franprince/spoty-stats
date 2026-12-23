@@ -10,7 +10,7 @@ import {
   type CatalogSnapshot,
   type createCatalog,
 } from '../catalog';
-import type { createArtists } from '../artists';
+import type { ArtistLookupSnapshot, createArtists } from '../artists';
 import type { createTrackGroups } from '../track-groups';
 import { parseRankingRequest } from '../analytics/rankings';
 import { parseWeeklyFavoritesRequest } from '../analytics/weekly';
@@ -33,9 +33,11 @@ export function decorateWeeklyFavorites(
   catalog: ReturnType<typeof createCatalog>,
   artists: ReturnType<typeof createArtists>,
   snapshot?: CatalogSnapshot,
+  artistSnapshot?: ArtistLookupSnapshot,
 ): WeeklyFavorite[] {
   if (!weekly.some((week) => week.music)) return weekly;
   const snap = snapshot ?? catalog.snapshot();
+  const artistSnap = artistSnapshot ?? artists.lookupSnapshot();
   return weekly.map((week) => {
     if (!week.music) return week;
     const track = snap.find('track', week.title, week.artist, week.key);
@@ -52,6 +54,7 @@ export function decorateWeeklyFavorites(
       catalog,
       artists,
       snap,
+      artistSnap,
     );
     const hidden = isImageHidden(track);
     const albumImage = isImageHidden(album)
@@ -112,12 +115,15 @@ export function routeReports(
     const filters = parseFilters(url.searchParams);
     const result = analytics.chapterSummary(filters);
     const snap = result.artists.length ? catalog.snapshot() : undefined;
+    const artistSnap = result.artists.some((item) => item.music_artist)
+      ? artists.lookupSnapshot()
+      : undefined;
     return json({
       summary: result.summary,
       artists: result.artists.map((item) => ({
         key: item.key,
         name: item.name,
-        catalog: findArtistCatalog(item, catalog, artists, snap),
+        catalog: findArtistCatalog(item, catalog, artists, snap, artistSnap),
       })),
     });
   }
@@ -133,13 +139,29 @@ export function routeReports(
       ? analytics.report(filters)
       : analytics.dashboard(filters);
     const snap = catalog.snapshot();
-    const reportDecorate = rankingDecorators(catalog, artists, snap);
+    const artistSnap =
+      report.artists.some((item) => item.music_artist) ||
+      report.weekly.some((week) => week.music)
+        ? artists.lookupSnapshot()
+        : undefined;
+    const reportDecorate = rankingDecorators(
+      catalog,
+      artists,
+      snap,
+      artistSnap,
+    );
     return json({
       ...report,
       tracks: reportDecorate.tracks(report.tracks),
       artists: reportDecorate.artists(report.artists),
       albums: reportDecorate.albums(report.albums),
-      weekly: decorateWeeklyFavorites(report.weekly, catalog, artists, snap),
+      weekly: decorateWeeklyFavorites(
+        report.weekly,
+        catalog,
+        artists,
+        snap,
+        artistSnap,
+      ),
     });
   }
   if (path === '/api/entity' && req.method === 'GET') {

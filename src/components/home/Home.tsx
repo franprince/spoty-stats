@@ -1,8 +1,10 @@
 import {
   Suspense,
+  useCallback,
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -227,7 +229,10 @@ function HomeView({
   // Life chapters and era names: their own chunk and requests, after the timeline.
   const readOnly = !!useReadOnly();
   const { names, loader } = useTimelineNames(!!data && !readOnly);
-  const listened = data?.months.filter((m) => m.events > 0) ?? [];
+  const listened = useMemo(
+    () => data?.months.filter((m) => m.events > 0) ?? [],
+    [data?.months],
+  );
   const shown = !!data && listened.length > 0;
   // The page's one moment: the timeline rises and its clock rolls in, once a
   // session. It starts with the timeline's first drawing, not before.
@@ -254,13 +259,20 @@ function HomeView({
   const label = selectionLabel(query);
   // The deck steps through the months with listening; from the summary, its
   // first step back is the latest one.
-  const steps = listened.map((m) => m.month).sort();
+  const steps = useMemo(() => listened.map((m) => m.month).sort(), [listened]);
   const at = selected ? steps.indexOf(selected.month) : -1;
   const earlier = selected ? (steps[at - 1] ?? null) : (steps.at(-1) ?? null);
   const later = selected ? (steps[at + 1] ?? null) : null;
   const run = shown && selected ? leadRun(data.months, selected.month) : null;
   // The way to the next listens mark, over All history only.
-  const goal = shown ? homeGoal(data, isAllHistory(query)) : null;
+  const goal = useMemo(
+    () => (shown && data ? homeGoal(data, isAllHistory(query)) : null),
+    [shown, data, query],
+  );
+  const chapterMonths = useMemo(
+    () => data?.months.map((m) => m.month) ?? [],
+    [data?.months],
+  );
   const pace = goal && paceNote(goal, { readOnly });
   // The view's one accent is its leading artist's colour; the top bar's
   // marker follows it for as long as Home is shown.
@@ -318,20 +330,35 @@ function HomeView({
   // range only.
   const allQuery = wallQuery(query);
   const allHistory = onAllHistory ?? recovery?.onAllHistory;
-  const choose = (nextMonth: string, whole: boolean) => {
-    if (whole || isAllHistory(query)) {
-      flushSync(() => setPicked(nextMonth));
-      onMonthChange?.(nextMonth);
-      reveal(deckHeading.current, reducedMotion);
-      return;
-    }
-    if (!allHistory) return;
-    setWall((was) => ({
-      ...was,
-      pending: { query: allQuery, month: nextMonth },
-    }));
-    allHistory();
-  };
+  const chooseDeps = useRef({ onMonthChange, allHistory, reducedMotion });
+  useEffect(() => {
+    chooseDeps.current = { onMonthChange, allHistory, reducedMotion };
+  }, [onMonthChange, allHistory, reducedMotion]);
+  const choose = useCallback(
+    (nextMonth: string, whole: boolean) => {
+      const {
+        onMonthChange: notifyMonth,
+        allHistory: openAllHistory,
+        reducedMotion: reduceMotion,
+      } = chooseDeps.current;
+      if (whole || isAllHistory(query)) {
+        flushSync(() => setPicked(nextMonth));
+        notifyMonth?.(nextMonth);
+        reveal(deckHeading.current, reduceMotion);
+        return;
+      }
+      if (!openAllHistory) return;
+      setWall((was) => ({
+        ...was,
+        pending: { query: allQuery, month: nextMonth },
+      }));
+      openAllHistory();
+    },
+    [query, allQuery, setWall],
+  );
+  const openWall = useCallback(() => {
+    setWall((was) => ({ ...was, opened: true }));
+  }, [setWall]);
   // The view the switch opens shows the chosen month once its deck is drawn;
   // any other view drops the leftover.
   useEffect(() => {
@@ -510,17 +537,14 @@ function HomeView({
           selected={selected?.month ?? null}
           names={names}
           opened={wall.opened}
-          onOpen={() => setWall((was) => ({ ...was, opened: true }))}
+          onOpen={openWall}
           onChoose={choose}
         />
       )}
       {/* Life chapters load after the timeline: below the summary or month
           view, their arrival moves nothing above it. */}
       {shown && names && (
-        <names.Chapters
-          names={names}
-          months={data.months.map((m) => m.month)}
-        />
+        <names.Chapters names={names} months={chapterMonths} />
       )}
       {shown && wall.ready && !readOnly && (
         // Space for the card is held, so nothing below moves when it arrives.

@@ -1,11 +1,11 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ListeningInsights } from '../../src/shared/insights';
 import type { DailyTrend, HabitsReport } from '../../src/shared/types';
 import { Habits } from '../../src/components/explore/Habits';
+import { renderWithQuery } from './fixtures/query-harness';
 import { report } from './fixtures/report';
 
 // Gateway retries keep their policy but not the five-second wait.
@@ -61,7 +61,6 @@ const baseDailyTrend: DailyTrend = {
 };
 
 afterEach(() => {
-  cleanup();
   vi.unstubAllGlobals();
 });
 
@@ -83,14 +82,9 @@ function mount(
       });
     }),
   );
-  const client = new QueryClient({
+  renderWithQuery(<Habits query="timezone=UTC" />, {
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
-  render(
-    <QueryClientProvider client={client}>
-      <Habits query="timezone=UTC" />
-    </QueryClientProvider>,
-  );
   return calls;
 }
 
@@ -210,29 +204,25 @@ it('diagnoses narrowing filters and invokes recovery callbacks when habits has z
       }),
     ),
   );
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
-  });
-  render(
-    <QueryClientProvider client={client}>
-      <Habits
-        query="timezone=UTC&range=28d&anchor=today&content=music&minimum_ms=30000"
-        filters={narrowedFilters}
-        archive={{
-          first_day: '2023-01-01',
-          last_day: '2026-10-01',
-          day: '2026-12-17',
-        }}
-        recovery={{
-          onAllHistory,
-          onAnchorLatest,
-          onClearMinimumMs,
-          onShowAllMusic,
-          onResetFilters,
-          onOpenData: onOpenImport,
-        }}
-      />
-    </QueryClientProvider>,
+  renderWithQuery(
+    <Habits
+      query="timezone=UTC&range=28d&anchor=today&content=music&minimum_ms=30000"
+      filters={narrowedFilters}
+      archive={{
+        first_day: '2023-01-01',
+        last_day: '2026-10-01',
+        day: '2026-12-17',
+      }}
+      recovery={{
+        onAllHistory,
+        onAnchorLatest,
+        onClearMinimumMs,
+        onShowAllMusic,
+        onResetFilters,
+        onOpenData: onOpenImport,
+      }}
+    />,
+    { defaultOptions: { queries: { retry: false, staleTime: Infinity } } },
   );
 
   expect(
@@ -282,14 +272,9 @@ it('retries a gateway timeout and says the report is taking longer, as the repor
         : Promise.resolve(Response.json(baseDailyTrend)),
   );
   vi.stubGlobal('fetch', fetch);
-  const client = new QueryClient({
+  renderWithQuery(<Habits query="timezone=UTC" />, {
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
-  render(
-    <QueryClientProvider client={client}>
-      <Habits query="timezone=UTC" />
-    </QueryClientProvider>,
-  );
   expect(
     await screen.findByText(
       'The report is taking longer than expected. Retrying the same selection…',
@@ -308,5 +293,4 @@ it('retries a gateway timeout and says the report is taking longer, as the repor
   expect(
     fetch.mock.calls.filter(([url]) => url.startsWith('/api/explore/habits')),
   ).toHaveLength(2);
-  client.clear();
 });

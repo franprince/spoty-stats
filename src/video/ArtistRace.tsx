@@ -1,9 +1,20 @@
 import '@fontsource-variable/bricolage-grotesque/standard.css';
 import { identityIndex } from '../components/motion/identityColor';
+import { createFormatterCache } from '../shared/intl-cache';
 import type { SoundtrackTheme, SoundtrackData } from '../shared/soundtrack';
 import { RaceBar, RaceEmblem } from './RaceArt';
 import { raceFrame } from './race';
 import { videoText } from './text';
+
+const raceValueFormat = createFormatterCache((key: string) => {
+  const sep = key.lastIndexOf(':');
+  const locale = key.slice(0, sep);
+  const digits = Number(key.slice(sep + 1));
+  return new Intl.NumberFormat(locale, {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  });
+});
 
 // Embedded colors keep the standalone renderer independent of the page theme.
 const palettes = {
@@ -99,10 +110,8 @@ export function ArtistRace({
   const text = videoText(options.language);
   const month = text.months[Number(step.date.slice(5, 7)) - 1];
   const hours = options.metric === 'hours';
-  const format = new Intl.NumberFormat(text.locale, {
-    minimumFractionDigits: hours ? 1 : 0,
-    maximumFractionDigits: hours ? 1 : 0,
-  });
+  const digits = hours ? 1 : 0;
+  const format = raceValueFormat.get(`${text.locale}:${digits}`);
   const unit = hours ? text.hours : text.events;
   const windowLabel =
     options.mode === 'rolling'

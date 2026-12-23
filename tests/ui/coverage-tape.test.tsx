@@ -361,7 +361,60 @@ describe('Coverage as tape', () => {
     ]);
   });
 
-  it('shows loading and retry feedback while an unvisited year is pending or fails without drawing it blank', async () => {
+  it('keeps the previous year mounted inline with busy state while an uncached year loads', async () => {
+    const user = userEvent.setup();
+    let resolve2024: ((response: Response) => void) | null = null;
+    const { requests } = mount(async (url) => {
+      const params = new URL(url, 'http://local').searchParams;
+      if (params.get('year') === '2024') {
+        return new Promise<Response>((resolve) => {
+          resolve2024 = resolve;
+        });
+      }
+      return json(archiveAnswer());
+    });
+    await tower();
+    expect(dayButton('2026-01-04: 2 records')).toBeInTheDocument();
+
+    await user.click(yearButton(2024));
+    // No top-level skeleton above .explore-coverage; .cov-loaded stays mounted.
+    expect(document.querySelector('.analytics-loading')).toBeNull();
+    expect(await monthsHeading(2024)).toBeInTheDocument();
+    const loadedSection = document.querySelector<HTMLElement>('.cov-loaded')!;
+    expect(loadedSection).toBeInTheDocument();
+    expect(within(loadedSection).getByRole('status')).toHaveTextContent(
+      'Reading 2024…',
+    );
+    const months = loadedSection.querySelector<HTMLElement>('.cov-months')!;
+    expect(months).toHaveAttribute('aria-busy', 'true');
+    // Retained previous year's days stay paired with 2026 until 2024 arrives.
+    expect(dayButton('2026-01-04: 2 records')).toBeInTheDocument();
+    expect(
+      screen.queryByLabelText('2024-03-01: 3 records'),
+    ).not.toBeInTheDocument();
+
+    await act(async () => {
+      resolve2024!(
+        json({
+          year: 2024,
+          days: answers['2024'],
+          first: FIRST,
+          last: LAST,
+        }),
+      );
+    });
+    await waitFor(() =>
+      expect(dayButton('2024-03-01: 3 records')).toBeInTheDocument(),
+    );
+    expect(months).toHaveAttribute('aria-busy', 'false');
+    expect(within(loadedSection).queryByRole('status')).not.toBeInTheDocument();
+    expect(requests).toEqual([
+      '/api/explore/coverage?timezone=UTC&compact=1',
+      '/api/explore/coverage?timezone=UTC&year=2024',
+    ]);
+  });
+
+  it('shows inline retry feedback inside .cov-loaded when an unvisited year fails without top-level alert or blank grid', async () => {
     const user = userEvent.setup();
     let failYear = true;
     const { requests } = mount(async (url) => {
@@ -385,22 +438,55 @@ describe('Coverage as tape', () => {
     await user.click(yearButton(2024));
     // Tape Deck updates immediately from compact summary.
     expect(document.querySelector('.kit-deck-title')).toHaveTextContent('2024');
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      "Couldn't load these results.",
-    );
-    expect(
-      screen.queryByRole('heading', { name: /month by month/ }),
-    ).not.toBeInTheDocument();
+    // Error renders inline inside .cov-loaded with no top-level .query-error.
+    expect(document.querySelector('.query-error')).toBeNull();
+    const loadedSection = document.querySelector<HTMLElement>('.cov-loaded')!;
+    expect(loadedSection).toBeInTheDocument();
+    expect(await monthsHeading(2024)).toBeInTheDocument();
+    const alert = await within(loadedSection).findByRole('alert');
+    expect(alert).toHaveClass('ui-notice', 'is-error', 'cov-loaded-error');
+    expect(alert).toHaveTextContent("Couldn't load 2024.");
+    expect(alert).toHaveTextContent('Year failed.');
+    expect(loadedSection.querySelector('.cov-months')).toBeNull();
 
     failYear = false;
-    await user.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(await monthsHeading(2024)).toBeInTheDocument();
-    expect(dayButton('2024-03-01: 3 records')).toBeInTheDocument();
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+    await waitFor(() =>
+      expect(dayButton('2024-03-01: 3 records')).toBeInTheDocument(),
+    );
+    expect(within(loadedSection).queryByRole('alert')).not.toBeInTheDocument();
     expect(requests).toEqual([
       '/api/explore/coverage?timezone=UTC&compact=1',
       '/api/explore/coverage?timezone=UTC&year=2024',
       '/api/explore/coverage?timezone=UTC&year=2024',
     ]);
+  });
+
+  it('renders an empty archive without triggering a per-year request', async () => {
+    const emptyReport: DashboardReport = {
+      ...tapeReport,
+      coverage: {
+        ...tapeReport.coverage,
+        first: null,
+        last: null,
+        sources: [],
+      },
+    };
+    const { requests } = mount(
+      async () =>
+        json({
+          first: null,
+          last: null,
+          year: null,
+          days: [],
+          yearSummaries: [],
+        }),
+      emptyReport,
+    );
+    await tower();
+    expect(document.querySelector('.cov-loaded')).toBeInTheDocument();
+    expect(document.querySelector('.cov-months')).toBeInTheDocument();
+    expect(requests).toEqual(['/api/explore/coverage?timezone=UTC&compact=1']);
   });
 
   it('loads a year from the tower into the deck', async () => {

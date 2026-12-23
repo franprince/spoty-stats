@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api';
 import { navigation } from '../../navigation';
@@ -146,10 +146,6 @@ export function LifeChapters({
   const addTriggerRef = useRef<HTMLButtonElement>(null);
   const addPanelRef = useRef<HTMLElement>(null);
   const addHeadingRef = useRef<HTMLHeadingElement>(null);
-  const reducedMotionRef = useRef(reducedMotion);
-  useEffect(() => {
-    reducedMotionRef.current = reducedMotion;
-  }, [reducedMotion]);
   // Where focus goes once a save or delete has redrawn the shelf: the
   // record's title, or '*' for whichever record is then on the deck.
   const focusNext = useRef<string | null>(null);
@@ -190,16 +186,19 @@ export function LifeChapters({
       )
       ?.focus();
   }, [shownId, records]);
-  useEffect(() => {
-    if (!adding) return;
+  const focusAddPanel = useEffectEvent(() => {
     addHeadingRef.current?.focus({ preventScroll: true });
     const panel = addPanelRef.current;
     const box = panel?.getBoundingClientRect();
     if (panel && box && (box.top < 0 || box.bottom > window.innerHeight))
       panel.scrollIntoView?.({
         block: 'nearest',
-        behavior: reducedMotionRef.current ? 'auto' : 'smooth',
+        behavior: reducedMotion ? 'auto' : 'smooth',
       });
+  });
+  useEffect(() => {
+    if (!adding) return;
+    focusAddPanel();
   }, [adding, addDraft.id]);
 
   const chapter = current?.chapter ?? null;

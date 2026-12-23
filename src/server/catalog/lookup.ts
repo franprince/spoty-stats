@@ -53,14 +53,12 @@ export type CatalogSnapshot = {
   albumArtwork: (name: string, artist: string) => AlbumArtwork | null;
   trackArtworkIndex: () => TrackArtworkIndex;
   isEmpty: boolean;
-  hasGenres: boolean;
 };
 
 export function createCatalog(db: Database) {
   let revision: string | null = null;
   let loadedRev: number | null = null;
   let associationsRevision: string | null = null;
-  let hasGenres = false;
   let realById = new Map<string, CatalogItem>();
   let byId = new Map<string, CatalogItem>();
   let aliases = new Map<string, CatalogItem | null>();
@@ -68,7 +66,6 @@ export function createCatalog(db: Database) {
   let aliasesByTarget = new Map<string, Set<string>>();
   let artistNames = new Map<string, Set<string>>();
   let artistNameCounts = new Map<string, Map<string, number>>();
-  let artistsWithGenres = new Set<string>();
   let artistCreditContributors = new Map<string, Map<string, ArtistCredit>>();
   let albumTracks = new Map<string, CatalogItem[]>();
   let tracksByAlbumId = new Map<string, Set<string>>();
@@ -338,10 +335,6 @@ export function createCatalog(db: Database) {
       }
       realById.set(key, item);
       byId.set(key, item);
-      if (item.genres.some((g) => g.trim().length > 0))
-        artistsWithGenres.add(item.id);
-      else artistsWithGenres.delete(item.id);
-      hasGenres = artistsWithGenres.size > 0;
       addArtistName(item.name, item.id);
       if (item.source !== 'owner-selection')
         addAlias(`artist:${normalize(item.name)}`, key);
@@ -470,7 +463,6 @@ export function createCatalog(db: Database) {
     revision = current;
     loadedRev = currentRev;
     associationsRevision = currentAssocRev;
-    hasGenres = false;
     realById = new Map();
     byId = new Map();
     aliases = new Map();
@@ -478,7 +470,6 @@ export function createCatalog(db: Database) {
     aliasesByTarget = new Map();
     artistNames = new Map();
     artistNameCounts = new Map();
-    artistsWithGenres = new Set();
     artistCreditContributors = new Map();
     albumTracks = new Map();
     tracksByAlbumId = new Map();
@@ -757,7 +748,6 @@ export function createCatalog(db: Database) {
     const loadedAlbumArtworkCache = albumArtworkCache;
     const loadedArtworkTrackByUri = artworkTrackByUri;
     const loadedArtworkTrackByKey = artworkTrackByKey;
-    const loadedHasGenres = hasGenres;
     return {
       find: (
         kind: CatalogKind,
@@ -793,7 +783,6 @@ export function createCatalog(db: Database) {
           loadedArtworkTrackByKey,
         ),
       isEmpty: loadedById.size === 0,
-      hasGenres: loadedHasGenres,
     };
   }
   function albumArtwork(name: string, artist: string): AlbumArtwork | null {

@@ -607,6 +607,49 @@ test('a failed render keeps the previous card; with none the page is built witho
   expect(renders).toBe(4);
 });
 
+test('a failed render retires the rollover card before the active card so only the active card stays available', async () => {
+  let fail = false;
+  let renders = 0;
+  const f = await fixture({
+    card: async () => {
+      renders++;
+      if (fail) throw new Error('no browser');
+      return JPEG(renders);
+    },
+  });
+  await f.page.setEnabled(true);
+  const image = async () =>
+    new URL(
+      metas(await f.visit(`/share/${f.tokenOf()}`)!.text(), 'og:image')[0]!,
+    ).pathname;
+
+  const first = await image();
+  expect(renders).toBe(1);
+
+  // Generate a second distinct card so both active (second) and rollover (first) are served.
+  importHistory(f.db, 'two.json', [listen('2026-01-01T09:00:00Z', 'Two')]);
+  await f.page.rebuild();
+  const second = await image();
+  expect(renders).toBe(2);
+  expect(second).not.toBe(first);
+  expect(new Uint8Array(await f.visit(first)!.arrayBuffer())).toEqual(JPEG(1));
+  expect(new Uint8Array(await f.visit(second)!.arrayBuffer())).toEqual(JPEG(2));
+
+  // Force a render failure on a third distinct change: active card stays available, prior rollover card is retired.
+  fail = true;
+  importHistory(f.db, 'three.json', [listen('2026-01-01T10:00:00Z', 'Three')]);
+  await f.page.rebuild();
+  expect(renders).toBe(3);
+  const html = await f.visit(`/share/${f.tokenOf()}`)!.text();
+  expect(html).toContain('<p>3</p>');
+  expect(await image()).toBe(second);
+  expect(f.visit(first)!.status).toBe(404);
+  expect(new Uint8Array(await f.visit(second)!.arrayBuffer())).toEqual(JPEG(2));
+  expect(
+    (await createPublicStore(f.publicDirectory).readCopy())?.oldCard,
+  ).toBeNull();
+});
+
 test('a new store on the same directory serves the stored card without rendering', async () => {
   let renders = 0;
   const f = await fixture({

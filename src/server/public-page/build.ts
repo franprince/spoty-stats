@@ -101,6 +101,7 @@ export async function buildCopy(
         }
         card = { id, image };
       } catch (error) {
+        oldCard = null;
         console.warn(
           'Share card rendering failed:',
           error instanceof Error ? error.message : String(error),

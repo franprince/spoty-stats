@@ -1,12 +1,10 @@
 import { useEffect, useState } from 'react';
 import { QueryFeedback } from './QueryFeedback';
 import {
-  Button,
-  Empty,
   EmptyArchiveState,
+  EmptySearchState,
   EmptySelectionState,
   SearchField,
-  diagnoseEmptySelection,
   filtersFromQuery,
   type FilteredViewProps,
 } from './ui';
@@ -108,21 +106,6 @@ export function Activity({
   const displayOffset = isPlaceholderData ? settledOffset : offset;
   const activeFilters = filters ?? filtersFromQuery(query);
   const isEmpty = Boolean(data && !isPlaceholderData && data.total === 0);
-  const searchDiagnostics =
-    isEmpty && debouncedSearch
-      ? diagnoseEmptySelection({
-          filters: activeFilters,
-          capabilities: allFilters,
-          archive,
-        })
-      : null;
-  const hasNarrowedFilters = Boolean(
-    searchDiagnostics &&
-    (searchDiagnostics.periodNarrowed ||
-      searchDiagnostics.anchorToday ||
-      searchDiagnostics.contentNarrowed ||
-      searchDiagnostics.countNarrowed),
-  );
   const format = activityDateTimeFormat.get(timezone);
   return (
     <section className="ui-panel ui-section-body">
@@ -271,37 +254,16 @@ export function Activity({
           )}
           {isEmpty &&
             (debouncedSearch ? (
-              <Empty
+              <EmptySearchState
+                filters={activeFilters}
+                capabilities={allFilters}
+                archive={archive}
                 title={`No events match “${debouncedSearch}”`}
-                action={
-                  <div className="ui-empty-selection-actions">
-                    <Button variant="primary" onClick={() => setSearch('')}>
-                      Clear search
-                    </Button>
-                    {searchDiagnostics?.periodNarrowed &&
-                      recovery?.onAllHistory && (
-                        <Button
-                          variant="secondary"
-                          onClick={recovery.onAllHistory}
-                        >
-                          Switch to All history
-                        </Button>
-                      )}
-                    {hasNarrowedFilters && recovery?.onResetFilters && (
-                      <Button
-                        variant="secondary"
-                        onClick={recovery.onResetFilters}
-                      >
-                        Reset filters
-                      </Button>
-                    )}
-                  </div>
-                }
-              >
-                {hasNarrowedFilters
-                  ? 'No listening events match your search in the current filter selection. Clear the search or broaden your filters.'
-                  : 'No listening events match your search. Try a different artist, track, or album, or clear the search.'}
-              </Empty>
+                narrowedDescription="No listening events match your search in the current filter selection. Clear the search or broaden your filters."
+                defaultDescription="No listening events match your search. Try a different artist, track, or album, or clear the search."
+                onClearSearch={() => setSearch('')}
+                recovery={recovery}
+              />
             ) : (
               <EmptySelectionState
                 filters={activeFilters}

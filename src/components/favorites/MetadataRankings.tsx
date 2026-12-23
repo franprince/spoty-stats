@@ -14,10 +14,11 @@ import { hours, number } from '../../api';
 import { locationSearch, type FilterCapabilities } from '../../navigation';
 import { QueryFeedback } from '../QueryFeedback';
 import {
-  Button,
   Empty,
+  EmptySearchState,
   EmptySelectionState,
   diagnoseEmptySelection,
+  hasNarrowedFilters,
   type FilteredViewProps,
 } from '../ui';
 import { TimeListened } from './TimeListened';
@@ -130,19 +131,15 @@ export function MetadataRankings({
     });
   const coverage = shown?.coverage;
   const isEmpty = Boolean(shown && shown.total === 0 && !stale);
-  const emptyDiagnostics = isEmpty
-    ? diagnoseEmptySelection({
+  const hasNarrowedSelection =
+    isEmpty &&
+    hasNarrowedFilters(
+      diagnoseEmptySelection({
         filters,
         capabilities: metadataFilterCapabilities,
         archive,
-      })
-    : null;
-  const hasNarrowedFilters = Boolean(
-    emptyDiagnostics &&
-    (emptyDiagnostics.periodNarrowed ||
-      emptyDiagnostics.anchorToday ||
-      emptyDiagnostics.countNarrowed),
-  );
+      }),
+    );
   const columns = 6;
   return (
     <>
@@ -215,7 +212,7 @@ export function MetadataRankings({
         </div>
       )}
       {coverage && coverage.known_events === 0 ? (
-        coverage.music_events === 0 && hasNarrowedFilters ? (
+        coverage.music_events === 0 && hasNarrowedSelection ? (
           <EmptySelectionState
             variant="inset"
             filters={filters}
@@ -387,42 +384,18 @@ export function MetadataRankings({
             )}
             {isEmpty &&
               (term ? (
-                <Empty
-                  className="is-inset"
+                <EmptySearchState
+                  variant="inset"
+                  filters={filters}
+                  capabilities={metadataFilterCapabilities}
+                  archive={archive}
                   title={`No ${words.many} match “${term}”`}
-                  action={
-                    <div className="ui-empty-selection-actions">
-                      <Button
-                        variant="primary"
-                        onClick={() => onSearchChange('')}
-                      >
-                        Clear search
-                      </Button>
-                      {emptyDiagnostics?.periodNarrowed &&
-                        recovery?.onAllHistory && (
-                          <Button
-                            variant="secondary"
-                            onClick={recovery.onAllHistory}
-                          >
-                            Switch to All history
-                          </Button>
-                        )}
-                      {hasNarrowedFilters && recovery?.onResetFilters && (
-                        <Button
-                          variant="secondary"
-                          onClick={recovery.onResetFilters}
-                        >
-                          Reset filters
-                        </Button>
-                      )}
-                    </div>
-                  }
-                >
-                  {hasNarrowedFilters
-                    ? `No ${words.many} match your search in the current filter selection. Clear the search or broaden your filters.`
-                    : `No ${words.many} match your search. Try a different ${words.one} or clear the search.`}
-                </Empty>
-              ) : hasNarrowedFilters ? (
+                  narrowedDescription={`No ${words.many} match your search in the current filter selection. Clear the search or broaden your filters.`}
+                  defaultDescription={`No ${words.many} match your search. Try a different ${words.one} or clear the search.`}
+                  onClearSearch={() => onSearchChange('')}
+                  recovery={recovery}
+                />
+              ) : hasNarrowedSelection ? (
                 <EmptySelectionState
                   variant="inset"
                   filters={filters}

@@ -268,7 +268,7 @@ it('reviews searchable exclusions and retries failed removal without losing the 
   expect(invalidate).not.toHaveBeenCalled();
   fail = false;
   await user.click(button);
-  expect(await screen.findByText('1 excluded entries')).toBeInTheDocument();
+  expect(await screen.findByText('1 excluded entry')).toBeInTheDocument();
   const emptyHeading = screen.getByRole('heading', {
     name: 'No exclusions match your search.',
   });

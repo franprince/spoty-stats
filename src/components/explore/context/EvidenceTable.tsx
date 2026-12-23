@@ -28,8 +28,8 @@ export function EvidenceTable({
   return (
     <details className="context-evidence">
       <summary>{summary}</summary>
-      <div className="ui-table-scroll">
-        <table>
+      <div className="ui-table-scroll is-stacked">
+        <table className="ui-table-stacked ui-table-stacked-list is-stacked">
           <caption>{caption}</caption>
           <thead>
             <tr>
@@ -41,20 +41,20 @@ export function EvidenceTable({
           <tbody>
             {rows.map((row) => (
               <tr key={row.name}>
-                <th scope="row">
+                <th scope="row" data-label="Export value">
                   <code>{row.name}</code>
                 </th>
-                <td>{row.label}</td>
-                <td>{number(row.count)}</td>
+                <td data-label="Counted as">{row.label}</td>
+                <td data-label="Events">{number(row.count)}</td>
               </tr>
             ))}
             {more.values > 0 && (
               <tr>
-                <th scope="row">
+                <th scope="row" data-label="Export value">
                   {sentence(more.values, 'less common value')}
                 </th>
-                <td>{moreLabel}</td>
-                <td>{number(more.events)}</td>
+                <td data-label="Counted as">{moreLabel}</td>
+                <td data-label="Events">{number(more.events)}</td>
               </tr>
             )}
           </tbody>

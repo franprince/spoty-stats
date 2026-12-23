@@ -155,7 +155,7 @@ export function DetailsDeck({
             />
           ) : (
             // No saved picture: the initials on its colour, as Home's deck.
-            <Frame image={null} name={name} identity={identity} width="320px" />
+            <Frame image={null} name={name} identity={identity} width="220px" />
           )}
         </div>
         <div className="details-meta">
@@ -236,7 +236,7 @@ export function DetailsDeck({
               {/* The record repeats the picture: the words beside it are read. */}
               <span className="details-vinyl" aria-hidden="true">
                 <Vinyl
-                  size="76px"
+                  size="60px"
                   tier={cert.tier ?? undefined}
                   progress={cert.progress}
                   spin={cert.tier !== null}
@@ -249,14 +249,14 @@ export function DetailsDeck({
                         name={name}
                         image={image}
                         compact
-                        width="40px"
+                        width="32px"
                       />
                     ) : (
                       <Frame
                         image={image}
                         name={name}
                         identity={identity}
-                        width="40px"
+                        width="32px"
                       />
                     )
                   }

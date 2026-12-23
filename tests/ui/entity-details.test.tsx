@@ -1155,3 +1155,35 @@ it('keeps focus in the dialog: on Back after drilling, on the title after Back r
   await user.keyboard('{Escape}');
   expect(close).toHaveBeenCalledOnce();
 });
+
+it('scrolls the tab bar into view on tab selection while keeping the wave mounted', async () => {
+  const user = userEvent.setup();
+  serve({ '/api/entity': ARTIST });
+  open();
+  expect(await screen.findByText('6,200')).toBeInTheDocument();
+
+  const tabs = document.querySelector<HTMLElement>('.details-tabs')!;
+  const wave = document.querySelector('.details-wave');
+  const scrollIntoView = vi.fn();
+  tabs.scrollIntoView = scrollIntoView;
+
+  await user.click(screen.getByRole('button', { name: 'Catalog & options' }));
+  expect(scrollIntoView).toHaveBeenCalledWith({
+    block: 'start',
+    behavior: 'smooth',
+  });
+  expect(document.querySelector('.details-wave')).toBe(wave);
+
+  scrollIntoView.mockClear();
+  document.documentElement.setAttribute('data-reduce-motion', '');
+  try {
+    await user.click(screen.getByRole('button', { name: 'Overview' }));
+    expect(scrollIntoView).toHaveBeenCalledWith({
+      block: 'start',
+      behavior: 'auto',
+    });
+    expect(document.querySelector('.details-wave')).toBe(wave);
+  } finally {
+    document.documentElement.removeAttribute('data-reduce-motion');
+  }
+});

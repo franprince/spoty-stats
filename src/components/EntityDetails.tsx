@@ -102,6 +102,8 @@ export function EntityDetails({
     setTabState({ rootKey, tab: next });
   const bodyRef = useRef<HTMLDivElement>(null);
   const backRef = useRef<HTMLButtonElement>(null);
+  const tabsRef = useRef<HTMLDivElement>(null);
+  const [tabScroll, setTabScroll] = useState(0);
   // Bumped on every move through the history: the control that held focus
   // (a list row drilled into, Back at the top level, the breadcrumb link that
   // becomes the current crumb) may be gone, so focus goes to Back or, at the
@@ -118,6 +120,17 @@ export function EntityDetails({
       null;
     target?.focus();
   }, [refocus]);
+
+  useLayoutEffect(() => {
+    if (!tabScroll) return;
+    const reduced =
+      document.documentElement.hasAttribute('data-reduce-motion') ||
+      Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+    tabsRef.current?.scrollIntoView?.({
+      block: 'start',
+      behavior: reduced ? 'auto' : 'smooth',
+    });
+  }, [tabScroll]);
 
   const scrollDialogTop = () => {
     const dialog = bodyRef.current?.closest('dialog');
@@ -278,12 +291,15 @@ export function EntityDetails({
           label="Loading listening details…"
           layout="cards"
         />
-        <div className="details-tabs">
+        <div ref={tabsRef} className="details-tabs">
           <Tabs
             label="Entity details sections"
             items={DETAIL_TABS}
             current={tab}
-            onSelect={(id) => setTab(id as 'overview' | 'catalog')}
+            onSelect={(id) => {
+              setTab(id as 'overview' | 'catalog');
+              setTabScroll((n) => n + 1);
+            }}
           />
         </div>
         <div className="details-tiles">

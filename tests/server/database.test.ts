@@ -265,7 +265,7 @@ describe('syncObservationArrivals', () => {
       .map((row) => row.id);
   }
 
-  test('skips the arrival backfill scan on up-to-date archives and leaves arrivals unchanged', () => {
+  test('skips the arrival backfill insert on up-to-date archives using covering indexes', () => {
     const dbPath = tempDbPath();
     const initial = openDatabase(dbPath);
     let expectedArrivals: { seq: number; observation_id: string }[];
@@ -274,29 +274,30 @@ describe('syncObservationArrivals', () => {
       expectedArrivals = listArrivals(initial);
       expect(expectedArrivals).toHaveLength(4);
 
-      // Verify the count guard query uses covering indexes rather than scanning observation payloads.
+      // Verify the missing-arrival check uses covering indexes rather than scanning observation payloads.
       const plan = initial
         .query<{ detail: string }, []>(
           `EXPLAIN QUERY PLAN
-           SELECT
-             (SELECT COUNT(*) FROM observations) AS expected,
-             (SELECT COUNT(*) FROM observation_arrivals) AS actual`,
+           SELECT 1
+           FROM observations o
+           WHERE NOT EXISTS (
+             SELECT 1 FROM observation_arrivals a WHERE a.observation_id=o.id
+           )
+           LIMIT 1`,
         )
         .all()
         .map((row) => row.detail);
       expect(
-        plan.some((line) =>
-          line.includes('SCAN observations USING COVERING INDEX'),
-        ),
+        plan.some((line) => line.includes('SCAN o USING COVERING INDEX')),
       ).toBe(true);
       expect(
-        plan.some((line) => line.includes('SCAN observation_arrivals')),
+        plan.some((line) => line.includes('SEARCH a USING COVERING INDEX')),
       ).toBe(true);
     } finally {
       initial.close();
     }
 
-    // Reopening an up-to-date archive must not execute the backfill INSERT or orphan DELETE.
+    // Reopening an up-to-date archive must not execute the backfill INSERT or delete arrival rows.
     const executedSql: string[] = [];
     const originalRun = Database.prototype.run;
     Database.prototype.run = function (
@@ -317,9 +318,9 @@ describe('syncObservationArrivals', () => {
 
     expect(
       executedSql.some((sql) =>
-        sql.includes(
-          'WHERE NOT EXISTS (SELECT 1 FROM observation_arrivals a WHERE a.observation_id=o.id)',
-        ),
+        sql
+          .trimStart()
+          .startsWith('INSERT OR IGNORE INTO observation_arrivals'),
       ),
     ).toBe(false);
     expect(
@@ -386,117 +387,107 @@ describe('syncObservationArrivals', () => {
     expect(arrivals[4].seq).toBeGreaterThan(arrivals[3].seq);
   });
 
-  test('removes orphaned arrival entries on open', () => {
+  test('preserves append-only arrival rows and skips backfill when only orphaned entries exist', () => {
     const dbPath = tempDbPath();
     const initial = openDatabase(dbPath);
     let expectedArrivals: { seq: number; observation_id: string }[];
     try {
       importHistory(initial, 'extended.json', sampleRecords(3));
-      expectedArrivals = listArrivals(initial);
       initial.run('PRAGMA foreign_keys=OFF');
       initial.run(
-        "INSERT INTO observation_arrivals(observation_id) VALUES ('orphan-1'), ('orphan-2')",
+        "INSERT INTO observation_arrivals(observation_id) VALUES ('orphan-1')",
       );
       initial.run('PRAGMA foreign_keys=ON');
+      expectedArrivals = listArrivals(initial);
+      expect(expectedArrivals).toHaveLength(4);
+    } finally {
+      initial.close();
+    }
+
+    const executedSql: string[] = [];
+    const originalRun = Database.prototype.run;
+    Database.prototype.run = function (
+      sql: string,
+      ...args: unknown[]
+    ): ReturnType<typeof originalRun> {
+      executedSql.push(sql);
+      return originalRun.apply(this, [sql, ...args] as Parameters<
+        typeof originalRun
+      >);
+    };
+    let reopened: Database;
+    try {
+      reopened = trackDatabase(openDatabase(dbPath));
+    } finally {
+      Database.prototype.run = originalRun;
+    }
+
+    expect(
+      executedSql.some((sql) =>
+        sql
+          .trimStart()
+          .startsWith('INSERT OR IGNORE INTO observation_arrivals'),
+      ),
+    ).toBe(false);
+    expect(
+      executedSql.some((sql) =>
+        sql.includes('DELETE FROM observation_arrivals'),
+      ),
+    ).toBe(false);
+    expect(listArrivals(reopened)).toEqual(expectedArrivals);
+  });
+
+  test('backfills missing arrival entries even when orphaned and missing counts are equal', async () => {
+    const dbPath = tempDbPath();
+    const initial = openDatabase(dbPath);
+    let orderedIds: string[];
+    let keptBefore: { seq: number; observation_id: string }[];
+    try {
+      importHistory(initial, 'extended.json', sampleRecords(4));
+      orderedIds = listObservationIdsByRowid(initial);
+      // Delete 1 observation arrival and insert 1 orphan so total row counts remain equal (4 vs 4).
+      initial
+        .query('DELETE FROM observation_arrivals WHERE observation_id=?')
+        .run(orderedIds[1]);
+      initial.run('PRAGMA foreign_keys=OFF');
+      initial.run(
+        "INSERT INTO observation_arrivals(observation_id) VALUES ('orphan-equal-count')",
+      );
+      initial.run('PRAGMA foreign_keys=ON');
+
+      const counts = initial
+        .query<{ observations: number; arrivals: number }, []>(
+          `SELECT
+            (SELECT COUNT(*) FROM observations) AS observations,
+            (SELECT COUNT(*) FROM observation_arrivals) AS arrivals`,
+        )
+        .get()!;
+      expect(counts).toEqual({ observations: 4, arrivals: 4 });
+      keptBefore = listArrivals(initial);
     } finally {
       initial.close();
     }
 
     const reopened = trackDatabase(openDatabase(dbPath));
-    expect(listArrivals(reopened)).toEqual(expectedArrivals);
+    const arrivals = listArrivals(reopened);
+    // Existing append-only rows (including the orphan) are preserved; the missing observation is appended.
+    expect(arrivals.slice(0, 4)).toEqual(keptBefore);
+    expect(arrivals.slice(4).map((row) => row.observation_id)).toEqual([
+      orderedIds[1],
+    ]);
+    expect(arrivals[4].seq).toBeGreaterThan(keptBefore[3].seq);
+
+    // Read-only export must include all 4 observations with zero omissions.
+    const exportsApi = await createExports(reopened, dbPath);
+    onBeforeDatabaseClose(() => exportsApi.close());
+    const prepared = await exportsApi.prepare({ source: 'all' });
+    expect(prepared.observations).toBe(4);
+    const download = await exportsApi.download(prepared.id);
+    const backup = JSON.parse(await new Response(download.body).text());
+    expect(backup.observations).toHaveLength(4);
   });
 
-  test('repairs combined orphaned and missing arrival entries atomically when counts differ in either direction', () => {
-    // Case 1: actual < expected (1 orphan + 2 missing)
-    const dbPathLess = tempDbPath();
-    const dbLessInit = openDatabase(dbPathLess);
-    let idsLess: string[];
-    try {
-      importHistory(dbLessInit, 'extended.json', sampleRecords(4));
-      idsLess = listObservationIdsByRowid(dbLessInit);
-      dbLessInit
-        .query('DELETE FROM observation_arrivals WHERE observation_id IN (?,?)')
-        .run(idsLess[1], idsLess[3]);
-      dbLessInit.run('PRAGMA foreign_keys=OFF');
-      dbLessInit.run(
-        "INSERT INTO observation_arrivals(observation_id) VALUES ('orphan-a')",
-      );
-      dbLessInit.run('PRAGMA foreign_keys=ON');
-    } finally {
-      dbLessInit.close();
-    }
-
-    const dbLess = trackDatabase(openDatabase(dbPathLess));
-    expect(listArrivals(dbLess).map((row) => row.observation_id)).toEqual([
-      idsLess[0],
-      idsLess[2],
-      idsLess[1],
-      idsLess[3],
-    ]);
-
-    // Case 2: actual > expected (2 orphans + 1 missing)
-    const dbPathMore = tempDbPath();
-    const dbMoreInit = openDatabase(dbPathMore);
-    let idsMore: string[];
-    try {
-      importHistory(dbMoreInit, 'extended.json', sampleRecords(3));
-      idsMore = listObservationIdsByRowid(dbMoreInit);
-      dbMoreInit
-        .query('DELETE FROM observation_arrivals WHERE observation_id=?')
-        .run(idsMore[0]);
-      dbMoreInit.run('PRAGMA foreign_keys=OFF');
-      dbMoreInit.run(
-        "INSERT INTO observation_arrivals(observation_id) VALUES ('orphan-b'), ('orphan-c')",
-      );
-      dbMoreInit.run('PRAGMA foreign_keys=ON');
-    } finally {
-      dbMoreInit.close();
-    }
-
-    const dbMore = trackDatabase(openDatabase(dbPathMore));
-    expect(listArrivals(dbMore).map((row) => row.observation_id)).toEqual([
-      idsMore[1],
-      idsMore[2],
-      idsMore[0],
-    ]);
-  });
-
-  test('executes orphan removal and missing-entry insertion atomically in one transaction', () => {
-    const db = database();
-    importHistory(db, 'extended.json', sampleRecords(3));
-    const ids = listObservationIdsByRowid(db);
-    // Create 1 orphan and 2 missing entries so counts differ (2 vs 3).
-    db.query(
-      'DELETE FROM observation_arrivals WHERE observation_id IN (?,?)',
-    ).run(ids[1], ids[2]);
-    db.run('PRAGMA foreign_keys=OFF');
-    db.run(
-      "INSERT INTO observation_arrivals(observation_id) VALUES ('orphan-atomic')",
-    );
-    db.run('PRAGMA foreign_keys=ON');
-
-    // Force the insert phase to abort; orphan removal must be rolled back too.
-    db.run(`
-      CREATE TRIGGER fail_arrival_insert BEFORE INSERT ON observation_arrivals
-      BEGIN
-        SELECT RAISE(ABORT, 'simulated insert failure');
-      END;
-    `);
-    expect(() => syncObservationArrivals(db)).toThrow(
-      'simulated insert failure',
-    );
-    expect(listArrivals(db).map((row) => row.observation_id)).toEqual([
-      ids[0],
-      'orphan-atomic',
-    ]);
-
-    db.run('DROP TRIGGER fail_arrival_insert');
-    expect(syncObservationArrivals(db)).toBe(3); // 1 orphan deleted + 2 missing inserted
-    expect(listArrivals(db).map((row) => row.observation_id)).toEqual(ids);
-  });
-
-  test('read-only export includes every listening record after opening a pre-upgrade or repaired archive', async () => {
-    // 1. Pre-upgrade archive (empty arrival log)
+  test('read-only export includes every listening record after opening a pre-upgrade archive', async () => {
     const preUpgradePath = tempDbPath();
     const preInit = openDatabase(preUpgradePath);
     try {
@@ -514,34 +505,5 @@ describe('syncObservationArrivals', () => {
     const preDownload = await preExports.download(prePrepared.id);
     const preBackup = JSON.parse(await new Response(preDownload.body).text());
     expect(preBackup.observations).toHaveLength(4);
-
-    // 2. Repaired archive (orphaned + missing arrival entries)
-    const driftedPath = tempDbPath();
-    const driftInit = openDatabase(driftedPath);
-    try {
-      importHistory(driftInit, 'extended.json', sampleRecords(4));
-      const ids = listObservationIdsByRowid(driftInit);
-      driftInit
-        .query('DELETE FROM observation_arrivals WHERE observation_id IN (?,?)')
-        .run(ids[0], ids[2]);
-      driftInit.run('PRAGMA foreign_keys=OFF');
-      driftInit.run(
-        "INSERT INTO observation_arrivals(observation_id) VALUES ('stale-orphan')",
-      );
-      driftInit.run('PRAGMA foreign_keys=ON');
-    } finally {
-      driftInit.close();
-    }
-
-    const driftOpened = trackDatabase(openDatabase(driftedPath));
-    const driftExports = await createExports(driftOpened, driftedPath);
-    onBeforeDatabaseClose(() => driftExports.close());
-    const driftPrepared = await driftExports.prepare({ source: 'all' });
-    expect(driftPrepared.observations).toBe(4);
-    const driftDownload = await driftExports.download(driftPrepared.id);
-    const driftBackup = JSON.parse(
-      await new Response(driftDownload.body).text(),
-    );
-    expect(driftBackup.observations).toHaveLength(4);
   });
 });

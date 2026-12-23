@@ -4,11 +4,13 @@ import { basename, dirname, resolve, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import { allowedLabels, contextFields } from './context-fields';
 
-const DELETE_ORPHANED_OBSERVATION_ARRIVALS_SQL = `
-  DELETE FROM observation_arrivals
+const HAS_MISSING_OBSERVATION_ARRIVAL_SQL = `
+  SELECT 1
+  FROM observations o
   WHERE NOT EXISTS (
-    SELECT 1 FROM observations o WHERE o.id=observation_arrivals.observation_id
+    SELECT 1 FROM observation_arrivals a WHERE a.observation_id=o.id
   )
+  LIMIT 1
 `;
 
 const BACKFILL_OBSERVATION_ARRIVALS_SQL = `
@@ -179,25 +181,18 @@ export function syncObservationContext(db: Database): number {
 }
 
 /**
- * Ensures `observation_arrivals` matches `observations` 1-to-1. Fast-paths via
- * a count check when already in sync; otherwise removes orphaned entries and
- * appends missing entries in original record order inside one transaction.
+ * Ensures every row in `observations` has an entry in the append-only
+ * `observation_arrivals` log. Fast-paths via a covering-index existence check
+ * when all observations already have arrivals; otherwise appends missing
+ * entries in original record order (`ORDER BY o.rowid`).
  */
 export function syncObservationArrivals(db: Database): number {
-  const counts = db
-    .query<{ expected: number; actual: number }, []>(
-      `SELECT
-        (SELECT COUNT(*) FROM observations) AS expected,
-        (SELECT COUNT(*) FROM observation_arrivals) AS actual`,
-    )
-    .get()!;
-  if (counts.expected === counts.actual) return 0;
+  const missing = db
+    .query<unknown, []>(HAS_MISSING_OBSERVATION_ARRIVAL_SQL)
+    .get();
+  if (!missing) return 0;
 
-  return db.transaction(() => {
-    const deleted = db.run(DELETE_ORPHANED_OBSERVATION_ARRIVALS_SQL).changes;
-    const inserted = db.run(BACKFILL_OBSERVATION_ARRIVALS_SQL).changes;
-    return deleted + inserted;
-  })();
+  return db.run(BACKFILL_OBSERVATION_ARRIVALS_SQL).changes;
 }
 
 export function backfillObservationArrivals(db: Database) {

@@ -464,7 +464,18 @@ describe('durable offline import jobs', () => {
     }
   }, 30000);
 
-  test('coalesces burst progress writes to latest snapshot and persists final state atomically', async () => {
+  const isBurstAdvanced = (job: ImportJob) =>
+    job.stage === 'reconciling' || terminalImport(job);
+
+  function expectBurstAdvanced(job: ImportJob) {
+    expect(['reconciling', 'complete']).toContain(job.stage);
+    expect(job.processed).toBe(10000);
+  }
+
+  async function runBurstCoalescingCheck(
+    filename: string,
+    observeAfterCompletion: boolean,
+  ) {
     let writeCalls = 0;
     let renameCalls = 0;
     let importingWrites = 0;
@@ -498,19 +509,23 @@ describe('durable offline import jobs', () => {
 
     try {
       // 10,000 records emits 40 importing progress callbacks (every 250 records).
-      const queued = await jobs.enqueue(upload(history(10000)), 'burst.json');
+      const queued = await jobs.enqueue(upload(history(10000)), filename);
       await firstImportingStarted;
 
-      // In-memory progress updates must remain immediate while the first disk write is in flight.
-      // Wait for the importing stage to finish before releasing the gate so no trailing importing
-      // progress update can arrive after the first write completes.
-      const advanced = await waitForJob(
-        jobs,
-        queued.id,
-        (job) => job.stage === 'reconciling' || terminalImport(job),
-      );
-      expect(advanced.stage).toBe('reconciling');
-      expect(advanced.processed).toBe(10000);
+      let advanced: ImportJob;
+      if (observeAfterCompletion) {
+        await waitForJob(jobs, queued.id, isBurstAdvanced);
+        releaseFirstImporting();
+        await finished(jobs, queued.id);
+        advanced = await waitForJob(jobs, queued.id, isBurstAdvanced);
+        expect(advanced.stage).toBe('complete');
+      } else {
+        // In-memory progress updates must remain immediate while the first disk write is in flight.
+        // Wait for the importing stage to finish before releasing the gate so no trailing importing
+        // progress update can arrive after the first write completes.
+        advanced = await waitForJob(jobs, queued.id, isBurstAdvanced);
+      }
+      expectBurstAdvanced(advanced);
 
       releaseFirstImporting();
       const complete = await finished(jobs, queued.id);
@@ -537,6 +552,14 @@ describe('durable offline import jobs', () => {
     } finally {
       releaseFirstImporting();
     }
+  }
+
+  test('coalesces burst progress writes to latest snapshot and persists final state atomically', async () => {
+    await runBurstCoalescingCheck('burst.json', false);
+  }, 30000);
+
+  test('accepts completed burst progress when polling skips the transient reconciling stage', async () => {
+    await runBurstCoalescingCheck('burst-complete.json', true);
   }, 30000);
 
   test('propagates disk write failures, kills the worker, clears in-flight state, and allows retry', async () => {

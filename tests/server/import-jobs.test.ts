@@ -502,19 +502,15 @@ describe('durable offline import jobs', () => {
       await firstImportingStarted;
 
       // In-memory progress updates must remain immediate while the first disk write is in flight.
-      const deadline = Date.now() + 20000;
-      while (true) {
-        const current = jobs.get(queued.id);
-        if (
-          current.stage === 'reconciling' ||
-          terminalImport(current) ||
-          (current.stage === 'importing' && (current.processed ?? 0) >= 9750)
-        )
-          break;
-        if (Date.now() > deadline)
-          throw new Error('In-memory progress did not advance.');
-        await Bun.sleep(5);
-      }
+      // Wait for the importing stage to finish before releasing the gate so no trailing importing
+      // progress update can arrive after the first write completes.
+      const advanced = await waitForJob(
+        jobs,
+        queued.id,
+        (job) => job.stage === 'reconciling' || terminalImport(job),
+      );
+      expect(advanced.stage).toBe('reconciling');
+      expect(advanced.processed).toBe(10000);
 
       releaseFirstImporting();
       const complete = await finished(jobs, queued.id);

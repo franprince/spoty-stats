@@ -22,6 +22,7 @@ import {
   PageHeading,
   Panel,
   PanelHeading,
+  SearchField,
   Table,
   Tabs,
 } from '../../src/components/ui';
@@ -240,6 +241,47 @@ it('Checkbox ticks from its label', async () => {
   const box = screen.getByRole('checkbox', { name: 'New observations only' });
   await user.click(screen.getByText('New observations only'));
   expect(box).toBeChecked();
+});
+
+it('SearchField associates sibling label, keeps clear button outside label, clears value, and restores focus', async () => {
+  const user = userEvent.setup();
+  function SearchFieldExample() {
+    const [value, setValue] = useState('');
+    return (
+      <SearchField
+        label="Search archive"
+        placeholder="Song or artist"
+        value={value}
+        onChange={setValue}
+      />
+    );
+  }
+  const { container } = render(<SearchFieldExample />);
+  const wrapper = container.querySelector('div.ui-search');
+  expect(wrapper).toBeInTheDocument();
+  const label = wrapper?.querySelector('label');
+  const input = screen.getByRole('textbox', { name: 'Search archive' });
+  expect(label).toHaveAttribute('for', input.id);
+  expect(label?.querySelector('input')).toBeNull();
+  expect(label?.querySelector('button')).toBeNull();
+  expect(
+    screen.queryByRole('button', { name: 'Clear search' }),
+  ).not.toBeInTheDocument();
+
+  await user.type(input, 'daft');
+  expect(input).toHaveValue('daft');
+  expect(input).toHaveAccessibleName('Search archive');
+
+  const clearBtn = screen.getByRole('button', { name: 'Clear search' });
+  expect(clearBtn).toHaveClass('ui-search-clear');
+  expect(label?.contains(clearBtn)).toBe(false);
+
+  await user.click(clearBtn);
+  expect(input).toHaveValue('');
+  expect(input).toHaveFocus();
+  expect(
+    screen.queryByRole('button', { name: 'Clear search' }),
+  ).not.toBeInTheDocument();
 });
 
 it('Chips says which chip is chosen', async () => {

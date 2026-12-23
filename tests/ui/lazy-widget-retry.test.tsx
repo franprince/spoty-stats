@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import type { ListeningInsights } from '../../src/shared/insights';
+import { listeningInsights } from './fixtures/insights';
 import { renderWithQuery } from './fixtures/query-harness';
 import { report } from './fixtures/report';
 
@@ -17,36 +17,7 @@ vi.mock('../../src/components/ListeningTrend', async () => {
   return { default: () => <p>Listening trend chart</p> };
 });
 
-const insights: ListeningInsights = {
-  patterns: { clocks: [], shared_days: [], taste_shifts: [], boomerangs: [] },
-  totals: {
-    events: 12,
-    unique_tracks: 4,
-    repeat_events: 8,
-    single_play_tracks: 2,
-    known_artist_events: 12,
-    top_five_artist_events: 12,
-    measured_events: 0,
-    average_measured_ms: null,
-    events_per_active_day: 6,
-    night_events: 0,
-    first_observed_tracks: 4,
-    busiest_day: { day: '2026-01-05', count: 9 },
-  },
-  heatmap: Array.from({ length: 168 }, (_, i) => ({
-    weekday: Math.floor(i / 24),
-    hour: i % 24,
-    count: 0,
-    artists: [],
-  })),
-  dayparts: [],
-  connections: [],
-  connected_transitions: 0,
-  repeat_runs: [],
-  rediscoveries: [],
-  artist_depth: [],
-  months: [],
-};
+const insights = listeningInsights();
 
 const { Habits } = await import('../../src/components/explore/Habits');
 

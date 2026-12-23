@@ -2,7 +2,12 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import { mountApp as renderApp } from './fixtures/app-harness';
+import {
+  emptySpoken,
+  mountApp as renderApp,
+  spokenSide,
+} from './fixtures/app-harness';
+import { exploreCompare, singleYearCoverage } from './fixtures/explore';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -16,32 +21,7 @@ const mountApp = (responder: (url: string) => unknown, path: string) =>
 it('opens Compare eras and Discovery journeys without PeriodPicker or dashboard report', async () => {
   const user = userEvent.setup();
   const calls = mountApp((url) => {
-    if (url.startsWith('/api/explore/compare'))
-      return {
-        earlier: {
-          from: '2025-01-01',
-          to: '2025-12-31',
-          events: 4,
-          measured_ms: 120000,
-          measured_events: 4,
-          active_days: 2,
-        },
-        later: {
-          from: '2026-01-01',
-          to: '2026-06-15',
-          events: 6,
-          measured_ms: 180000,
-          measured_events: 6,
-          active_days: 3,
-        },
-        relationship: {
-          earlier_artists: 1,
-          later_artists: 1,
-          shared_artists: 1,
-          new_artists: 0,
-        },
-        leaders: [],
-      };
+    if (url.startsWith('/api/explore/compare')) return exploreCompare();
     if (url.startsWith('/api/explore/journeys'))
       return { choices: [], journey: null };
     return {};
@@ -83,39 +63,13 @@ it('opens Compare eras and Discovery journeys without PeriodPicker or dashboard 
 
 it('hides Content on Podcasts & audiobooks and preserves Audiobooks tab across filter changes', async () => {
   const user = userEvent.setup();
-  const side = (kind: 'podcast' | 'audiobook', name: string) => ({
-    kind,
-    events: 2,
-    measured_ms: 3600000,
-    measured_events: 2,
-    days: 1,
-    first_day: '2025-01-01',
-    last_day: '2025-01-01',
-    episodes: 1,
-    shows_total: 1,
-    shows: [
-      {
-        key: name.toLowerCase(),
-        name,
-        events: 2,
-        measured_ms: 3600000,
-        measured_events: 2,
-        episodes: 1,
-        days: 1,
-        first_day: '2025-01-01',
-        last_day: '2025-01-01',
-      },
-    ],
-    months: [],
-    recent: [],
-  });
   const calls = mountApp((url) => {
     if (url.startsWith('/api/spoken'))
       return {
         period: { from: null, to: null },
         minimum_ms: 0,
-        podcast: side('podcast', 'Deep Talks'),
-        audiobook: side('audiobook', 'A Long Novel'),
+        podcast: spokenSide('podcast', 'Deep Talks'),
+        audiobook: spokenSide('audiobook', 'A Long Novel'),
       };
     return {};
   }, '/?tab=favorites&section=spoken');
@@ -165,39 +119,7 @@ it('hides PeriodControl on Soundtrack video and preserves unsaved settings acros
         genres: [],
         artists: [],
       };
-    if (url.startsWith('/api/spoken'))
-      return {
-        period: { from: null, to: null },
-        minimum_ms: 0,
-        podcast: {
-          kind: 'podcast',
-          events: 0,
-          measured_ms: 0,
-          measured_events: 0,
-          days: 0,
-          first_day: null,
-          last_day: null,
-          episodes: 0,
-          shows_total: 0,
-          shows: [],
-          months: [],
-          recent: [],
-        },
-        audiobook: {
-          kind: 'audiobook',
-          events: 0,
-          measured_ms: 0,
-          measured_events: 0,
-          days: 0,
-          first_day: null,
-          last_day: null,
-          episodes: 0,
-          shows_total: 0,
-          shows: [],
-          months: [],
-          recent: [],
-        },
-      };
+    if (url.startsWith('/api/spoken')) return emptySpoken;
     return {};
   }, '/?tab=favorites&section=video');
 
@@ -238,25 +160,7 @@ it('shows only Timezone on Rediscovery and Coverage calendar without requesting 
   const calls = mountApp((url) => {
     if (url.startsWith('/api/explore/rediscovery'))
       return { anchor: '2026-06-15', items: [] };
-    if (url.startsWith('/api/explore/coverage'))
-      return {
-        first: '2026-01-01',
-        last: '2026-06-15',
-        year: 2026,
-        days: [{ day: '2026-06-15', total: 2, sources: { extended: 2 } }],
-        yearSummaries: [
-          {
-            year: 2026,
-            onTape: 166,
-            recorded: 1,
-            records: 2,
-            monthOnTape: [31, 28, 31, 30, 31, 15, 0, 0, 0, 0, 0, 0],
-            monthRecorded: [0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0],
-            gapCount: 1,
-            longestGap: { from: '2026-01-02', to: '2026-06-14', days: 164 },
-          },
-        ],
-      };
+    if (url.startsWith('/api/explore/coverage')) return singleYearCoverage();
     if (url === '/api/archive')
       return {
         coverage: {

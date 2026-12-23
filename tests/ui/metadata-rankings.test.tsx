@@ -590,6 +590,90 @@ it('renders EmptySelectionState with recovery actions for narrowed zero-music se
   expect(
     screen.queryByRole('heading', { name: 'No genres for this selection' }),
   ).not.toBeInTheDocument();
+
+  cleanup();
+
+  // Keeping an active search term when filters narrow to zero counted music
+  // still renders EmptySelectionState with recovery actions.
+  const onSearchAllHistory = vi.fn();
+  const onSearchReset = vi.fn();
+  let useEmptySelection = false;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string) => {
+      const url = new URL(input, 'http://local');
+      const offset = Number(url.searchParams.get('offset'));
+      const limit = Number(url.searchParams.get('limit'));
+      if (useEmptySelection) {
+        return Response.json({
+          kind: 'genres',
+          total: 0,
+          offset,
+          limit,
+          coverage: emptyCoverage,
+          items: [],
+        });
+      }
+      const search = (url.searchParams.get('search') || '')
+        .trim()
+        .toLowerCase();
+      const matches = genres.filter((item) => item.name.includes(search));
+      return Response.json({
+        kind: 'genres',
+        total: matches.length,
+        offset,
+        limit,
+        coverage,
+        items: matches.slice(offset, offset + limit),
+      });
+    }),
+  );
+  const { rerender } = mount({
+    initialKind: 'genres',
+    query: 'timezone=UTC&content=music',
+    recovery: {
+      onAllHistory: onSearchAllHistory,
+      onResetFilters: onSearchReset,
+    },
+  });
+  const searchInput = await screen.findByLabelText('Search genres');
+  await user.type(searchInput, 'rock');
+  expect(await screen.findByText('1 genre for “rock”')).toBeInTheDocument();
+
+  useEmptySelection = true;
+  rerender(
+    <Rankings
+      report={report('music')}
+      initialKind="genres"
+      query="range=custom&from=2026-02-08&to=2026-02-08&timezone=UTC&content=music"
+      filters={{
+        timezone: 'UTC',
+        range: 'custom',
+        anchor: 'latest',
+        from: '2026-02-08',
+        to: '2026-02-08',
+        content: 'music',
+        minimum_ms: 0,
+      }}
+      archive={{ first_day: '2023-01-01', last_day: '2026-12-23' }}
+      recovery={{
+        onAllHistory: onSearchAllHistory,
+        onResetFilters: onSearchReset,
+      }}
+    />,
+  );
+  expect(
+    await screen.findByRole('heading', {
+      name: 'No genres for this selection',
+    }),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByText('No counted music listens in this selection.'),
+  ).not.toBeInTheDocument();
+  await user.click(
+    screen.getByRole('button', { name: 'Switch to All history' }),
+  );
+  expect(onSearchAllHistory).toHaveBeenCalledTimes(1);
 });
 
 it('searches genre names on the server, hides the empty table, and offers Clear search recovery', async () => {

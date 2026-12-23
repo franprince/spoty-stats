@@ -7,6 +7,7 @@ import type { TrackGroupSet, WeeklyFavorite } from '../../shared/types';
 import { parseFilters, type createAnalytics } from '../analytics';
 import {
   isImageHidden,
+  slimCatalog,
   type CatalogSnapshot,
   type createCatalog,
 } from '../catalog';
@@ -123,7 +124,9 @@ export function routeReports(
       artists: result.artists.map((item) => ({
         key: item.key,
         name: item.name,
-        catalog: findArtistCatalog(item, catalog, artists, snap, artistSnap),
+        catalog: slimCatalog(
+          findArtistCatalog(item, catalog, artists, snap, artistSnap),
+        ),
       })),
     });
   }
@@ -255,7 +258,7 @@ export function routeReports(
         }
         return {
           ...observation,
-          catalog: trackCatalog,
+          catalog: slimCatalog(trackCatalog, { includeDuration: true }),
           activity_listen_ms,
           activity_time_source,
         };

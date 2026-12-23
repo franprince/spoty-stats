@@ -354,80 +354,87 @@ export function EntityDetails({
                     Representative cover from a saved track on this album.
                   </p>
                 )}
-                {catalog ? (
-                  <>
-                    {catalog.genres.length > 0 && (
-                      <p className="genre-list">
-                        {catalog.genres.map((genre) => (
-                          <span className="ui-badge" key={genre}>
-                            {genre}
-                          </span>
-                        ))}
-                      </p>
-                    )}
-                    {activeKind === 'artist' && !catalog.genres.length && (
-                      <p>No genres saved.</p>
-                    )}
-                    {activeKind !== 'artist' && (
-                      <p>Release date: {catalog.release_date || 'Not saved'}</p>
-                    )}
-                    {!catalog.image && !albumArtwork && (
-                      <p>No artwork URL saved.</p>
-                    )}
-                    {catalog.source === 'owner-selection' ? (
-                      <p className="ui-muted">
-                        Profile selected by you. Spotify metadata has not been
-                        fetched for this identity.
-                      </p>
-                    ) : catalog.source === 'legacy-cache' ? (
-                      <p className="ui-muted">
-                        Recovered from your previous Spotify cache. Original
-                        fetch date is unknown; this information may be outdated.
-                      </p>
-                    ) : (
-                      <p className="ui-muted">
-                        Last metadata lookup:{' '}
-                        {catalog.fetched_at
-                          ? date(catalog.fetched_at)
-                          : 'Unknown'}
-                        . Sources are recorded per field.
-                      </p>
-                    )}
-                    {catalog.fields && (
-                      <details>
-                        <summary>Metadata sources and missing fields</summary>
-                        <ul className="ui-results">
-                          {Object.entries(catalog.fields).map(
-                            ([field, evidence]) => (
-                              <li key={field}>
-                                {field.replaceAll('_', ' ')} ·{' '}
-                                {formatCatalogFieldStatus(evidence.status)} ·{' '}
-                                {formatCatalogSource(evidence.source)}
-                                {evidence.fetched_at
-                                  ? ' · ' + date(evidence.fetched_at)
-                                  : evidence.source === 'owner-selection'
-                                    ? ' · selected by you'
-                                    : ' · original date unknown'}
-                              </li>
-                            ),
-                          )}
-                        </ul>
-                      </details>
-                    )}
-                    {catalog.overrides && <p>Artwork has a manual override.</p>}
-                    {!!catalog.artists?.length && (
-                      <p>
-                        Credited artists:{' '}
-                        {catalog.artists.map((a) => a.name).join(', ')}
-                      </p>
-                    )}
-                  </>
-                ) : (
-                  <p>
-                    No unambiguous catalog match is saved. Your listening
-                    history is still available.
-                  </p>
-                )}
+                {data ? (
+                  data.catalog ? (
+                    <>
+                      {data.catalog.genres.length > 0 && (
+                        <p className="genre-list">
+                          {data.catalog.genres.map((genre) => (
+                            <span className="ui-badge" key={genre}>
+                              {genre}
+                            </span>
+                          ))}
+                        </p>
+                      )}
+                      {activeKind === 'artist' &&
+                        !data.catalog.genres.length && <p>No genres saved.</p>}
+                      {activeKind !== 'artist' && (
+                        <p>
+                          Release date:{' '}
+                          {data.catalog.release_date || 'Not saved'}
+                        </p>
+                      )}
+                      {!data.catalog.image && !albumArtwork && (
+                        <p>No artwork URL saved.</p>
+                      )}
+                      {data.catalog.source === 'owner-selection' ? (
+                        <p className="ui-muted">
+                          Profile selected by you. Spotify metadata has not been
+                          fetched for this identity.
+                        </p>
+                      ) : data.catalog.source === 'legacy-cache' ? (
+                        <p className="ui-muted">
+                          Recovered from your previous Spotify cache. Original
+                          fetch date is unknown; this information may be
+                          outdated.
+                        </p>
+                      ) : (
+                        <p className="ui-muted">
+                          Last metadata lookup:{' '}
+                          {data.catalog.fetched_at
+                            ? date(data.catalog.fetched_at)
+                            : 'Unknown'}
+                          . Sources are recorded per field.
+                        </p>
+                      )}
+                      {data.catalog.fields && (
+                        <details>
+                          <summary>Metadata sources and missing fields</summary>
+                          <ul className="ui-results">
+                            {Object.entries(data.catalog.fields).map(
+                              ([field, evidence]) => (
+                                <li key={field}>
+                                  {field.replaceAll('_', ' ')} ·{' '}
+                                  {formatCatalogFieldStatus(evidence.status)} ·{' '}
+                                  {formatCatalogSource(evidence.source)}
+                                  {evidence.fetched_at
+                                    ? ' · ' + date(evidence.fetched_at)
+                                    : evidence.source === 'owner-selection'
+                                      ? ' · selected by you'
+                                      : ' · original date unknown'}
+                                </li>
+                              ),
+                            )}
+                          </ul>
+                        </details>
+                      )}
+                      {data.catalog.overrides && (
+                        <p>Artwork has a manual override.</p>
+                      )}
+                      {!!data.catalog.artists?.length && (
+                        <p>
+                          Credited artists:{' '}
+                          {data.catalog.artists.map((a) => a.name).join(', ')}
+                        </p>
+                      )}
+                    </>
+                  ) : (
+                    <p>
+                      No unambiguous catalog match is saved. Your listening
+                      history is still available.
+                    </p>
+                  )
+                ) : null}
               </section>
               {data &&
                 ((activeKind === 'track' && data.music_track) ||

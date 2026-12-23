@@ -4,8 +4,8 @@ import { hours, number } from '../../api';
 import { createFormatterCache } from '../../shared/intl-cache';
 import type {
   AlbumArtwork,
-  CatalogItem,
   CatalogKind,
+  CatalogListItem,
   EntityDetailItem,
   EntityDetails as Detail,
 } from '../../shared/types';
@@ -100,7 +100,7 @@ export function DetailsDeck({
   kind: CatalogKind;
   item: EntityDetailItem;
   data: Detail | undefined;
-  catalog: CatalogItem | null | undefined;
+  catalog: CatalogListItem | null | undefined;
   albumArtwork: AlbumArtwork | null | undefined;
   query: string;
   timezone: string;
@@ -187,10 +187,10 @@ export function DetailsDeck({
           {kind !== 'artist' && (
             <p className="details-by">
               {artist}
-              {kind === 'track' && catalog?.album && (
+              {kind === 'track' && data?.catalog?.album && (
                 <>
                   {' '}
-                  · <span>{catalog.album}</span>
+                  · <span>{data.catalog.album}</span>
                 </>
               )}
             </p>

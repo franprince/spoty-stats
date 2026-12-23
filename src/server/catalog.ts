@@ -7,6 +7,7 @@ export {
   getCatalog,
   mergeCatalog,
   restoreCatalog,
+  slimCatalog,
 } from './catalog/storage';
 export { setImageOverride } from './catalog/artwork';
 export { ingestSpotifyCatalog } from './catalog/spotify';

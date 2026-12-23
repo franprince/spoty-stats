@@ -1,14 +1,17 @@
+import type { ComponentProps, ReactNode } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import {
   act,
   cleanup,
   fireEvent,
+  render,
   screen,
   waitFor,
   within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
+import { EntityDetailsDialog } from '../../src/components/EntityDetailsDialog';
 import type { HomeMonth, HomeTimeline } from '../../src/shared/home-timeline';
 import { mountApp } from './fixtures/app-harness';
 import { homeReply } from './fixtures/home-panels';
@@ -73,30 +76,45 @@ vi.mock('../../src/components/ui', async (importOriginal) => {
 });
 
 vi.mock('../../src/components/EntityDetailsDialog', async (importOriginal) => {
-  const React = await import('react');
   const actual =
     await importOriginal<
       typeof import('../../src/components/EntityDetailsDialog')
     >();
   const ActualDialog = actual.EntityDetailsDialog;
-  const SpyDialog = React.memo(
-    function SpyEntityDetailsDialog(
-      props: React.ComponentProps<typeof ActualDialog>,
-    ) {
-      entityDetailsDialogRenderSpy(props.detail);
-      return React.createElement(ActualDialog, props);
-    },
-    (prev, next) =>
-      (!prev.detail && !next.detail) ||
-      (prev.detail === next.detail &&
-        prev.query === next.query &&
-        prev.timezone === next.timezone &&
-        prev.onClose === next.onClose &&
-        prev.onOpenJourney === next.onOpenJourney),
-  );
+  type DialogProps = ComponentProps<typeof ActualDialog>;
+
+  // Instrument the real component without adding another React.memo wrapper:
+  // if production exports a memoized component, wrap its inner `type` while
+  // keeping its exact comparator; if memoization is removed, wrap the plain
+  // function directly so closed-dialog re-renders are immediately detected.
+  if (
+    typeof ActualDialog === 'object' &&
+    ActualDialog !== null &&
+    'type' in ActualDialog &&
+    typeof ActualDialog.type === 'function'
+  ) {
+    const ActualImpl = ActualDialog.type as (props: DialogProps) => ReactNode;
+    return {
+      ...actual,
+      EntityDetailsDialog: {
+        ...ActualDialog,
+        type: function InstrumentedEntityDetailsDialog(props: DialogProps) {
+          entityDetailsDialogRenderSpy(props.detail);
+          return ActualImpl(props);
+        },
+      },
+    };
+  }
+
+  const ActualFn = ActualDialog as unknown as (props: DialogProps) => ReactNode;
   return {
     ...actual,
-    EntityDetailsDialog: SpyDialog,
+    EntityDetailsDialog: function InstrumentedEntityDetailsDialog(
+      props: DialogProps,
+    ) {
+      entityDetailsDialogRenderSpy(props.detail);
+      return ActualFn(props);
+    },
   };
 });
 
@@ -429,6 +447,7 @@ it('preserves the scrubbed month across session expiration and sign-in, then cle
   expect(window.location.search).toBe('?tab=home&month=2025-12');
 
   // Changing the period afterwards must switch to the new period summary and clear ?month=.
+  clearRenderSpies();
   await user.click(
     screen.getByRole('button', { name: /^Period and filters/ }),
   );
@@ -440,4 +459,32 @@ it('preserves the scrubbed month across session expiration and sign-in, then cle
   expect(
     await screen.findByRole('region', { name: 'Last 12 months' }),
   ).toBeInTheDocument();
+  // Even though Workspace and EntityDetailsProvider re-rendered with the new
+  // query, the closed EntityDetailsDialog must skip re-rendering.
+  expect(entityDetailsDialogRenderSpy).not.toHaveBeenCalled();
+});
+
+it('skips re-rendering a closed EntityDetailsDialog when parent props change', () => {
+  const { rerender } = render(
+    <EntityDetailsDialog
+      detail={null}
+      query="timezone=UTC&range=all&content=music&minimum_ms=0"
+      timezone="UTC"
+      onClose={() => {}}
+      onOpenJourney={() => {}}
+    />,
+  );
+  expect(entityDetailsDialogRenderSpy).toHaveBeenCalledTimes(1);
+
+  entityDetailsDialogRenderSpy.mockClear();
+  rerender(
+    <EntityDetailsDialog
+      detail={null}
+      query="timezone=UTC&range=12m&content=music&minimum_ms=0"
+      timezone="America/New_York"
+      onClose={() => {}}
+      onOpenJourney={() => {}}
+    />,
+  );
+  expect(entityDetailsDialogRenderSpy).not.toHaveBeenCalled();
 });

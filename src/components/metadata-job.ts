@@ -49,7 +49,6 @@ export async function resolveMetadataJob({
   try {
     const result = await api<{
       job: { status: string; error: string | null };
-      embed_url?: string | null;
     }>('/api/metadata/resolve', {
       method: 'POST',
       body: JSON.stringify(payload),

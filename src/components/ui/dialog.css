@@ -47,6 +47,14 @@
     background: color-mix(in srgb, var(--surface-soft) 86%, transparent);
     backdrop-filter: blur(6px);
   }
+  @media (max-width: 750px), (pointer: coarse) {
+    .ui-dialog-close-floating {
+      min-width: var(--control-l);
+      min-height: var(--control-l);
+      align-items: center;
+      justify-content: center;
+    }
+  }
   .ui-dialog-header {
     position: sticky;
     top: 0;

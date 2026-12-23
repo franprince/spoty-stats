@@ -3,8 +3,11 @@ import { screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import userEvent from '@testing-library/user-event';
 import App from '../../src/App';
-import { Archive } from '../../src/components/Archive';
+import { AccessSection } from '../../src/components/archive/AccessSection';
 import { ArchiveCoverage } from '../../src/components/archive/ArchiveCoverage';
+import { ConnectionsSection } from '../../src/components/archive/ConnectionsSection';
+import { ImportSection } from '../../src/components/archive/ImportSection';
+import { LibrarySection } from '../../src/components/archive/LibrarySection';
 import { emptyTimeline } from './fixtures/home-timeline';
 import { renderWithQuery } from './fixtures/query-harness';
 
@@ -126,7 +129,7 @@ describe('offline app', () => {
         limit = Number(params.get('limit'));
       return { total: 45, imports: imports.slice(offset, offset + limit) };
     });
-    mount(<Archive section="import" />);
+    mount(<ImportSection />);
     expect(await screen.findByText('1–20 of 45')).toBeInTheDocument();
     expect(screen.getByText('file-0.json')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled();
@@ -161,8 +164,8 @@ describe('offline app', () => {
     mockApi((url) => (url === '/api/archive' ? withAttempts : undefined));
     mount(
       <>
-        <Archive section="connections" />
-        <Archive section="import" />
+        <ConnectionsSection />
+        <ImportSection />
       </>,
     );
     expect(await screen.findByText('No new activity')).toBeInTheDocument();
@@ -221,7 +224,7 @@ describe('offline app', () => {
       if (url === '/api/import-jobs') return { jobs: uploaded ? [job] : [] };
       if (url === '/api/import-jobs/' + job.id) return job;
     });
-    const client = mount(<Archive section="import" />);
+    const client = mount(<ImportSection />);
     await screen.findByRole('heading', { name: 'Add your listening history' });
     expect(
       screen.queryByRole('heading', { name: 'Archive coverage' }),
@@ -276,7 +279,7 @@ describe('offline app', () => {
       if (url === '/api/import-jobs') return { jobs: uploaded ? [job] : [] };
       if (url === '/api/import-jobs/' + job.id) return job;
     });
-    mount(<Archive section="import" />);
+    mount(<ImportSection />);
     await waitFor(() =>
       expect(
         screen.getByRole('button', { name: 'Import JSON files' }),
@@ -341,7 +344,12 @@ describe('offline app', () => {
         });
       });
       vi.stubGlobal('fetch', fetcher);
-      mount(<Archive section={section} />);
+      const Section = {
+        import: ImportSection,
+        library: LibrarySection,
+        connections: ConnectionsSection,
+      }[section];
+      mount(<Section />);
       const alert = await screen.findByRole('alert');
       expect(alert).toHaveTextContent('Archive database unavailable.');
       failArchive = false;
@@ -376,7 +384,7 @@ describe('offline app', () => {
       });
     });
     vi.stubGlobal('fetch', fetcher);
-    const client = mount(<Archive section="connections" />);
+    const client = mount(<ConnectionsSection />);
     expect(
       await screen.findByRole('button', { name: 'Connect Spotify' }),
     ).toBeInTheDocument();
@@ -459,7 +467,7 @@ describe('offline app', () => {
       });
     });
     vi.stubGlobal('fetch', fetcher);
-    mount(<Archive section="connections" />);
+    mount(<ConnectionsSection />);
     const syncBtn = await screen.findByRole('button', {
       name: 'Sync recent activity',
     });
@@ -576,7 +584,7 @@ describe('offline app', () => {
       });
     });
     vi.stubGlobal('fetch', fetcher);
-    mount(<Archive section="connections" />);
+    mount(<ConnectionsSection />);
     const trigger = await screen.findByRole('button', {
       name: 'Disconnect Spotify',
     });
@@ -712,7 +720,7 @@ describe('offline app', () => {
       });
     });
     vi.stubGlobal('fetch', fetcher);
-    mount(<Archive section="import" />);
+    mount(<ImportSection />);
     const history = (
       await screen.findByRole('heading', { name: 'Import history' })
     ).closest('section')!;
@@ -806,7 +814,6 @@ describe('offline app', () => {
   });
 
   it('does not fetch or poll /api/archive on the access tab', async () => {
-    await import('../../src/components/archive/AccessSection');
     vi.useFakeTimers({
       shouldAdvanceTime: true,
     });
@@ -824,7 +831,7 @@ describe('offline app', () => {
     });
     vi.stubGlobal('fetch', fetcher);
 
-    mount(<Archive section="access" />);
+    mount(<AccessSection />);
     expect(
       await screen.findByRole('heading', { name: 'Access & security' }),
     ).toBeInTheDocument();
@@ -855,7 +862,7 @@ describe('offline app', () => {
   it('defers rendering ExportControls until Export a selection is opened', async () => {
     const user = userEvent.setup();
     mockApi();
-    mount(<Archive section="import" />);
+    mount(<ImportSection />);
     expect(
       await screen.findByRole('heading', {
         name: 'Add your listening history',

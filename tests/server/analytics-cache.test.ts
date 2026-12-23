@@ -1511,3 +1511,336 @@ test('calculationFor returns canonical query, timezone, catalog, and clock acros
     clock: false,
   });
 });
+
+function createFakeRedisServer() {
+  const encoder = new TextEncoder();
+  const decoder = new TextDecoder();
+  const values = new Map<string, Uint8Array>();
+  const sockets = new Set<Bun.Socket>();
+  const outgoing = new Map<
+    Bun.Socket,
+    { chunks: Uint8Array[]; offset: number }
+  >();
+  const incoming = new Map<Bun.Socket, Buffer>();
+  let hold = false;
+  const held: (() => void)[] = [];
+  const waiters: { count: number; resolve: () => void }[] = [];
+
+  function notifyWaiters() {
+    for (let i = waiters.length - 1; i >= 0; i--) {
+      if (held.length >= waiters[i].count) {
+        const waiter = waiters.splice(i, 1)[0];
+        waiter.resolve();
+      }
+    }
+  }
+
+  function flushSocket(socket: Bun.Socket) {
+    const queue = outgoing.get(socket);
+    if (!queue) return;
+    while (queue.chunks.length > 0) {
+      const head = queue.chunks[0];
+      const slice = queue.offset ? head.subarray(queue.offset) : head;
+      const written = socket.write(slice);
+      if (written < slice.byteLength) {
+        queue.offset += written;
+        return;
+      }
+      queue.chunks.shift();
+      queue.offset = 0;
+    }
+  }
+
+  function send(socket: Bun.Socket, ...chunks: Uint8Array[]) {
+    let queue = outgoing.get(socket);
+    if (!queue) {
+      queue = { chunks: [], offset: 0 };
+      outgoing.set(socket, queue);
+    }
+    queue.chunks.push(...chunks);
+    flushSocket(socket);
+  }
+
+  function parseCommand(
+    buffer: Buffer,
+  ): { args: Uint8Array[]; consumed: number } | null {
+    if (buffer.length === 0 || buffer[0] !== 42) return null; // '*'
+    const headerEnd = buffer.indexOf('\r\n');
+    if (headerEnd === -1) return null;
+    const count = Number(buffer.subarray(1, headerEnd).toString('ascii'));
+    let offset = headerEnd + 2;
+    const args: Uint8Array[] = [];
+    for (let i = 0; i < count; i++) {
+      if (offset >= buffer.length || buffer[offset] !== 36) return null; // '$'
+      const lenEnd = buffer.indexOf('\r\n', offset);
+      if (lenEnd === -1) return null;
+      const length = Number(
+        buffer.subarray(offset + 1, lenEnd).toString('ascii'),
+      );
+      const start = lenEnd + 2;
+      const end = start + length;
+      if (buffer.length < end + 2) return null;
+      args.push(new Uint8Array(buffer.subarray(start, end)));
+      offset = end + 2;
+    }
+    return { args, consumed: offset };
+  }
+
+  function handleCommand(socket: Bun.Socket, args: Uint8Array[]) {
+    const command = decoder.decode(args[0]).toUpperCase();
+    if (command === 'HELLO') {
+      send(socket, encoder.encode('%1\r\n$5\r\nproto\r\n:3\r\n'));
+      return;
+    }
+    const reply = () => {
+      if (command === 'GET') {
+        const key = decoder.decode(args[1]);
+        const value = values.get(key);
+        if (!value) send(socket, encoder.encode('_\r\n'));
+        else
+          send(
+            socket,
+            encoder.encode(`$${value.byteLength}\r\n`),
+            value,
+            encoder.encode('\r\n'),
+          );
+      } else if (command === 'SET') {
+        const key = decoder.decode(args[1]);
+        values.set(key, new Uint8Array(args[2]));
+        send(socket, encoder.encode('+OK\r\n'));
+      } else {
+        send(socket, encoder.encode('+OK\r\n'));
+      }
+    };
+    if (hold) {
+      held.push(reply);
+      notifyWaiters();
+    } else {
+      reply();
+    }
+  }
+
+  const server = Bun.listen({
+    hostname: '127.0.0.1',
+    port: 0,
+    socket: {
+      open(socket) {
+        sockets.add(socket);
+        incoming.set(socket, Buffer.alloc(0));
+      },
+      data(socket, data) {
+        let buffer = Buffer.concat([
+          incoming.get(socket) ?? Buffer.alloc(0),
+          Buffer.from(data),
+        ]);
+        while (true) {
+          const parsed = parseCommand(buffer);
+          if (!parsed) break;
+          buffer = buffer.subarray(parsed.consumed);
+          handleCommand(socket, parsed.args);
+        }
+        incoming.set(socket, buffer);
+      },
+      drain(socket) {
+        flushSocket(socket);
+      },
+      close(socket) {
+        sockets.delete(socket);
+        incoming.delete(socket);
+        outgoing.delete(socket);
+      },
+    },
+  });
+
+  const api = {
+    url: `redis://127.0.0.1:${server.port}`,
+    values,
+    setHold(next: boolean) {
+      hold = next;
+    },
+    waitForHeld(count: number) {
+      if (held.length >= count) return Promise.resolve();
+      return new Promise<void>((resolve) => {
+        waiters.push({ count, resolve });
+      });
+    },
+    releaseAll() {
+      for (const reply of held.splice(0)) reply();
+    },
+    close() {
+      for (const socket of sockets) socket.terminate();
+      server.stop(true);
+    },
+  };
+  cleanups.push(() => api.close());
+  return api;
+}
+
+test('3 to 8 concurrent Redis reads for distinct keys complete with zero bypasses and zero redundant DB queries', async () => {
+  const { db } = database();
+  importHistory(
+    db,
+    'concurrent-reads.json',
+    Array.from({ length: 12 }, (_, i) => row(i)),
+  );
+  const redis = createFakeRedisServer();
+  const store = createResultStore({ url: redis.url, timeoutMs: 2000 });
+  cleanups.push(() => store.close());
+  const cache = service(db, { store });
+  const paths = Array.from({ length: 8 }, (_, i) => `/api/history?offset=${i}`);
+
+  for (const path of paths) {
+    const cold = await get(cache, path);
+    expect(cold.status).toBe(200);
+    expect(cold.headers.get('X-Analytics-Cache')).toBe('miss');
+  }
+  expect(cache.stats.computations).toBe(8);
+  expect(store.memory.size).toBe(0);
+
+  redis.setHold(true);
+  const requests = paths.map((path) => get(cache, path));
+  await redis.waitForHeld(8);
+  expect(store.diagnostics().pending_commands).toBe(8);
+  expect(store.diagnostics().reserved_bytes).toBe(0);
+  expect(store.diagnostics().bypasses).toBe(0);
+  redis.releaseAll();
+
+  const responses = await Promise.all(requests);
+  for (const response of responses) {
+    expect(response.status).toBe(200);
+    expect(response.headers.get('X-Analytics-Cache')).toBe('hit');
+  }
+  expect(cache.stats.computations).toBe(8);
+  expect(store.diagnostics().redisHits).toBe(8);
+  expect(store.diagnostics().bypasses).toBe(0);
+  expect(store.diagnostics().pending_commands).toBe(0);
+  expect(store.diagnostics().reserved_bytes).toBe(0);
+  expect(store.memory.size).toBe(0);
+});
+
+test('a 9th concurrent Redis command bypasses immediately while 8 commands are pending', async () => {
+  const redis = createFakeRedisServer();
+  for (let i = 0; i < 9; i++)
+    redis.values.set(`key:${i}`, new Uint8Array([i + 1]));
+  const store = createResultStore({ url: redis.url, timeoutMs: 2000 });
+  cleanups.push(() => store.close());
+
+  redis.setHold(true);
+  const pendingReads = Array.from({ length: 8 }, (_, i) =>
+    store.get(`key:${i}`),
+  );
+  await redis.waitForHeld(8);
+  expect(store.diagnostics().pending_commands).toBe(8);
+  expect(store.diagnostics().reserved_bytes).toBe(0);
+
+  expect(await store.get('key:8')).toBeNull();
+  expect(store.diagnostics().bypasses).toBe(1);
+  expect(store.diagnostics().pending_commands).toBe(8);
+
+  expect(await store.set('fallback:write', new Uint8Array([99]))).toBe(true);
+  expect(store.diagnostics().bypasses).toBe(2);
+  expect(store.memory.get('fallback:write')).toEqual(new Uint8Array([99]));
+
+  redis.releaseAll();
+  const results = await Promise.all(pendingReads);
+  for (let i = 0; i < 8; i++)
+    expect(results[i]).toEqual(new Uint8Array([i + 1]));
+  expect(store.diagnostics().redisHits).toBe(8);
+  expect(store.diagnostics().pending_commands).toBe(0);
+  expect(store.diagnostics().reserved_bytes).toBe(0);
+});
+
+test('concurrent reads hit Redis during an active compressed write within the 32 MiB budget', async () => {
+  const redis = createFakeRedisServer();
+  for (let i = 0; i < 7; i++)
+    redis.values.set(`read:${i}`, new Uint8Array([10 + i]));
+  const store = createResultStore({ url: redis.url, timeoutMs: 2000 });
+  cleanups.push(() => store.close());
+  store.memory.set('write:active', new Uint8Array([0]), 1, 60_000);
+  expect(store.memory.size).toBe(1);
+
+  const compressedPayload = new Uint8Array(4 * 1024 * 1024).fill(7);
+  redis.setHold(true);
+  const writePromise = store.set('write:active', compressedPayload);
+  const readPromises = Array.from({ length: 7 }, (_, i) =>
+    store.get(`read:${i}`),
+  );
+  await redis.waitForHeld(8);
+  expect(store.diagnostics().pending_commands).toBe(8);
+  expect(store.diagnostics().reserved_bytes).toBe(compressedPayload.byteLength);
+  expect(store.diagnostics().bypasses).toBe(0);
+
+  redis.releaseAll();
+  expect(await writePromise).toBe(true);
+  const readResults = await Promise.all(readPromises);
+  for (let i = 0; i < 7; i++)
+    expect(readResults[i]).toEqual(new Uint8Array([10 + i]));
+  expect(store.diagnostics().redisHits).toBe(7);
+  expect(store.diagnostics().bypasses).toBe(0);
+  expect(store.diagnostics().pending_commands).toBe(0);
+  expect(store.diagnostics().reserved_bytes).toBe(0);
+  expect(store.memory.get('write:active')).toBeUndefined();
+  expect(store.memory.size).toBe(0);
+});
+
+test('writes exceeding 32 MiB reserved bytes bypass to local memory without blocking reads under the 8-command cap', async () => {
+  const redis = createFakeRedisServer();
+  for (let i = 0; i < 6; i++)
+    redis.values.set(`read:${i}`, new Uint8Array([20 + i]));
+  const store = createResultStore({ url: redis.url, timeoutMs: 5000 });
+  cleanups.push(() => store.close());
+
+  const maxWrite = new Uint8Array(MAX_RESULT_BYTES).fill(3);
+  const overflowWrite = new Uint8Array(1024).fill(9);
+  redis.setHold(true);
+  const firstWrite = store.set('write:1', maxWrite);
+  const secondWrite = store.set('write:2', maxWrite);
+  await redis.waitForHeld(2);
+  expect(store.diagnostics().pending_commands).toBe(2);
+  expect(store.diagnostics().reserved_bytes).toBe(32 * 1024 * 1024);
+
+  expect(await store.set('write:overflow', overflowWrite)).toBe(true);
+  expect(store.diagnostics().bypasses).toBe(1);
+  expect(store.memory.get('write:overflow')).toEqual(overflowWrite);
+
+  const readPromises = Array.from({ length: 6 }, (_, i) =>
+    store.get(`read:${i}`),
+  );
+  await redis.waitForHeld(8);
+  expect(store.diagnostics().pending_commands).toBe(8);
+  expect(store.diagnostics().reserved_bytes).toBe(32 * 1024 * 1024);
+  expect(store.diagnostics().bypasses).toBe(1);
+
+  redis.releaseAll();
+  expect(await firstWrite).toBe(true);
+  expect(await secondWrite).toBe(true);
+  const readResults = await Promise.all(readPromises);
+  for (let i = 0; i < 6; i++)
+    expect(readResults[i]).toEqual(new Uint8Array([20 + i]));
+  expect(store.diagnostics().redisHits).toBe(6);
+  expect(store.diagnostics().bypasses).toBe(1);
+  expect(store.diagnostics().pending_commands).toBe(0);
+  expect(store.diagnostics().reserved_bytes).toBe(0);
+  expect(store.memory.size).toBe(1);
+});
+
+test('fetched Redis entries larger than 16 MiB are ignored and healthy hits never populate local fallback memory', async () => {
+  const redis = createFakeRedisServer();
+  const valid = new Uint8Array([1, 2, 3, 4]);
+  const oversized = new Uint8Array(MAX_RESULT_BYTES + 1).fill(5);
+  redis.values.set('valid', valid);
+  redis.values.set('oversized', oversized);
+  const store = createResultStore({ url: redis.url, timeoutMs: 5000 });
+  cleanups.push(() => store.close());
+
+  expect(await store.get('valid')).toEqual(valid);
+  expect(store.diagnostics().redisHits).toBe(1);
+  expect(store.diagnostics().misses).toBe(0);
+  expect(store.memory.size).toBe(0);
+
+  expect(await store.get('oversized')).toBeNull();
+  expect(store.diagnostics().redisHits).toBe(1);
+  expect(store.diagnostics().misses).toBe(1);
+  expect(store.diagnostics().bypasses).toBe(0);
+  expect(store.memory.size).toBe(0);
+});

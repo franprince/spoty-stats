@@ -1,7 +1,10 @@
 import { afterAll, expect, test } from 'bun:test';
 import { RedisClient } from 'bun';
 import { randomUUID } from 'node:crypto';
-import { createResultStore } from '../../src/server/analytics-cache/store';
+import {
+  createResultStore,
+  MAX_RESULT_BYTES,
+} from '../../src/server/analytics-cache/store';
 
 const url = process.env.SPOTY_STATS_TEST_REDIS_URL;
 if (!url || !process.env.SPOTY_STATS_TEST_REDIS_CONTAINER)
@@ -223,3 +226,44 @@ test('HTTP analytics use Redis with a real SQLite worker and measure warm revisi
     rmSync(dir, { recursive: true, force: true });
   }
 }, 15000);
+
+test('8 concurrent distinct reads hit Redis with zero bypasses and oversized entries are ignored', async () => {
+  const cache = store();
+  const keys = Array.from({ length: 8 }, (_, i) => prefix + 'concurrent:' + i);
+  const payloads = keys.map((_, i) => new Uint8Array(64).fill(i + 1));
+  for (let i = 0; i < keys.length; i++) {
+    expect(await cache.set(keys[i], payloads[i])).toBe(true);
+  }
+  expect(cache.memory.size).toBe(0);
+
+  const results = await Promise.all(keys.map((key) => cache.get(key)));
+  for (let i = 0; i < keys.length; i++) {
+    expect(results[i]).toEqual(payloads[i]);
+  }
+  expect(cache.diagnostics().redisHits).toBe(8);
+  expect(cache.diagnostics().bypasses).toBe(0);
+  expect(cache.diagnostics().pending_commands).toBe(0);
+  expect(cache.diagnostics().reserved_bytes).toBe(0);
+  expect(cache.memory.size).toBe(0);
+
+  const oversizedKey = prefix + 'oversized';
+  const raw = new RedisClient(url!, {
+    enableOfflineQueue: false,
+    autoReconnect: false,
+  });
+  try {
+    await raw.connect();
+    await raw.set(
+      oversizedKey,
+      new Uint8Array(MAX_RESULT_BYTES + 1).fill(9),
+      'EX',
+      30,
+    );
+  } finally {
+    raw.close();
+  }
+  expect(await cache.get(oversizedKey)).toBeNull();
+  expect(cache.diagnostics().redisHits).toBe(8);
+  expect(cache.diagnostics().misses).toBe(1);
+  expect(cache.memory.size).toBe(0);
+});

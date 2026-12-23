@@ -7,7 +7,11 @@ import {
   parseOptionalCoverageYear,
 } from '../explore/coverage';
 import { parseJourneyRequest } from '../explore/journeys';
-import type { CatalogSnapshot, createCatalog } from '../catalog';
+import {
+  slimCatalog,
+  type CatalogSnapshot,
+  type createCatalog,
+} from '../catalog';
 import type { ArtistLookupSnapshot, createArtists } from '../artists';
 import { deleteChapter, listChapters, saveChapter } from '../chapters';
 import { json } from './response';
@@ -30,12 +34,14 @@ export function routeExploreReports(
     artistSnapshot?: ArtistLookupSnapshot,
   ) =>
     musicArtist
-      ? findArtistCatalog(
-          { key, name, artist: name, music_artist: true },
-          catalog,
-          artists,
-          snapshot,
-          artistSnapshot,
+      ? slimCatalog(
+          findArtistCatalog(
+            { key, name, artist: name, music_artist: true },
+            catalog,
+            artists,
+            snapshot,
+            artistSnapshot,
+          ),
         )
       : null;
   if (path === '/api/explore/compare' && req.method === 'GET') {
@@ -73,7 +79,9 @@ export function routeExploreReports(
       ...result,
       items: result.items.map((item) => ({
         ...item,
-        catalog: snap!.find('track', item.title, item.artist, item.uri),
+        catalog: slimCatalog(
+          snap!.find('track', item.title, item.artist, item.uri),
+        ),
       })),
     });
   }
@@ -144,7 +152,7 @@ export function routeExploreReports(
         top: result.album_runs.top.map((item) => ({
           ...item,
           album_artwork: snap!.albumArtwork(item.name, item.artist),
-          catalog: snap!.find('album', item.name, item.artist),
+          catalog: slimCatalog(snap!.find('album', item.name, item.artist)),
         })),
       },
     });

@@ -2,6 +2,7 @@ import type { Database } from 'bun:sqlite';
 import type {
   CatalogItem,
   CatalogKind,
+  CatalogListItem,
   CatalogSource,
 } from '../../shared/types';
 import { fieldNames, validId, validate } from './validation';
@@ -52,6 +53,25 @@ export function getCatalog(
 }
 export function displayCatalog(item: CatalogItem): CatalogItem {
   return { ...item, ...item.overrides };
+}
+export function slimCatalog(
+  item: CatalogItem | null,
+  options?: { includeDuration?: boolean },
+): CatalogListItem | null {
+  if (!item) return null;
+  const slim: CatalogListItem = {
+    kind: item.kind,
+    id: item.id,
+    name: item.name,
+    image: item.image,
+  };
+  if (item.overrides !== undefined) slim.overrides = item.overrides;
+  if (item.fetched_at !== undefined) slim.fetched_at = item.fetched_at;
+  if (item.recovered_at !== undefined) slim.recovered_at = item.recovered_at;
+  if (options?.includeDuration && item.duration_ms !== undefined) {
+    slim.duration_ms = item.duration_ms;
+  }
+  return slim;
 }
 export function mergeCatalog(
   db: Database,

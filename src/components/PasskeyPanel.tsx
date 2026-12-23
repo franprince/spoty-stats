@@ -1,9 +1,10 @@
-import { useState, type SubmitEvent } from 'react';
+import { useEffect, useRef, useState, type SubmitEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { FingerprintPattern, Trash2 } from 'lucide-react';
 import { api, notifySessionLost } from '../api';
 import { addPasskey, passkeyBrowserIssue, passkeyError } from '../passkeys';
 import type { PasskeyList, SavedPasskey, SessionStatus } from '../shared/auth';
+import { Button } from './ui';
 
 export function PasskeyPanel() {
   const client = useQueryClient();
@@ -21,7 +22,48 @@ export function PasskeyPanel() {
   const busy = pendingAction !== null;
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const formRef = useRef<HTMLFormElement>(null);
+  const passwordInputRef = useRef<HTMLInputElement>(null);
+  const removeButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const lastRemovedIdRef = useRef<string | null>(null);
+  const restoreFocusRef = useRef(false);
   const issue = passkeyBrowserIssue(query.data?.status);
+  const removingId = removing?.id ?? null;
+
+  useEffect(() => {
+    if (removingId) {
+      formRef.current?.scrollIntoView?.({ block: 'nearest' });
+      passwordInputRef.current?.focus();
+      return;
+    }
+    if (restoreFocusRef.current) {
+      restoreFocusRef.current = false;
+      const id = lastRemovedIdRef.current;
+      lastRemovedIdRef.current = null;
+      if (id) removeButtonRefs.current.get(id)?.focus();
+    }
+  }, [removingId]);
+
+  function startRemoval(passkey: SavedPasskey) {
+    lastRemovedIdRef.current = passkey.id;
+    restoreFocusRef.current = false;
+    setRemoving(passkey);
+    setPassword('');
+    setError('');
+    setMessage('');
+    if (removing?.id === passkey.id) {
+      formRef.current?.scrollIntoView?.({ block: 'nearest' });
+      passwordInputRef.current?.focus();
+    }
+  }
+
+  function cancelRemoval() {
+    if (busy) return;
+    restoreFocusRef.current = true;
+    setRemoving(null);
+    setPassword('');
+    setError('');
+  }
   async function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     const confirmation = password;
@@ -103,26 +145,34 @@ export function PasskeyPanel() {
                       : ' · Not used yet'}
                   </span>
                 </div>
-                <button
+                <Button
+                  ref={(node) => {
+                    if (node) removeButtonRefs.current.set(passkey.id, node);
+                    else removeButtonRefs.current.delete(passkey.id);
+                  }}
+                  variant="destructive"
                   disabled={busy}
                   aria-label={`Remove ${passkey.name}`}
-                  onClick={() => {
-                    setRemoving(passkey);
-                    setPassword('');
-                    setError('');
-                    setMessage('');
-                  }}
+                  onClick={() => startRemoval(passkey)}
                 >
                   <Trash2 size={16} aria-hidden="true" /> Remove
-                </button>
+                </Button>
               </li>
             ))}
           </ul>
           {issue && <p className="ui-notice">{issue}</p>}
           {(removing || (query.data.status?.enabled && !issue)) && (
             <form
-              className="passkey-form"
+              ref={formRef}
+              className={removing ? 'passkey-form is-removing' : 'passkey-form'}
               onSubmit={(event) => void submit(event)}
+              onKeyDown={(event) => {
+                if (removing && event.key === 'Escape' && !busy) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  cancelRemoval();
+                }
+              }}
             >
               {removing ? (
                 <div>
@@ -149,6 +199,7 @@ export function PasskeyPanel() {
               <label>
                 Confirm archive password
                 <input
+                  ref={passwordInputRef}
                   type="password"
                   autoComplete="current-password"
                   value={password}
@@ -158,7 +209,20 @@ export function PasskeyPanel() {
                 />
               </label>
               <div className="ui-actions">
-                <button className="ui-button is-primary" disabled={busy}>
+                <Button
+                  type="submit"
+                  variant={
+                    removing || pendingAction === 'remove'
+                      ? 'destructive'
+                      : 'primary'
+                  }
+                  className={
+                    removing || pendingAction === 'remove'
+                      ? 'passkey-remove-commit'
+                      : undefined
+                  }
+                  disabled={busy}
+                >
                   {pendingAction === 'remove'
                     ? 'Removing passkey…'
                     : pendingAction === 'add'
@@ -166,19 +230,16 @@ export function PasskeyPanel() {
                       : removing
                         ? 'Remove passkey'
                         : 'Add passkey'}
-                </button>
+                </Button>
                 {removing && (
-                  <button
-                    type="button"
+                  <Button
+                    variant="secondary"
+                    className="passkey-remove-cancel"
                     disabled={busy}
-                    onClick={() => {
-                      setRemoving(null);
-                      setPassword('');
-                      setError('');
-                    }}
+                    onClick={cancelRemoval}
                   >
                     Cancel
-                  </button>
+                  </Button>
                 )}
               </div>
             </form>

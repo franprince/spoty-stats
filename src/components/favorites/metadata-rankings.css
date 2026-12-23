@@ -134,7 +134,10 @@
       overflow-wrap: break-word;
     }
     .metadata-table .metadata-toggle {
+      justify-content: flex-start;
+      width: 100%;
       max-width: 100%;
+      min-height: var(--control-l);
       overflow-wrap: anywhere;
     }
     .metadata-table td.metadata-metric {

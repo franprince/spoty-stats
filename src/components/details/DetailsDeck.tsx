@@ -5,9 +5,9 @@ import { createFormatterCache } from '../../shared/intl-cache';
 import type {
   AlbumArtwork,
   CatalogKind,
+  CatalogListItem,
   EntityDetailItem,
   EntityDetails as Detail,
-  SlimCatalogItem,
 } from '../../shared/types';
 import { Artwork, SpotifyLink } from '../Artwork';
 import { sentence } from '../explore/format';
@@ -100,7 +100,7 @@ export function DetailsDeck({
   kind: CatalogKind;
   item: EntityDetailItem;
   data: Detail | undefined;
-  catalog: SlimCatalogItem | null | undefined;
+  catalog: CatalogListItem | null | undefined;
   albumArtwork: AlbumArtwork | null | undefined;
   query: string;
   timezone: string;

@@ -49,7 +49,7 @@ export interface EntityDetailItem {
   name: string;
   artist?: string;
   uri?: string | null;
-  catalog?: SlimCatalogItem | null;
+  catalog?: CatalogListItem | null;
   album_artwork?: AlbumArtwork | null;
 }
 export interface Ranking {
@@ -70,7 +70,7 @@ export interface Ranking {
   estimated_ms?: number;
   estimated_events?: number;
   first_observed: string;
-  catalog?: CatalogItem | null;
+  catalog?: CatalogListItem | null;
 }
 export type CatalogKind = 'track' | 'artist' | 'album';
 export type CatalogSource =
@@ -83,6 +83,16 @@ export interface CatalogField {
   source: CatalogSource;
   fetched_at: string | null;
   status: 'supplied' | 'absent' | 'stale';
+}
+export interface CatalogListItem {
+  kind: CatalogKind;
+  id: string;
+  name: string;
+  image: string | null;
+  overrides?: { image?: string | null };
+  fetched_at?: string;
+  recovered_at?: string;
+  duration_ms?: number | null;
 }
 export interface CatalogItem {
   kind: CatalogKind;
@@ -104,12 +114,8 @@ export interface CatalogItem {
   fields?: Record<string, CatalogField>;
   overrides?: { image?: string | null };
 }
-export type SlimCatalogItem = Pick<
-  CatalogItem,
-  'kind' | 'id' | 'name' | 'image' | 'overrides' | 'fetched_at' | 'recovered_at'
->;
-export type OnRepeatRanking = Omit<Ranking, 'catalog'> & {
-  catalog?: SlimCatalogItem | null;
+export type SlimCatalogItem = CatalogListItem;
+export type OnRepeatRanking = Ranking & {
   artist_key?: string;
 };
 export interface OnRepeatResponse {
@@ -121,7 +127,7 @@ export interface OnRepeatResponse {
   albums: OnRepeatRanking[];
 }
 export interface ActivityHistoryItem extends Observation {
-  catalog: CatalogItem | null;
+  catalog: CatalogListItem | null;
   activity_listen_ms: number | null;
   activity_time_source: 'measured' | 'estimated' | 'track-duration' | 'unknown';
 }
@@ -225,7 +231,7 @@ export interface WeeklyFavoritesResponse {
 export interface ChapterSummaryArtist {
   key: string;
   name: string;
-  catalog?: CatalogItem | null;
+  catalog?: CatalogListItem | null;
 }
 export interface ChapterSummary {
   summary: {

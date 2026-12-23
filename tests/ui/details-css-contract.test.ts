@@ -53,3 +53,14 @@ it('uses a non-sticky anchor above the sticky tab bar for tab-switch scrolling',
   expect(tabs).toContain('top: calc(-1 * var(--space-12));');
   expect(tabs).toContain('bottom: calc(-1 * var(--space-12));');
 });
+
+it('docks the drilled-in tabs below the taller touch header', () => {
+  const touch = detailsCss.split(
+    '@media (max-width: 750px), (pointer: coarse) {',
+  )[1];
+  expect(touch).toContain(
+    'scroll-margin-top: calc(var(--space-56) + var(--space-8));',
+  );
+  expect(touch).toContain('top: calc(var(--space-40) + var(--space-12));');
+  expect(touch).toContain('top: var(--space-56);');
+});

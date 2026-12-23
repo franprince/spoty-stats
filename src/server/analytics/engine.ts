@@ -29,7 +29,14 @@ import {
   loadEffectiveEvents,
   type NeighborIntervalCache,
 } from '../activity-estimates';
-import { calendar, monthsBefore, shiftDay, sixMonthsBefore } from './calendar';
+import {
+  MS_PER_DAY,
+  calendar,
+  monthsBefore,
+  shiftDay,
+  sixMonthsBefore,
+} from './calendar';
+import { lowerBound, upperBound } from '../observation-bounds';
 import { getCoverage } from './coverage';
 import { MemoryCache } from '../analytics-cache/memory';
 import {
@@ -55,30 +62,6 @@ import {
   type RankedSelection,
   type RankingRequest,
 } from './rankings';
-
-const MS_PER_DAY = 86_400_000;
-
-function lowerBound(rows: readonly Observation[], target: number): number {
-  let lo = 0;
-  let hi = rows.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >>> 1;
-    if (rows[mid].occurred_at < target) lo = mid + 1;
-    else hi = mid;
-  }
-  return lo;
-}
-
-function upperBound(rows: readonly Observation[], target: number): number {
-  let lo = 0;
-  let hi = rows.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >>> 1;
-    if (rows[mid].occurred_at <= target) lo = mid + 1;
-    else hi = mid;
-  }
-  return lo;
-}
 
 export function createAnalytics(db: Database, clock = Date.now) {
   type Selection = {

@@ -3,15 +3,11 @@ import {
   parseEntityRequest,
   parseHistoryRequest,
 } from '../analytics/filters';
-import type {
-  CatalogItem,
-  SlimCatalogItem,
-  TrackGroupSet,
-  WeeklyFavorite,
-} from '../../shared/types';
+import type { TrackGroupSet, WeeklyFavorite } from '../../shared/types';
 import { parseFilters, type createAnalytics } from '../analytics';
 import {
   isImageHidden,
+  slimCatalog,
   type CatalogSnapshot,
   type createCatalog,
 } from '../catalog';
@@ -32,32 +28,6 @@ type Services = {
   decorateGroup: (group: TrackGroupSet) => TrackGroupSet;
   metadataRankings: ReturnType<typeof createMetadataRankings>;
 };
-
-function slimCatalog(
-  item: CatalogItem | null | undefined,
-): SlimCatalogItem | null | undefined {
-  if (!item) return item;
-  const slim: SlimCatalogItem = {
-    kind: item.kind,
-    id: item.id,
-    name: item.name,
-    image: item.image,
-    recovered_at: item.recovered_at,
-  };
-  if (item.fetched_at !== undefined) slim.fetched_at = item.fetched_at;
-  if (item.overrides !== undefined) slim.overrides = item.overrides;
-  return slim;
-}
-
-function withSlimCatalog<T extends { catalog?: CatalogItem | null }>(
-  items: T[],
-): (Omit<T, 'catalog'> & { catalog?: SlimCatalogItem | null })[] {
-  return items.map((item) =>
-    item.catalog === undefined
-      ? item
-      : { ...item, catalog: slimCatalog(item.catalog) },
-  );
-}
 
 export function decorateWeeklyFavorites(
   weekly: WeeklyFavorite[],
@@ -151,9 +121,9 @@ export function routeReports(
     );
     return json({
       ...result,
-      tracks: withSlimCatalog(repeatDecorate.tracks(result.tracks)),
-      artists: withSlimCatalog(repeatDecorate.artists(result.artists)),
-      albums: withSlimCatalog(repeatDecorate.albums(result.albums)),
+      tracks: repeatDecorate.tracks(result.tracks),
+      artists: repeatDecorate.artists(result.artists),
+      albums: repeatDecorate.albums(result.albums),
     });
   }
   if (path === '/api/weekly-favorites' && req.method === 'GET') {
@@ -179,7 +149,9 @@ export function routeReports(
       artists: result.artists.map((item) => ({
         key: item.key,
         name: item.name,
-        catalog: findArtistCatalog(item, catalog, artists, snap, artistSnap),
+        catalog: slimCatalog(
+          findArtistCatalog(item, catalog, artists, snap, artistSnap),
+        ),
       })),
     });
   }
@@ -315,7 +287,7 @@ export function routeReports(
         }
         return {
           ...observation,
-          catalog: trackCatalog,
+          catalog: slimCatalog(trackCatalog, { includeDuration: true }),
           activity_listen_ms,
           activity_time_source,
         };

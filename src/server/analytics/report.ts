@@ -7,6 +7,7 @@ import type {
   Observation,
   DashboardReport,
   ReportSummary,
+  WeeklyFavorite,
 } from '../../shared/types';
 import { reportRankingLimit } from '../../shared/rankings';
 import { createAlbumKeyMemoizer } from '../importer';
@@ -215,17 +216,7 @@ type ReportInput = {
 };
 
 function assembleDashboardReport(
-  {
-    filters,
-    coverage,
-    rankings,
-    rows,
-    local,
-    from,
-    to,
-    keyForTrack,
-    resolveArtist,
-  }: ReportInput,
+  { filters, coverage, rankings, rows, local, from, to }: ReportInput,
   includeHours: boolean,
 ): { report: DashboardReport; hours: HourlyPoint[] } {
   const { summary, hours } = summarizeEvents(rows, local, includeHours);
@@ -239,14 +230,6 @@ function assembleDashboardReport(
       tracks: rankings.tracks.slice(0, reportRankingLimit),
       artists: rankings.artists.slice(0, reportRankingLimit),
       albums: rankings.albums.slice(0, reportRankingLimit),
-      weekly: buildWeeklyFavorites({
-        rows,
-        local,
-        from,
-        to,
-        keyForTrack,
-        resolveArtist,
-      }),
     },
     hours,
   };
@@ -256,14 +239,15 @@ export function buildDashboardReport(input: ReportInput): DashboardReport {
   return assembleDashboardReport(input, false).report;
 }
 
-export function buildReport(
-  input: ReportInput,
-): DashboardReport & { daily: DailyPoint[]; hours: HourlyPoint[] } {
+export function buildReport(input: ReportInput): DashboardReport & {
+  daily: DailyPoint[];
+  hours: HourlyPoint[];
+  weekly: WeeklyFavorite[];
+} {
   const { report, hours } = assembleDashboardReport(input, true);
   // Keep main's key order (daily, hours, then weekly) so the JSON is unchanged.
-  const { weekly, ...head } = report;
   return {
-    ...head,
+    ...report,
     daily: buildDailySeries({
       rows: input.rows,
       local: input.local,
@@ -271,6 +255,13 @@ export function buildReport(
       to: input.to,
     }),
     hours,
-    weekly,
+    weekly: buildWeeklyFavorites({
+      rows: input.rows,
+      local: input.local,
+      from: input.from,
+      to: input.to,
+      keyForTrack: input.keyForTrack,
+      resolveArtist: input.resolveArtist,
+    }),
   };
 }

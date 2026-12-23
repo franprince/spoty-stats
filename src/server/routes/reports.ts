@@ -197,7 +197,7 @@ export function routeReports(
     const snap = catalog.snapshot();
     const artistSnap =
       report.artists.some((item) => item.music_artist) ||
-      report.weekly.some((week) => week.music)
+      report.weekly?.some((week) => week.music)
         ? artists.lookupSnapshot()
         : undefined;
     const reportDecorate = rankingDecorators(
@@ -211,13 +211,17 @@ export function routeReports(
       tracks: reportDecorate.tracks(report.tracks),
       artists: reportDecorate.artists(report.artists),
       albums: reportDecorate.albums(report.albums),
-      weekly: decorateWeeklyFavorites(
-        report.weekly,
-        catalog,
-        artists,
-        snap,
-        artistSnap,
-      ),
+      ...(report.weekly
+        ? {
+            weekly: decorateWeeklyFavorites(
+              report.weekly,
+              catalog,
+              artists,
+              snap,
+              artistSnap,
+            ),
+          }
+        : {}),
     });
   }
   if (path === '/api/entity' && req.method === 'GET') {

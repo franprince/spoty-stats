@@ -3,8 +3,6 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import { QueryClientProvider } from '@tanstack/react-query';
-import App from '../../src/App';
 import { PeriodControl } from '../../src/components/filters/PeriodControl';
 import { PeriodPicker } from '../../src/components/filters/PeriodPicker';
 import {
@@ -12,7 +10,7 @@ import {
   changedFilterCount,
 } from '../../src/components/filters/MoreFilters';
 import type { Filters } from '../../src/shared/types';
-import { createQueryClient } from './fixtures/app-harness';
+import { mountApp } from './fixtures/app-harness';
 import { emptyTimeline } from './fixtures/home-timeline';
 import { report } from './fixtures/report';
 
@@ -287,43 +285,21 @@ it('clears abandoned custom date drafts when PeriodControl is dismissed and reop
 
 it('suppresses the page-level URL recovery notice while the period popover is open', async () => {
   const user = userEvent.setup();
-  history.replaceState(
-    null,
-    '',
-    '/?tab=home&range=custom&from=2026-06-01&to=2025-01-01',
-  );
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(
-      async (url: string) =>
-        new Response(
-          JSON.stringify(
-            url === '/api/session'
-              ? { authenticated: true }
-              : url.startsWith('/api/analytics/revision')
-                ? {
-                    revision: 1,
-                    catalog_revision: 0,
-                    instance: 'test',
-                    version: 'test',
-                    day: '2026-11-18',
-                    first_day: '2015-03-03',
-                    last_day: '2026-11-17',
-                  }
-                : url.startsWith('/api/home-timeline')
-                  ? emptyTimeline
-                  : report,
-          ),
-        ),
-    ),
-  );
-
-  const client = createQueryClient();
-  render(
-    <QueryClientProvider client={client}>
-      <App />
-    </QueryClientProvider>,
-  );
+  mountApp({
+    path: '/?tab=home&range=custom&from=2026-06-01&to=2025-01-01',
+    session: { authenticated: true },
+    revision: {
+      revision: 1,
+      catalog_revision: 0,
+      instance: 'test',
+      version: 'test',
+      day: '2026-11-18',
+      first_day: '2015-03-03',
+      last_day: '2026-11-17',
+    },
+    responder: (url) =>
+      url.startsWith('/api/home-timeline') ? emptyTimeline : report,
+  });
 
   const banner = await screen.findByRole('alert');
   expect(banner).toHaveClass('period-recovery-notice');

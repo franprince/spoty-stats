@@ -142,7 +142,9 @@ function compareNullableText(a: string | null, b: string | null): number {
   return Buffer.compare(Buffer.from(a), Buffer.from(b));
 }
 
-function compareTrackRow(a: Identity, b: Identity): number {
+type TrackOrderRow = Pick<Observation, 'artist' | 'title' | 'uri'>;
+
+function compareTrackRow(a: TrackOrderRow, b: TrackOrderRow): number {
   return (
     compareNullableText(a.artist, b.artist) ||
     compareNullableText(a.title, b.title) ||
@@ -170,15 +172,38 @@ function findTrackTarget(
   }
   if (localKeys.length) {
     const localSelected = new Set(localKeys);
-    // trackIdentity treats an empty URI like a missing one.
-    const localRows = db
-      .query<Identity, []>(
-        "SELECT content_type,uri,title,artist FROM observations WHERE content_type='music' AND (uri IS NULL OR uri='')",
-      )
-      .all();
-    for (const row of localRows) {
-      if (!localSelected.has(trackIdentity(row))) continue;
-      if (!best || compareTrackRow(row, best) < 0) best = row;
+    // trackIdentity treats an empty URI like a missing one. The partial
+    // covering index observations_music_local matches this predicate verbatim
+    // so SQLite streams distinct rows in (artist, title, uri) UTF-8 byte order
+    // (NULL before '') without table lookups or a temp B-tree.
+    const stmt = db.prepare<TrackOrderRow, []>(
+      "SELECT DISTINCT artist, title, uri FROM observations WHERE content_type = 'music' AND (uri IS NULL OR uri = '') ORDER BY artist, title, uri",
+    );
+    let lastArtist: string | undefined;
+    let normalizedArtist = '';
+    try {
+      for (const row of stmt.iterate()) {
+        if (best && compareTrackRow(row, best) >= 0) break;
+        if (row.artist !== lastArtist) {
+          lastArtist = row.artist;
+          normalizedArtist = normalize(row.artist);
+        }
+        if (
+          localSelected.has(
+            `local:music:${normalizedArtist}:${normalize(row.title)}`,
+          )
+        ) {
+          best = {
+            content_type: 'music',
+            artist: row.artist,
+            title: row.title,
+            uri: row.uri,
+          };
+          break;
+        }
+      }
+    } finally {
+      stmt.finalize();
     }
   }
   return best;

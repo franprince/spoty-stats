@@ -4,11 +4,18 @@ import { basename, dirname, resolve, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import { allowedLabels, contextFields } from './context-fields';
 
+const DELETE_ORPHANED_OBSERVATION_ARRIVALS_SQL = `
+  DELETE FROM observation_arrivals
+  WHERE NOT EXISTS (
+    SELECT 1 FROM observations o WHERE o.id=observation_arrivals.observation_id
+  )
+`;
+
 const BACKFILL_OBSERVATION_ARRIVALS_SQL = `
   INSERT OR IGNORE INTO observation_arrivals(observation_id)
     SELECT o.id FROM observations o
     WHERE NOT EXISTS (SELECT 1 FROM observation_arrivals a WHERE a.observation_id=o.id)
-    ORDER BY o.rowid;
+    ORDER BY o.rowid
 `;
 
 const CREATE_RECORD_OBSERVATION_ARRIVAL_TRIGGER_SQL = `
@@ -171,6 +178,28 @@ export function syncObservationContext(db: Database): number {
   })();
 }
 
+/**
+ * Ensures `observation_arrivals` matches `observations` 1-to-1. Fast-paths via
+ * a count check when already in sync; otherwise removes orphaned entries and
+ * appends missing entries in original record order inside one transaction.
+ */
+export function syncObservationArrivals(db: Database): number {
+  const counts = db
+    .query<{ expected: number; actual: number }, []>(
+      `SELECT
+        (SELECT COUNT(*) FROM observations) AS expected,
+        (SELECT COUNT(*) FROM observation_arrivals) AS actual`,
+    )
+    .get()!;
+  if (counts.expected === counts.actual) return 0;
+
+  return db.transaction(() => {
+    const deleted = db.run(DELETE_ORPHANED_OBSERVATION_ARRIVALS_SQL).changes;
+    const inserted = db.run(BACKFILL_OBSERVATION_ARRIVALS_SQL).changes;
+    return deleted + inserted;
+  })();
+}
+
 export function backfillObservationArrivals(db: Database) {
   db.run(BACKFILL_OBSERVATION_ARRIVALS_SQL);
 }
@@ -282,7 +311,6 @@ export function openDatabase(
       seq INTEGER PRIMARY KEY AUTOINCREMENT,
       observation_id TEXT NOT NULL UNIQUE REFERENCES observations(id)
     );
-    ${BACKFILL_OBSERVATION_ARRIVALS_SQL}
     ${CREATE_RECORD_OBSERVATION_ARRIVAL_TRIGGER_SQL}
     CREATE TABLE IF NOT EXISTS observation_context (
       observation_id TEXT PRIMARY KEY REFERENCES observations(id),
@@ -402,6 +430,7 @@ export function openDatabase(
     'CREATE INDEX IF NOT EXISTS catalog_updated_rev ON catalog(updated_rev)',
   );
   migrateCatalogMetadataColumns(db);
+  syncObservationArrivals(db);
   syncObservationContext(db);
   return db;
 }

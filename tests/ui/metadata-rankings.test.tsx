@@ -746,6 +746,7 @@ it('ignores the Content filter for metadata search diagnostics and invokes recov
   ).not.toBeInTheDocument();
 
   cleanup();
+  window.history.replaceState(null, '', '/');
   // Narrowed period offers Switch to All history and Reset filters.
   mount({
     initialKind: 'decades',

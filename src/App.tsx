@@ -49,11 +49,13 @@ import type { ListeningStories } from './shared/listening-stories';
 import {
   defaultSection,
   hasAnyFilter,
+  isValidComparePeriods,
   locationSearch,
   navigation,
   parseInvalidCustomPeriod,
   readLocation,
   parseLocation,
+  type ComparePeriods,
   type Destination,
   type InvalidCustomPeriod,
   type Location,
@@ -372,6 +374,49 @@ function Workspace({
         : { ...was, tab: 'home', section: '', month: normalized },
     );
   }, []);
+  const setJourneyArtist = useCallback((artistKey: string) => {
+    const normalized = artistKey.trim();
+    const currentLoc = readLocation();
+    if (currentLoc.tab !== 'explore' || currentLoc.section !== 'journeys')
+      return;
+    const search = locationSearch({
+      ...currentLoc,
+      artist: normalized,
+      filters: localFiltersRef.current,
+    });
+    if (search !== window.location.search)
+      history.replaceState(null, '', search);
+    setLocation((was) =>
+      was.tab === 'explore' &&
+      was.section === 'journeys' &&
+      was.artist === normalized
+        ? was
+        : { ...was, artist: normalized },
+    );
+  }, []);
+  const setComparePeriods = useCallback((periods: ComparePeriods) => {
+    if (!isValidComparePeriods(periods)) return;
+    const currentLoc = readLocation();
+    if (currentLoc.tab !== 'explore' || currentLoc.section !== 'compare')
+      return;
+    const search = locationSearch({
+      ...currentLoc,
+      compare: periods,
+      filters: localFiltersRef.current,
+    });
+    if (search !== window.location.search)
+      history.replaceState(null, '', search);
+    setLocation((was) =>
+      was.tab === 'explore' &&
+      was.section === 'compare' &&
+      was.compare?.earlier_from === periods.earlier_from &&
+      was.compare?.earlier_to === periods.earlier_to &&
+      was.compare?.later_from === periods.later_from &&
+      was.compare?.later_to === periods.later_to
+        ? was
+        : { ...was, compare: periods },
+    );
+  }, []);
   // Every filter change goes through here, so the URL and the ref that
   // navigation reads never fall behind the filters on screen.
   function applyFilters(next: Filters) {
@@ -555,7 +600,7 @@ function Workspace({
       from: { tab, section, label: fromLabel },
       nonce: (prev?.nonce ?? 0) + 1,
     }));
-    navigate({ tab: 'explore', section: 'journeys' });
+    navigate({ tab: 'explore', section: 'journeys', artist: artistKey });
   };
   async function handleSignOut() {
     if (signingOut) return;
@@ -915,7 +960,7 @@ function Workspace({
                           navigate({ tab: 'favorites', section: id })
                         }
                         onKindChange={(kind) => {
-                          const next = { ...location, rankingKind: kind };
+                          const next = { ...readLocation(), rankingKind: kind };
                           const search = locationSearch({
                             ...next,
                             filters: localFiltersRef.current,
@@ -935,6 +980,10 @@ function Workspace({
                       timezone={filters.timezone}
                       section={section}
                       month={month}
+                      artist={location.artist}
+                      compare={location.compare}
+                      onArtistChange={setJourneyArtist}
+                      onCompareChange={setComparePeriods}
                       archiveEmpty={archiveEmpty}
                       journeyLaunch={journeyLaunch}
                       onReturnFromJourney={(from) => {
@@ -942,8 +991,8 @@ function Workspace({
                         navigate({ tab: from.tab, section: from.section });
                       }}
                       recovery={filterRecovery}
-                      onSection={(id) =>
-                        navigate({ tab: 'explore', section: id })
+                      onSection={(id, params) =>
+                        navigate({ tab: 'explore', section: id, ...params })
                       }
                     />
                   )}

@@ -376,3 +376,116 @@ it('serializes non-default filters and Activity search while omitting default fi
     }),
   ).toBe('?tab=home');
 });
+
+it('parses and serializes Top lists search, artist journeys, and validated Compare eras periods', () => {
+  // Top lists search is parsed on canonical and legacy links and serialized on favorites/top.
+  expect(
+    parseLocation('?tab=favorites&section=top&kind=artists&search=%20bjork%20'),
+  ).toMatchObject({
+    tab: 'favorites',
+    section: 'top',
+    rankingKind: 'artists',
+    search: 'bjork',
+  });
+  expect(
+    parseLocation('?tab=rankings&kind=genres&search=shoegaze'),
+  ).toMatchObject({
+    tab: 'favorites',
+    section: 'top',
+    rankingKind: 'genres',
+    search: 'shoegaze',
+  });
+  expect(
+    locationSearch({
+      tab: 'favorites',
+      section: 'top',
+      rankingKind: 'genres',
+      search: ' shoegaze ',
+      filters: { range: '12m' },
+    }),
+  ).toBe('?tab=favorites&section=top&kind=genres&search=shoegaze&range=12m');
+  expect(
+    locationSearch({
+      tab: 'favorites',
+      section: 'on-repeat',
+      search: 'shoegaze',
+    }),
+  ).toBe('?tab=favorites&section=on-repeat');
+
+  // Artist journey key is parsed and serialized only on explore/journeys.
+  expect(
+    parseLocation('?tab=explore&section=journeys&artist=%20artist-key%20'),
+  ).toMatchObject({
+    tab: 'explore',
+    section: 'journeys',
+    artist: 'artist-key',
+  });
+  expect(
+    parseLocation('?tab=explore&section=compare&artist=ignored').artist,
+  ).toBe('');
+  expect(
+    locationSearch({
+      tab: 'explore',
+      section: 'journeys',
+      artist: 'artist-key',
+      filters: { content: 'all' },
+    }),
+  ).toBe('?tab=explore&section=journeys&artist=artist-key&content=all');
+  expect(
+    locationSearch({
+      tab: 'explore',
+      section: 'habits',
+      artist: 'artist-key',
+    }),
+  ).toBe('?tab=explore&section=habits');
+
+  // Compare eras periods require all four valid ISO dates with earlier/later in order.
+  const validCompare = {
+    earlier_from: '2022-01-01',
+    earlier_to: '2022-12-31',
+    later_from: '2024-01-01',
+    later_to: '2024-06-30',
+  };
+  expect(
+    parseLocation(
+      '?tab=explore&section=compare&earlier_from=2022-01-01&earlier_to=2022-12-31&later_from=2024-01-01&later_to=2024-06-30',
+    ).compare,
+  ).toEqual(validCompare);
+  expect(
+    locationSearch({
+      tab: 'explore',
+      section: 'compare',
+      compare: validCompare,
+      filters: { minimum_ms: 30000 },
+    }),
+  ).toBe(
+    '?tab=explore&section=compare&earlier_from=2022-01-01&earlier_to=2022-12-31&later_from=2024-01-01&later_to=2024-06-30&minimum_ms=30000',
+  );
+
+  // Incomplete, malformed, or inverted compare dates fall back to null and are omitted.
+  for (const invalid of [
+    'earlier_from=2022-01-01&earlier_to=2022-12-31&later_from=2024-01-01',
+    'earlier_from=2022-12-31&earlier_to=2022-01-01&later_from=2024-01-01&later_to=2024-06-30',
+    'earlier_from=2022-01-01&earlier_to=2022-12-31&later_from=2024-06-30&later_to=2024-01-01',
+    'earlier_from=2022-02-30&earlier_to=2022-12-31&later_from=2024-01-01&later_to=2024-06-30',
+    'earlier_from=bad&earlier_to=2022-12-31&later_from=2024-01-01&later_to=2024-06-30',
+  ]) {
+    expect(
+      parseLocation(`?tab=explore&section=compare&${invalid}`).compare,
+    ).toBeNull();
+  }
+  expect(
+    locationSearch({
+      tab: 'explore',
+      section: 'compare',
+      compare: { ...validCompare, earlier_from: '2023-01-01' },
+    }),
+  ).toBe('?tab=explore&section=compare');
+  expect(
+    locationSearch({
+      tab: 'explore',
+      section: 'habits',
+      compare: validCompare,
+    }),
+  ).toBe('?tab=explore&section=habits');
+});

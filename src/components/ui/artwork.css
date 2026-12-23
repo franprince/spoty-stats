@@ -57,6 +57,12 @@
     text-decoration: underline;
     text-underline-offset: 2px;
   }
+  @media (max-width: 750px), (pointer: coarse) {
+    .spotify-link {
+      min-height: var(--control-l);
+      padding-block: var(--space-8);
+    }
+  }
   .ui-poster {
     width: 100%;
     height: auto;

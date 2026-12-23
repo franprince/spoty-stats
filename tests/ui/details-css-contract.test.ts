@@ -38,3 +38,29 @@ it('keeps list rows as tall as the plain rows they replaced', () => {
   expect(button).toMatch(/margin: 0 calc\(-1 \* var\(--space-8\)\);/);
   expect(rule(detailsCss, '.entity-list li')).not.toMatch(/padding/);
 });
+
+it('uses a non-sticky anchor above the sticky tab bar for tab-switch scrolling', () => {
+  const anchor = rule(detailsCss, '.details-tabs-anchor');
+  expect(anchor).toContain('height: 0;');
+  expect(anchor).not.toMatch(/position:\s*(?:sticky|fixed)/);
+  const drilledAnchor = rule(
+    detailsCss,
+    '.details-dialog:has(.ui-dialog-header) .details-tabs-anchor',
+  );
+  expect(drilledAnchor).toContain('scroll-margin-top: var(--space-56);');
+  const tabs = rule(detailsCss, '.details-tabs');
+  expect(tabs).toContain('position: sticky;');
+  expect(tabs).toContain('top: calc(-1 * var(--space-12));');
+  expect(tabs).toContain('bottom: calc(-1 * var(--space-12));');
+});
+
+it('docks the drilled-in tabs below the taller touch header', () => {
+  const touch = detailsCss.split(
+    '@media (max-width: 750px), (pointer: coarse) {',
+  )[1];
+  expect(touch).toContain(
+    'scroll-margin-top: calc(var(--space-56) + var(--space-8));',
+  );
+  expect(touch).toContain('top: calc(var(--space-40) + var(--space-12));');
+  expect(touch).toContain('top: var(--space-56);');
+});

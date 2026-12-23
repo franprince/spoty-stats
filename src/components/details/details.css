@@ -11,7 +11,9 @@
   /* Drilled in: a header bar with the Back pill and breadcrumb trail carries
      the same round close button, in the same corner. */
   .details-dialog .ui-dialog-header {
-    padding: var(--space-12) var(--space-12) 0 0;
+    top: calc(-1 * var(--space-12));
+    padding: var(--space-12) var(--space-12) var(--space-8) 0;
+    background: var(--bg);
   }
   /* Focus lands on the title after Back; it is not a control to outline. */
   .entity-dialog .details-name:focus {
@@ -125,7 +127,7 @@
     overflow: clip;
     border-radius: var(--radius-panel);
     background: var(--surface);
-    padding: var(--space-32) var(--space-32) var(--space-32);
+    padding: var(--space-16) var(--space-24);
   }
   :root[data-theme='light'] .details-deck {
     --deck-wash: 16%;
@@ -157,8 +159,8 @@
   }
   .details-deck-top {
     display: grid;
-    grid-template-columns: minmax(0, 320px) minmax(0, 1fr);
-    gap: var(--space-40);
+    grid-template-columns: minmax(0, 220px) minmax(0, 1fr);
+    gap: var(--space-24);
     align-items: center;
     animation: details-rise var(--motion-base) var(--ease-out) both;
   }
@@ -204,7 +206,7 @@
   .details-meta {
     display: flex;
     flex-direction: column;
-    gap: var(--space-16);
+    gap: var(--space-12);
     min-width: 0;
     /* Clear of the close button in the corner. */
     padding: 0 var(--space-40) var(--space-4) 0;
@@ -259,7 +261,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: flex-end;
-    gap: var(--space-16) var(--space-40);
+    gap: var(--space-12) var(--space-40);
     margin: 0;
   }
   .details-figs > div {
@@ -296,7 +298,7 @@
   .details-cert {
     display: flex;
     align-items: center;
-    gap: var(--space-16);
+    gap: var(--space-12);
   }
   .details-vinyl {
     display: block;
@@ -323,16 +325,24 @@
 
   /* The months across the bottom of the tile, then its clock and key. */
   .details-wave {
-    margin-top: var(--space-32);
+    margin-top: var(--space-16);
     min-width: 0;
     animation: details-unroll 900ms var(--ease-roll) 120ms backwards;
   }
   .details-wave-bars {
     --wave-accent: var(--deck-color);
+    padding-top: var(--space-40);
+  }
+  .details-wave-bars .kit-wave-bars {
+    height: 84px;
   }
   .details-clock {
+    margin-top: var(--space-12);
     flex-wrap: wrap;
-    gap: var(--space-16) var(--space-40);
+    gap: var(--space-12) var(--space-40);
+  }
+  .details-wave-key {
+    margin-top: var(--space-8);
   }
   .entity-dialog .details-clock p,
   .entity-dialog .details-wave-key {
@@ -351,10 +361,31 @@
     color: var(--text);
   }
 
+  /* Non-sticky scroll target directly above the sticky tab bar so tab-switch
+     auto-scroll aligns from its normal-flow position even when the bar is
+     docked to the bottom edge on short viewports. */
+  .details-tabs-anchor {
+    height: 0;
+    margin-top: var(--space-12);
+    scroll-margin-top: 0;
+  }
+  .details-dialog:has(.ui-dialog-header) .details-tabs-anchor {
+    scroll-margin-top: var(--space-56);
+  }
+
   /* The kept sections, each a tile under the deck. */
   .details-tabs {
-    margin-top: var(--space-16);
+    position: sticky;
+    top: calc(-1 * var(--space-12));
+    bottom: calc(-1 * var(--space-12));
+    z-index: 2;
+    padding-right: var(--space-56);
+    background: var(--bg);
+    border-top: 1px solid var(--line);
     border-bottom: 1px solid var(--line);
+  }
+  .details-dialog:has(.ui-dialog-header) .details-tabs {
+    top: var(--space-40);
   }
   .details-tiles {
     display: grid;
@@ -624,8 +655,30 @@
     }
   }
   @media (max-width: 750px) {
+    .details-dialog .ui-dialog-header {
+      top: calc(-1 * var(--space-8));
+    }
+    .details-tabs {
+      top: calc(-1 * var(--space-8));
+      bottom: calc(-1 * var(--space-8));
+    }
     .text-button {
       font-size: var(--fs-meta);
+    }
+  }
+  /* The floating close button is taller here, and so is the drilled-in header:
+     the docked tabs and their scroll target clear its full height. */
+  @media (max-width: 750px), (pointer: coarse) {
+    .details-dialog:has(.ui-dialog-header) .details-tabs-anchor {
+      scroll-margin-top: calc(var(--space-56) + var(--space-8));
+    }
+    .details-dialog:has(.ui-dialog-header) .details-tabs {
+      top: calc(var(--space-40) + var(--space-12));
+    }
+  }
+  @media (max-width: 750px) {
+    .details-dialog:has(.ui-dialog-header) .details-tabs {
+      top: var(--space-56);
     }
   }
   .entity-dialog p {

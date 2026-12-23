@@ -161,6 +161,13 @@
       margin-top: 0;
       line-height: var(--leading-control);
     }
+    .ui-table-stacked .ui-button.is-text {
+      display: inline-flex;
+      align-items: center;
+      justify-content: flex-start;
+      min-height: var(--control-l);
+      width: 100%;
+    }
 
     /* Rankings: rank + item on top, events + time listened below. */
     .ui-table-stacked-ranking tbody tr {

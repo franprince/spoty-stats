@@ -7,15 +7,10 @@ import {
   EmptySelectionState,
   diagnoseEmptySelection,
   filtersFromQuery,
-  type FilterRecoveryActions,
+  type FilteredViewProps,
 } from './ui';
-import type {
-  ActivityHistoryItem,
-  EntityDetailItem,
-  Filters,
-} from '../shared/types';
+import type { ActivityHistoryItem, EntityDetailItem } from '../shared/types';
 import { allFilters } from '../navigation';
-import type { RecordedSpan } from './filters/period-years';
 import { number } from '../api';
 import { createFormatterCache } from '../shared/intl-cache';
 import { useDebouncedValue, useRetainedQuery } from '../retained-query';
@@ -48,13 +43,9 @@ export function Activity({
   archiveEmpty,
   recovery,
   onOpenImport,
-}: {
-  query: string;
-  filters?: Filters;
-  archive?: RecordedSpan;
+}: FilteredViewProps & {
   timezone: string;
   archiveEmpty?: boolean;
-  recovery?: FilterRecoveryActions;
   onOpenImport?: () => void;
 }) {
   const [search, setSearch] = useState(

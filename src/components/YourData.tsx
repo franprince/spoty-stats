@@ -1,13 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../api';
-import type { DashboardReport, Filters } from '../shared/types';
+import type { DashboardReport } from '../shared/types';
 import type { ArchiveData } from './archive/types';
-import type { RecordedSpan } from './filters/period-years';
 import { navigation } from '../navigation';
 import { SectionShell } from './SectionShell';
 import { SectionTabs } from './SectionTabs';
 import { AnalyticsSkeleton } from './QueryFeedback';
-import { InlineError, type FilterRecoveryActions } from './ui';
+import { InlineError, type FilteredViewProps } from './ui';
 import { lazyWithRetry } from '../lib/lazy-recovery';
 import {
   AccessSection,
@@ -48,16 +47,12 @@ export function YourData({
   recovery,
   onOpenImport,
   onSection,
-}: {
+}: FilteredViewProps & {
   section: string;
-  query: string;
-  filters?: Filters;
   timezone: string;
   report?: DashboardReport;
-  archive?: RecordedSpan;
   archiveSettled?: boolean;
   archiveEmpty?: boolean;
-  recovery?: FilterRecoveryActions;
   onOpenImport?: () => void;
   onSection: (id: string) => void;
 }) {

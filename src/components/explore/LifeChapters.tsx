@@ -2,9 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api';
 import { navigation } from '../../navigation';
-import type { ChapterSummary, Filters } from '../../shared/types';
+import type { ChapterSummary } from '../../shared/types';
 import type { LifeChapter } from '../../shared/explore';
-import type { RecordedSpan } from '../filters/period-years';
 import { isAllHistory } from '../filters/selection-label';
 import { MomentReplay } from '../motion/MomentReplay';
 import { useMotionPreference } from '../motion/motion-preference';
@@ -15,7 +14,7 @@ import {
   EmptySelectionState,
   InlineConfirm,
   filtersFromQuery,
-  type FilterRecoveryActions,
+  type ActiveFilteredViewProps,
 } from '../ui';
 import { ChapterForm } from './discography/ChapterForm';
 import { NEW_CHAPTER, type ChapterDraft } from './discography/draft';
@@ -70,12 +69,7 @@ export function LifeChapters({
   archive,
   recovery,
   onCompare,
-}: {
-  active: boolean;
-  query: string;
-  filters?: Filters;
-  archive?: RecordedSpan;
-  recovery?: FilterRecoveryActions;
+}: ActiveFilteredViewProps & {
   onCompare?: (periods: ComparePeriods) => void;
 }) {
   const client = useQueryClient();

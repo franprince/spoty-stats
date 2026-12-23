@@ -61,8 +61,6 @@ test('era comparisons, rediscovery, journeys and coverage follow effective event
     expect(comparison.earlier.measured_ms).toBe(360000);
     expect(comparison.later.measured_ms).toBe(100000);
     expect(comparison.relationship).toEqual({
-      earlier_artists: 1,
-      later_artists: 1,
       shared_artists: 0,
       new_artists: 1,
       past_artists: 1,

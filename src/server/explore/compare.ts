@@ -106,8 +106,6 @@ export function compare(
     measured_events: b.measured_events,
     active_days: b.active_days,
     relationship: {
-      earlier_artists: a.artists.size,
-      later_artists: b.artists.size,
       shared_artists: sharedArtists,
       new_artists: b.artists.size - sharedArtists,
       past_artists: a.artists.size - sharedArtists,

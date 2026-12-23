@@ -55,8 +55,6 @@ export const exploreCompare = (
       ...later,
     },
     relationship: {
-      earlier_artists: 1,
-      later_artists: 1,
       shared_artists: 1,
       new_artists: 0,
       past_artists: 0,

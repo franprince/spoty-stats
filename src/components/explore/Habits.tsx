@@ -1,19 +1,18 @@
 import { Suspense, useState, type CSSProperties } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import type { DailyTrend, Filters, HabitsReport } from '../../shared/types';
+import type { DailyTrend, HabitsReport } from '../../shared/types';
 import { api, hours, number } from '../../api';
 import { navigation } from '../../navigation';
 import { recoveringFromGateway } from '../../lib/gateway-retry';
 import { habitsQuery } from './habits-query';
 import { counted } from '../../shared/labels';
-import type { RecordedSpan } from '../filters/period-years';
 import { Insights } from '../Insights';
 import { QueryFeedback } from '../QueryFeedback';
 import {
   EmptySelectionState,
   ErrorBoundary,
   filtersFromQuery,
-  type FilterRecoveryActions,
+  type FilteredViewProps,
 } from '../ui';
 import { lazyWithRetry } from '../../lib/lazy-recovery';
 import './habits.css';
@@ -32,12 +31,8 @@ export function Habits({
   filters,
   archive,
   recovery,
-}: {
+}: FilteredViewProps & {
   active?: boolean;
-  query: string;
-  filters?: Filters;
-  archive?: RecordedSpan;
-  recovery?: FilterRecoveryActions;
 }) {
   const [trendOpen, setTrendOpen] = useState(false);
   const habits = useQuery({ ...habitsQuery(query), enabled: active });

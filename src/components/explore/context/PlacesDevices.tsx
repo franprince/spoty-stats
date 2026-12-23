@@ -1,7 +1,6 @@
 import { useId } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, number } from '../../../api';
-import type { Filters } from '../../../shared/types';
 import {
   platformFamilies,
   type ContextMix,
@@ -9,9 +8,8 @@ import {
   type ContextPlaces,
   type ContextSeries,
 } from '../../../shared/explore-context';
-import type { RecordedSpan } from '../../filters/period-years';
 import { QueryFeedback } from '../../QueryFeedback';
-import type { FilterRecoveryActions } from '../../ui';
+import type { FilteredViewProps } from '../../ui';
 import { sentence } from '../format';
 import { EvidenceTable } from './EvidenceTable';
 import { ExtendedExportEmptyState } from './ExtendedExportEmptyState';
@@ -200,12 +198,7 @@ export function PlacesDevices({
   filters,
   archive,
   recovery,
-}: {
-  query: string;
-  filters?: Filters;
-  archive?: RecordedSpan;
-  recovery?: FilterRecoveryActions;
-}) {
+}: FilteredViewProps) {
   const places = useQuery({
     queryKey: ['explore-context', query, 'places'],
     queryFn: () => {

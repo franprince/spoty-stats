@@ -1,24 +1,15 @@
-import type {
-  CatalogKind,
-  EntityDetailItem,
-  Filters,
-} from '../../shared/types';
-import type { RecordedSpan } from '../filters/period-years';
-import type { FilterRecoveryActions } from '../ui';
+import type { CatalogKind, EntityDetailItem } from '../../shared/types';
+import type { FilteredViewProps } from '../ui';
 import { isLeapYear } from '../../shared/calendar';
 import { hours, number } from '../../api';
 export { MONTHS } from '../../shared/calendar';
 export { listens } from '../../api';
 
-export type PanelProps = {
-  query: string;
-  filters?: Filters;
-  archive?: RecordedSpan;
+export type PanelProps = FilteredViewProps & {
   timezone: string;
   archiveEmpty?: boolean;
   onOpenImport?: () => void;
   onAllHistory?: () => void;
-  recovery?: FilterRecoveryActions;
 };
 export type PanelDetail = {
   kind: CatalogKind;

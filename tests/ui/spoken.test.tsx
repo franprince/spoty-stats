@@ -12,7 +12,11 @@ import type {
   SpokenShow,
   SpokenSide,
 } from '../../src/shared/spoken';
-import { createQueryClient, renderWithQuery } from './fixtures/app-harness';
+import {
+  createQueryClient,
+  emptySpokenSide,
+  renderWithQuery,
+} from './fixtures/app-harness';
 import { report } from './fixtures/report';
 
 const show = (name: string, extra: Partial<SpokenShow> = {}): SpokenShow => ({
@@ -26,20 +30,6 @@ const show = (name: string, extra: Partial<SpokenShow> = {}): SpokenShow => ({
   first_day: '2025-01-03',
   last_day: '2025-02-10',
   ...extra,
-});
-const emptySide = (kind: SpokenSide['kind']): SpokenSide => ({
-  kind,
-  events: 0,
-  measured_ms: 0,
-  measured_events: 0,
-  days: 0,
-  first_day: null,
-  last_day: null,
-  episodes: 0,
-  shows_total: 0,
-  shows: [],
-  months: [],
-  recent: [],
 });
 const podcasts: SpokenSide = {
   kind: 'podcast',
@@ -116,7 +106,7 @@ const podcasts: SpokenSide = {
   ],
 };
 const audiobooks: SpokenSide = {
-  ...emptySide('audiobook'),
+  ...emptySpokenSide('audiobook'),
   events: 2,
   measured_ms: 2400000,
   measured_events: 2,
@@ -380,7 +370,7 @@ it('pulls the expanded show out of the rack', async () => {
 });
 
 it('hides a side without records and names the missing one', async () => {
-  serve({ ...both, audiobook: emptySide('audiobook') });
+  serve({ ...both, audiobook: emptySpokenSide('audiobook') });
   mount(<SpokenContent query={query} />);
   expect(
     await screen.findByText(/No audiobook records in this selection\./),
@@ -390,7 +380,7 @@ it('hides a side without records and names the missing one', async () => {
   ).not.toBeInTheDocument();
   expect(within(rack()).getByText('Deep Talks')).toBeInTheDocument();
   cleanup();
-  serve({ ...both, podcast: emptySide('podcast') });
+  serve({ ...both, podcast: emptySpokenSide('podcast') });
   mount(<SpokenContent query={query} />);
   expect(
     await screen.findByText(/No podcast records in this selection\./),
@@ -402,8 +392,8 @@ it('explains an empty selection, its sources and the active Count filter', async
   serve({
     period: { from: '2025-01-01', to: '2025-01-31' },
     minimum_ms: 30000,
-    podcast: emptySide('podcast'),
-    audiobook: emptySide('audiobook'),
+    podcast: emptySpokenSide('podcast'),
+    audiobook: emptySpokenSide('audiobook'),
   });
   mount(<SpokenContent query="timezone=UTC&range=custom&minimum_ms=30000" />);
   expect(

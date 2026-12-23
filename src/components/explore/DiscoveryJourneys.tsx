@@ -10,15 +10,14 @@ import { Artwork } from '../Artwork';
 import {
   Button,
   EmptySelectionState,
+  SearchField,
   diagnoseEmptySelection,
   filtersFromQuery,
-  type FilterRecoveryActions,
+  type ActiveFilteredViewProps,
 } from '../ui';
-import type { RecordedSpan } from '../filters/period-years';
 import { useEntityDetails } from '../entity-details-context';
 import type { EntityDetailTarget } from '../EntityDetailsDialog';
 import type { Journey, JourneyChoice } from '../../shared/explore';
-import type { Filters } from '../../shared/types';
 import { ArtworkLookup } from './ArtworkLookup';
 import { measured } from './format';
 
@@ -39,12 +38,7 @@ export function DiscoveryJourneys({
   returnLabel,
   onReturn,
   onOpenEntity,
-}: {
-  active: boolean;
-  query: string;
-  filters?: Filters;
-  archive?: RecordedSpan;
-  recovery?: FilterRecoveryActions;
+}: ActiveFilteredViewProps & {
   selectedKey: string;
   onSelectKey: (key: string) => void;
   returnLabel?: string;
@@ -127,19 +121,12 @@ export function DiscoveryJourneys({
         </p>
       </header>
       <div className="explore-journey-controls">
-        <label className="explore-search-label">
-          Find an artist
-          <span>
-            <Search size={17} aria-hidden="true" />
-            <input
-              value={journeySearch}
-              onChange={(event) => {
-                setJourneySearch(event.target.value);
-              }}
-              placeholder="Search recorded artists"
-            />
-          </span>
-        </label>
+        <SearchField
+          label="Find an artist"
+          value={journeySearch}
+          onChange={setJourneySearch}
+          placeholder="Search recorded artists"
+        />
         {!!journeys.data?.choices.length && (
           <label>
             Artist

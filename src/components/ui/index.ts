@@ -3,7 +3,7 @@ export { Chip, Chips } from './Chip';
 export { Dialog } from './Dialog';
 export { dialogOpen, insideDialog } from './dialog-layer';
 export { InlineConfirm, type InlineConfirmProps } from './InlineConfirm';
-export { Checkbox, Field, Input, Select, Textarea } from './Field';
+export { Checkbox, Field, Input, SearchField, Select, Textarea } from './Field';
 export { Kicker } from './Kicker';
 export { Metric } from './Metric';
 export { PageHeading } from './PageHeading';
@@ -11,7 +11,9 @@ export { Card, Panel, PanelHeading } from './Panel';
 export { EmptyArchiveState } from './EmptyArchiveState';
 export {
   EmptySelectionState,
+  type ActiveFilteredViewProps,
   type EmptySelectionStateProps,
+  type FilteredViewProps,
   type FilterRecoveryActions,
 } from './EmptySelectionState';
 export {

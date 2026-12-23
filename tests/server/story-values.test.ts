@@ -17,6 +17,8 @@ import {
 import type { StoryAlbum } from '../../src/shared/listening-stories';
 import {
   add,
+  isPartialMonth,
+  isSupportedMonth,
   loadStoryWindow,
   MAX_MONTHS,
   nextMonth,
@@ -24,6 +26,7 @@ import {
   topKByEvents,
   topValues,
   values,
+  windowMonths,
   type Values,
 } from '../../src/server/story-values';
 
@@ -701,6 +704,38 @@ test('loadStoryWindow handles empty inputs, multi-month windows, and MAX_MONTHS 
   } finally {
     db.close();
   }
+});
+
+test('windowMonths handles null bounds, single-month, multi-month across years, and MAX_MONTHS clamping', () => {
+  expect(windowMonths(null, null)).toEqual([]);
+  expect(windowMonths(null, '2024-05-20')).toEqual([]);
+  expect(windowMonths('2024-05', null)).toEqual([]);
+  expect(windowMonths('2024-06', '2024-05-20')).toEqual([]);
+
+  expect(windowMonths('2024-05', '2024-05-20')).toEqual(['2024-05']);
+  expect(windowMonths('2023-11', '2024-02-15')).toEqual([
+    '2023-11',
+    '2023-12',
+    '2024-01',
+    '2024-02',
+  ]);
+
+  const clamped = windowMonths('2000-01', '2024-05-20');
+  expect(clamped).toHaveLength(MAX_MONTHS);
+  expect(clamped[0]).toBe(nextMonth('2024-05', -(MAX_MONTHS - 1)));
+  expect(clamped.at(-1)).toBe('2024-05');
+});
+
+test('isSupportedMonth enforces event, active-day, and partial-month thresholds', () => {
+  expect(isSupportedMonth(false, 40, 7)).toBe(true);
+  expect(isSupportedMonth(false, 39, 7)).toBe(false);
+  expect(isSupportedMonth(false, 40, 6)).toBe(false);
+  expect(isSupportedMonth(false, 39, 6)).toBe(false);
+  expect(isSupportedMonth(true, 40, 7)).toBe(false);
+  expect(isSupportedMonth(true, 100, 30)).toBe(false);
+
+  expect(isPartialMonth('2024-05', '2024-05-01', null)).toBe(false);
+  expect(isPartialMonth('2024-05', '2024-05-02', null)).toBe(true);
 });
 
 test('recordStoryAlbum initializes once, registers labels, and accumulates repeated hits in place', () => {

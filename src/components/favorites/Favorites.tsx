@@ -1,11 +1,10 @@
 import { Suspense, useState } from 'react';
-import type { DashboardReport, Filters } from '../../shared/types';
-import type { RecordedSpan } from '../filters/period-years';
+import type { DashboardReport } from '../../shared/types';
 import { navigation, viewQuery, type RankingKind } from '../../navigation';
 import { SectionShell } from '../SectionShell';
 import { SectionTabs } from '../SectionTabs';
 import { AnalyticsSkeleton } from '../QueryFeedback';
-import { ErrorBoundary, type FilterRecoveryActions } from '../ui';
+import { ErrorBoundary, type FilteredViewProps } from '../ui';
 import { EntityDetailsProvider } from '../entity-details-context';
 import { lazyWithRetry } from '../../lib/lazy-recovery';
 import { Rankings } from '../Rankings';
@@ -50,16 +49,12 @@ export function Favorites({
   recovery,
   onSection,
   onKindChange,
-}: {
+}: FilteredViewProps & {
   report?: DashboardReport;
-  query: string;
-  filters?: Filters;
-  archive?: RecordedSpan;
   timezone?: string;
   revision?: number;
   section: string;
   rankingKind: RankingKind;
-  recovery?: FilterRecoveryActions;
   onSection: (id: string) => void;
   onKindChange: (kind: RankingKind) => void;
 }) {

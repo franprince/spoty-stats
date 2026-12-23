@@ -11,7 +11,9 @@ export { Card, Panel, PanelHeading } from './Panel';
 export { EmptyArchiveState } from './EmptyArchiveState';
 export {
   EmptySelectionState,
+  type ActiveFilteredViewProps,
   type EmptySelectionStateProps,
+  type FilteredViewProps,
   type FilterRecoveryActions,
 } from './EmptySelectionState';
 export {

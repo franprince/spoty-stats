@@ -1,11 +1,9 @@
 import { useState } from 'react';
 import { AnalyticsSkeleton } from './QueryFeedback';
-import type { Filters } from '../shared/types';
-import type { RecordedSpan } from './filters/period-years';
 import { navigation, viewQuery, type Destination } from '../navigation';
 import { SectionShell } from './SectionShell';
 import { SectionTabs } from './SectionTabs';
-import type { FilterRecoveryActions } from './ui';
+import type { FilteredViewProps } from './ui';
 import { lazyWithRetry } from '../lib/lazy-recovery';
 import type { ComparePeriods } from './explore/discography/Liner';
 import { EntityDetailsProvider } from './entity-details-context';
@@ -82,11 +80,8 @@ export function Explore({
   onReturnFromJourney,
   recovery,
   onSection,
-}: {
-  archive?: RecordedSpan;
+}: FilteredViewProps & {
   archiveSettled?: boolean;
-  query: string;
-  filters?: Filters;
   timezone?: string;
   section: string;
   month: string;
@@ -97,7 +92,6 @@ export function Explore({
     nonce: number;
   } | null;
   onReturnFromJourney?: (from: { tab: Destination; section: string }) => void;
-  recovery?: FilterRecoveryActions;
   onSection: (id: string) => void;
 }) {
   // Tools stay mounted once visited so their drafts survive tab switches.

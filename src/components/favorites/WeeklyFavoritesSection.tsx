@@ -1,12 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
-import type { Filters, WeeklyFavoritesResponse } from '../../shared/types';
+import type { WeeklyFavoritesResponse } from '../../shared/types';
 import { api } from '../../api';
-import type { RecordedSpan } from '../filters/period-years';
 import { QueryFeedback } from '../QueryFeedback';
 import {
   EmptySelectionState,
   filtersFromQuery,
-  type FilterRecoveryActions,
+  type FilteredViewProps,
 } from '../ui';
 import { WeeklyFavorites } from '../WeeklyFavorites';
 
@@ -17,12 +16,8 @@ export function WeeklyFavoritesSection({
   archive,
   recovery,
   focusHeading = false,
-}: {
-  query: string;
+}: FilteredViewProps & {
   timezone: string;
-  filters?: Filters;
-  archive?: RecordedSpan;
-  recovery?: FilterRecoveryActions;
   /** Focus the heading on arrival, as when opened from Top lists. */
   focusHeading?: boolean;
 }) {

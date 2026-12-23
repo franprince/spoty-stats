@@ -65,6 +65,7 @@ const HEADING_ROOM = 32;
 type Props = FilteredViewProps & {
   timezone: string;
   month?: string;
+  readMonth?: () => string;
   monthSyncVersion?: number;
   onMonthChange?: (month: string | null) => void;
   archiveEmpty?: boolean;
@@ -121,21 +122,23 @@ export function Home(props: Props) {
   const {
     query,
     month,
+    readMonth,
     monthSyncVersion,
     onMonthChange,
     onSelectPeriod,
     periodBack,
   } = props;
+  const currentMonth = (readMonth ? readMonth() : month) || null;
   const [queryState, setQueryState] = useState({ query, changed: false });
   if (queryState.query !== query) setQueryState({ query, changed: true });
-  const activeMonthRef = useRef<string | null>(month || null);
+  const activeMonthRef = useRef<string | null>(currentMonth);
   const onMonthChangeRef = useRef(onMonthChange);
   useEffect(() => {
     onMonthChangeRef.current = onMonthChange;
   }, [onMonthChange]);
   useEffect(() => {
-    activeMonthRef.current = month || null;
-  }, [month, monthSyncVersion]);
+    activeMonthRef.current = currentMonth;
+  }, [currentMonth, monthSyncVersion]);
   const handleMonthChange = useCallback((nextMonth: string | null) => {
     activeMonthRef.current = nextMonth;
     onMonthChangeRef.current?.(nextMonth);
@@ -156,6 +159,7 @@ export function Home(props: Props) {
     <HomeView
       key={props.query}
       {...props}
+      month={currentMonth ?? undefined}
       onMonthChange={handleMonthChange}
       queryChanged={queryState.changed}
       onSelectPeriod={

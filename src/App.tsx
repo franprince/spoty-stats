@@ -374,6 +374,9 @@ function Workspace({
     if (search !== window.location.search)
       history.replaceState(null, '', search);
   }, []);
+  const readHomeMonth = useCallback(() => readLocation().month, []);
+  const homeMonth =
+    typeof window === 'undefined' ? month : readLocation().month;
   const journeyOriginRef = useRef<{
     tab: Destination;
     section: string;
@@ -846,7 +849,12 @@ function Workspace({
                       filters={filters}
                       archive={archiveSpan}
                       timezone={filters.timezone}
-                      month={month}
+                      month={homeMonth}
+                      readMonth={
+                        typeof window === 'undefined'
+                          ? undefined
+                          : readHomeMonth
+                      }
                       monthSyncVersion={monthSyncVersion}
                       onMonthChange={setHomeMonth}
                       archiveEmpty={archiveEmpty}

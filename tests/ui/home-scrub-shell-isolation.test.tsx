@@ -351,3 +351,93 @@ it('starts a Discovery Journey from an artist details dialog on Home and returns
     await screen.findByRole('region', { name: 'All history' }),
   ).toBeInTheDocument();
 });
+
+it('preserves the scrubbed month across session expiration and sign-in, then clears it on period change', async () => {
+  const user = userEvent.setup();
+  let authenticated = true;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/session') {
+        if (init?.method === 'POST') {
+          authenticated = true;
+          return new Response(
+            JSON.stringify({ authenticated: true, password_required: true }),
+          );
+        }
+        return new Response(
+          JSON.stringify({ authenticated, password_required: true }),
+        );
+      }
+      if (!authenticated) {
+        return new Response(
+          JSON.stringify({ error: 'Sign in to your archive.' }),
+          { status: 401 },
+        );
+      }
+      if (url.includes('/analytics/revision'))
+        return new Response(
+          JSON.stringify({
+            revision: 1,
+            first_day: ARCHIVE_240.from,
+            last_day: ARCHIVE_240.to,
+          }),
+        );
+      if (url.startsWith('/api/home-timeline'))
+        return new Response(JSON.stringify(ARCHIVE_240));
+      return homeReply(url, { timeline: ARCHIVE_240 });
+    }),
+  );
+
+  const { client } = mountApp();
+  await screen.findByRole('region', { name: 'All history' });
+  await waitFor(() => expect(client.isFetching()).toBe(0));
+
+  // Scrub to December 2025 without re-rendering the app shell.
+  clearRenderSpies();
+  const scrubber = screen.getByRole('region', { name: 'Who led each month' });
+  await user.click(
+    within(scrubber).getByRole('button', { name: /December 2025/ }),
+  );
+  expect(window.location.search).toBe('?tab=home&month=2025-12');
+  expect(
+    screen.getByRole('region', { name: 'December 2025' }),
+  ).toBeInTheDocument();
+  expect(brandRenderSpy).not.toHaveBeenCalled();
+  expect(periodControlRenderSpy).not.toHaveBeenCalled();
+  expect(pageHeadingRenderSpy).not.toHaveBeenCalled();
+
+  // Expire the session so Workspace unmounts Home and renders SignIn.
+  authenticated = false;
+  await act(async () => {
+    await client.refetchQueries({ queryKey: ['session'] });
+  });
+  await screen.findByLabelText('Archive password');
+  expect(window.location.search).toBe('?tab=home&month=2025-12');
+
+  // Sign back in so Home remounts without any navigate() or popstate event.
+  await user.type(
+    screen.getByLabelText('Archive password'),
+    'correct-password',
+  );
+  await user.click(screen.getByRole('button', { name: 'Open archive' }));
+
+  // Remounted Home must read the active month from the URL and match it.
+  expect(
+    await screen.findByRole('region', { name: 'December 2025' }),
+  ).toBeInTheDocument();
+  expect(window.location.search).toBe('?tab=home&month=2025-12');
+
+  // Changing the period afterwards must switch to the new period summary and clear ?month=.
+  await user.click(
+    screen.getByRole('button', { name: /^Period and filters/ }),
+  );
+  await user.click(screen.getByRole('button', { name: 'Last 12 months' }));
+
+  await waitFor(() =>
+    expect(window.location.search).toBe('?tab=home&range=12m'),
+  );
+  expect(
+    await screen.findByRole('region', { name: 'Last 12 months' }),
+  ).toBeInTheDocument();
+});

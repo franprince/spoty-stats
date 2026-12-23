@@ -775,12 +775,14 @@ test('dashboard results omit insights, match the full report and cache each view
   expect(dashboard.insights).toBeUndefined();
   expect(dashboard.daily).toBeUndefined();
   expect(dashboard.hours).toBeUndefined();
+  expect(dashboard.weekly).toBeUndefined();
   const full = await (await get(cache)).json();
   expect(full.insights.totals.events).toBe(30);
   const expected = { ...full };
   delete expected.insights;
   delete expected.daily;
   delete expected.hours;
+  delete expected.weekly;
   expect(dashboard).toEqual(expected);
   expect(
     (await get(cache, '/api/report?insights=1')).headers.get(

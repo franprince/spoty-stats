@@ -255,7 +255,7 @@ function EntityRankings({
   const tiedAtOne =
     !!leader && leaders.length > 1 && leaders[1].count === leader.count;
   const allTime = !report.period?.from && !report.period?.to;
-  const hasWeekly = (report.weekly?.length ?? 0) > 0;
+  const hasWeekly = report.summary.events > 0;
 
   return (
     <section className="ui-panel rankings-panel">

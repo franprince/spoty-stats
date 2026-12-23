@@ -2,6 +2,12 @@ import { expect, test } from 'bun:test';
 import { openDatabase, writeState } from '../../src/server/database';
 import { importHistory } from '../../src/server/importer';
 import { createApp } from '../../src/server/http';
+import { createAnalytics, parseFilters } from '../../src/server/analytics';
+import { createArtists } from '../../src/server/artists';
+import { createCatalog } from '../../src/server/catalog';
+import { createMetadataRankings } from '../../src/server/metadata-rankings';
+import { routeReports } from '../../src/server/routes/reports';
+import { createTrackGroups } from '../../src/server/track-groups';
 import { createAnalyticsService } from '../../src/server/analytics-cache/service';
 import { calculationFor } from '../../src/server/analytics-cache/request';
 import type {
@@ -64,9 +70,10 @@ test('Favorites (/api/report?insights=0), Habits (/api/explore/habits), and Dail
       expect(favRes.status).toBe(200);
       const fav = (await favRes.json()) as Record<string, unknown>;
 
-      // Favorites must omit daily, hours, and insights.
+      // Favorites must omit daily, hours, weekly, and insights.
       expect('daily' in fav).toBe(false);
       expect('hours' in fav).toBe(false);
+      expect('weekly' in fav).toBe(false);
       expect('insights' in fav).toBe(false);
       expect(Object.keys(fav).sort()).toEqual([
         'albums',
@@ -76,7 +83,6 @@ test('Favorites (/api/report?insights=0), Habits (/api/explore/habits), and Dail
         'period',
         'summary',
         'tracks',
-        'weekly',
       ]);
       const typedFav = fav as unknown as DashboardReport;
       expect(typedFav.filters).toEqual(full.filters);
@@ -86,7 +92,8 @@ test('Favorites (/api/report?insights=0), Habits (/api/explore/habits), and Dail
       expect(typedFav.tracks).toEqual(full.tracks);
       expect(typedFav.artists).toEqual(full.artists);
       expect(typedFav.albums).toEqual(full.albums);
-      expect(typedFav.weekly).toEqual(full.weekly);
+      expect(Array.isArray(full.weekly)).toBe(true);
+      expect(full.weekly.length > 0).toBe(full.summary.events > 0);
 
       const habitsRes = await app.handle(
         new Request(`${origin}/api/explore/habits?${query}`),
@@ -190,6 +197,88 @@ test('/api/explore/habits and /api/explore/daily-trend set catalog: false and st
     }
   } finally {
     cache.close();
+    db.close();
+  }
+});
+
+test('analytics.dashboard and /api/report?insights=0 omit weekly and skip weekly decoration', async () => {
+  const db = seedArchive();
+  try {
+    const analytics = createAnalytics(db);
+    const catalog = createCatalog(db);
+    const artists = createArtists(db);
+    const trackGroups = createTrackGroups(db);
+    const metadataRankings = createMetadataRankings(db, analytics);
+    const filters = parseFilters(
+      new URLSearchParams('range=all&timezone=UTC&content=music'),
+    );
+
+    const dashboard = analytics.dashboard(filters);
+    expect('weekly' in dashboard).toBe(false);
+    expect(dashboard.summary.events).toBe(6);
+
+    const fullReport = analytics.report(filters);
+    expect(fullReport.weekly.length).toBeGreaterThan(0);
+
+    let findCalls = 0;
+    const trackedCatalog = {
+      ...catalog,
+      snapshot: () => {
+        const snap = catalog.snapshot();
+        return {
+          ...snap,
+          find: (...args: Parameters<typeof snap.find>) => {
+            findCalls++;
+            return snap.find(...args);
+          },
+        };
+      },
+    };
+    const services = {
+      analytics,
+      catalog: trackedCatalog,
+      artists,
+      trackGroups,
+      decorateGroup: (
+        group: Parameters<typeof trackGroups.findGroup>[0] extends never
+          ? never
+          : ReturnType<typeof trackGroups.findGroup> & {},
+      ) => group,
+      metadataRankings,
+    };
+
+    const dashUrl = new URL(
+      `${origin}/api/report?range=all&timezone=UTC&content=music&insights=0`,
+    );
+    const dashRes = routeReports(new Request(dashUrl), dashUrl, services);
+    expect(dashRes?.status).toBe(200);
+    const dashBody = (await dashRes!.json()) as Record<string, unknown>;
+    const dashFindCalls = findCalls;
+    expect('weekly' in dashBody).toBe(false);
+
+    findCalls = 0;
+    const fullUrl = new URL(
+      `${origin}/api/report?range=all&timezone=UTC&content=music`,
+    );
+    const fullRes = routeReports(new Request(fullUrl), fullUrl, services);
+    expect(fullRes?.status).toBe(200);
+    const fullBody = (await fullRes!.json()) as Record<string, unknown>;
+    const fullFindCalls = findCalls;
+    expect(Object.keys(fullBody)).toEqual([
+      'filters',
+      'period',
+      'coverage',
+      'summary',
+      'tracks',
+      'artists',
+      'albums',
+      'daily',
+      'hours',
+      'weekly',
+      'insights',
+    ]);
+    expect(fullFindCalls).toBeGreaterThan(dashFindCalls);
+  } finally {
     db.close();
   }
 });

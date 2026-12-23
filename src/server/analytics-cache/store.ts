@@ -8,6 +8,8 @@ export interface ResultStore {
   diagnostics?(): unknown;
 }
 export const MAX_RESULT_BYTES = 16 * 1024 * 1024;
+const MAX_PENDING_COMMANDS = 8;
+const MAX_PENDING_WRITE_BYTES = 32 * 1024 * 1024;
 
 /** Optional Redis storage. Every failure degrades to a small, bounded local cache. */
 export function createResultStore(
@@ -68,7 +70,10 @@ export function createResultStore(
       (retryAt > 0 && pending > 0)
     )
       return null;
-    if (pending >= 8 || pendingBytes + bytes > 32 * 1024 * 1024) {
+    if (
+      pending >= MAX_PENDING_COMMANDS ||
+      (bytes > 0 && pendingBytes + bytes > MAX_PENDING_WRITE_BYTES)
+    ) {
       stats.bypasses++;
       return null;
     }
@@ -135,9 +140,7 @@ export function createResultStore(
         stats.memoryHits++;
         return local;
       }
-      const value = await run(MAX_RESULT_BYTES, (connection) =>
-        connection.getBuffer(key),
-      );
+      const value = await run(0, (connection) => connection.getBuffer(key));
       if (value && value.byteLength <= MAX_RESULT_BYTES) {
         stats.redisHits++;
         return value;

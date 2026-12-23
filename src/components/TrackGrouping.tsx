@@ -5,6 +5,7 @@ import { useDebouncedValue, useRetainedQuery } from '../retained-query';
 import type { TrackGroupReview, TrackGroupSet } from '../shared/types';
 import { Artwork, SpotifyLink } from './Artwork';
 import { sentence } from './explore/format';
+import { InlineConfirm } from './ui';
 import './catalog-controls.css';
 
 const PAGE_SIZE = 20;
@@ -333,26 +334,34 @@ export function TrackGrouping({ uri }: { uri?: string }) {
                         <code>{member.uri?.replace('spotify:track:', '')}</code>
                         <SpotifyLink uri={member.uri} name={member.name} />
                         {mode === 'groups' && group.members.length > 2 && (
-                          <button
+                          <InlineConfirm
+                            triggerLabel="Separate this track"
+                            prompt={`Separate ${member.name} from this group?`}
+                            description="This Spotify ID will be counted as its own track again. The remaining tracks stay grouped."
+                            confirmLabel="Separate track"
+                            pendingLabel="Separating…"
                             disabled={busy}
-                            onClick={() =>
-                              void change('DELETE', group, member.key)
+                            resetKey={`${data?.revision ?? ''}:${mode}`}
+                            onConfirm={() =>
+                              change('DELETE', group, member.key)
                             }
-                          >
-                            Separate this track
-                          </button>
+                          />
                         )}
                       </div>
                     </li>
                   ))}
                 </ul>
                 {mode === 'groups' && (
-                  <button
+                  <InlineConfirm
+                    triggerLabel="Undo this group"
+                    prompt={`Undo the ${group.name} group?`}
+                    description="Its tracks will be separated and counted individually again."
+                    confirmLabel="Confirm undo"
+                    pendingLabel="Undoing…"
                     disabled={busy}
-                    onClick={() => void change('DELETE', group)}
-                  >
-                    Undo this group
-                  </button>
+                    resetKey={`${data?.revision ?? ''}:${mode}`}
+                    onConfirm={() => change('DELETE', group)}
+                  />
                 )}
               </article>
             ))}

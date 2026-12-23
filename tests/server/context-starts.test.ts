@@ -375,3 +375,88 @@ test('each list shows at most ten entries and still reports how many qualify', (
   expect(result.songs.chosen[0]).toMatchObject({ name: 'Song 11', chosen: 16 });
   expect(result.songs.chosen.at(-1)).toMatchObject({ name: 'Song 02' });
 });
+
+test('out-of-order streaming rows break equal-timestamp ties by smallest id for songs and artists', () => {
+  const db = memory();
+  const tiedTs = '2026-01-01T00:00:00.000Z';
+  const sharedUri = 'spotify:track:tied-song';
+  importHistory(db, 'extended.json', [
+    play('Song Variant A', 'Alpha', 'clickrow', {
+      ts: tiedTs,
+      ms_played: 120000,
+      spotify_track_uri: sharedUri,
+    }),
+    play('Song Variant B', 'ALPHA', 'clickrow', {
+      ts: tiedTs,
+      ms_played: 121000,
+      spotify_track_uri: sharedUri,
+    }),
+    ...Array.from({ length: 18 }, (_, i) =>
+      play('Song Later', 'aLpHa', 'clickrow', {
+        ts: new Date(Date.UTC(2026, 0, 1, 1, i + 1)).toISOString(),
+        spotify_track_uri: sharedUri,
+      }),
+    ),
+  ]);
+
+  const analytics = createAnalytics(db);
+  const rows = analytics.exploreData(filters()).rows;
+  expect(rows).toHaveLength(20);
+  const [first, second] = rows;
+  expect(first.occurred_at).toBe(second.occurred_at);
+  expect(first.id < second.id).toBe(true);
+  expect(first.title).not.toBe(second.title);
+  expect(first.artist).not.toBe(second.artist);
+
+  const roomy = createContextIndex(db);
+  const ordered = createContextStarts(analytics, roomy)(filters());
+
+  const base = createContextIndex(db, 1);
+  const reorderedIndex = (
+    order: (
+      entries: { row: (typeof rows)[number]; labels: string[] }[],
+    ) => { row: (typeof rows)[number]; labels: string[] }[],
+  ): typeof base => ({
+    ...base,
+    prepare: () => undefined,
+    streamFiltered(filteredRows, visit) {
+      const collected: { row: (typeof rows)[number]; labels: string[] }[] = [];
+      base.streamFiltered(filteredRows, (row, labels) => {
+        collected.push({ row, labels: [...labels] });
+      });
+      for (const entry of order(collected)) {
+        visit(entry.row, entry.labels);
+      }
+    },
+  });
+
+  // Reverse order delivers later timestamps first, then the larger id, then the smaller id.
+  const reversed = createContextStarts(
+    analytics,
+    reorderedIndex((entries) => [...entries].reverse()),
+  )(filters());
+  expect(reversed).toEqual(ordered);
+  expect(reversed.songs.chosen[0]).toMatchObject({
+    key: sharedUri,
+    name: first.title,
+    artist: first.artist,
+    uri: sharedUri,
+    starts: 20,
+    chosen: 20,
+  });
+  expect(reversed.artists.chosen[0]).toMatchObject({
+    key: 'alpha',
+    name: first.artist,
+    artist: first.artist,
+    uri: null,
+    starts: 20,
+    chosen: 20,
+  });
+
+  // Deliver later rows first, then smaller id, then larger id: larger id must not overwrite.
+  const smallerBeforeLarger = createContextStarts(
+    analytics,
+    reorderedIndex((entries) => [...entries.slice(2), entries[0], entries[1]]),
+  )(filters());
+  expect(smallerBeforeLarger).toEqual(ordered);
+});

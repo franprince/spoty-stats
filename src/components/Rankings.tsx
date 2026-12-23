@@ -21,12 +21,13 @@ import { Artwork, SpotifyLink } from './Artwork';
 import { QueryFeedback } from './QueryFeedback';
 import { SectionShell } from './SectionShell';
 import {
-  Button,
   Empty,
+  EmptySearchState,
   EmptySelectionState,
   ErrorBoundary,
   diagnoseEmptySelection,
   filtersFromQuery,
+  hasNarrowedFilters,
   type FilterRecoveryActions,
 } from './ui';
 import { lazyWithRetry } from '../lib/lazy-recovery';
@@ -243,21 +244,17 @@ function EntityRankings({
   const stale = !!shown && !seeded && shown !== loaded;
   const total = shown?.total ?? null;
   const isEmpty = total === 0 && !stale;
-  const emptyDiagnostics = isEmpty
-    ? diagnoseEmptySelection({
+  const hasNarrowedSelection =
+    isEmpty &&
+    !term &&
+    hasNarrowedFilters(
+      diagnoseEmptySelection({
         filters,
         capabilities: allFilters,
         archive,
         resolvedPeriod: report.period,
-      })
-    : null;
-  const hasNarrowedFilters = Boolean(
-    emptyDiagnostics &&
-    (emptyDiagnostics.periodNarrowed ||
-      emptyDiagnostics.anchorToday ||
-      emptyDiagnostics.contentNarrowed ||
-      emptyDiagnostics.countNarrowed),
-  );
+      }),
+    );
   const open = (item: Ranking) => setSelected({ kind: details.entity, item });
   const leader = leaders[0];
   const tiedAtOne =
@@ -436,32 +433,19 @@ function EntityRankings({
       )}
       {isEmpty &&
         (term ? (
-          <Empty
-            className="is-inset"
+          <EmptySearchState
+            variant="inset"
+            filters={filters}
+            capabilities={allFilters}
+            archive={archive}
+            resolvedPeriod={report.period}
             title={`No rankings match “${term}”`}
-            action={
-              <div className="ui-empty-selection-actions">
-                <Button variant="primary" onClick={() => onSearchChange('')}>
-                  Clear search
-                </Button>
-                {emptyDiagnostics?.periodNarrowed && recovery?.onAllHistory && (
-                  <Button variant="secondary" onClick={recovery.onAllHistory}>
-                    Switch to All history
-                  </Button>
-                )}
-                {hasNarrowedFilters && recovery?.onResetFilters && (
-                  <Button variant="secondary" onClick={recovery.onResetFilters}>
-                    Reset filters
-                  </Button>
-                )}
-              </div>
-            }
-          >
-            {hasNarrowedFilters
-              ? 'No rankings match your search in the current filter selection. Clear the search or broaden your filters.'
-              : 'No rankings match your search. Try another artist, track, or album, or clear the search.'}
-          </Empty>
-        ) : hasNarrowedFilters ? (
+            narrowedDescription="No rankings match your search in the current filter selection. Clear the search or broaden your filters."
+            defaultDescription="No rankings match your search. Try another artist, track, or album, or clear the search."
+            onClearSearch={() => onSearchChange('')}
+            recovery={recovery}
+          />
+        ) : hasNarrowedSelection ? (
           <EmptySelectionState
             variant="inset"
             filters={filters}

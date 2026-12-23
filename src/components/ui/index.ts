@@ -10,6 +10,10 @@ export { PageHeading } from './PageHeading';
 export { Card, Panel, PanelHeading } from './Panel';
 export { EmptyArchiveState } from './EmptyArchiveState';
 export {
+  EmptySearchState,
+  type EmptySearchStateProps,
+} from './EmptySearchState';
+export {
   EmptySelectionState,
   type EmptySelectionStateProps,
   type FilterRecoveryActions,
@@ -17,6 +21,7 @@ export {
 export {
   diagnoseEmptySelection,
   filtersFromQuery,
+  hasNarrowedFilters,
   type EmptySelectionDiagnostics,
   type EmptySelectionDiagnosticsInput,
   type EmptySelectionRecoveryActionId,

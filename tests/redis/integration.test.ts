@@ -53,6 +53,7 @@ test('Bun 1.3.5 writes expiring binary values and reads them from Redis without 
 
 test('ACL requires authentication and denies other namespaces and administrative commands', async () => {
   await expect(client.get('another-app:key')).rejects.toThrow();
+  await expect(client.strlen('another-app:key')).rejects.toThrow();
   await expect(client.send('FLUSHALL', [])).rejects.toThrow();
   await expect(client.send('CONFIG', ['GET', '*'])).rejects.toThrow();
   const address = new URL(url!);

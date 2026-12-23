@@ -1512,7 +1512,7 @@ test('calculationFor returns canonical query, timezone, catalog, and clock acros
   });
 });
 
-function createFakeRedisServer() {
+function createFakeRedisServer(options: { denyStrlen?: boolean } = {}) {
   const encoder = new TextEncoder();
   const decoder = new TextDecoder();
   const values = new Map<string, Uint8Array>();
@@ -1522,9 +1522,10 @@ function createFakeRedisServer() {
     { chunks: Uint8Array[]; offset: number }
   >();
   const incoming = new Map<Bun.Socket, Buffer>();
-  let hold = false;
+  let holdCommands = new Set<string>();
   const held: (() => void)[] = [];
   const waiters: { count: number; resolve: () => void }[] = [];
+  let getCalls = 0;
 
   function notifyWaiters() {
     for (let i = waiters.length - 1; i >= 0; i--) {
@@ -1592,8 +1593,22 @@ function createFakeRedisServer() {
       send(socket, encoder.encode('%1\r\n$5\r\nproto\r\n:3\r\n'));
       return;
     }
+    if (command === 'GET') getCalls++;
     const reply = () => {
-      if (command === 'GET') {
+      if (command === 'STRLEN') {
+        if (options.denyStrlen) {
+          send(
+            socket,
+            encoder.encode(
+              "-NOPERM this user has no permissions to run the 'strlen' command\r\n",
+            ),
+          );
+          return;
+        }
+        const key = decoder.decode(args[1]);
+        const value = values.get(key);
+        send(socket, encoder.encode(`:${value ? value.byteLength : 0}\r\n`));
+      } else if (command === 'GET') {
         const key = decoder.decode(args[1]);
         const value = values.get(key);
         if (!value) send(socket, encoder.encode('_\r\n'));
@@ -1612,7 +1627,7 @@ function createFakeRedisServer() {
         send(socket, encoder.encode('+OK\r\n'));
       }
     };
-    if (hold) {
+    if (holdCommands.has(command)) {
       held.push(reply);
       notifyWaiters();
     } else {
@@ -1655,8 +1670,15 @@ function createFakeRedisServer() {
   const api = {
     url: `redis://127.0.0.1:${server.port}`,
     values,
-    setHold(next: boolean) {
-      hold = next;
+    get getCalls() {
+      return getCalls;
+    },
+    setHold(next: boolean | string[]) {
+      if (typeof next === 'boolean') {
+        holdCommands = next ? new Set(['GET', 'SET']) : new Set();
+      } else {
+        holdCommands = new Set(next.map((c) => c.toUpperCase()));
+      }
     },
     waitForHeld(count: number) {
       if (held.length >= count) return Promise.resolve();
@@ -1697,11 +1719,15 @@ test('3 to 8 concurrent Redis reads for distinct keys complete with zero bypasse
   expect(cache.stats.computations).toBe(8);
   expect(store.memory.size).toBe(0);
 
+  let expectedReservedBytes = 0;
+  for (const bytes of redis.values.values())
+    expectedReservedBytes += bytes.byteLength;
+
   redis.setHold(true);
   const requests = paths.map((path) => get(cache, path));
   await redis.waitForHeld(8);
   expect(store.diagnostics().pending_commands).toBe(8);
-  expect(store.diagnostics().reserved_bytes).toBe(0);
+  expect(store.diagnostics().reserved_bytes).toBe(expectedReservedBytes);
   expect(store.diagnostics().bypasses).toBe(0);
   redis.releaseAll();
 
@@ -1731,7 +1757,7 @@ test('a 9th concurrent Redis command bypasses immediately while 8 commands are p
   );
   await redis.waitForHeld(8);
   expect(store.diagnostics().pending_commands).toBe(8);
-  expect(store.diagnostics().reserved_bytes).toBe(0);
+  expect(store.diagnostics().reserved_bytes).toBe(8);
 
   expect(await store.get('key:8')).toBeNull();
   expect(store.diagnostics().bypasses).toBe(1);
@@ -1750,7 +1776,7 @@ test('a 9th concurrent Redis command bypasses immediately while 8 commands are p
   expect(store.diagnostics().reserved_bytes).toBe(0);
 });
 
-test('concurrent reads hit Redis during an active compressed write within the 32 MiB budget', async () => {
+test('concurrent reads hit Redis during an active compressed write within the 32 MiB aggregate budget', async () => {
   const redis = createFakeRedisServer();
   for (let i = 0; i < 7; i++)
     redis.values.set(`read:${i}`, new Uint8Array([10 + i]));
@@ -1761,13 +1787,16 @@ test('concurrent reads hit Redis during an active compressed write within the 32
 
   const compressedPayload = new Uint8Array(4 * 1024 * 1024).fill(7);
   redis.setHold(true);
-  const writePromise = store.set('write:active', compressedPayload);
   const readPromises = Array.from({ length: 7 }, (_, i) =>
     store.get(`read:${i}`),
   );
+  await redis.waitForHeld(7);
+  const writePromise = store.set('write:active', compressedPayload);
   await redis.waitForHeld(8);
   expect(store.diagnostics().pending_commands).toBe(8);
-  expect(store.diagnostics().reserved_bytes).toBe(compressedPayload.byteLength);
+  expect(store.diagnostics().reserved_bytes).toBe(
+    compressedPayload.byteLength + 7,
+  );
   expect(store.diagnostics().bypasses).toBe(0);
 
   redis.releaseAll();
@@ -1783,48 +1812,79 @@ test('concurrent reads hit Redis during an active compressed write within the 32
   expect(store.memory.size).toBe(0);
 });
 
-test('writes exceeding 32 MiB reserved bytes bypass to local memory without blocking reads under the 8-command cap', async () => {
+test('concurrent max-size (16 MiB) Redis reads obey the 32 MiB aggregate byte limit', async () => {
   const redis = createFakeRedisServer();
-  for (let i = 0; i < 6; i++)
-    redis.values.set(`read:${i}`, new Uint8Array([20 + i]));
+  const maxPayload = new Uint8Array(MAX_RESULT_BYTES).fill(4);
+  for (let i = 0; i < 8; i++) redis.values.set(`max:${i}`, maxPayload);
   const store = createResultStore({ url: redis.url, timeoutMs: 5000 });
   cleanups.push(() => store.close());
 
-  const maxWrite = new Uint8Array(MAX_RESULT_BYTES).fill(3);
-  const overflowWrite = new Uint8Array(1024).fill(9);
   redis.setHold(true);
-  const firstWrite = store.set('write:1', maxWrite);
-  const secondWrite = store.set('write:2', maxWrite);
+  const readPromises = Array.from({ length: 8 }, (_, i) =>
+    store.get(`max:${i}`),
+  );
+  await redis.waitForHeld(2);
+  // Wait for the remaining 6 reads to settle as immediate bypasses.
+  await Bun.sleep(20);
+  expect(store.diagnostics().pending_commands).toBe(2);
+  expect(store.diagnostics().reserved_bytes).toBe(32 * 1024 * 1024);
+  expect(store.diagnostics().bypasses).toBe(6);
+  expect(redis.getCalls).toBe(2);
+
+  redis.releaseAll();
+  const results = await Promise.all(readPromises);
+  const hits = results.filter((value) => value !== null);
+  expect(hits).toHaveLength(2);
+  for (const hit of hits) expect(hit!.byteLength).toBe(MAX_RESULT_BYTES);
+  expect(store.diagnostics().redisHits).toBe(2);
+  expect(store.diagnostics().misses).toBe(6);
+  expect(store.diagnostics().bypasses).toBe(6);
+  expect(store.diagnostics().pending_commands).toBe(0);
+  expect(store.diagnostics().reserved_bytes).toBe(0);
+  expect(store.memory.size).toBe(0);
+});
+
+test('reads and writes share the 32 MiB aggregate budget when max-size payloads are in flight', async () => {
+  const redis = createFakeRedisServer();
+  const maxPayload = new Uint8Array(MAX_RESULT_BYTES).fill(3);
+  const smallPayload = new Uint8Array(1024).fill(9);
+  redis.values.set('read:max', maxPayload);
+  redis.values.set('read:small', smallPayload);
+  const store = createResultStore({ url: redis.url, timeoutMs: 5000 });
+  cleanups.push(() => store.close());
+
+  // 1 max-size read (16 MiB) + 1 max-size write (16 MiB) fill the 32 MiB budget.
+  redis.setHold(true);
+  const maxRead = store.get('read:max');
+  await redis.waitForHeld(1);
+  const firstWrite = store.set('write:1', maxPayload);
   await redis.waitForHeld(2);
   expect(store.diagnostics().pending_commands).toBe(2);
   expect(store.diagnostics().reserved_bytes).toBe(32 * 1024 * 1024);
+  expect(redis.getCalls).toBe(1);
 
-  expect(await store.set('write:overflow', overflowWrite)).toBe(true);
+  // Additional write and read both bypass immediately without exceeding 32 MiB.
+  expect(await store.set('write:overflow', smallPayload)).toBe(true);
   expect(store.diagnostics().bypasses).toBe(1);
-  expect(store.memory.get('write:overflow')).toEqual(overflowWrite);
+  expect(store.memory.get('write:overflow')).toEqual(smallPayload);
 
-  const readPromises = Array.from({ length: 6 }, (_, i) =>
-    store.get(`read:${i}`),
-  );
-  await redis.waitForHeld(8);
-  expect(store.diagnostics().pending_commands).toBe(8);
+  expect(await store.get('read:small')).toBeNull();
+  expect(store.diagnostics().bypasses).toBe(2);
+  expect(redis.getCalls).toBe(1);
+  expect(store.diagnostics().pending_commands).toBe(2);
   expect(store.diagnostics().reserved_bytes).toBe(32 * 1024 * 1024);
-  expect(store.diagnostics().bypasses).toBe(1);
 
   redis.releaseAll();
   expect(await firstWrite).toBe(true);
-  expect(await secondWrite).toBe(true);
-  const readResults = await Promise.all(readPromises);
-  for (let i = 0; i < 6; i++)
-    expect(readResults[i]).toEqual(new Uint8Array([20 + i]));
-  expect(store.diagnostics().redisHits).toBe(6);
-  expect(store.diagnostics().bypasses).toBe(1);
+  expect((await maxRead)?.byteLength).toBe(MAX_RESULT_BYTES);
+  expect(store.diagnostics().redisHits).toBe(1);
+  expect(store.diagnostics().bypasses).toBe(2);
   expect(store.diagnostics().pending_commands).toBe(0);
   expect(store.diagnostics().reserved_bytes).toBe(0);
   expect(store.memory.size).toBe(1);
 });
 
-test('fetched Redis entries larger than 16 MiB are ignored and healthy hits never populate local fallback memory', async () => {
+test('oversized Redis entries (>16 MiB) are rejected before GET and healthy hits never populate local fallback memory', async () => {
   const redis = createFakeRedisServer();
   const valid = new Uint8Array([1, 2, 3, 4]);
   const oversized = new Uint8Array(MAX_RESULT_BYTES + 1).fill(5);
@@ -1834,13 +1894,44 @@ test('fetched Redis entries larger than 16 MiB are ignored and healthy hits neve
   cleanups.push(() => store.close());
 
   expect(await store.get('valid')).toEqual(valid);
+  expect(redis.getCalls).toBe(1);
   expect(store.diagnostics().redisHits).toBe(1);
   expect(store.diagnostics().misses).toBe(0);
   expect(store.memory.size).toBe(0);
 
   expect(await store.get('oversized')).toBeNull();
+  expect(redis.getCalls).toBe(1);
   expect(store.diagnostics().redisHits).toBe(1);
   expect(store.diagnostics().misses).toBe(1);
   expect(store.diagnostics().bypasses).toBe(0);
   expect(store.memory.size).toBe(0);
+});
+
+test('legacy Redis ACL denying STRLEN falls back to MAX_RESULT_BYTES reservation without failing or cooling down', async () => {
+  const redis = createFakeRedisServer({ denyStrlen: true });
+  for (let i = 0; i < 3; i++)
+    redis.values.set(`legacy:${i}`, new Uint8Array([i + 1]));
+  const store = createResultStore({ url: redis.url, timeoutMs: 2000 });
+  cleanups.push(() => store.close());
+
+  expect(await store.get('legacy:0')).toEqual(new Uint8Array([1]));
+  expect(store.diagnostics().failures).toBe(0);
+  expect(store.diagnostics().redisHits).toBe(1);
+
+  redis.setHold(true);
+  const first = store.get('legacy:0');
+  const second = store.get('legacy:1');
+  await redis.waitForHeld(2);
+  expect(store.diagnostics().pending_commands).toBe(2);
+  expect(store.diagnostics().reserved_bytes).toBe(32 * 1024 * 1024);
+
+  expect(await store.get('legacy:2')).toBeNull();
+  expect(store.diagnostics().bypasses).toBe(1);
+  expect(store.diagnostics().failures).toBe(0);
+
+  redis.releaseAll();
+  expect(await first).toEqual(new Uint8Array([1]));
+  expect(await second).toEqual(new Uint8Array([2]));
+  expect(store.diagnostics().pending_commands).toBe(0);
+  expect(store.diagnostics().reserved_bytes).toBe(0);
 });

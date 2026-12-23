@@ -807,15 +807,19 @@ export function createCatalog(db: Database) {
       artist,
     );
   }
-  const decorate = <T extends Ranking>(kind: CatalogKind, items: T[]) => {
+  const decorate = <T extends Ranking>(
+    kind: CatalogKind,
+    items: T[],
+    snap?: CatalogSnapshot,
+  ) => {
     if (!items.length) return [];
-    const snap = snapshot();
+    const resolved = snap ?? snapshot();
     return items.map((item) => ({
       ...item,
       ...(kind === 'album'
-        ? { album_artwork: snap.albumArtwork(item.name, item.artist) }
+        ? { album_artwork: resolved.albumArtwork(item.name, item.artist) }
         : {}),
-      catalog: snap.find(
+      catalog: resolved.find(
         kind,
         item.name,
         item.artist,

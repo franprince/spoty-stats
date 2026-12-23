@@ -807,3 +807,137 @@ test('/api/report and /api/history run one catalog_revision query per request an
     queries.restore();
   }
 });
+
+test('catalog.decorate reuses a provided snapshot with zero extra catalog_revision queries', () => {
+  const db = memory();
+  const trackId = '1'.repeat(22);
+  const albumId = '2'.repeat(22);
+  const artistId = '3'.repeat(22);
+  const trackImg = 'https://i.scdn.co/image/snaptrack1';
+  const artistImg = 'https://i.scdn.co/image/snapartist1';
+  const updatedAlbumImg = 'https://i.scdn.co/image/snapalbumupdated';
+
+  mergeCatalog(
+    db,
+    'artist',
+    artistId,
+    { name: 'Artist 1', image: artistImg },
+    'spotify-api',
+  );
+  mergeCatalog(
+    db,
+    'album',
+    albumId,
+    { name: 'Album 1', artist: 'Artist 1', image: null },
+    'spotify-api',
+  );
+  mergeCatalog(
+    db,
+    'track',
+    trackId,
+    {
+      name: 'Track 1',
+      artist: 'Artist 1',
+      album: 'Album 1',
+      album_id: albumId,
+      image: trackImg,
+    },
+    'spotify-api',
+  );
+  importHistory(db, 'snap.json', [
+    {
+      ts: '2026-01-01T12:00:00Z',
+      ms_played: 180_000,
+      master_metadata_track_name: 'Track 1',
+      master_metadata_album_artist_name: 'Artist 1',
+      master_metadata_album_album_name: 'Album 1',
+      spotify_track_uri: `spotify:track:${trackId}`,
+    },
+  ]);
+
+  const catalog = createCatalog(db);
+  const queries = instrumentQueries(db, { catalogRevision: true });
+
+  const trackRankings = [
+    {
+      key: `spotify:track:${trackId}`,
+      name: 'Track 1',
+      artist: 'Artist 1',
+      uri: `spotify:track:${trackId}`,
+      count: 4,
+      measured_ms: 720_000,
+      measured_events: 4,
+      first_observed: '2026-01-01T12:00:00Z',
+    },
+  ];
+  const albumRankings = [
+    {
+      key: 'artist 1:album 1',
+      name: 'Album 1',
+      artist: 'Artist 1',
+      uri: null,
+      count: 4,
+      measured_ms: 720_000,
+      measured_events: 4,
+      first_observed: '2026-01-01T12:00:00Z',
+    },
+  ];
+  const artistRankings = [
+    {
+      key: 'artist 1',
+      name: 'Artist 1',
+      artist: 'Artist 1',
+      uri: `spotify:track:${trackId}`,
+      count: 4,
+      measured_ms: 720_000,
+      measured_events: 4,
+      first_observed: '2026-01-01T12:00:00Z',
+    },
+  ];
+
+  try {
+    const snap = catalog.snapshot();
+    expect(queries.counts.catalogRevision).toBe(1);
+    queries.reset();
+
+    expect(catalog.decorate('album', [], snap)).toEqual([]);
+    const tracks = catalog.decorate('track', trackRankings, snap);
+    const albums = catalog.decorate('album', albumRankings, snap);
+    const artists = catalog.decorate('artist', artistRankings, snap);
+
+    expect(queries.counts.catalogRevision).toBe(0);
+
+    expect(tracks[0].catalog?.id).toBe(trackId);
+    expect('album_artwork' in tracks[0]).toBe(false);
+
+    expect(albums[0].catalog?.id).toBe(albumId);
+    expect(albums[0].album_artwork).toEqual({
+      image: trackImg,
+      source_track_id: trackId,
+    });
+
+    expect(artists[0].catalog?.id).toBe(artistId);
+    expect(artists[0].catalog?.image).toBe(artistImg);
+    expect('album_artwork' in artists[0]).toBe(false);
+
+    // Passing the captured snapshot stays pinned to its state even after a catalog write.
+    mergeCatalog(
+      db,
+      'album',
+      albumId,
+      { name: 'Album 1', artist: 'Artist 1', image: updatedAlbumImg },
+      'spotify-api',
+    );
+    queries.reset();
+    expect(
+      catalog.decorate('album', albumRankings, snap)[0].catalog?.image,
+    ).toBeNull();
+    expect(queries.counts.catalogRevision).toBe(0);
+    expect(catalog.decorate('album', albumRankings)[0].catalog?.image).toBe(
+      updatedAlbumImg,
+    );
+    expect(queries.counts.catalogRevision).toBe(1);
+  } finally {
+    queries.restore();
+  }
+});

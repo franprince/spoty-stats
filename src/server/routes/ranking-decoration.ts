@@ -21,25 +21,6 @@ export function findArtistCatalog(
     : (snapshot ?? catalog).find('artist', item.name, item.artist);
 }
 
-function decorateRanking<T extends Ranking>(
-  snapshot: CatalogSnapshot,
-  kind: 'track' | 'album',
-  items: T[],
-): T[] {
-  return items.map((item) => ({
-    ...item,
-    ...(kind === 'album'
-      ? { album_artwork: snapshot.albumArtwork(item.name, item.artist) }
-      : {}),
-    catalog: snapshot.find(
-      kind,
-      item.name,
-      item.artist,
-      kind === 'track' ? item.uri || item.key : null,
-    ),
-  }));
-}
-
 /**
  * Catalog and artwork for ranked entries, one decorator per ranking kind, so
  * /api/report and /api/rankings describe the same entry identically.
@@ -51,10 +32,7 @@ export function rankingDecorators(
   artistSnapshot?: ArtistLookupSnapshot,
 ): Record<EntityRankingKind, <T extends Ranking>(items: T[]) => T[]> {
   return {
-    tracks: (items) =>
-      items.length
-        ? decorateRanking(snapshot ?? catalog.snapshot(), 'track', items)
-        : [],
+    tracks: (items) => catalog.decorate('track', items, snapshot),
     artists: (items) => {
       if (!items.length) return [];
       const snap = snapshot ?? catalog.snapshot();
@@ -78,9 +56,6 @@ export function rankingDecorators(
         };
       });
     },
-    albums: (items) =>
-      items.length
-        ? decorateRanking(snapshot ?? catalog.snapshot(), 'album', items)
-        : [],
+    albums: (items) => catalog.decorate('album', items, snapshot),
   };
 }

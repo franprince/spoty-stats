@@ -1,11 +1,18 @@
+import { Database } from 'bun:sqlite';
 import { afterEach, describe, expect, test } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   bumpRevision,
+  openDatabase,
   readArchiveCatalogStamp,
   createObservationContextWriter,
   readRevisionState,
   writeState,
 } from '../../src/server/database';
+import { createExports } from '../../src/server/exporter';
+import { importHistory } from '../../src/server/importer';
 import {
   insertObservations,
   parseObservation,
@@ -16,7 +23,12 @@ import { readBackupMarker } from '../../src/server/backups/marker';
 import { catalogStats } from '../../src/server/catalog/storage';
 import { createMetadata } from '../../src/server/metadata';
 import { createSpotify } from '../../src/server/spotify';
-import { closeDatabases, memory as database } from './fixtures/database';
+import {
+  closeDatabases,
+  memory as database,
+  onBeforeDatabaseClose,
+  trackDatabase,
+} from './fixtures/database';
 
 afterEach(closeDatabases);
 
@@ -209,5 +221,191 @@ describe('createObservationContextWriter', () => {
       reason_end: 'fwdbtn',
       country: '',
     });
+  });
+});
+
+describe('observation_arrivals backfill on openDatabase', () => {
+  const tempDirs: string[] = [];
+
+  afterEach(async () => {
+    // Nested hooks run before the file-level one, so close archives before removing them.
+    await closeDatabases();
+    for (const dir of tempDirs.splice(0)) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  function tempDbPath() {
+    const dir = mkdtempSync(join(tmpdir(), 'spoty-arrival-sync-'));
+    tempDirs.push(dir);
+    return join(dir, 'archive.db');
+  }
+
+  function sampleRecords(count: number) {
+    return Array.from({ length: count }, (_, i) => ({
+      ts: `2026-01-${String(i + 1).padStart(2, '0')}T10:00:00Z`,
+      ms_played: 180000,
+      master_metadata_track_name: `Track ${i + 1}`,
+      master_metadata_album_artist_name: `Artist ${i + 1}`,
+      spotify_track_uri: `spotify:track:${String(i + 1).padStart(22, '0')}`,
+    }));
+  }
+
+  function listArrivals(db: Database) {
+    return db
+      .query<{ seq: number; observation_id: string }, []>(
+        'SELECT seq, observation_id FROM observation_arrivals ORDER BY seq',
+      )
+      .all();
+  }
+
+  function listObservationIdsByRowid(db: Database) {
+    return db
+      .query<{ id: string }, []>('SELECT id FROM observations ORDER BY rowid')
+      .all()
+      .map((row) => row.id);
+  }
+
+  test('backfills a pre-upgrade archive with an empty arrival log in original record order', () => {
+    const dbPath = tempDbPath();
+    const initial = openDatabase(dbPath);
+    let expectedIds: string[];
+    try {
+      importHistory(initial, 'extended.json', sampleRecords(5));
+      expectedIds = listObservationIdsByRowid(initial);
+      initial.run('DELETE FROM observation_arrivals');
+      expect(listArrivals(initial)).toEqual([]);
+    } finally {
+      initial.close();
+    }
+
+    const reopened = trackDatabase(openDatabase(dbPath));
+    const arrivals = listArrivals(reopened);
+    expect(arrivals.map((row) => row.observation_id)).toEqual(expectedIds);
+  });
+
+  test('appends only missing arrival entries in original record order while preserving existing sequence order', () => {
+    const dbPath = tempDbPath();
+    const initial = openDatabase(dbPath);
+    let orderedIds: string[];
+    let keptBefore: { seq: number; observation_id: string }[];
+    try {
+      importHistory(initial, 'extended.json', sampleRecords(5));
+      orderedIds = listObservationIdsByRowid(initial);
+      // Remove the 2nd and 4th observations from observation_arrivals.
+      initial
+        .query('DELETE FROM observation_arrivals WHERE observation_id IN (?,?)')
+        .run(orderedIds[1], orderedIds[3]);
+      keptBefore = listArrivals(initial);
+      expect(keptBefore.map((row) => row.observation_id)).toEqual([
+        orderedIds[0],
+        orderedIds[2],
+        orderedIds[4],
+      ]);
+    } finally {
+      initial.close();
+    }
+
+    const reopened = trackDatabase(openDatabase(dbPath));
+    const arrivals = listArrivals(reopened);
+    // Existing entries keep their original seq numbers; missing entries are appended in rowid order.
+    expect(arrivals.slice(0, 3)).toEqual(keptBefore);
+    expect(arrivals.slice(3).map((row) => row.observation_id)).toEqual([
+      orderedIds[1],
+      orderedIds[3],
+    ]);
+    expect(arrivals[3].seq).toBeGreaterThan(keptBefore[2].seq);
+    expect(arrivals[4].seq).toBeGreaterThan(arrivals[3].seq);
+  });
+
+  test('preserves append-only arrival rows when only orphaned entries exist', () => {
+    const dbPath = tempDbPath();
+    const initial = openDatabase(dbPath);
+    let expectedArrivals: { seq: number; observation_id: string }[];
+    try {
+      importHistory(initial, 'extended.json', sampleRecords(3));
+      initial.run('PRAGMA foreign_keys=OFF');
+      initial.run(
+        "INSERT INTO observation_arrivals(observation_id) VALUES ('orphan-1')",
+      );
+      initial.run('PRAGMA foreign_keys=ON');
+      expectedArrivals = listArrivals(initial);
+      expect(expectedArrivals).toHaveLength(4);
+    } finally {
+      initial.close();
+    }
+
+    const reopened = trackDatabase(openDatabase(dbPath));
+    expect(listArrivals(reopened)).toEqual(expectedArrivals);
+  });
+
+  test('backfills missing arrival entries even when orphaned and missing counts are equal', async () => {
+    const dbPath = tempDbPath();
+    const initial = openDatabase(dbPath);
+    let orderedIds: string[];
+    let keptBefore: { seq: number; observation_id: string }[];
+    try {
+      importHistory(initial, 'extended.json', sampleRecords(4));
+      orderedIds = listObservationIdsByRowid(initial);
+      // Delete 1 observation arrival and insert 1 orphan so total row counts remain equal (4 vs 4).
+      initial
+        .query('DELETE FROM observation_arrivals WHERE observation_id=?')
+        .run(orderedIds[1]);
+      initial.run('PRAGMA foreign_keys=OFF');
+      initial.run(
+        "INSERT INTO observation_arrivals(observation_id) VALUES ('orphan-equal-count')",
+      );
+      initial.run('PRAGMA foreign_keys=ON');
+
+      const counts = initial
+        .query<{ observations: number; arrivals: number }, []>(
+          `SELECT
+            (SELECT COUNT(*) FROM observations) AS observations,
+            (SELECT COUNT(*) FROM observation_arrivals) AS arrivals`,
+        )
+        .get()!;
+      expect(counts).toEqual({ observations: 4, arrivals: 4 });
+      keptBefore = listArrivals(initial);
+    } finally {
+      initial.close();
+    }
+
+    const reopened = trackDatabase(openDatabase(dbPath));
+    const arrivals = listArrivals(reopened);
+    // Existing append-only rows (including the orphan) are preserved; the missing observation is appended.
+    expect(arrivals.slice(0, 4)).toEqual(keptBefore);
+    expect(arrivals.slice(4).map((row) => row.observation_id)).toEqual([
+      orderedIds[1],
+    ]);
+    expect(arrivals[4].seq).toBeGreaterThan(keptBefore[3].seq);
+
+    // Read-only export must include all 4 observations with zero omissions.
+    const exportsApi = await createExports(reopened, dbPath);
+    onBeforeDatabaseClose(() => exportsApi.close());
+    const prepared = await exportsApi.prepare({ source: 'all' });
+    expect(prepared.observations).toBe(4);
+    const download = await exportsApi.download(prepared.id);
+    const backup = JSON.parse(await new Response(download.body).text());
+    expect(backup.observations).toHaveLength(4);
+  });
+
+  test('read-only export includes every listening record after opening a pre-upgrade archive', async () => {
+    const preUpgradePath = tempDbPath();
+    const preInit = openDatabase(preUpgradePath);
+    try {
+      importHistory(preInit, 'extended.json', sampleRecords(4));
+      preInit.run('DELETE FROM observation_arrivals');
+    } finally {
+      preInit.close();
+    }
+
+    const preOpened = trackDatabase(openDatabase(preUpgradePath));
+    const preExports = await createExports(preOpened, preUpgradePath);
+    onBeforeDatabaseClose(() => preExports.close());
+    const prePrepared = await preExports.prepare({ source: 'all' });
+    expect(prePrepared.observations).toBe(4);
+    const preDownload = await preExports.download(prePrepared.id);
+    const preBackup = JSON.parse(await new Response(preDownload.body).text());
+    expect(preBackup.observations).toHaveLength(4);
   });
 });

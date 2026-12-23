@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { TrackGrouping } from '../../src/components/TrackGrouping';
@@ -180,11 +180,15 @@ it('selects the visible page only and retains explicit selections across pages/s
   expect(
     screen.getByRole('button', { name: 'Join selected groups (21)' }),
   ).toBeEnabled();
-  await user.clear(screen.getByRole('searchbox'));
-  await user.type(screen.getByRole('searchbox'), 'missing');
-  expect(
-    await screen.findByText('No groups match your search.'),
-  ).toBeInTheDocument();
+  const searchInput = screen.getByRole('textbox', {
+    name: 'Find a song, artist or album',
+  });
+  await user.clear(searchInput);
+  await user.type(searchInput, 'missing');
+  const emptyHeading = await screen.findByRole('heading', {
+    name: 'No groups match your search.',
+  });
+  expect(emptyHeading).toBeInTheDocument();
   expect(
     fetcher.mock.calls.some(([path]) =>
       String(path).includes('search=missing'),
@@ -445,4 +449,84 @@ it('shows loading instead of the other list’s pager while switching modes', as
   ).toBeInTheDocument();
   expect(screen.queryByText('Loading track groups…')).not.toBeInTheDocument();
   expect(screen.queryByText(/^Page \d+ of \d+$/)).not.toBeInTheDocument();
+});
+
+it('restores focus via inline Clear search, recovers zero-match search via Empty Clear search, and omits Clear search when empty without search', async () => {
+  const user = userEvent.setup();
+  const suggestions = [group('fatal', 'Fatal')];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (path: string) => {
+      const url = new URL(path, 'http://localhost');
+      const mode = url.searchParams.get('mode') ?? 'suggestions';
+      const search = (url.searchParams.get('search') ?? '')
+        .trim()
+        .toLowerCase();
+      const active = mode === 'groups' ? [] : suggestions;
+      const filtered = search
+        ? active.filter((item) => item.name.toLowerCase().includes(search))
+        : active;
+      return Response.json({
+        revision: 1,
+        suggestions: mode === 'suggestions' ? filtered : [],
+        groups: mode === 'groups' ? filtered : [],
+        suggestions_total: suggestions.length,
+        groups_total: 0,
+        filtered_total: filtered.length,
+        page: Number(url.searchParams.get('page') ?? 0),
+        limit: 20,
+      } satisfies TrackGroupReview);
+    }),
+  );
+
+  await mount();
+  await screen.findByRole('checkbox', {
+    name: 'Fatal · Pearl Jam · Lost Dogs',
+  });
+
+  // Non-search empty list in Joined groups omits Clear search.
+  await user.click(screen.getByRole('button', { name: 'Joined groups (0)' }));
+  expect(await screen.findByText('No joined groups yet.')).toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: 'Clear search' }),
+  ).not.toBeInTheDocument();
+
+  // Switch back to Suggestions and type a zero-match query.
+  await user.click(screen.getByRole('button', { name: 'Suggestions (1)' }));
+  await screen.findByRole('checkbox', {
+    name: 'Fatal · Pearl Jam · Lost Dogs',
+  });
+  const searchInput = screen.getByRole('textbox', {
+    name: 'Find a song, artist or album',
+  });
+  expect(searchInput).not.toHaveAttribute('type', 'search');
+  await user.type(searchInput, 'nomatch');
+
+  const emptyHeading = await screen.findByRole('heading', {
+    name: 'No groups match your search.',
+  });
+  const emptySection = emptyHeading.closest('section')!;
+  const emptyClear = within(emptySection).getByRole('button', {
+    name: 'Clear search',
+  });
+  expect(emptyClear).toHaveClass('is-primary');
+
+  // Empty-state Clear search resets the query and restores matching results.
+  await user.click(emptyClear);
+  expect(searchInput).toHaveValue('');
+  expect(
+    await screen.findByRole('checkbox', {
+      name: 'Fatal · Pearl Jam · Lost Dogs',
+    }),
+  ).toBeInTheDocument();
+
+  // Inline Clear search clears the input and restores focus to it.
+  await user.type(searchInput, 'fatal');
+  const inlineClear = document.querySelector(
+    'button.ui-search-clear',
+  ) as HTMLButtonElement;
+  expect(inlineClear).toHaveAccessibleName('Clear search');
+  await user.click(inlineClear);
+  expect(searchInput).toHaveValue('');
+  expect(searchInput).toHaveFocus();
 });

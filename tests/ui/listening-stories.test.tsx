@@ -2130,3 +2130,54 @@ it('shows inline override badge and summary text on Date range, measures & recor
   expect(screen.getByLabelText('Through month')).toHaveValue('2');
   expect(screen.getByLabelText('Landscape measure')).toHaveValue('share');
 });
+
+it('uses SearchField with focus-returning inline clear for Public artist search in Origins', async () => {
+  const user = userEvent.setup();
+  mount(async (url) => {
+    if (url.startsWith(originsUrl)) {
+      return new Response(JSON.stringify(originsData));
+    }
+    if (url.startsWith('/api/artist-origins/artists')) {
+      return new Response(
+        JSON.stringify({
+          total: 1,
+          archive_total: 1,
+          artists: [{ key: 'A', name: 'A', count: 100, ms: 3600000, rank: 1 }],
+        }),
+      );
+    }
+    return new Response(JSON.stringify(data));
+  });
+
+  await screen.findByRole('heading', { name: /Your soundtrack/ });
+  await user.click(screen.getByText('Your music around the world'));
+  await user.click(
+    await screen.findByText('Add or correct sourced artist geography'),
+  );
+  const artistBox = screen.getByRole('combobox', { name: /Archive artist/ });
+  await user.click(artistBox);
+  await user.click(await screen.findByRole('option', { name: /^A · / }));
+
+  const searchInput = screen.getByRole('textbox', {
+    name: 'Public artist search',
+  });
+  const lookupBtn = screen.getByRole('button', { name: 'Search MusicBrainz' });
+
+  // Selected artist name 'A' is 1 char -> Search MusicBrainz stays disabled until >= 2 chars.
+  expect(searchInput).toHaveValue('A');
+  expect(lookupBtn).toBeDisabled();
+
+  await user.type(searchInput, 'rtist A');
+  expect(searchInput).toHaveValue('Artist A');
+  expect(lookupBtn).toBeEnabled();
+
+  const inlineClear = searchInput
+    .closest('.ui-search')!
+    .querySelector('button.ui-search-clear') as HTMLButtonElement;
+  expect(inlineClear).toHaveAccessibleName('Clear search');
+  await user.click(inlineClear);
+
+  expect(searchInput).toHaveValue('');
+  expect(searchInput).toHaveFocus();
+  expect(lookupBtn).toBeDisabled();
+});

@@ -133,8 +133,6 @@ it('compares editable local date ranges and explains measured time', async () =>
             active_days: 2,
           },
           relationship: {
-            earlier_artists: 1,
-            later_artists: 1,
             shared_artists: 1,
             new_artists: 0,
             past_artists: 0,
@@ -562,8 +560,6 @@ it('plays each era on its own turntable, a groove per top artist', async () => {
             earlier: ERA('2025-01-01', '2025-12-31', 100),
             later: ERA('2026-01-01', '2026-06-01', 50),
             relationship: {
-              earlier_artists: 2,
-              later_artists: 2,
               shared_artists: 1,
               new_artists: 1,
               past_artists: 1,
@@ -868,8 +864,6 @@ it('buffers invalid Compare eras dates inline, keeps previous data mounted, and 
           active_days: 150,
         },
         relationship: {
-          earlier_artists: 10,
-          later_artists: 12,
           shared_artists: 5,
           new_artists: 7,
           past_artists: 5,
@@ -986,8 +980,6 @@ it('commits sequential cross-year edits automatically and keeps previous data wh
           active_days: 40,
         },
         relationship: {
-          earlier_artists: 4,
-          later_artists: 5,
           shared_artists: 2,
           new_artists: 3,
           past_artists: 2,
@@ -1068,8 +1060,6 @@ it('commits sequential cross-year edits automatically and keeps previous data wh
         active_days: 40,
       },
       relationship: {
-        earlier_artists: 4,
-        later_artists: 5,
         shared_artists: 3,
         new_artists: 2,
         past_artists: 1,

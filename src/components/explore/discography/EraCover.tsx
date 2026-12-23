@@ -53,29 +53,31 @@ export const EraCover = memo(function EraCover({
       style={{ '--c': color } as CSSProperties}
       aria-hidden="true"
     >
-      {pressing ? (
-        <>
-          <span className="disco-cover-hole">{picture}</span>
-          <span className="disco-cover-stamp">Now pressing</span>
-        </>
-      ) : (
-        <span className="disco-cover-art">{picture}</span>
-      )}
-      {!pressing && (
-        <span className="disco-cover-eq">
-          {record.months.map((month) => (
-            <span
-              key={month.month}
-              style={
-                {
-                  '--h': most ? month.events / most : 0,
-                  '--s': month.leader?.share ?? 0,
-                } as CSSProperties
-              }
-            />
-          ))}
-        </span>
-      )}
+      <span className="disco-cover-stage">
+        {pressing ? (
+          <>
+            <span className="disco-cover-hole">{picture}</span>
+            <span className="disco-cover-stamp">Now pressing</span>
+          </>
+        ) : (
+          <>
+            <span className="disco-cover-art">{picture}</span>
+            <span className="disco-cover-eq">
+              {record.months.map((month) => (
+                <span
+                  key={month.month}
+                  style={
+                    {
+                      '--h': most ? month.events / most : 0,
+                      '--s': month.leader?.share ?? 0,
+                    } as CSSProperties
+                  }
+                />
+              ))}
+            </span>
+          </>
+        )}
+      </span>
       <span className="disco-cover-band">
         <span
           className="disco-cover-name"

@@ -27,7 +27,7 @@ export function add(
   v.events += events;
   v.measured_ms += ms;
 }
-function compareByEvents(
+export function compareByEvents(
   a: { key: string; events: number },
   b: { key: string; events: number },
 ) {

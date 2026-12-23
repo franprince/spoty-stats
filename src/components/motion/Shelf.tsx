@@ -1,4 +1,5 @@
 import {
+  memo,
   useRef,
   useState,
   type CSSProperties,
@@ -55,7 +56,7 @@ const STEPS: Record<string, number> = {
  * with names across. Under a playing moment the spines rise onto the shelf
  * one after another. The "Now pressing" dot pulses only while in view.
  */
-export function Shelf({
+export const Shelf = memo(function Shelf({
   spines,
   pulled,
   onPull,
@@ -176,4 +177,4 @@ export function Shelf({
       </div>
     </div>
   );
-}
+});

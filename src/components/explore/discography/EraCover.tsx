@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import { memo, type CSSProperties } from 'react';
 import type { StoryMedia } from '../../../shared/listening-stories';
 import { Frame } from '../../home/Frame';
 import { coverYears } from './copy';
@@ -12,7 +12,7 @@ import type { PressedRecord } from './eras';
  * picture in its centre hole and a stamp. Decorative: the page names the
  * record in words.
  */
-export function EraCover({
+export const EraCover = memo(function EraCover({
   record,
   color,
   media,
@@ -90,4 +90,4 @@ export function EraCover({
       </span>
     </span>
   );
-}
+});

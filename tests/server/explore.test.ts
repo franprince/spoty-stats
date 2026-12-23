@@ -8,6 +8,8 @@ import {
   yearTape,
 } from '../../src/components/explore/coverage-tape';
 import { createJourneys } from '../../src/server/explore/journeys';
+import { rediscovery } from '../../src/server/explore/rediscovery';
+import { restoreTrackGroups } from '../../src/server/track-groups';
 import {
   deleteChapter,
   listChapters,
@@ -781,4 +783,278 @@ test('journeys still returns results when archive exceeds the 8 MiB cache budget
   expect(res.choices[0].key).toBe('artist 16499');
   expect(res.choices[1].key).toBe('artist 00000');
   expect(res.journey?.key).toBe('artist 16499');
+});
+
+test('rediscovery enforces play/gap thresholds, preserves track-alias first-row metadata, handles DST dates, ignores caller minimum_ms, and respects empty archives', () => {
+  const db = openDatabase(':memory:');
+  try {
+    const emptyExplore = createExplore(db, createAnalytics(db));
+    expect(emptyExplore.rediscovery(filters())).toEqual({
+      anchor: null,
+      items: [],
+    });
+
+    // Podcast-only archive still yields empty rediscovery.
+    importHistory(db, 'podcast-only.json', [
+      {
+        ts: '2025-06-01T10:00:00Z',
+        ms_played: 600000,
+        episode_name: 'Ep 1',
+        episode_show_name: 'Pod',
+        spotify_episode_uri: 'spotify:episode:' + 'Z'.repeat(22),
+      },
+    ]);
+    expect(
+      createExplore(db, createAnalytics(db)).rediscovery(filters()),
+    ).toEqual({
+      anchor: null,
+      items: [],
+    });
+
+    const uriA = 'spotify:track:' + 'A'.repeat(22);
+    const uriB = 'spotify:track:' + 'B'.repeat(22);
+    const uriTwoPlays = 'spotify:track:' + 'C'.repeat(22);
+    const uri89Days = 'spotify:track:' + 'D'.repeat(22);
+    const uri90Days = 'spotify:track:' + 'E'.repeat(22);
+    const uriDst = 'spotify:track:' + 'F'.repeat(22);
+
+    importHistory(db, 'rediscovery-cases.json', [
+      // Track alias group: 2 plays under uriA (first row) + 1 play under uriB => 3 plays total.
+      // Also uses short/0ms plays to verify non-zero caller minimum_ms is ignored.
+      ext('2025-01-01T12:00:00Z', 'Original Title', 'First Artist', {
+        spotify_track_uri: uriA,
+        ms_played: 0,
+      }),
+      ext('2025-01-02T12:00:00Z', 'Original Title', 'First Artist', {
+        spotify_track_uri: uriA,
+        ms_played: 1000,
+      }),
+      ext('2025-01-03T12:00:00Z', 'Remastered Title', 'Second Artist', {
+        spotify_track_uri: uriB,
+        ms_played: 500,
+      }),
+
+      // Only 2 plays => excluded by plays >= 3 threshold.
+      ext('2025-01-01T12:00:00Z', 'Two Plays', 'Alpha', {
+        spotify_track_uri: uriTwoPlays,
+      }),
+      ext('2025-01-02T12:00:00Z', 'Two Plays', 'Alpha', {
+        spotify_track_uri: uriTwoPlays,
+      }),
+
+      // 3 plays, last played 2025-03-09 (89 days before 2025-06-06 in UTC) => excluded.
+      ext('2025-03-07T12:00:00Z', 'Eighty Nine Days', 'Beta', {
+        spotify_track_uri: uri89Days,
+      }),
+      ext('2025-03-08T12:00:00Z', 'Eighty Nine Days', 'Beta', {
+        spotify_track_uri: uri89Days,
+      }),
+      ext('2025-03-09T12:00:00Z', 'Eighty Nine Days', 'Beta', {
+        spotify_track_uri: uri89Days,
+      }),
+
+      // 3 plays, last played 2025-03-08 (90 days before 2025-06-06 in UTC) => included.
+      ext('2025-03-06T12:00:00Z', 'Ninety Days', 'Gamma', {
+        spotify_track_uri: uri90Days,
+      }),
+      ext('2025-03-07T12:00:00Z', 'Ninety Days', 'Gamma', {
+        spotify_track_uri: uri90Days,
+      }),
+      ext('2025-03-08T12:00:00Z', 'Ninety Days', 'Gamma', {
+        spotify_track_uri: uri90Days,
+      }),
+
+      // Non-UTC DST boundary test:
+      // Last play 2025-03-09T04:30:00Z is 2025-03-08 23:30 EST in America/New_York
+      // (before spring-forward) and 2025-03-09 in UTC.
+      // With anchor 2025-06-06T15:00:00Z (2025-06-06 in both UTC and America/New_York):
+      // NY days_away = 90 (included), UTC days_away = 89 (excluded).
+      ext('2025-03-08T12:00:00Z', 'DST Track', 'Delta', {
+        spotify_track_uri: uriDst,
+      }),
+      ext('2025-03-08T18:00:00Z', 'DST Track', 'Delta', {
+        spotify_track_uri: uriDst,
+      }),
+      ext('2025-03-09T04:30:00Z', 'DST Track', 'Delta', {
+        spotify_track_uri: uriDst,
+      }),
+
+      // Anchor play on 2025-06-06 (same calendar day in both UTC and America/New_York).
+      ext('2025-06-06T15:00:00Z', 'Anchor Song', 'Epsilon'),
+    ]);
+
+    restoreTrackGroups(db, [
+      {
+        key: uriA,
+        members: [uriA, uriB],
+        joined_at: '2025-06-01T00:00:00Z',
+      },
+    ]);
+
+    const explore = createExplore(db, createAnalytics(db));
+
+    // Caller passes non-zero minimum_ms, narrow range, and podcast content — all must be ignored.
+    const utcResult = explore.rediscovery(
+      filters('timezone=UTC&range=28d&content=podcast&minimum_ms=30000'),
+    );
+    expect(utcResult.anchor).toBe('2025-06-06');
+    expect(utcResult.items).toEqual([
+      {
+        key: uriA,
+        title: 'Original Title',
+        artist: 'First Artist',
+        artist_key: 'first artist',
+        uri: uriA,
+        plays: 3,
+        last_day: '2025-01-03',
+        days_away: 154,
+      },
+      {
+        key: uri90Days,
+        title: 'Ninety Days',
+        artist: 'Gamma',
+        artist_key: 'gamma',
+        uri: uri90Days,
+        plays: 3,
+        last_day: '2025-03-08',
+        days_away: 90,
+      },
+    ]);
+    // Eighty Nine Days (89 days away) and DST Track (89 days away in UTC) are excluded.
+    expect(utcResult.items.some((item) => item.key === uri89Days)).toBe(false);
+    expect(utcResult.items.some((item) => item.key === uriDst)).toBe(false);
+    // Two Plays is excluded.
+    expect(utcResult.items.some((item) => item.key === uriTwoPlays)).toBe(
+      false,
+    );
+
+    // In America/New_York, 2025-03-09T04:30:00Z is 2025-03-08 (EST, before spring-forward),
+    // which is 90 days before 2025-06-06 (EDT), so DST Track is included.
+    const nyResult = explore.rediscovery(
+      filters('timezone=America/New_York&minimum_ms=30000'),
+    );
+    expect(nyResult.anchor).toBe('2025-06-06');
+    expect(nyResult.items.find((item) => item.key === uriDst)).toEqual({
+      key: uriDst,
+      title: 'DST Track',
+      artist: 'Delta',
+      artist_key: 'delta',
+      uri: uriDst,
+      plays: 3,
+      last_day: '2025-03-08',
+      days_away: 90,
+    });
+  } finally {
+    db.close();
+  }
+});
+
+test('rediscovery enforces exact tie-breaking, 40-item cap, and defers local/resolveArtist calls', () => {
+  const db = openDatabase(':memory:');
+  try {
+    const events: Record<string, unknown>[] = [];
+    // Create 45 qualifying tracks with controlled plays, days_away, and keys:
+    // - Track 00: 5 plays, last 2025-01-10 (rank 1 by plays)
+    // - Track 01: 4 plays, last 2025-01-05 (rank 2 by plays + days_away)
+    // - Track 02: 4 plays, last 2025-01-10 (rank 3 by plays + days_away)
+    // - Tracks 03..44 (42 tracks): 3 plays each, last 2025-01-10 (tie-broken by key.localeCompare)
+    // - Plus 10 low-play tracks (1 play each) that must not trigger local() or resolveArtist().
+    const addPlays = (
+      id: string,
+      title: string,
+      artist: string,
+      count: number,
+      lastDay: string,
+    ) => {
+      for (let i = 0; i < count; i++) {
+        const ts =
+          i === count - 1
+            ? `${lastDay}T12:00:00Z`
+            : `2025-01-01T10:${String(i).padStart(2, '0')}:00Z`;
+        events.push(
+          ext(ts, title, artist, {
+            spotify_track_uri: `spotify:track:${id}`,
+          }),
+        );
+      }
+    };
+
+    addPlays('00'.padEnd(22, '0'), 'Top Plays', 'A0', 5, '2025-01-10');
+    addPlays('01'.padEnd(22, '0'), 'Older Four', 'A1', 4, '2025-01-05');
+    addPlays('02'.padEnd(22, '0'), 'Newer Four', 'A2', 4, '2025-01-10');
+    for (let i = 3; i < 45; i++) {
+      const code = String(i).padStart(2, '0');
+      addPlays(
+        `t${code}`.padEnd(22, '0'),
+        `Tie ${code}`,
+        `Artist ${code}`,
+        3,
+        '2025-01-10',
+      );
+    }
+    for (let i = 0; i < 10; i++) {
+      const code = String(i).padStart(2, '0');
+      addPlays(
+        `low${code}`.padEnd(22, '0'),
+        `Low ${code}`,
+        `LowArtist ${code}`,
+        1,
+        '2025-01-10',
+      );
+    }
+    // Anchor play 2025-06-01 (>90 days after Jan 2025).
+    events.push(ext('2025-06-01T12:00:00Z', 'Anchor', 'AnchorArtist'));
+
+    importHistory(db, 'rediscovery-cap.json', events);
+    const analytics = createAnalytics(db);
+    let localCalls = 0;
+    let resolveArtistCalls = 0;
+    let statisticalFilterCalls = 0;
+    const wrappedAnalytics = {
+      ...analytics,
+      exploreData(f: ReturnType<typeof filters>) {
+        const data = analytics.exploreData(f);
+        const proxiedStatisticalAll = new Proxy(data.statisticalAll, {
+          get(target, prop, receiver) {
+            if (prop === 'filter') {
+              return (...args: Parameters<typeof target.filter>) => {
+                statisticalFilterCalls++;
+                return target.filter(...args);
+              };
+            }
+            return Reflect.get(target, prop, receiver);
+          },
+        });
+        return {
+          ...data,
+          statisticalAll: proxiedStatisticalAll,
+          local(ts: number) {
+            localCalls++;
+            return data.local(ts);
+          },
+          resolveArtist(row: (typeof data.rows)[number]) {
+            resolveArtistCalls++;
+            return data.resolveArtist(row);
+          },
+        };
+      },
+    } as typeof analytics;
+
+    const result = rediscovery(wrappedAnalytics, filters('minimum_ms=30000'));
+    expect(result.anchor).toBe('2025-06-01');
+    expect(result.items).toHaveLength(40);
+    expect(result.items[0].title).toBe('Top Plays');
+    expect(result.items[1].title).toBe('Older Four');
+    expect(result.items[2].title).toBe('Newer Four');
+    expect(result.items[3].title).toBe('Tie 03');
+    expect(result.items[39].title).toBe('Tie 39');
+
+    // Never filters statisticalAll; calls local() only for anchor + 45 tracks with plays >= 3;
+    // calls resolveArtist() only for the 40 winners.
+    expect(statisticalFilterCalls).toBe(0);
+    expect(localCalls).toBe(1 + 45);
+    expect(resolveArtistCalls).toBe(40);
+  } finally {
+    db.close();
+  }
 });

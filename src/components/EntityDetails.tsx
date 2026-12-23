@@ -11,7 +11,9 @@ import { QueryFeedback } from './QueryFeedback';
 import { api, hours } from '../api';
 import { createFormatterCache } from '../shared/intl-cache';
 import type {
+  CatalogItem,
   CatalogKind,
+  CatalogListItem,
   EntityDetailItem,
   EntityDetails as Detail,
   Ranking,
@@ -56,6 +58,12 @@ const DETAIL_TABS = [
   { id: 'overview', label: 'Overview' },
   { id: 'catalog', label: 'Catalog & options' },
 ];
+
+function isFullCatalogItem(
+  item: CatalogListItem | null | undefined,
+): item is CatalogItem {
+  return !!item && 'genres' in item && Array.isArray(item.genres);
+}
 
 export function EntityDetails({
   kind,
@@ -176,10 +184,15 @@ export function EntityDetails({
   const activeKind = current.kind;
   const activeItem = current.item;
   const uri = activeItem.uri ?? null;
-  const catalog = data ? data.catalog : activeItem.catalog;
+  const previewCatalog = data ? data.catalog : activeItem.catalog;
+  const catalog = data
+    ? data.catalog
+    : isFullCatalogItem(activeItem.catalog)
+      ? activeItem.catalog
+      : null;
   const albumArtwork = data ? data.album_artwork : activeItem.album_artwork;
   const spotifyId =
-    catalog?.id ??
+    previewCatalog?.id ??
     (activeKind === 'track'
       ? uri?.match(/^spotify:track:([a-zA-Z0-9]{22})$/)?.[1]
       : undefined);
@@ -249,7 +262,7 @@ export function EntityDetails({
           kind={activeKind}
           item={activeItem}
           data={data}
-          catalog={catalog}
+          catalog={previewCatalog}
           albumArtwork={albumArtwork}
           query={query}
           timezone={timezone}
@@ -349,7 +362,7 @@ export function EntityDetails({
             <>
               <section className="catalog-note">
                 <h3>Saved catalog data</h3>
-                {albumArtwork && !catalog?.image && (
+                {albumArtwork && !previewCatalog?.image && (
                   <p className="ui-muted">
                     Representative cover from a saved track on this album.
                   </p>
@@ -422,6 +435,12 @@ export function EntityDetails({
                       </p>
                     )}
                   </>
+                ) : !data && detail.isLoading ? (
+                  <p className="ui-muted">Loading saved catalog data…</p>
+                ) : !data && previewCatalog ? (
+                  <p className="ui-muted">
+                    Saved catalog data couldn't be loaded.
+                  </p>
                 ) : (
                   <p>
                     No unambiguous catalog match is saved. Your listening
@@ -467,7 +486,7 @@ export function EntityDetails({
                   key={`${activeKind}:${spotifyId}`}
                   kind={activeKind}
                   id={spotifyId}
-                  catalog={catalog}
+                  catalog={previewCatalog}
                 />
               ) : (
                 <section>

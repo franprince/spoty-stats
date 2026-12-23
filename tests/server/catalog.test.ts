@@ -12,6 +12,7 @@ import {
   exportCatalog,
   mergeCatalog,
   setImageOverride,
+  slimCatalog,
 } from '../../src/server/catalog';
 import { importHistory, exportBackup } from '../../src/server/importer';
 import {
@@ -806,4 +807,434 @@ test('/api/report and /api/history run one catalog_revision query per request an
   } finally {
     queries.restore();
   }
+});
+
+test('catalog.decorate reuses a provided snapshot with zero extra catalog_revision queries', () => {
+  const db = memory();
+  const trackId = '1'.repeat(22);
+  const albumId = '2'.repeat(22);
+  const artistId = '3'.repeat(22);
+  const trackImg = 'https://i.scdn.co/image/snaptrack1';
+  const artistImg = 'https://i.scdn.co/image/snapartist1';
+  const updatedAlbumImg = 'https://i.scdn.co/image/snapalbumupdated';
+
+  mergeCatalog(
+    db,
+    'artist',
+    artistId,
+    { name: 'Artist 1', image: artistImg },
+    'spotify-api',
+  );
+  mergeCatalog(
+    db,
+    'album',
+    albumId,
+    { name: 'Album 1', artist: 'Artist 1', image: null },
+    'spotify-api',
+  );
+  mergeCatalog(
+    db,
+    'track',
+    trackId,
+    {
+      name: 'Track 1',
+      artist: 'Artist 1',
+      album: 'Album 1',
+      album_id: albumId,
+      image: trackImg,
+    },
+    'spotify-api',
+  );
+  importHistory(db, 'snap.json', [
+    {
+      ts: '2026-01-01T12:00:00Z',
+      ms_played: 180_000,
+      master_metadata_track_name: 'Track 1',
+      master_metadata_album_artist_name: 'Artist 1',
+      master_metadata_album_album_name: 'Album 1',
+      spotify_track_uri: `spotify:track:${trackId}`,
+    },
+  ]);
+
+  const catalog = createCatalog(db);
+  const queries = instrumentQueries(db, { catalogRevision: true });
+
+  const trackRankings = [
+    {
+      key: `spotify:track:${trackId}`,
+      name: 'Track 1',
+      artist: 'Artist 1',
+      uri: `spotify:track:${trackId}`,
+      count: 4,
+      measured_ms: 720_000,
+      measured_events: 4,
+      first_observed: '2026-01-01T12:00:00Z',
+    },
+  ];
+  const albumRankings = [
+    {
+      key: 'artist 1:album 1',
+      name: 'Album 1',
+      artist: 'Artist 1',
+      uri: null,
+      count: 4,
+      measured_ms: 720_000,
+      measured_events: 4,
+      first_observed: '2026-01-01T12:00:00Z',
+    },
+  ];
+  const artistRankings = [
+    {
+      key: 'artist 1',
+      name: 'Artist 1',
+      artist: 'Artist 1',
+      uri: `spotify:track:${trackId}`,
+      count: 4,
+      measured_ms: 720_000,
+      measured_events: 4,
+      first_observed: '2026-01-01T12:00:00Z',
+    },
+  ];
+
+  try {
+    const snap = catalog.snapshot();
+    expect(queries.counts.catalogRevision).toBe(1);
+    queries.reset();
+
+    expect(catalog.decorate('album', [], snap)).toEqual([]);
+    const tracks = catalog.decorate('track', trackRankings, snap);
+    const albums = catalog.decorate('album', albumRankings, snap);
+    const artists = catalog.decorate('artist', artistRankings, snap);
+
+    expect(queries.counts.catalogRevision).toBe(0);
+
+    expect(tracks[0].catalog?.id).toBe(trackId);
+    expect('album_artwork' in tracks[0]).toBe(false);
+
+    expect(albums[0].catalog?.id).toBe(albumId);
+    expect(albums[0].album_artwork).toEqual({
+      image: trackImg,
+      source_track_id: trackId,
+    });
+
+    expect(artists[0].catalog?.id).toBe(artistId);
+    expect(artists[0].catalog?.image).toBe(artistImg);
+    expect('album_artwork' in artists[0]).toBe(false);
+
+    // Passing the captured snapshot stays pinned to its state even after a catalog write.
+    mergeCatalog(
+      db,
+      'album',
+      albumId,
+      { name: 'Album 1', artist: 'Artist 1', image: updatedAlbumImg },
+      'spotify-api',
+    );
+    queries.reset();
+    expect(
+      catalog.decorate('album', albumRankings, snap)[0].catalog?.image,
+    ).toBeNull();
+    expect(queries.counts.catalogRevision).toBe(0);
+    expect(catalog.decorate('album', albumRankings)[0].catalog?.image).toBe(
+      updatedAlbumImg,
+    );
+    expect(queries.counts.catalogRevision).toBe(1);
+  } finally {
+    queries.restore();
+  }
+});
+
+test('slimCatalog strips heavy metadata fields and optionally preserves duration_ms', () => {
+  expect(slimCatalog(null)).toBeNull();
+  const full: CatalogItem = {
+    kind: 'track',
+    id,
+    name: 'Song',
+    artist: 'Artist',
+    album: 'Album',
+    album_id: albumId,
+    image,
+    genres: ['indie'],
+    release_date: '2024-05-01',
+    release_date_precision: 'day',
+    duration_ms: 215000,
+    isrc: 'USRC17607839',
+    artists: [{ id: artistId, name: 'Artist' }],
+    source: 'spotify-api',
+    recovered_at: '2026-09-08T12:00:00Z',
+    fetched_at: '2026-09-09T12:00:00Z',
+    overrides: { image },
+    fields: {
+      name: {
+        source: 'spotify-api',
+        fetched_at: '2026-09-09T12:00:00Z',
+        status: 'supplied',
+      },
+    },
+  };
+  const slim = slimCatalog(full);
+  expect(slim).toEqual({
+    kind: 'track',
+    id,
+    name: 'Song',
+    image,
+    overrides: { image },
+    fetched_at: '2026-09-09T12:00:00Z',
+    recovered_at: '2026-09-08T12:00:00Z',
+  });
+  expect(slimCatalog(full, { includeDuration: true })).toEqual({
+    kind: 'track',
+    id,
+    name: 'Song',
+    image,
+    overrides: { image },
+    fetched_at: '2026-09-09T12:00:00Z',
+    recovered_at: '2026-09-08T12:00:00Z',
+    duration_ms: 215000,
+  });
+});
+
+test('list and report endpoints serialize slim catalog items while /api/entity top-level keeps full metadata', async () => {
+  const db = memory();
+  const track1 = '1'.repeat(22);
+  const track2 = '2'.repeat(22);
+  const track3 = '3'.repeat(22);
+  const track4 = '4'.repeat(22);
+  const track1Alt = '5'.repeat(22);
+  const album1 = '6'.repeat(22);
+  const artist1 = '7'.repeat(22);
+  const img1 = 'https://i.scdn.co/image/slimtrack1';
+  const imgAlbum = 'https://i.scdn.co/image/slimalbum1';
+  const imgArtist = 'https://i.scdn.co/image/slimartist1';
+
+  const makePlay = (ts: string, title: string, uriId: string, ms = 180000) => ({
+    ts,
+    ms_played: ms,
+    master_metadata_track_name: title,
+    master_metadata_album_artist_name: 'Artist One',
+    master_metadata_album_album_name: 'Album One',
+    spotify_track_uri: `spotify:track:${uriId}`,
+  });
+
+  importHistory(db, 'slim.json', [
+    // Earlier plays for rediscovery (>=3 plays, absent > 90 days) & compare & journeys
+    makePlay('2025-01-10T10:00:00Z', 'Song One', track1),
+    makePlay('2025-01-11T10:00:00Z', 'Song One', track1),
+    makePlay('2025-01-12T10:00:00Z', 'Song One', track1),
+    makePlay('2025-01-10T10:04:00Z', 'Song One', track1Alt),
+    makePlay('2025-01-10T10:08:00Z', 'Song Two', track2),
+    makePlay('2025-01-10T10:12:00Z', 'Song Three', track3),
+    makePlay('2025-01-10T10:16:00Z', 'Song Four', track4),
+    // Later plays for compare & journeys (keep track1 away long enough for rediscovery by using track2-4 later)
+    makePlay('2025-06-15T12:00:00Z', 'Song Two', track2),
+    makePlay('2025-06-15T12:04:00Z', 'Song Three', track3),
+    makePlay('2025-06-15T12:08:00Z', 'Song Four', track4),
+    makePlay('2026-01-10T12:00:00Z', 'Song Two', track2),
+    makePlay('2026-01-10T12:04:00Z', 'Song Three', track3),
+    makePlay('2026-01-10T12:08:00Z', 'Song Four', track4),
+  ]);
+
+  const at = '2026-02-01T12:00:00Z';
+  for (const [tid, title] of [
+    [track1, 'Song One'],
+    [track1Alt, 'Song One'],
+    [track2, 'Song Two'],
+    [track3, 'Song Three'],
+    [track4, 'Song Four'],
+  ] as const) {
+    mergeCatalog(
+      db,
+      'track',
+      tid,
+      {
+        name: title,
+        artist: 'Artist One',
+        album: 'Album One',
+        album_id: album1,
+        image: img1,
+        genres: ['alt-rock'],
+        release_date: '2024-01-15',
+        release_date_precision: 'day',
+        duration_ms: 205000,
+        isrc: 'USRC10000001',
+        artists: [{ id: artist1, name: 'Artist One' }],
+      },
+      'spotify-api',
+      at,
+    );
+  }
+  setImageOverride(db, 'track', track1, img1);
+  mergeCatalog(
+    db,
+    'album',
+    album1,
+    {
+      name: 'Album One',
+      artist: 'Artist One',
+      image: imgAlbum,
+      genres: ['alt-rock'],
+      release_date: '2024-01-15',
+      release_date_precision: 'day',
+      artists: [{ id: artist1, name: 'Artist One' }],
+    },
+    'spotify-api',
+    at,
+  );
+  mergeCatalog(
+    db,
+    'artist',
+    artist1,
+    {
+      name: 'Artist One',
+      artist: 'Artist One',
+      image: imgArtist,
+      genres: ['alt-rock', 'shoegaze'],
+    },
+    'spotify-api',
+    at,
+  );
+
+  const app = createApp(db, { publicUrl: 'http://localhost' });
+  const getJson = async (path: string) => {
+    const res = await app.handle(new Request(`http://localhost${path}`));
+    expect(res.status).toBe(200);
+    return res.json();
+  };
+
+  const forbiddenKeys = [
+    'fields',
+    'genres',
+    'artists',
+    'release_date',
+    'release_date_precision',
+    'isrc',
+    'source',
+  ] as const;
+
+  const assertSlim = (
+    cat: Record<string, unknown> | null | undefined,
+    { expectDuration = false }: { expectDuration?: boolean } = {},
+  ) => {
+    expect(cat).toBeTruthy();
+    for (const key of forbiddenKeys) {
+      expect(key in cat!).toBe(false);
+    }
+    expect(cat!.kind).toBeTruthy();
+    expect(cat!.id).toBeTruthy();
+    expect(cat!.name).toBeTruthy();
+    expect('image' in cat!).toBe(true);
+    expect(cat!.fetched_at).toBe(at);
+    expect(cat!.recovered_at).toBeTruthy();
+    if (expectDuration) {
+      expect(cat!.duration_ms).toBe(205000);
+    } else {
+      expect('duration_ms' in cat!).toBe(false);
+    }
+  };
+
+  // 1. /api/report
+  const report = await getJson('/api/report?range=all&timezone=UTC');
+  assertSlim(report.tracks[0].catalog);
+  assertSlim(report.artists[0].catalog);
+  assertSlim(report.albums[0].catalog);
+  const overriddenTrack = report.tracks.find(
+    (t: { key: string }) => t.key === `spotify:track:${track1}`,
+  );
+  expect(overriddenTrack.catalog.overrides).toEqual({ image: img1 });
+
+  // 2. /api/rankings
+  for (const kind of ['tracks', 'artists', 'albums']) {
+    const rankings = await getJson(
+      `/api/rankings?range=all&timezone=UTC&kind=${kind}`,
+    );
+    assertSlim(rankings.items[0].catalog);
+  }
+
+  // 3. /api/history
+  const history = await getJson('/api/history?range=all&timezone=UTC&limit=10');
+  assertSlim(history.items[0].catalog, { expectDuration: true });
+
+  // 4. /api/chapter-summary
+  const chapterSummary = await getJson(
+    '/api/chapter-summary?range=all&timezone=UTC',
+  );
+  assertSlim(chapterSummary.artists[0].catalog);
+
+  // 5. /api/explore/compare
+  const compare = await getJson(
+    '/api/explore/compare?range=all&timezone=UTC&earlier_from=2025-01-01&earlier_to=2025-06-30&later_from=2025-07-01&later_to=2026-12-31',
+  );
+  assertSlim(compare.leaders[0].catalog);
+
+  // 6. /api/explore/rediscovery
+  const rediscovery = await getJson(
+    '/api/explore/rediscovery?range=all&timezone=UTC',
+  );
+  assertSlim(rediscovery.items[0].catalog);
+
+  // 7. /api/explore/journeys
+  const journeys = await getJson(
+    '/api/explore/journeys?range=all&timezone=UTC',
+  );
+  assertSlim(journeys.choices[0].catalog);
+  assertSlim(journeys.journey.catalog);
+
+  // 8. /api/explore/sessions
+  const sessions = await getJson(
+    '/api/explore/sessions?range=all&timezone=UTC',
+  );
+  assertSlim(sessions.album_runs.top[0].catalog);
+
+  // 9. /api/track-groups (suggestions before join)
+  const trackGroups = await getJson('/api/track-groups?all=1');
+  expect(trackGroups.suggestions.length).toBeGreaterThan(0);
+  assertSlim(trackGroups.suggestions[0].members[0].catalog);
+
+  // Join the duplicate track group so /api/entity has grouping.members
+  const joinRes = await app.handle(
+    new Request('http://localhost/api/track-groups', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        origin: 'http://localhost',
+      },
+      body: JSON.stringify({
+        revision: trackGroups.revision,
+        groups: [
+          {
+            key: trackGroups.suggestions[0].key,
+            members: trackGroups.suggestions[0].members.map(
+              (m: { key: string }) => m.key,
+            ),
+          },
+        ],
+      }),
+    }),
+  );
+  expect(joinRes.status).toBe(200);
+
+  // 10. /api/entity (artist: top-level full, sub-lists slim)
+  const artistEntity = await getJson(
+    '/api/entity?range=all&timezone=UTC&kind=artist&key=artist%20one',
+  );
+  expect(artistEntity.catalog.genres).toEqual(['alt-rock', 'shoegaze']);
+  expect(artistEntity.catalog.source).toBe('spotify-api');
+  expect(artistEntity.catalog.fields).toBeTruthy();
+  assertSlim(artistEntity.tracks[0].catalog);
+  assertSlim(artistEntity.albums[0].catalog);
+
+  // 11. /api/entity (track: top-level full, grouping.members slim)
+  const trackEntity = await getJson(
+    `/api/entity?range=all&timezone=UTC&kind=track&key=${encodeURIComponent(`spotify:track:${track1}`)}`,
+  );
+  expect(trackEntity.catalog.genres).toEqual(['alt-rock']);
+  expect(trackEntity.catalog.release_date).toBe('2024-01-15');
+  expect(trackEntity.catalog.release_date_precision).toBe('day');
+  expect(trackEntity.catalog.isrc).toBe('USRC10000001');
+  expect(trackEntity.catalog.source).toBe('spotify-api');
+  expect(trackEntity.catalog.artists).toEqual([
+    { id: artist1, name: 'Artist One' },
+  ]);
+  expect(trackEntity.catalog.fields).toBeTruthy();
+  expect(trackEntity.grouping.members.length).toBe(2);
+  assertSlim(trackEntity.grouping.members[0].catalog);
 });

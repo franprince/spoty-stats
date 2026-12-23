@@ -1,21 +1,15 @@
 import { useEffect, useState } from 'react';
 import { QueryFeedback } from './QueryFeedback';
 import {
-  Button,
-  Empty,
   EmptyArchiveState,
+  EmptySearchState,
   EmptySelectionState,
-  diagnoseEmptySelection,
+  SearchField,
   filtersFromQuery,
-  type FilterRecoveryActions,
+  type FilteredViewProps,
 } from './ui';
-import type {
-  ActivityHistoryItem,
-  EntityDetailItem,
-  Filters,
-} from '../shared/types';
+import type { ActivityHistoryItem, EntityDetailItem } from '../shared/types';
 import { allFilters } from '../navigation';
-import type { RecordedSpan } from './filters/period-years';
 import { number } from '../api';
 import { createFormatterCache } from '../shared/intl-cache';
 import { useDebouncedValue, useRetainedQuery } from '../retained-query';
@@ -28,7 +22,6 @@ import {
 } from '../shared/labels';
 import { Artwork, SpotifyLink } from './Artwork';
 import { EntityDetailsDialog } from './EntityDetailsDialog';
-import { Search } from 'lucide-react';
 
 const PAGE_SIZE = 50;
 const activityDateTimeFormat = createFormatterCache(
@@ -48,13 +41,9 @@ export function Activity({
   archiveEmpty,
   recovery,
   onOpenImport,
-}: {
-  query: string;
-  filters?: Filters;
-  archive?: RecordedSpan;
+}: FilteredViewProps & {
   timezone: string;
   archiveEmpty?: boolean;
-  recovery?: FilterRecoveryActions;
   onOpenImport?: () => void;
 }) {
   const [search, setSearch] = useState(
@@ -117,21 +106,6 @@ export function Activity({
   const displayOffset = isPlaceholderData ? settledOffset : offset;
   const activeFilters = filters ?? filtersFromQuery(query);
   const isEmpty = Boolean(data && !isPlaceholderData && data.total === 0);
-  const searchDiagnostics =
-    isEmpty && debouncedSearch
-      ? diagnoseEmptySelection({
-          filters: activeFilters,
-          capabilities: allFilters,
-          archive,
-        })
-      : null;
-  const hasNarrowedFilters = Boolean(
-    searchDiagnostics &&
-    (searchDiagnostics.periodNarrowed ||
-      searchDiagnostics.anchorToday ||
-      searchDiagnostics.contentNarrowed ||
-      searchDiagnostics.countNarrowed),
-  );
   const format = activityDateTimeFormat.get(timezone);
   return (
     <section className="ui-panel ui-section-body">
@@ -156,17 +130,12 @@ export function Activity({
         />
       ) : (
         <>
-          <label className="ui-search">
-            Search history
-            <span className="ui-search-field">
-              <Search size={17} aria-hidden="true" />
-              <input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search artists, tracks and albums"
-              />
-            </span>
-          </label>
+          <SearchField
+            label="Search history"
+            value={search}
+            onChange={setSearch}
+            placeholder="Search artists, tracks and albums"
+          />
           <QueryFeedback
             query={history}
             label="Loading history…"
@@ -285,37 +254,16 @@ export function Activity({
           )}
           {isEmpty &&
             (debouncedSearch ? (
-              <Empty
+              <EmptySearchState
+                filters={activeFilters}
+                capabilities={allFilters}
+                archive={archive}
                 title={`No events match “${debouncedSearch}”`}
-                action={
-                  <div className="ui-empty-selection-actions">
-                    <Button variant="primary" onClick={() => setSearch('')}>
-                      Clear search
-                    </Button>
-                    {searchDiagnostics?.periodNarrowed &&
-                      recovery?.onAllHistory && (
-                        <Button
-                          variant="secondary"
-                          onClick={recovery.onAllHistory}
-                        >
-                          Switch to All history
-                        </Button>
-                      )}
-                    {hasNarrowedFilters && recovery?.onResetFilters && (
-                      <Button
-                        variant="secondary"
-                        onClick={recovery.onResetFilters}
-                      >
-                        Reset filters
-                      </Button>
-                    )}
-                  </div>
-                }
-              >
-                {hasNarrowedFilters
-                  ? 'No listening events match your search in the current filter selection. Clear the search or broaden your filters.'
-                  : 'No listening events match your search. Try a different artist, track, or album, or clear the search.'}
-              </Empty>
+                narrowedDescription="No listening events match your search in the current filter selection. Clear the search or broaden your filters."
+                defaultDescription="No listening events match your search. Try a different artist, track, or album, or clear the search."
+                onClearSearch={() => setSearch('')}
+                recovery={recovery}
+              />
             ) : (
               <EmptySelectionState
                 filters={activeFilters}

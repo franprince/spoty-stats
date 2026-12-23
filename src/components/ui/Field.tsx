@@ -1,4 +1,5 @@
-import type { ComponentProps, ReactNode } from 'react';
+import { useId, useRef, type ComponentProps, type ReactNode } from 'react';
+import { Search, X } from 'lucide-react';
 import { cx } from './classes';
 
 /** A label over its control, with optional help and error text. */
@@ -52,5 +53,54 @@ export function Checkbox({
       <input type="checkbox" {...rest} />
       <span>{label}</span>
     </label>
+  );
+}
+
+/** A search input with a sibling label, leading icon, and inline clear button. */
+export function SearchField({
+  label,
+  value,
+  onChange,
+  id,
+  className,
+  ...rest
+}: Omit<ComponentProps<'input'>, 'value' | 'onChange' | 'className' | 'id'> & {
+  label: ReactNode;
+  value: string;
+  onChange: (value: string) => void;
+  id?: string;
+  className?: string;
+}) {
+  const generatedId = useId();
+  const inputId = id ?? generatedId;
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  return (
+    <div className={cx('ui-search', className)}>
+      <label htmlFor={inputId}>{label}</label>
+      <span className="ui-search-field">
+        <Search size={17} aria-hidden="true" />
+        <input
+          {...rest}
+          ref={inputRef}
+          id={inputId}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+        />
+        {value && (
+          <button
+            type="button"
+            className="ui-search-clear"
+            aria-label="Clear search"
+            onClick={() => {
+              onChange('');
+              inputRef.current?.focus();
+            }}
+          >
+            <X size={14} aria-hidden="true" />
+          </button>
+        )}
+      </span>
+    </div>
   );
 }

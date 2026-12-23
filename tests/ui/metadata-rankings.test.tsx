@@ -217,6 +217,24 @@ it('ranks genres with their coverage, rule and shares, and opens a leading artis
     'Artists',
     'Time listened',
   ]);
+  const table = screen.getByRole('table');
+  expect(table.parentElement).toHaveClass(
+    'ui-table-scroll',
+    'ranking-table',
+    'is-stacked',
+  );
+  expect(table).toHaveClass('ui-table-stacked', 'metadata-table', 'is-stacked');
+  const rockCells = within(
+    screen.getByRole('button', { name: 'rock' }).closest('tr')!,
+  ).getAllByRole('cell');
+  expect(rockCells[1]).toHaveClass('metadata-name');
+  expect(rockCells[2]).toHaveClass('metadata-metric');
+  expect(rockCells[2]).toHaveAttribute('data-label', 'Listens');
+  expect(rockCells[3]).toHaveClass('metadata-metric');
+  expect(rockCells[3]).toHaveAttribute('data-label', 'Share');
+  expect(rockCells[4]).toHaveClass('metadata-metric');
+  expect(rockCells[4]).toHaveAttribute('data-label', 'Artists');
+  expect(rockCells[5]).toHaveClass('metadata-time');
   expect(cells('rock')).toEqual([
     '01',
     'rock',
@@ -288,6 +306,24 @@ it('ranks decades with release-date coverage, years and leading albums', async (
     'Albums',
     'Time listened',
   ]);
+  const table = screen.getByRole('table');
+  expect(table.parentElement).toHaveClass(
+    'ui-table-scroll',
+    'ranking-table',
+    'is-stacked',
+  );
+  expect(table).toHaveClass('ui-table-stacked', 'metadata-table', 'is-stacked');
+  const decadeCells = within(
+    screen.getByRole('button', { name: '1990s' }).closest('tr')!,
+  ).getAllByRole('cell');
+  expect(decadeCells[1]).toHaveClass('metadata-name');
+  expect(decadeCells[2]).toHaveClass('metadata-metric');
+  expect(decadeCells[2]).toHaveAttribute('data-label', 'Listens');
+  expect(decadeCells[3]).toHaveClass('metadata-metric');
+  expect(decadeCells[3]).toHaveAttribute('data-label', 'Share');
+  expect(decadeCells[4]).toHaveClass('metadata-metric');
+  expect(decadeCells[4]).toHaveAttribute('data-label', 'Albums');
+  expect(decadeCells[5]).toHaveClass('metadata-time');
   expect(cells('1990s')).toEqual(['01', '1990s', '90', '45%', '12', '5 hrs']);
   expect(requests(fetcher)[0].get('kind')).toBe('decades');
 
@@ -399,6 +435,245 @@ it('says when a selection has no counted music at all', async () => {
   expect(
     screen.getByRole('group', { name: 'Genre coverage' }),
   ).toHaveTextContent('0 of 0 counted music listens have a known genre.');
+});
+
+it('renders EmptySelectionState with recovery actions for narrowed zero-music selections in Genres and Decades', async () => {
+  const user = userEvent.setup();
+  const emptyCoverage: MetadataCoverage = {
+    music_events: 0,
+    known_events: 0,
+    unknown_events: 0,
+    measured_ms: 0,
+    unknown_measured_ms: 0,
+  };
+  serve({ genres: [], decades: [], coverage: emptyCoverage });
+
+  // Narrowed custom period on Genres under content=all offers full recovery.
+  const onAllHistory = vi.fn();
+  const onResetFilters = vi.fn();
+  const onOpenData = vi.fn();
+  mount({
+    initialKind: 'genres',
+    report: report('all'),
+    query:
+      'range=custom&from=2026-02-08&to=2026-02-08&timezone=UTC&content=all',
+    filters: {
+      timezone: 'UTC',
+      range: 'custom',
+      anchor: 'latest',
+      from: '2026-02-08',
+      to: '2026-02-08',
+      content: 'all',
+      minimum_ms: 0,
+    },
+    archive: { first_day: '2023-01-01', last_day: '2026-12-23' },
+    recovery: { onAllHistory, onResetFilters, onOpenData },
+  });
+  expect(
+    await screen.findByRole('heading', {
+      name: 'No genres for this selection',
+    }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole('group', { name: 'Genre coverage' }),
+  ).toHaveTextContent('0 of 0 counted music listens have a known genre.');
+  expect(
+    screen.queryByText('No counted music listens in this selection.'),
+  ).not.toBeInTheDocument();
+  expect(screen.getByText('Selected period: Feb 8, 2026')).toBeInTheDocument();
+  expect(
+    screen.getByText('Recorded history: Jan 1, 2023 – Dec 23, 2026'),
+  ).toBeInTheDocument();
+  await user.click(
+    screen.getByRole('button', { name: 'Switch to All history' }),
+  );
+  expect(onAllHistory).toHaveBeenCalledTimes(1);
+  await user.click(screen.getByRole('button', { name: 'Reset filters' }));
+  expect(onResetFilters).toHaveBeenCalledTimes(1);
+  await user.click(screen.getByRole('button', { name: 'Open your data' }));
+  expect(onOpenData).toHaveBeenCalledTimes(1);
+
+  cleanup();
+
+  // Narrowed custom period on Decades under content=podcast also renders recovery.
+  const onDecadeAllHistory = vi.fn();
+  const onDecadeReset = vi.fn();
+  const onDecadeOpenData = vi.fn();
+  mount({
+    initialKind: 'decades',
+    report: report('podcast'),
+    query:
+      'range=custom&from=2026-02-08&to=2026-02-08&timezone=UTC&content=podcast',
+    filters: {
+      timezone: 'UTC',
+      range: 'custom',
+      anchor: 'latest',
+      from: '2026-02-08',
+      to: '2026-02-08',
+      content: 'podcast',
+      minimum_ms: 0,
+    },
+    archive: { first_day: '2023-01-01', last_day: '2026-12-23' },
+    recovery: {
+      onAllHistory: onDecadeAllHistory,
+      onResetFilters: onDecadeReset,
+      onOpenData: onDecadeOpenData,
+    },
+  });
+  expect(
+    await screen.findByRole('heading', {
+      name: 'No decades for this selection',
+    }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole('group', { name: 'Decade coverage' }),
+  ).toHaveTextContent(
+    '0 of 0 counted music listens have a known release date.',
+  );
+  await user.click(
+    screen.getByRole('button', { name: 'Switch to All history' }),
+  );
+  expect(onDecadeAllHistory).toHaveBeenCalledTimes(1);
+  await user.click(screen.getByRole('button', { name: 'Reset filters' }));
+  expect(onDecadeReset).toHaveBeenCalledTimes(1);
+  await user.click(screen.getByRole('button', { name: 'Open your data' }));
+  expect(onDecadeOpenData).toHaveBeenCalledTimes(1);
+
+  cleanup();
+
+  // Narrowed count filter (minimum_ms > 0) offers Show every event recovery.
+  const onClearMinimumMs = vi.fn();
+  mount({
+    initialKind: 'decades',
+    query: 'timezone=UTC&content=music&minimum_ms=30000',
+    filters: {
+      timezone: 'UTC',
+      range: 'all',
+      anchor: 'latest',
+      from: '',
+      to: '',
+      content: 'music',
+      minimum_ms: 30000,
+    },
+    archive: { first_day: '2023-01-01', last_day: '2026-12-23' },
+    recovery: { onClearMinimumMs, onOpenData },
+  });
+  expect(
+    await screen.findByRole('heading', {
+      name: 'No decades for this selection',
+    }),
+  ).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Show every event' }));
+  expect(onClearMinimumMs).toHaveBeenCalledTimes(1);
+
+  cleanup();
+
+  // Content=podcast alone with range=all and minimum_ms=0 is not narrowed for metadata.
+  mount({
+    initialKind: 'genres',
+    report: report('podcast'),
+    query: 'timezone=UTC&content=podcast',
+    filters: {
+      timezone: 'UTC',
+      range: 'all',
+      anchor: 'latest',
+      from: '',
+      to: '',
+      content: 'podcast',
+      minimum_ms: 0,
+    },
+    recovery: { onAllHistory, onResetFilters, onOpenData },
+  });
+  expect(
+    await screen.findByText('No counted music listens in this selection.'),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole('heading', { name: 'No genres for this selection' }),
+  ).not.toBeInTheDocument();
+
+  cleanup();
+
+  // Keeping an active search term when filters narrow to zero counted music
+  // still renders EmptySelectionState with recovery actions.
+  const onSearchAllHistory = vi.fn();
+  const onSearchReset = vi.fn();
+  let useEmptySelection = false;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string) => {
+      const url = new URL(input, 'http://local');
+      const offset = Number(url.searchParams.get('offset'));
+      const limit = Number(url.searchParams.get('limit'));
+      if (useEmptySelection) {
+        return Response.json({
+          kind: 'genres',
+          total: 0,
+          offset,
+          limit,
+          coverage: emptyCoverage,
+          items: [],
+        });
+      }
+      const search = (url.searchParams.get('search') || '')
+        .trim()
+        .toLowerCase();
+      const matches = genres.filter((item) => item.name.includes(search));
+      return Response.json({
+        kind: 'genres',
+        total: matches.length,
+        offset,
+        limit,
+        coverage,
+        items: matches.slice(offset, offset + limit),
+      });
+    }),
+  );
+  const { rerender } = mount({
+    initialKind: 'genres',
+    query: 'timezone=UTC&content=music',
+    recovery: {
+      onAllHistory: onSearchAllHistory,
+      onResetFilters: onSearchReset,
+    },
+  });
+  const searchInput = await screen.findByLabelText('Search genres');
+  await user.type(searchInput, 'rock');
+  expect(await screen.findByText('1 genre for “rock”')).toBeInTheDocument();
+
+  useEmptySelection = true;
+  rerender(
+    <Rankings
+      report={report('music')}
+      initialKind="genres"
+      query="range=custom&from=2026-02-08&to=2026-02-08&timezone=UTC&content=music"
+      filters={{
+        timezone: 'UTC',
+        range: 'custom',
+        anchor: 'latest',
+        from: '2026-02-08',
+        to: '2026-02-08',
+        content: 'music',
+        minimum_ms: 0,
+      }}
+      archive={{ first_day: '2023-01-01', last_day: '2026-12-23' }}
+      recovery={{
+        onAllHistory: onSearchAllHistory,
+        onResetFilters: onSearchReset,
+      }}
+    />,
+  );
+  expect(
+    await screen.findByRole('heading', {
+      name: 'No genres for this selection',
+    }),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByText('No counted music listens in this selection.'),
+  ).not.toBeInTheDocument();
+  await user.click(
+    screen.getByRole('button', { name: 'Switch to All history' }),
+  );
+  expect(onSearchAllHistory).toHaveBeenCalledTimes(1);
 });
 
 it('searches genre names on the server, hides the empty table, and offers Clear search recovery', async () => {

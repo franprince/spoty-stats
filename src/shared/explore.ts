@@ -1,4 +1,4 @@
-import type { CatalogItem } from './types';
+import type { CatalogListItem } from './types';
 import type { InsightEntity } from './insights';
 
 export interface LifeChapter {
@@ -51,7 +51,7 @@ export interface EraSummary {
     earlier_rank: number | null;
     later_rank: number | null;
     music_artist: boolean;
-    catalog?: CatalogItem | null;
+    catalog?: CatalogListItem | null;
   }[];
 }
 
@@ -64,7 +64,7 @@ export interface RediscoveryItem {
   plays: number;
   last_day: string;
   days_away: number;
-  catalog?: CatalogItem | null;
+  catalog?: CatalogListItem | null;
 }
 
 export interface JourneyChoice {
@@ -72,7 +72,7 @@ export interface JourneyChoice {
   name: string;
   events: number;
   music_artist: boolean;
-  catalog?: CatalogItem | null;
+  catalog?: CatalogListItem | null;
 }
 
 export interface Journey {
@@ -83,7 +83,7 @@ export interface Journey {
   events: number;
   measured_ms: number;
   music_artist: boolean;
-  catalog?: CatalogItem | null;
+  catalog?: CatalogListItem | null;
   months: { month: string; events: number }[];
   returns: { day: string; days_away: number }[];
 }
@@ -148,7 +148,7 @@ export interface AlbumRunAlbum {
   longest_run_tracks: number;
   /** Local day the latest run started. */
   last_day: string;
-  catalog?: CatalogItem | null;
+  catalog?: CatalogListItem | null;
   album_artwork?: import('./types').AlbumArtwork | null;
 }
 export interface AlbumRunSummary {

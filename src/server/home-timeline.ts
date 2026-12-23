@@ -16,11 +16,12 @@ import { createAlbumKeyMemoizer } from './importer';
 import {
   add,
   isPartialMonth,
+  isSupportedMonth,
   loadStoryWindow,
-  nextMonth,
   recordStoryAlbum,
   topKByEvents,
   topValues,
+  windowMonths,
   type Values,
 } from './story-values';
 import { createStoryArtwork } from './story-artwork';
@@ -216,29 +217,23 @@ export function createHomeTimeline(
       return { leaders, songs, albums };
     };
     const months: HomeMonth[] = [];
-    if (start && last)
-      for (
-        let month = start;
-        month <= last.slice(0, 7);
-        month = nextMonth(month)
-      ) {
-        const b = buckets.get(month);
-        const partial = isPartialMonth(month, first, last);
-        const { leaders, songs, albums } = shown(b);
-        months.push({
-          month,
-          events: b?.events ?? 0,
-          measured_ms: b?.ms ?? 0,
-          measured_events: b?.measured ?? 0,
-          active_days: b?.days.size ?? 0,
-          partial,
-          supported:
-            !partial && (b?.events ?? 0) >= 40 && (b?.days.size ?? 0) >= 7,
-          leaders,
-          songs,
-          albums,
-        });
-      }
+    for (const month of windowMonths(start, last)) {
+      const b = buckets.get(month);
+      const partial = isPartialMonth(month, first, last);
+      const { leaders, songs, albums } = shown(b);
+      months.push({
+        month,
+        events: b?.events ?? 0,
+        measured_ms: b?.ms ?? 0,
+        measured_events: b?.measured ?? 0,
+        active_days: b?.days.size ?? 0,
+        partial,
+        supported: isSupportedMonth(partial, b?.events ?? 0, b?.days.size ?? 0),
+        leaders,
+        songs,
+        albums,
+      });
+    }
     const summary: HomeSummary = {
       events: whole.events,
       measured_ms: whole.ms,

@@ -1,12 +1,15 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
 
 export interface ExclusionChoice {
   key: string;
   name: string;
 }
 
+const MAX_MATCHES = 8;
+const EMPTY_MATCHES: ExclusionChoice[] = [];
+
 /** A type-ahead list of things to leave out of the video, shown as chips. */
-export function SoundtrackExclusions({
+export const SoundtrackExclusions = memo(function SoundtrackExclusions({
   label,
   noun,
   choices,
@@ -25,21 +28,45 @@ export function SoundtrackExclusions({
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
-  const typed = query.trim().toLocaleLowerCase();
-  const matches = typed
-    ? choices
-        .filter(
-          (choice) =>
-            choice.name.toLocaleLowerCase().includes(typed) &&
-            !selected.includes(choice.key),
-        )
-        .sort(
-          (a, b) =>
-            Number(b.name.toLocaleLowerCase().startsWith(typed)) -
-            Number(a.name.toLocaleLowerCase().startsWith(typed)),
-        )
-        .slice(0, 8)
-    : [];
+  const { normalizedChoices, names } = useMemo(() => {
+    const normalized = new Array<{
+      choice: ExclusionChoice;
+      lowerName: string;
+    }>(choices.length);
+    const map = new Map<string, string>();
+    for (let i = 0; i < choices.length; i++) {
+      const choice = choices[i];
+      normalized[i] = {
+        choice,
+        lowerName: choice.name.toLocaleLowerCase(),
+      };
+      map.set(choice.key, choice.name);
+    }
+    return { normalizedChoices: normalized, names: map };
+  }, [choices]);
+  const selectedSet = useMemo(() => new Set(selected), [selected]);
+  const typed = useMemo(() => query.trim().toLocaleLowerCase(), [query]);
+  const matches = useMemo(() => {
+    if (!typed) return EMPTY_MATCHES;
+    const prefix: ExclusionChoice[] = [];
+    const substring: ExclusionChoice[] = [];
+    for (let i = 0; i < normalizedChoices.length; i++) {
+      const { choice, lowerName } = normalizedChoices[i];
+      if (selectedSet.has(choice.key)) continue;
+      if (lowerName.startsWith(typed)) {
+        prefix.push(choice);
+        if (prefix.length === MAX_MATCHES) return prefix;
+      } else if (
+        substring.length < MAX_MATCHES - prefix.length &&
+        lowerName.includes(typed)
+      ) {
+        substring.push(choice);
+      }
+    }
+    if (prefix.length === 0) return substring;
+    if (substring.length === 0) return prefix;
+    return prefix.concat(substring.slice(0, MAX_MATCHES - prefix.length));
+  }, [normalizedChoices, typed, selectedSet]);
   const isOpen = open && matches.length > 0;
   const safeActiveIndex =
     isOpen && activeIndex >= 0 && activeIndex < matches.length
@@ -47,7 +74,6 @@ export function SoundtrackExclusions({
       : -1;
   const activeOptionId =
     safeActiveIndex >= 0 ? `${id}-option-${safeActiveIndex}` : undefined;
-  const names = new Map(choices.map((choice) => [choice.key, choice.name]));
   useEffect(() => {
     if (!open) return;
     function handleOutsidePointer(event: PointerEvent | MouseEvent) {
@@ -227,4 +253,4 @@ export function SoundtrackExclusions({
       )}
     </div>
   );
-}
+});

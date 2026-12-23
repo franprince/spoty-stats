@@ -11,7 +11,8 @@ import {
   hasActiveFilters,
 } from '../../src/components/filters/MoreFilters';
 import type { Filters } from '../../src/shared/types';
-import { mountApp } from './fixtures/app-harness';
+import { defaultCoverage, mountApp } from './fixtures/app-harness';
+import { singleYearCoverage } from './fixtures/explore';
 import { emptyTimeline } from './fixtures/home-timeline';
 import { report } from './fixtures/report';
 
@@ -657,4 +658,209 @@ it('resets active filters including timezone from the header popover, persists t
     timezone: defaultTimezone,
   });
   expect(savedPreferences).toContainEqual({ timezone: defaultTimezone });
+});
+
+it('resets only enabled dimensions on Coverage, preserving period and content in the URL and when returning to Favorites', async () => {
+  const user = userEvent.setup();
+  const defaultTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const overrideTimezone =
+    defaultTimezone === 'Asia/Tokyo' ? 'Europe/London' : 'Asia/Tokyo';
+  localStorage.setItem(
+    'archive-filters',
+    JSON.stringify({ timezone: overrideTimezone }),
+  );
+  let serverTimezone = overrideTimezone;
+  const savedPreferences: Array<Record<string, unknown>> = [];
+  const fetchSpy = vi.fn(async (input: string, init?: RequestInit) => {
+    if (input === '/api/session') {
+      return new Response(
+        JSON.stringify({
+          authenticated: true,
+          password_required: false,
+          preferences: {
+            timezone: serverTimezone,
+            theme: 'system',
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+    if (input === '/api/preferences' && init?.method === 'PATCH') {
+      const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+      savedPreferences.push(body);
+      if (typeof body.timezone === 'string') serverTimezone = body.timezone;
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    if (input.startsWith('/api/analytics/revision')) {
+      return new Response(
+        JSON.stringify({
+          revision: 1,
+          catalog_revision: 0,
+          instance: 'test',
+          version: 'test',
+          day: '2026-11-18',
+          first_day: '2015-03-03',
+          last_day: '2026-11-17',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+    if (input === '/api/archive') {
+      return new Response(JSON.stringify({ coverage: defaultCoverage }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    if (input.startsWith('/api/explore/coverage')) {
+      return new Response(JSON.stringify(singleYearCoverage()), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    if (input.startsWith('/api/rankings')) {
+      const kind = new URLSearchParams(input.split('?')[1]).get('kind');
+      return new Response(
+        JSON.stringify({ kind, total: 0, offset: 0, limit: 50, items: [] }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+    const payload = input.startsWith('/api/home-timeline')
+      ? emptyTimeline
+      : report;
+    return new Response(JSON.stringify(payload), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  });
+  vi.stubGlobal('fetch', fetchSpy);
+
+  mountApp({
+    path: '/?tab=data&section=coverage&range=6m&anchor=today&content=podcast&minimum_ms=30000',
+  });
+
+  const coverageToggle = await screen.findByRole('button', {
+    name: /^Filters:/,
+  });
+  expect(coverageToggle).toHaveTextContent(overrideTimezone);
+
+  await user.click(coverageToggle);
+  const resetBtn = screen.getByRole('button', { name: 'Reset filters' });
+  expect(resetBtn).toBeVisible();
+
+  await user.click(resetBtn);
+
+  expect(coverageToggle).toHaveAttribute('aria-expanded', 'false');
+  expect(coverageToggle).toHaveFocus();
+  expect(coverageToggle).toHaveTextContent(defaultTimezone);
+  expect(JSON.parse(localStorage.getItem('archive-filters') || '{}')).toEqual({
+    timezone: defaultTimezone,
+  });
+  expect(savedPreferences).toContainEqual({ timezone: defaultTimezone });
+  expect(window.location.search).toBe(
+    '?tab=data&section=coverage&range=6m&anchor=today&content=podcast&minimum_ms=30000',
+  );
+
+  // Returning to Favorites keeps the hidden period, content, and count filters intact.
+  await user.click(screen.getByRole('button', { name: 'Favorites' }));
+  const favoritesToggle = await screen.findByRole('button', {
+    name: /^Period and filters:/,
+  });
+  expect(window.location.search).toBe(
+    '?tab=favorites&section=top&range=6m&anchor=today&content=podcast&minimum_ms=30000',
+  );
+  expect(favoritesToggle).toHaveTextContent('6 months · Podcasts');
+  expect(favoritesToggle).toHaveTextContent('+2');
+});
+
+it('preserves invalid URL period recovery state when resetting timezone on a period-free view', async () => {
+  const user = userEvent.setup();
+  const defaultTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const overrideTimezone =
+    defaultTimezone === 'Asia/Tokyo' ? 'Europe/London' : 'Asia/Tokyo';
+  localStorage.setItem(
+    'archive-filters',
+    JSON.stringify({ timezone: overrideTimezone }),
+  );
+  let serverTimezone = overrideTimezone;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string, init?: RequestInit) => {
+      if (input === '/api/session') {
+        return new Response(
+          JSON.stringify({
+            authenticated: true,
+            password_required: false,
+            preferences: { timezone: serverTimezone, theme: 'system' },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (input === '/api/preferences' && init?.method === 'PATCH') {
+        const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+        if (typeof body.timezone === 'string') serverTimezone = body.timezone;
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (input.startsWith('/api/analytics/revision')) {
+        return new Response(
+          JSON.stringify({
+            revision: 1,
+            catalog_revision: 0,
+            instance: 'test',
+            version: 'test',
+            day: '2026-11-18',
+            first_day: '2015-03-03',
+            last_day: '2026-11-17',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (input === '/api/archive') {
+        return new Response(JSON.stringify({ coverage: defaultCoverage }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (input.startsWith('/api/explore/coverage')) {
+        return new Response(JSON.stringify(singleYearCoverage()), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (input.startsWith('/api/rankings')) {
+        const kind = new URLSearchParams(input.split('?')[1]).get('kind');
+        return new Response(
+          JSON.stringify({ kind, total: 0, offset: 0, limit: 50, items: [] }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(JSON.stringify(report), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }),
+  );
+
+  mountApp({
+    path: '/?tab=data&section=coverage&range=custom&from=2026-06-01&to=2025-01-01',
+  });
+
+  const coverageToggle = await screen.findByRole('button', {
+    name: /^Filters:/,
+  });
+  await user.click(coverageToggle);
+  await user.click(screen.getByRole('button', { name: 'Reset filters' }));
+
+  // Returning to Favorites still surfaces the invalid custom date recovery notice.
+  await user.click(screen.getByRole('button', { name: 'Favorites' }));
+  const notice = await screen.findByRole('alert');
+  expect(notice).toHaveClass('period-recovery-notice');
+  expect(notice).toHaveTextContent(
+    'Custom dates are out of order (2026-06-01 – 2025-01-01).',
+  );
 });

@@ -497,15 +497,29 @@ function Workspace({
     setInvalidUrlPeriod(null);
   };
   const onResetPopoverFilters = () => {
-    const resetTimezone = view.filters.timezone;
-    const nextTimezone = resetTimezone
-      ? resolvedDefaultTimezone
-      : localFiltersRef.current.timezone;
+    const currentFilters = localFiltersRef.current;
+    const nextDefaults = defaultFilters(resolvedDefaultTimezone);
+    const next: Filters = {
+      ...currentFilters,
+      ...(view.filters.period
+        ? {
+            range: nextDefaults.range,
+            anchor: nextDefaults.anchor,
+            from: nextDefaults.from,
+            to: nextDefaults.to,
+          }
+        : {}),
+      ...(view.filters.content ? { content: nextDefaults.content } : {}),
+      ...(view.filters.count ? { minimum_ms: nextDefaults.minimum_ms } : {}),
+      ...(view.filters.timezone ? { timezone: nextDefaults.timezone } : {}),
+    };
     const timezoneChanged =
-      resetTimezone && filters.timezone !== resolvedDefaultTimezone;
-    applyFilters(defaultFilters(nextTimezone));
-    setBeforeSpan(null);
-    setInvalidUrlPeriod(null);
+      view.filters.timezone && filters.timezone !== resolvedDefaultTimezone;
+    applyFilters(next);
+    if (view.filters.period) {
+      setBeforeSpan(null);
+      setInvalidUrlPeriod(null);
+    }
     if (timezoneChanged) {
       void preferences
         ?.save({ timezone: resolvedDefaultTimezone })

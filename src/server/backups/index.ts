@@ -17,6 +17,7 @@ import {
   type BackupStatus,
 } from '../../shared/backups';
 import { readState, writeState } from '../database';
+import { runJsonDatabaseWorker } from '../db-worker';
 import { removeFileIfExists } from '../fs';
 import type { BackupConfig } from './config';
 import {
@@ -112,51 +113,23 @@ function loadSaved(db: Database): Saved {
 
 const spawnWorker =
   (timeoutMs: number): BackupWorker =>
-  async (databasePath, outputPath, signal) => {
-    signal.throwIfAborted();
-    const child = Bun.spawn({
-      cmd: [
-        process.execPath,
-        '--no-env-file',
-        join(import.meta.dir, '../backup-worker.ts'),
-        databasePath,
-        outputPath,
-      ],
-      cwd: dirname(databasePath),
-      env: { TZ: 'UTC' },
-      stdin: 'ignore',
-      stdout: 'pipe',
-      stderr: 'pipe',
-    });
-    let timedOut = false;
-    const kill = () => child.kill();
-    signal.addEventListener('abort', kill, { once: true });
-    const timer = setTimeout(() => {
-      timedOut = true;
-      child.kill();
-    }, timeoutMs);
-    try {
-      const [code, stdout, stderr] = await Promise.all([
-        child.exited,
-        new Response(child.stdout).text(),
-        new Response(child.stderr).text(),
-      ]);
-      signal.throwIfAborted();
-      if (timedOut)
-        throw new Error(
+  (databasePath, outputPath, signal) =>
+    runJsonDatabaseWorker<BackupWorkerResult>({
+      workerPath: join(import.meta.dir, '../backup-worker.ts'),
+      databasePath,
+      args: [outputPath],
+      signal,
+      timeoutMs,
+      onTimeout: () =>
+        new Error(
           `The backup exceeded its time limit of ${Math.round(timeoutMs / 60000)} minutes.`,
-        );
-      if (code !== 0)
-        throw new Error(
+        ),
+      onExitError: (code, stderr) =>
+        new Error(
           stderr.trim().slice(0, 300) ||
             `The backup process stopped (${code}).`,
-        );
-      return JSON.parse(stdout) as BackupWorkerResult;
-    } finally {
-      clearTimeout(timer);
-      signal.removeEventListener('abort', kill);
-    }
-  };
+        ),
+    });
 
 /**
  * Optional scheduled backups: one writer at a time, each file complete or absent.

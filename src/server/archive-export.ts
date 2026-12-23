@@ -1,6 +1,7 @@
 import type { Database } from 'bun:sqlite';
 import { realpathSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
+import { spawnDatabaseWorker } from './db-worker';
 
 export class ArchiveExportError extends Error {
   readonly status: number;
@@ -38,6 +39,28 @@ interface ActiveExport {
   exited: Promise<number>;
 }
 
+function classifyExportError(state: {
+  closed: boolean;
+  aborted: boolean;
+  timedOut: boolean;
+  code?: number;
+  stderr?: string;
+}): ArchiveExportError | null {
+  if (state.closed)
+    return new ArchiveExportError('The server is stopping.', 503);
+  if (state.aborted)
+    return new ArchiveExportError('Archive export aborted.', 499);
+  if (state.timedOut)
+    return new ArchiveExportError('Archive export timed out.', 504);
+  if (state.code !== undefined && state.code !== 0)
+    return new ArchiveExportError(
+      state.stderr?.trim().slice(0, 300) ||
+        `Archive export failed (${state.code}).`,
+      500,
+    );
+  return null;
+}
+
 /**
  * Streams full archive backups from a read-only child process so snapshot queries
  * and JSON serialization never stall the HTTP event loop.
@@ -71,14 +94,7 @@ export function createArchiveExport(
         '1',
       );
 
-    const child = Bun.spawn({
-      cmd: [process.execPath, '--no-env-file', workerPath, databasePath],
-      cwd: dirname(databasePath),
-      env: { TZ: 'UTC' },
-      stdin: 'ignore',
-      stdout: 'pipe',
-      stderr: 'pipe',
-    });
+    const child = spawnDatabaseWorker({ workerPath, databasePath });
 
     let finished = false;
     let aborted = false;
@@ -135,28 +151,21 @@ export function createArchiveExport(
     } catch (error) {
       terminate();
       await entry.exited;
-      if (closed) throw new ArchiveExportError('The server is stopping.', 503);
-      if (aborted) throw new ArchiveExportError('Archive export aborted.', 499);
-      if (timedOut)
-        throw new ArchiveExportError('Archive export timed out.', 504);
-      throw new ArchiveExportError(
-        error instanceof Error ? error.message : 'Archive export failed.',
-        500,
+      throw (
+        classifyExportError({ closed, aborted, timedOut }) ??
+        new ArchiveExportError(
+          error instanceof Error ? error.message : 'Archive export failed.',
+          500,
+        )
       );
     }
 
     if (first.done) {
       const [code, stderr] = await Promise.all([entry.exited, stderrPromise]);
-      if (closed) throw new ArchiveExportError('The server is stopping.', 503);
-      if (aborted) throw new ArchiveExportError('Archive export aborted.', 499);
-      if (timedOut)
-        throw new ArchiveExportError('Archive export timed out.', 504);
-      if (code !== 0)
-        throw new ArchiveExportError(
-          stderr.trim().slice(0, 300) || `Archive export failed (${code}).`,
-          500,
-        );
-      throw new ArchiveExportError('Archive export produced no data.', 500);
+      throw (
+        classifyExportError({ closed, aborted, timedOut, code, stderr }) ??
+        new ArchiveExportError('Archive export produced no data.', 500)
+      );
     }
 
     let firstChunk: Uint8Array | undefined = first.value;
@@ -185,31 +194,15 @@ export function createArchiveExport(
           return;
         }
         const [code, stderr] = await Promise.all([entry.exited, stderrPromise]);
-        if (closed) {
-          controller.error(
-            new ArchiveExportError('The server is stopping.', 503),
-          );
-          return;
-        }
-        if (aborted) {
-          controller.error(
-            new ArchiveExportError('Archive export aborted.', 499),
-          );
-          return;
-        }
-        if (timedOut) {
-          controller.error(
-            new ArchiveExportError('Archive export timed out.', 504),
-          );
-          return;
-        }
-        if (code !== 0) {
-          controller.error(
-            new ArchiveExportError(
-              stderr.trim().slice(0, 300) || `Archive export failed (${code}).`,
-              500,
-            ),
-          );
+        const exitError = classifyExportError({
+          closed,
+          aborted,
+          timedOut,
+          code,
+          stderr,
+        });
+        if (exitError) {
+          controller.error(exitError);
           return;
         }
         controller.close();

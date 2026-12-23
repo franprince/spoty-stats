@@ -257,6 +257,7 @@ function Workspace({
     hydrating || defaults.timezone === browserZone
       ? initialTimezone
       : undefined;
+  const resolvedDefaultTimezone = defaultZone ?? defaults.timezone;
   const filters = {
     ...localFilters,
     timezone: preferences?.values.timezone ?? bootZone ?? localFilters.timezone,
@@ -491,9 +492,23 @@ function Workspace({
   const onClearMinimumMs = () => update('minimum_ms', 0);
   const onShowAllMusic = () => update('content', 'music');
   const onResetFilters = () => {
-    applyFilters(defaultFilters(localFiltersRef.current.timezone));
+    const timezoneChanged = filters.timezone !== resolvedDefaultTimezone;
+    applyFilters(defaultFilters(resolvedDefaultTimezone));
     setBeforeSpan(null);
     setInvalidUrlPeriod(null);
+    if (timezoneChanged) {
+      void preferences
+        ?.save({ timezone: resolvedDefaultTimezone })
+        .catch(() => {});
+      try {
+        localStorage.setItem(
+          'archive-filters',
+          JSON.stringify({ timezone: resolvedDefaultTimezone }),
+        );
+      } catch {
+        /* Local storage may be unavailable. */
+      }
+    }
   };
   const filterRecovery: FilterRecoveryActions = {
     onAllHistory,
@@ -600,9 +615,10 @@ function Workspace({
           {showFilters && (
             <PeriodControl
               filters={filters}
-              defaultTimezone={defaultZone ?? defaults.timezone}
+              defaultTimezone={resolvedDefaultTimezone}
               update={update}
               onApplyCustom={applyCustomPeriod}
+              onReset={onResetFilters}
               initialDraft={pickerDraftSeed}
               archive={freshness.data}
               capabilities={view.filters}

@@ -15,8 +15,8 @@ export function ArtistDepth({
         events. Their signature track shows whether one favorite dominates.
       </p>
       {artist_depth.length ? (
-        <div className="ui-table-scroll">
-          <table>
+        <div className="ui-table-scroll is-stacked">
+          <table className="ui-table-stacked ui-table-stacked-list is-stacked">
             <thead>
               <tr>
                 <th>Artist</th>
@@ -28,17 +28,19 @@ export function ArtistDepth({
             <tbody>
               {artist_depth.map((artist) => (
                 <tr key={`${artist.entity.content_type}:${artist.entity.key}`}>
-                  <td>
+                  <td data-label="Artist">
                     {name(artist.entity)}
                     <span className="ui-table-subtext">
                       {number(artist.count)} events
                     </span>
                   </td>
-                  <td>
+                  <td data-label="Tracks explored">
                     <strong>{number(artist.unique_tracks)}</strong>
                   </td>
-                  <td>{number(artist.active_months)}</td>
-                  <td>
+                  <td data-label="Recorded months">
+                    {number(artist.active_months)}
+                  </td>
+                  <td data-label="Signature track">
                     {name(artist.top_track, 'track')}
                     <span className="ui-table-subtext">
                       {percent(artist.top_track_count, artist.count)} of this

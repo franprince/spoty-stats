@@ -39,8 +39,8 @@ export function ArchiveCoverage({ coverage: c }: { coverage: Coverage }) {
           <span>Records to review</span>
         </div>
       </div>
-      <div className="ui-table-scroll">
-        <table>
+      <div className="ui-table-scroll is-stacked">
+        <table className="ui-table-stacked ui-table-stacked-list is-stacked">
           <thead>
             <tr>
               <th>Source</th>
@@ -52,10 +52,14 @@ export function ArchiveCoverage({ coverage: c }: { coverage: Coverage }) {
           <tbody>
             {(c.sources ?? []).map((s) => (
               <tr key={s.source}>
-                <td>{formatSource(s.source)}</td>
-                <td>{number(s.count)}</td>
-                <td>{s.first.replace('T', ' ').slice(0, 19)}</td>
-                <td>{s.last.replace('T', ' ').slice(0, 19)}</td>
+                <td data-label="Source">{formatSource(s.source)}</td>
+                <td data-label="Effective events">{number(s.count)}</td>
+                <td data-label="First timestamp (UTC)">
+                  {s.first.replace('T', ' ').slice(0, 19)}
+                </td>
+                <td data-label="Last timestamp (UTC)">
+                  {s.last.replace('T', ' ').slice(0, 19)}
+                </td>
               </tr>
             ))}
           </tbody>

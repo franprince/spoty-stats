@@ -139,35 +139,39 @@ export function SpotifyConnection({
         </p>
       )}
       {!!attempts?.length && (
-        <div className="ui-table-scroll">
+        <>
           <h3>Recent polling attempts</h3>
-          <table>
-            <thead>
-              <tr>
-                <th>Started</th>
-                <th>Outcome</th>
-                <th>Activity</th>
-              </tr>
-            </thead>
-            <tbody>
-              {attempts.map((attempt) => (
-                <tr key={attempt.id}>
-                  <td>{new Date(attempt.started_at).toLocaleString()}</td>
-                  <td>
-                    {attempt.outcome === 'empty'
-                      ? 'No new activity'
-                      : attempt.outcome}
-                  </td>
-                  <td>
-                    {attempt.outcome === 'failed'
-                      ? attempt.error
-                      : `${number(attempt.received)} returned · ${number(attempt.inserted)} new`}
-                  </td>
+          <div className="ui-table-scroll is-stacked">
+            <table className="ui-table-stacked ui-table-stacked-list is-stacked">
+              <thead>
+                <tr>
+                  <th>Started</th>
+                  <th>Outcome</th>
+                  <th>Activity</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {attempts.map((attempt) => (
+                  <tr key={attempt.id}>
+                    <td data-label="Started">
+                      {new Date(attempt.started_at).toLocaleString()}
+                    </td>
+                    <td data-label="Outcome">
+                      {attempt.outcome === 'empty'
+                        ? 'No new activity'
+                        : attempt.outcome}
+                    </td>
+                    <td data-label="Activity">
+                      {attempt.outcome === 'failed'
+                        ? attempt.error
+                        : `${number(attempt.received)} returned · ${number(attempt.inserted)} new`}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
     </section>
   );

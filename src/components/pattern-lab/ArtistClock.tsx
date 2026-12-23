@@ -181,8 +181,8 @@ export function ArtistClock({
           </div>
           <details className="pattern-data">
             <summary>See all 24 hours</summary>
-            <div className="ui-table-scroll">
-              <table>
+            <div className="ui-table-scroll is-stacked">
+              <table className="ui-table-stacked ui-table-stacked-list is-stacked">
                 <thead>
                   <tr>
                     <th>Hour</th>
@@ -194,10 +194,12 @@ export function ArtistClock({
                 <tbody>
                   {clock.hours.map((n, h) => (
                     <tr key={h}>
-                      <td>{hourLabel(h)}</td>
-                      <td>{number(n)}</td>
-                      <td>{fixed((n / clock.count) * 100)}%</td>
-                      <td>
+                      <td data-label="Hour">{hourLabel(h)}</td>
+                      <td data-label="Artist events">{number(n)}</td>
+                      <td data-label="Artist share">
+                        {fixed((n / clock.count) * 100)}%
+                      </td>
+                      <td data-label="Usual share">
                         {fixed(
                           (clock.baseline_hours[h] / clock.baseline_count) *
                             100,

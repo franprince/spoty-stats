@@ -339,6 +339,11 @@
     .context-views {
       width: 100%;
     }
+    .context-evidence tr > th[scope='row'],
+    .context-evidence tr > td {
+      padding: 0;
+      border-bottom: 0;
+    }
   }
   @media (max-width: 480px) {
     .context-split {

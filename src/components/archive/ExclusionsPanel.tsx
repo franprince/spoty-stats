@@ -2,8 +2,9 @@ import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { EyeOff, RotateCcw } from 'lucide-react';
 import { refreshAfterExclusion } from '../../analytics-queries';
-import { api, number } from '../../api';
+import { api } from '../../api';
 import type { ListeningExclusion } from '../../shared/exclusions';
+import { counted } from '../../shared/labels';
 import { QueryFeedback } from '../QueryFeedback';
 import { Button, Empty, SearchField } from '../ui';
 
@@ -59,7 +60,7 @@ export function ExclusionsPanel() {
         </h2>
         {query.data && (
           <span className="ui-badge">
-            {number(exclusions.length)} excluded entries
+            {counted(exclusions.length, 'excluded entry', 'excluded entries')}
           </span>
         )}
       </div>
@@ -96,8 +97,8 @@ export function ExclusionsPanel() {
               }
             />
           ) : (
-            <div className="ui-table-scroll">
-              <table>
+            <div className="ui-table-scroll is-stacked">
+              <table className="ui-table-stacked ui-table-stacked-list is-stacked">
                 <thead>
                   <tr>
                     <th>Excluded entry</th>
@@ -120,7 +121,7 @@ export function ExclusionsPanel() {
                           {new Date(entry.created_at).toLocaleDateString()}
                         </span>
                       </td>
-                      <td>
+                      <td data-label="Scope">
                         <details>
                           <summary>
                             {entry.members.length}{' '}
@@ -141,7 +142,7 @@ export function ExclusionsPanel() {
                           </ul>
                         </details>
                       </td>
-                      <td>
+                      <td className="ui-table-stacked-action">
                         <button
                           disabled={busy !== null}
                           onClick={() => void remove(entry)}

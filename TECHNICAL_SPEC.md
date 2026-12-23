@@ -22,7 +22,7 @@ React 19 and TanStack Query render local reports. Recharts is lazy-loaded only w
 - `src/components/OnRepeat.tsx`: lazy-loaded filtered ranking posters, separate/trio presentation, palette selection and accessible mobile summaries. It consumes the existing dashboard report and hosts `WeeklyFavorites`, which is no longer rendered by Overview. `weekly-favorites.ts` exports SVG posters as PNGs with configurable output dimensions and embedded artwork; no new endpoint or stored data is required.
 - `src/components/explore/`: one stateful view per Explore section, with shared presentation formatting in `format.ts` and explicit saved-artwork lookup in `ArtworkLookup.tsx`. `src/components/Explore.tsx` selects the active section and carries artist journey navigation between sections.
 - `src/components/insights/` and `src/components/pattern-lab/`: focused pattern panels selected by `Insights.tsx` and `PatternLab.tsx`.
-- `src/components/archive/`: archive data/actions hook and focused panels composed by `Archive.tsx`. Other components cover overview, rankings and searchable activity.
+- `src/components/archive/`: archive data/actions hook and focused panels composed by `YourData.tsx`. Other components cover overview, rankings and searchable activity.
 
 ## Storage
 

@@ -7,6 +7,7 @@ import {
   within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { onlineManager } from '@tanstack/react-query';
 import '@testing-library/jest-dom/vitest';
 import type { DashboardReport } from '../../src/shared/types';
 import { CoverageCalendar } from '../../src/components/explore/CoverageCalendar';
@@ -296,6 +297,7 @@ beforeEach(() => {
   localStorage.clear();
 });
 afterEach(() => {
+  onlineManager.setOnline(true);
   vi.useRealTimers();
   vi.unstubAllGlobals();
   sessionStorage.clear();
@@ -410,6 +412,45 @@ describe('Coverage as tape', () => {
     expect(within(loadedSection).queryByRole('status')).not.toBeInTheDocument();
     expect(requests).toEqual([
       '/api/explore/coverage?timezone=UTC&compact=1',
+      '/api/explore/coverage?timezone=UTC&year=2024',
+    ]);
+  });
+
+  it('dims retained previous-year days and clarifies the shown year while offline, then recovers online', async () => {
+    const user = userEvent.setup();
+    const { requests } = mount();
+    await tower();
+    expect(dayButton('2026-01-04: 2 records')).toBeInTheDocument();
+
+    act(() => {
+      onlineManager.setOnline(false);
+    });
+    await user.click(yearButton(2024));
+
+    expect(document.querySelector('.analytics-loading')).toBeNull();
+    expect(document.querySelector('.query-update')).toBeNull();
+    expect(await monthsHeading(2024)).toBeInTheDocument();
+    const loadedSection = document.querySelector<HTMLElement>('.cov-loaded')!;
+    expect(within(loadedSection).getByRole('status')).toHaveTextContent(
+      'Waiting for a connection. Showing 2026.',
+    );
+    const months = loadedSection.querySelector<HTMLElement>('.cov-months')!;
+    expect(months).toHaveAttribute('aria-busy', 'true');
+    expect(dayButton('2026-01-04: 2 records')).toBeInTheDocument();
+    expect(
+      screen.queryByLabelText('2024-03-01: 3 records'),
+    ).not.toBeInTheDocument();
+    expect(requests).toEqual(['/api/explore/coverage?timezone=UTC&compact=1']);
+
+    act(() => {
+      onlineManager.setOnline(true);
+    });
+    await waitFor(() =>
+      expect(dayButton('2024-03-01: 3 records')).toBeInTheDocument(),
+    );
+    expect(months).toHaveAttribute('aria-busy', 'false');
+    expect(within(loadedSection).queryByRole('status')).not.toBeInTheDocument();
+    expect(requests.filter((url) => url.includes('year=2024'))).toEqual([
       '/api/explore/coverage?timezone=UTC&year=2024',
     ]);
   });

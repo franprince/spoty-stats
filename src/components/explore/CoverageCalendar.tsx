@@ -137,6 +137,11 @@ export function CoverageCalendar({
     summaryError ? "Couldn't read this year" : 'Reading this year…';
   const loadedYear = loaded.data?.year ?? shown;
   const isYearFetching = loaded.isFetching;
+  const isYearBusy = isYearFetching || loaded.isPlaceholderData;
+  const showingPreviousYear =
+    loaded.isPlaceholderData &&
+    loaded.data !== undefined &&
+    loadedYear !== shown;
   const dayDetails = loaded.data?.days.find((item) => item.day === selectedDay);
   const deckReels = reducedMotion ? 'still' : reels;
   const winding = deckReels !== 'still';
@@ -503,7 +508,9 @@ export function CoverageCalendar({
                     {(loaded.isPaused || isYearFetching) && (
                       <span className="cov-loaded-status" role="status">
                         {loaded.isPaused
-                          ? 'Waiting for a connection.'
+                          ? showingPreviousYear
+                            ? `Waiting for a connection. Showing ${loadedYear}.`
+                            : 'Waiting for a connection.'
                           : `Reading ${shown}…`}
                       </span>
                     )}
@@ -523,7 +530,7 @@ export function CoverageCalendar({
                     </div>
                   )}
                   {activeTape && loaded.data && (
-                    <ol className="cov-months" aria-busy={isYearFetching}>
+                    <ol className="cov-months" aria-busy={isYearBusy}>
                       {activeTape.months.map((month) => (
                         <li key={month.month}>
                           <Month

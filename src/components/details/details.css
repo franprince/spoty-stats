@@ -361,22 +361,31 @@
     color: var(--text);
   }
 
+  /* Non-sticky scroll target directly above the sticky tab bar so tab-switch
+     auto-scroll aligns from its normal-flow position even when the bar is
+     docked to the bottom edge on short viewports. */
+  .details-tabs-anchor {
+    height: 0;
+    margin-top: var(--space-12);
+    scroll-margin-top: 0;
+  }
+  .details-dialog:has(.ui-dialog-header) .details-tabs-anchor {
+    scroll-margin-top: var(--space-56);
+  }
+
   /* The kept sections, each a tile under the deck. */
   .details-tabs {
     position: sticky;
     top: calc(-1 * var(--space-12));
     bottom: calc(-1 * var(--space-12));
     z-index: 2;
-    margin-top: var(--space-12);
     padding-right: var(--space-56);
     background: var(--bg);
     border-top: 1px solid var(--line);
     border-bottom: 1px solid var(--line);
-    scroll-margin-top: var(--space-12);
   }
   .details-dialog:has(.ui-dialog-header) .details-tabs {
     top: var(--space-40);
-    scroll-margin-top: var(--space-40);
   }
   .details-tiles {
     display: grid;

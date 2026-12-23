@@ -1156,32 +1156,41 @@ it('keeps focus in the dialog: on Back after drilling, on the title after Back r
   expect(close).toHaveBeenCalledOnce();
 });
 
-it('scrolls the tab bar into view on tab selection while keeping the wave mounted', async () => {
+it('scrolls a non-sticky anchor above the tab bar into view on tab selection while keeping the wave mounted', async () => {
   const user = userEvent.setup();
   serve({ '/api/entity': ARTIST });
   open();
   expect(await screen.findByText('6,200')).toBeInTheDocument();
 
+  const anchor = document.querySelector<HTMLElement>('.details-tabs-anchor')!;
   const tabs = document.querySelector<HTMLElement>('.details-tabs')!;
   const wave = document.querySelector('.details-wave');
-  const scrollIntoView = vi.fn();
-  tabs.scrollIntoView = scrollIntoView;
+  expect(anchor).toBeInTheDocument();
+  expect(anchor).toHaveAttribute('aria-hidden', 'true');
+  expect(anchor.nextElementSibling).toBe(tabs);
+
+  const anchorScrollIntoView = vi.fn();
+  const tabsScrollIntoView = vi.fn();
+  anchor.scrollIntoView = anchorScrollIntoView;
+  tabs.scrollIntoView = tabsScrollIntoView;
 
   await user.click(screen.getByRole('button', { name: 'Catalog & options' }));
-  expect(scrollIntoView).toHaveBeenCalledWith({
+  expect(anchorScrollIntoView).toHaveBeenCalledWith({
     block: 'start',
     behavior: 'smooth',
   });
+  expect(tabsScrollIntoView).not.toHaveBeenCalled();
   expect(document.querySelector('.details-wave')).toBe(wave);
 
-  scrollIntoView.mockClear();
+  anchorScrollIntoView.mockClear();
   document.documentElement.setAttribute('data-reduce-motion', '');
   try {
     await user.click(screen.getByRole('button', { name: 'Overview' }));
-    expect(scrollIntoView).toHaveBeenCalledWith({
+    expect(anchorScrollIntoView).toHaveBeenCalledWith({
       block: 'start',
       behavior: 'auto',
     });
+    expect(tabsScrollIntoView).not.toHaveBeenCalled();
     expect(document.querySelector('.details-wave')).toBe(wave);
   } finally {
     document.documentElement.removeAttribute('data-reduce-motion');

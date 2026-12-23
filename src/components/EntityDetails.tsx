@@ -102,7 +102,7 @@ export function EntityDetails({
     setTabState({ rootKey, tab: next });
   const bodyRef = useRef<HTMLDivElement>(null);
   const backRef = useRef<HTMLButtonElement>(null);
-  const tabsRef = useRef<HTMLDivElement>(null);
+  const tabsAnchorRef = useRef<HTMLDivElement>(null);
   const [tabScroll, setTabScroll] = useState(0);
   // Bumped on every move through the history: the control that held focus
   // (a list row drilled into, Back at the top level, the breadcrumb link that
@@ -126,7 +126,7 @@ export function EntityDetails({
     const reduced =
       document.documentElement.hasAttribute('data-reduce-motion') ||
       Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
-    tabsRef.current?.scrollIntoView?.({
+    tabsAnchorRef.current?.scrollIntoView?.({
       block: 'start',
       behavior: reduced ? 'auto' : 'smooth',
     });
@@ -291,7 +291,12 @@ export function EntityDetails({
           label="Loading listening details…"
           layout="cards"
         />
-        <div ref={tabsRef} className="details-tabs">
+        <div
+          ref={tabsAnchorRef}
+          className="details-tabs-anchor"
+          aria-hidden="true"
+        />
+        <div className="details-tabs">
           <Tabs
             label="Entity details sections"
             items={DETAIL_TABS}

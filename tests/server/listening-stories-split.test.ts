@@ -700,3 +700,237 @@ test('100,000-play synthetic benchmark verifies zero cache-hit lookups and parit
     db.close();
   }
 });
+
+test('single-month genre-artists matches full-scan parity across UTC-12, America/New_York DST, UTC+14, and out-of-window months', () => {
+  const db = openDatabase(':memory:');
+  try {
+    // Plays positioned right around month starts/ends and US DST transitions
+    // (2024-03-10 spring-forward and 2024-11-03 fall-back).
+    const boundaryTimestamps = [
+      '2024-02-29T10:00:00Z', // UTC+14: 2024-03-01 00:00; UTC-12: 2024-02-28 22:00
+      '2024-02-29T23:30:00Z', // UTC+14: 2024-03-01 13:30; NY: 2024-02-29 18:30
+      '2024-03-01T02:30:00Z', // NY: 2024-02-29 21:30; UTC-12: 2024-02-29 14:30
+      '2024-03-01T05:30:00Z', // NY: 2024-03-01 00:30; UTC-12: 2024-02-29 17:30
+      '2024-03-01T12:30:00Z', // UTC-12: 2024-03-01 00:30
+      '2024-03-10T06:30:00Z', // NY DST spring-forward boundary
+      '2024-03-10T07:30:00Z', // NY post spring-forward
+      '2024-03-31T10:30:00Z', // UTC+14: 2024-04-01 00:30
+      '2024-04-01T03:30:00Z', // NY (EDT UTC-4): 2024-03-31 23:30
+      '2024-04-01T04:30:00Z', // NY (EDT UTC-4): 2024-04-01 00:30
+      '2024-04-01T11:30:00Z', // UTC-12: 2024-03-31 23:30
+      '2024-04-01T12:30:00Z', // UTC-12: 2024-04-01 00:30
+      '2024-10-31T10:30:00Z', // UTC+14: 2024-11-01 00:30
+      '2024-11-01T03:30:00Z', // NY (EDT): 2024-10-31 23:30
+      '2024-11-03T05:30:00Z', // NY DST fall-back first 01:30
+      '2024-11-03T06:30:00Z', // NY DST fall-back second 01:30
+      '2024-12-01T04:30:00Z', // NY (EST UTC-5): 2024-11-30 23:30
+      '2024-12-01T05:30:00Z', // NY (EST UTC-5): 2024-12-01 00:30
+      '2024-12-01T11:30:00Z', // UTC-12: 2024-11-30 23:30
+    ];
+    const rows = boundaryTimestamps.map((ts, idx) =>
+      event(ts, `Boundary Track ${idx}`, `Artist ${idx % 4}`, {
+        ms_played: 180_000,
+        master_metadata_album_album_name: `Album ${idx % 4}`,
+        spotify_track_uri: `spotify:track:${String(idx + 1).padStart(22, 'Z')}`,
+      }),
+    );
+    importHistory(db, 'tz-boundary.json', rows);
+
+    const genresByArtist: [string, string[]][] = [
+      ['Artist 0', ['rock']],
+      ['Artist 1', ['rock', 'indie']],
+      ['Artist 2', ['jazz']],
+      // Artist 3 intentionally uncataloged -> 'unknown'
+    ];
+    genresByArtist.forEach(([name, genres], idx) => {
+      mergeCatalog(
+        db,
+        'artist',
+        String(idx + 1).padStart(22, 'D'),
+        { name, artist: name, genres },
+        'spotify-api',
+      );
+    });
+
+    const analytics = createAnalytics(db);
+    const genreArtists = createListeningStoriesGenreArtists(db, analytics);
+
+    for (const tz of ['Etc/GMT+12', 'America/New_York', 'Pacific/Kiritimati']) {
+      const f = filter(`range=all&timezone=${encodeURIComponent(tz)}`);
+      for (const genre of ['genre:rock', 'genre:indie', 'unknown', 'other']) {
+        // Full-scan all-months response is the ground truth.
+        const allMonths = genreArtists(f, genre).months ?? {};
+        for (const m of [
+          '2024-02',
+          '2024-03',
+          '2024-04',
+          '2024-11',
+          '2024-12',
+        ]) {
+          const single = genreArtists(f, genre, m);
+          expect(single.artists).toEqual(allMonths[m] ?? []);
+        }
+        // Out-of-window months before start and after last return empty immediately.
+        expect(genreArtists(f, genre, '2020-01')).toEqual({
+          genre,
+          month: '2020-01',
+          artists: [],
+          media: {},
+        });
+        expect(genreArtists(f, genre, '2026-06')).toEqual({
+          genre,
+          month: '2026-06',
+          artists: [],
+          media: {},
+        });
+      }
+    }
+
+    // Empty archive early return for both single-month and all-month shapes.
+    const emptyDb = openDatabase(':memory:');
+    try {
+      const emptyGenreArtists = createListeningStoriesGenreArtists(
+        emptyDb,
+        createAnalytics(emptyDb),
+      );
+      expect(emptyGenreArtists(filter(), 'genre:rock', '2024-03')).toEqual({
+        genre: 'genre:rock',
+        month: '2024-03',
+        artists: [],
+        media: {},
+      });
+      expect(emptyGenreArtists(filter(), 'genre:rock')).toEqual({
+        genre: 'genre:rock',
+        months: {},
+        media: {},
+      });
+    } finally {
+      emptyDb.close();
+    }
+  } finally {
+    db.close();
+  }
+});
+
+test('single-month genre-artists bounds data.local and resolveArtistKey calls to the target month', () => {
+  const db = openDatabase(':memory:');
+  try {
+    // 24 months (2023-01..2024-12), 100 plays/month = 2,400 plays total.
+    const rows: Observation[] = [];
+    const artistByRow = new WeakMap<
+      Observation,
+      { key: string; name: string }
+    >();
+    let idCounter = 1;
+    for (let m = 0; m < 24; m++) {
+      const year = 2023 + Math.floor(m / 12);
+      const monthIndex = m % 12;
+      for (let i = 0; i < 100; i++) {
+        const day = 1 + (i % 28);
+        const artistName = i % 2 === 0 ? 'NoArt Artist' : 'Other Artist';
+        const row: Observation = {
+          id: String(idCounter),
+          source: 'extended',
+          content_type: 'music',
+          occurred_at: Date.UTC(year, monthIndex, day, 12, i % 60, 0),
+          timestamp_kind: 'end',
+          precision: 'second',
+          title: `Track ${idCounter}`,
+          artist: artistName,
+          album: `Album ${m}`,
+          uri: `spotify:track:${String(idCounter).padStart(22, 'M')}`,
+          ms_played: 180_000,
+          track_duration_ms: 180_000,
+          skipped: 0,
+          reason_end: 'trackdone',
+          match_key: `mk:${idCounter}`,
+          identity_key: `ik:${idCounter}`,
+          occurrence: 1,
+          raw_json: '{}',
+        };
+        rows.push(row);
+        artistByRow.set(row, {
+          key: artistName.toLowerCase(),
+          name: artistName,
+        });
+        idCounter++;
+      }
+    }
+
+    // NoArt Artist has genre 'rock' and NO direct artist portrait.
+    mergeCatalog(
+      db,
+      'artist',
+      String(1).padStart(22, 'A'),
+      { name: 'NoArt Artist', artist: 'NoArt Artist', genres: ['rock'] },
+      'spotify-api',
+    );
+    // An unrelated saved track has artwork so hasTrackArtwork is true and Phase 2
+    // fallback scans [startIndex, endIndex) calling resolveArtistKey on every music row.
+    mergeCatalog(
+      db,
+      'track',
+      String(999999).padStart(22, 'T'),
+      {
+        name: 'Unrelated Cover',
+        artist: 'Somebody Else',
+        album: 'Some Album',
+        image: 'https://i.scdn.co/image/unrelatedcover',
+      },
+      'spotify-api',
+    );
+
+    const catalog = createCatalog(db);
+    let localCalls = 0;
+    let resolveArtistCalls = 0;
+    const stubAnalytics = {
+      exploreData: () => ({
+        rows,
+        local: (ts: number) => {
+          localCalls++;
+          return { day: new Date(ts).toISOString().slice(0, 10) };
+        },
+        resolveArtist: (row: Observation) => {
+          resolveArtistCalls++;
+          return artistByRow.get(row)!;
+        },
+      }),
+    } as unknown as Analytics;
+
+    const genreArtists = createListeningStoriesGenreArtists(
+      db,
+      stubAnalytics,
+      catalog,
+    );
+
+    // Target a middle month (2024-01: 100 plays out of 2,400).
+    const res = genreArtists(filter(), 'genre:rock', '2024-01');
+    expect(res.artists).toEqual([
+      { key: 'noart artist', name: 'NoArt Artist', events: 50 },
+    ]);
+
+    // loadStoryWindow calls local() twice (first & last row) + padded month scan (~100 + <=2 days of rows).
+    // Full scan would be 2,402 calls.
+    expect(localCalls).toBeLessThan(150);
+
+    // Main loop calls resolveArtist() once per row in 2024-01 (100 calls), and Phase 2 artwork
+    // fallback calls resolveArtistKey() -> resolveArtist() once per row in [firstTarget, lastTarget + 1) (100 calls).
+    // Unbounded artwork fallback would scan ~1,200..2,400 rows.
+    expect(resolveArtistCalls).toBe(200);
+
+    // Out-of-window month returns early without scanning or resolving any artists.
+    localCalls = 0;
+    resolveArtistCalls = 0;
+    const oow = genreArtists(filter(), 'genre:rock', '2025-06');
+    expect(oow).toEqual({
+      genre: 'genre:rock',
+      month: '2025-06',
+      artists: [],
+      media: {},
+    });
+    expect(localCalls).toBe(2); // Only loadStoryWindow first/last check
+    expect(resolveArtistCalls).toBe(0);
+  } finally {
+    db.close();
+  }
+});

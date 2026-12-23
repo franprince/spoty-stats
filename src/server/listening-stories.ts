@@ -22,6 +22,7 @@ import {
   isPartialMonth,
   isSupportedMonth,
   loadStoryWindow,
+  monthRowBounds,
   nextMonth,
   recordStoryAlbum,
   topKByEvents,
@@ -377,6 +378,7 @@ function resolveArtistMedia(
   firstEligible: number,
   catalog: ReturnType<typeof createCatalog>,
   profiles: Map<string, string>,
+  endIndex?: number,
 ): Record<string, StoryMedia> {
   const boundedKeys = [...new Set(artistKeys)]
     .map((key) => 'artist:' + key)
@@ -386,6 +388,7 @@ function resolveArtistMedia(
     keys: boundedKeys,
     rows: data.rows,
     startIndex: firstEligible,
+    endIndex,
     artistNames: musicArtists,
     resolveArtistKey: (row) => data.resolveArtist(row).key,
     includePlaceholders: true,
@@ -968,6 +971,15 @@ export function createListeningStoriesGenreArtists(
     month?: string,
   ): ListeningStoriesGenreArtists => {
     const { data, rows, last, start } = loadStoryWindow(analytics, filters);
+    const lastMonth = last?.slice(0, 7) ?? null;
+    if (!rows.length) {
+      return month
+        ? { genre, month, artists: [], media: {} }
+        : { genre, months: {}, media: {} };
+    }
+    if (month && (!start || !lastMonth || month < start || month > lastMonth)) {
+      return { genre, month, artists: [], media: {} };
+    }
     const profiles = artistProfileMap(db);
     const allocate = genreAllocator(catalog, profiles);
     const musicArtists = new Map<string, string>();
@@ -978,7 +990,9 @@ export function createListeningStoriesGenreArtists(
     >();
     let total = 0,
       totalMs = 0,
-      firstEligible = -1;
+      firstEligible = -1,
+      firstTarget = -1,
+      lastTarget = -1;
     const isOther = genre === 'other';
     const byAlloc = isOther
       ? new Map<Map<string, number>, { events: number; ms: number }>()
@@ -988,13 +1002,21 @@ export function createListeningStoriesGenreArtists(
       : genre === 'unknown'
         ? unknownGenre
         : genre.slice(6);
-    for (let i = 0; i < rows.length; i++) {
+    const scanBounds =
+      month && !isOther
+        ? monthRowBounds(rows, month)
+        : { start: 0, end: rows.length };
+    for (let i = scanBounds.start; i < scanBounds.end; i++) {
       const row = rows[i];
       const day = data.local(row.occurred_at).day,
         rowMonth = day.slice(0, 7);
       if (start && rowMonth < start) continue;
       if (firstEligible === -1) firstEligible = i;
       const inTargetMonth = !month || rowMonth === month;
+      if (month && inTargetMonth) {
+        if (firstTarget === -1) firstTarget = i;
+        lastTarget = i;
+      }
       if (!isOther && !inTargetMonth) continue;
       const artist = data.resolveArtist(row),
         ms = row.ms_played ?? 0;
@@ -1112,9 +1134,10 @@ export function createListeningStoriesGenreArtists(
       mediaArtistKeys,
       musicArtists,
       data,
-      firstEligible,
+      month ? firstTarget : firstEligible,
       catalog,
       profiles,
+      month ? (firstTarget >= 0 ? lastTarget + 1 : 0) : undefined,
     );
     return month ? { genre, month, artists, media } : { genre, months, media };
   };

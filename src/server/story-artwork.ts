@@ -21,6 +21,7 @@ export type StoryArtworkBatchOptions = {
   keys: Iterable<string>;
   rows: readonly Observation[];
   startIndex?: number;
+  endIndex?: number;
   artistNames?: ReadonlyMap<string, string>;
   trackLabels?: ReadonlyMap<string, { title: string; artist: string }>;
   albumLabels?: ReadonlyMap<string, { name: string; artist: string }>;
@@ -431,6 +432,7 @@ export function createStoryArtwork(
     keys,
     rows,
     startIndex = 0,
+    endIndex,
     artistNames,
     trackLabels,
     albumLabels,
@@ -442,6 +444,7 @@ export function createStoryArtwork(
     const unresolvedArtists = new Set<string>();
     const unresolvedTracks = new Set<string>();
     const unresolvedAlbums = new Set<string>();
+    const scanEnd = Math.min(rows.length, endIndex ?? rows.length);
     return dispatchKeys(
       keys,
       { artists: artistNames, tracks: trackLabels, albums: albumLabels },
@@ -461,7 +464,7 @@ export function createStoryArtwork(
             ((row: Observation) =>
               row.uri || `${normalize(row.artist)}:${normalize(row.title)}`);
           const latest = new Map<string, Observation>();
-          for (let i = startIndex; i < rows.length; i++) {
+          for (let i = startIndex; i < scanEnd; i++) {
             const row = rows[i];
             if (row.content_type !== 'music') continue;
             const trackKey = trackKeyOf(row);
@@ -492,7 +495,7 @@ export function createStoryArtwork(
             resolveAlbumKey ??
             ((row: Observation) =>
               `${normalize(row.artist)}:${normalize(row.album!)}`);
-          for (let i = startIndex; i < rows.length; i++) {
+          for (let i = startIndex; i < scanEnd; i++) {
             const row = rows[i];
             if (row.content_type !== 'music') continue;
             const artistKey = unresolvedArtists.size ? artistKeyOf(row) : '';

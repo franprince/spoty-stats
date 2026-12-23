@@ -20,11 +20,14 @@ import {
   isPartialMonth,
   isSupportedMonth,
   loadStoryWindow,
+  lowerBound,
   MAX_MONTHS,
+  monthRowBounds,
   nextMonth,
   recordStoryAlbum,
   topKByEvents,
   topValues,
+  upperBound,
   values,
   windowMonths,
   type Values,
@@ -1153,4 +1156,33 @@ test('per-month allocation projection preserves exact parity for solo + multi-cr
   } finally {
     db.close();
   }
+});
+
+test('lowerBound, upperBound, and monthRowBounds bound chronologically sorted rows with 24h UTC padding', () => {
+  expect(lowerBound([], 100)).toBe(0);
+  expect(upperBound([], 100)).toBe(0);
+  expect(monthRowBounds([], '2024-06')).toEqual({ start: 0, end: 0 });
+
+  const tsRows = [10, 20, 20, 20, 30].map((occurred_at) => ({ occurred_at }));
+  expect(lowerBound(tsRows, 5)).toBe(0);
+  expect(lowerBound(tsRows, 20)).toBe(1);
+  expect(lowerBound(tsRows, 25)).toBe(4);
+  expect(lowerBound(tsRows, 35)).toBe(5);
+  expect(upperBound(tsRows, 5)).toBe(0);
+  expect(upperBound(tsRows, 20)).toBe(4);
+  expect(upperBound(tsRows, 30)).toBe(5);
+
+  const monthRows = [
+    Date.UTC(2024, 4, 30, 23, 59, 59), // May 30 23:59:59Z -> before May 31 00:00Z
+    Date.UTC(2024, 4, 31, 0, 0, 0), // May 31 00:00:00Z -> exact lower bound for 2024-06
+    Date.UTC(2024, 5, 1, 0, 0, 0), // Jun 1 00:00:00Z
+    Date.UTC(2024, 5, 15, 12, 0, 0), // Jun 15 12:00:00Z
+    Date.UTC(2024, 6, 1, 23, 59, 59), // Jul 1 23:59:59Z -> within +24h padding
+    Date.UTC(2024, 6, 2, 0, 0, 0), // Jul 2 00:00:00Z -> exact upper bound inclusive
+    Date.UTC(2024, 6, 2, 0, 0, 1), // Jul 2 00:00:01Z -> outside +24h padding
+  ].map((occurred_at) => ({ occurred_at }));
+
+  expect(monthRowBounds(monthRows, '2024-06')).toEqual({ start: 1, end: 6 });
+  expect(monthRowBounds(monthRows, '2024-01')).toEqual({ start: 0, end: 0 });
+  expect(monthRowBounds(monthRows, '2024-12')).toEqual({ start: 7, end: 7 });
 });

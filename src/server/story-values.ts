@@ -1,7 +1,37 @@
 import type { StoryAlbum, StoryValue } from '../shared/listening-stories';
-import type { Filters } from '../shared/types';
+import type { Filters, Observation } from '../shared/types';
 import type { Analytics } from './explore/shared';
 import { topK } from './top-k';
+
+const MS_PER_DAY = 86_400_000;
+
+export function lowerBound(
+  rows: readonly Pick<Observation, 'occurred_at'>[],
+  target: number,
+): number {
+  let lo = 0;
+  let hi = rows.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (rows[mid].occurred_at < target) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+export function upperBound(
+  rows: readonly Pick<Observation, 'occurred_at'>[],
+  target: number,
+): number {
+  let lo = 0;
+  let hi = rows.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (rows[mid].occurred_at <= target) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
 
 export type Values = Map<string, StoryValue>;
 export const blank = (key: string, name: string): StoryValue => ({
@@ -65,6 +95,24 @@ export const nextMonth = (month: string, delta = 1) => {
   d.setUTCMonth(d.getUTCMonth() + delta);
   return d.toISOString().slice(0, 7);
 };
+/**
+ * UTC-padded [start, end) row bounds for a calendar month (YYYY-MM).
+ * Padding by 24h on each side covers all IANA offsets (UTC-12 to UTC+14) and DST shifts.
+ */
+export function monthRowBounds(
+  rows: readonly Pick<Observation, 'occurred_at'>[],
+  month: string,
+): { start: number; end: number } {
+  const monthStartUtc = Date.parse(month + '-01T00:00:00Z');
+  const nextMonthStartUtc = Date.parse(nextMonth(month) + '-01T00:00:00Z');
+  if (!Number.isFinite(monthStartUtc) || !Number.isFinite(nextMonthStartUtc)) {
+    return { start: 0, end: rows.length };
+  }
+  return {
+    start: lowerBound(rows, monthStartUtc - MS_PER_DAY),
+    end: upperBound(rows, nextMonthStartUtc + MS_PER_DAY),
+  };
+}
 export const MAX_MONTHS = 240;
 /** First month shown: the archive start, or the latest MAX_MONTHS months. */
 export function monthWindow(first: string | null, last: string | null) {

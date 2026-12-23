@@ -811,3 +811,116 @@ test('createStoryArtwork reflects mergeCatalog, setImageOverride, and catalog.se
     db.close();
   }
 });
+
+test('resolveBatch bounds Phase 2 fallback scans to [startIndex, endIndex) for both artwork and no-artwork paths', () => {
+  const db = openDatabase(':memory:');
+  try {
+    const rows = [
+      makeRow(1, {
+        title: 'Track Before',
+        artist: 'Bounded Artist',
+        uri: uri(1),
+      }),
+      makeRow(2, {
+        title: 'Track Inside',
+        artist: 'Bounded Artist',
+        uri: uri(2),
+      }),
+      makeRow(3, {
+        title: 'Track After',
+        artist: 'Bounded Artist',
+        uri: uri(3),
+      }),
+      makeRow(4, {
+        title: 'Track Far After',
+        artist: 'Bounded Artist',
+        uri: uri(4),
+      }),
+    ];
+
+    // Path 1: !hasTrackArtwork (track-spelling loop) respects endIndex.
+    const scannedNoArt: number[] = [];
+    const artNoTrack = createStoryArtwork(createCatalog(db), new Map());
+    const resNoArt = artNoTrack.resolveBatch({
+      keys: ['track:alias-key'],
+      rows,
+      startIndex: 1,
+      endIndex: 2,
+      trackLabels: new Map([
+        ['alias-key', { title: 'Fallback Title', artist: 'Bounded Artist' }],
+      ]),
+      resolveTrackKey: (row) => {
+        scannedNoArt.push(Number(row.id));
+        return 'alias-key';
+      },
+    });
+    expect(scannedNoArt).toEqual([2]);
+    expect(resNoArt['track:alias-key']?.name).toBe('Track Inside');
+
+    // Path 2: hasTrackArtwork fallback scan respects endIndex and never inspects rows >= endIndex.
+    mergeCatalog(
+      db,
+      'track',
+      id(3),
+      {
+        name: 'Track After',
+        artist: 'Bounded Artist',
+        album: 'Album 3',
+        image: 'https://i.scdn.co/image/after3',
+      },
+      'spotify-api',
+    );
+    const scannedWithArt: number[] = [];
+    const artWithTrack = createStoryArtwork(createCatalog(db), new Map());
+    const resBounded = artWithTrack.resolveBatch({
+      keys: ['artist:bounded artist'],
+      rows,
+      startIndex: 1,
+      endIndex: 2,
+      artistNames: new Map([['bounded artist', 'Bounded Artist']]),
+      resolveArtistKey: (row) => {
+        scannedWithArt.push(Number(row.id));
+        return 'bounded artist';
+      },
+    });
+    expect(scannedWithArt).toEqual([2]);
+    // Artwork only exists on row 3 (outside [1, 2)), so artist remains without fallback image.
+    expect(resBounded['artist:bounded artist']?.image).toBeNull();
+
+    // Expanding endIndex to include row 3 resolves the artist artwork and stops before row 4.
+    const scannedExpanded: number[] = [];
+    const artExpanded = createStoryArtwork(createCatalog(db), new Map());
+    const resExpanded = artExpanded.resolveBatch({
+      keys: ['artist:bounded artist'],
+      rows,
+      startIndex: 1,
+      endIndex: 3,
+      artistNames: new Map([['bounded artist', 'Bounded Artist']]),
+      resolveArtistKey: (row) => {
+        scannedExpanded.push(Number(row.id));
+        return 'bounded artist';
+      },
+    });
+    expect(scannedExpanded).toEqual([2, 3]);
+    expect(resExpanded['artist:bounded artist']?.image).toBe(
+      'https://i.scdn.co/image/after3',
+    );
+
+    // endIndex <= startIndex scans 0 rows; endIndex > rows.length clamps safely.
+    const scannedEmpty: number[] = [];
+    createStoryArtwork(createCatalog(db), new Map()).resolveBatch({
+      keys: ['artist:bounded artist'],
+      rows,
+      startIndex: 2,
+      endIndex: 2,
+      artistNames: new Map([['bounded artist', 'Bounded Artist']]),
+      resolveArtistKey: (row) => {
+        scannedEmpty.push(Number(row.id));
+        return 'bounded artist';
+      },
+    });
+    expect(scannedEmpty).toEqual([]);
+  } finally {
+    db.close();
+  }
+});

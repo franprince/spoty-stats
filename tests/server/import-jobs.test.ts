@@ -17,7 +17,7 @@ import {
 } from '../../src/server/import-jobs';
 import { createApp } from '../../src/server/http';
 import { exportBackup } from '../../src/server/importer';
-import { terminalImport } from '../../src/shared/import-jobs';
+import { terminalImport, type ImportJob } from '../../src/shared/import-jobs';
 
 const resources: {
   root: string;
@@ -62,6 +62,43 @@ async function finished(jobs: ImportJobs, id: string) {
     await Bun.sleep(10);
   }
   return jobs.get(id);
+}
+async function waitForJob(
+  jobs: ImportJobs,
+  id: string,
+  ready: (job: ImportJob) => boolean,
+) {
+  const deadline = Date.now() + 20000;
+  let current = jobs.get(id);
+  while (!ready(current)) {
+    if (Date.now() > deadline) {
+      throw new Error(
+        `Job did not reach expected state (last=${JSON.stringify(current)}).`,
+      );
+    }
+    await Bun.sleep(10);
+    current = jobs.get(id);
+  }
+  return current;
+}
+async function persistedJob(path: string, ready: (job: ImportJob) => boolean) {
+  const deadline = Date.now() + 20000;
+  let last: ImportJob | undefined;
+  while (true) {
+    try {
+      const parsed = JSON.parse(await readFile(path, 'utf8')) as ImportJob;
+      last = parsed;
+      if (ready(parsed)) return parsed;
+    } catch {
+      /* Snapshot file may not exist or be mid-write before the first rename completes. */
+    }
+    if (Date.now() > deadline) {
+      throw new Error(
+        `Persisted job did not reach expected state (last=${JSON.stringify(last)}).`,
+      );
+    }
+    await Bun.sleep(10);
+  }
 }
 
 describe('durable offline import jobs', () => {
@@ -489,7 +526,10 @@ describe('durable offline import jobs', () => {
         'archive.db-imports',
         queued.id + '.json',
       );
-      const persisted = JSON.parse(await readFile(persistedPath, 'utf8'));
+      const persisted = await persistedJob(
+        persistedPath,
+        (job) => job.stage === 'complete',
+      );
       expect(persisted.stage).toBe('complete');
       expect(persisted.result?.inserted).toBe(10000);
       expect((await stat(persistedPath)).mode & 0o777).toBe(0o600);
@@ -517,19 +557,33 @@ describe('durable offline import jobs', () => {
     });
 
     const queued = await jobs.enqueue(upload(history(1000)), 'fail-write.json');
-    const failed = await finished(jobs, queued.id);
+    const failed = await waitForJob(
+      jobs,
+      queued.id,
+      (job) => job.stage === 'failed' && job.retryable,
+    );
     expect(failed.stage).toBe('failed');
     expect(failed.error).toBe('disk full');
     expect(failed.retryable).toBe(true);
 
     const persistedPath = join(root, 'archive.db-imports', queued.id + '.json');
-    const persistedFailed = JSON.parse(await readFile(persistedPath, 'utf8'));
+    const persistedFailed = await persistedJob(
+      persistedPath,
+      (job) => job.stage === 'failed' && job.retryable,
+    );
     expect(persistedFailed.stage).toBe('failed');
     expect(persistedFailed.error).toBe('disk full');
+    expect(persistedFailed.retryable).toBe(true);
 
     await jobs.retry(queued.id);
     const complete = await finished(jobs, queued.id);
     expect(complete.stage).toBe('complete');
     expect(complete.result?.inserted).toBe(1000);
+    const persistedComplete = await persistedJob(
+      persistedPath,
+      (job) => job.stage === 'complete',
+    );
+    expect(persistedComplete.stage).toBe('complete');
+    expect(persistedComplete.result?.inserted).toBe(1000);
   }, 30000);
 });

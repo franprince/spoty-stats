@@ -10,6 +10,7 @@ import { Artwork } from '../Artwork';
 import {
   Button,
   EmptySelectionState,
+  SearchField,
   diagnoseEmptySelection,
   filtersFromQuery,
   type ActiveFilteredViewProps,
@@ -120,19 +121,12 @@ export function DiscoveryJourneys({
         </p>
       </header>
       <div className="explore-journey-controls">
-        <label className="explore-search-label">
-          Find an artist
-          <span>
-            <Search size={17} aria-hidden="true" />
-            <input
-              value={journeySearch}
-              onChange={(event) => {
-                setJourneySearch(event.target.value);
-              }}
-              placeholder="Search recorded artists"
-            />
-          </span>
-        </label>
+        <SearchField
+          label="Find an artist"
+          value={journeySearch}
+          onChange={setJourneySearch}
+          placeholder="Search recorded artists"
+        />
         {!!journeys.data?.choices.length && (
           <label>
             Artist

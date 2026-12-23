@@ -106,6 +106,9 @@
 
   /* A search field: a magnifier over the field's left edge. */
   .ui-search {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
     max-width: 380px;
     margin-top: var(--space-20);
     margin-bottom: var(--space-24);

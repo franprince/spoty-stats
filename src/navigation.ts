@@ -26,6 +26,7 @@ import {
   Trophy,
   type LucideIcon,
 } from 'lucide-react';
+import { isValidIsoDate } from './shared/calendar';
 import { isRankingKind, type RankingKind } from './shared/rankings';
 import { homeMonthParam } from './shared/home-timeline';
 import { rollingRanges, type Filters } from './shared/types';
@@ -397,15 +398,6 @@ const allowedMinimumMs = new Set<number>([0, 30000]);
 
 const isRolling = (range: string | undefined) =>
   (rollingRanges as readonly string[]).includes(range ?? '');
-
-function isValidIsoDate(value: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const parsed = Date.parse(value);
-  return (
-    Number.isFinite(parsed) &&
-    new Date(parsed).toISOString().slice(0, 10) === value
-  );
-}
 
 export type InvalidCustomPeriod = {
   from: string;

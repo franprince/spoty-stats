@@ -1,3 +1,4 @@
+import { parseChapters } from '../../../shared/chapters';
 import type { StoryMedia, StoryValue } from '../../../shared/listening-stories';
 
 /**
@@ -258,28 +259,7 @@ export function pressRecords({
 
 /** `/api/chapters`, keeping each note. Anything malformed is left out. */
 export function readChapters(body: unknown): ShelfChapter[] {
-  const list = (body as { chapters?: unknown } | null | undefined)?.chapters;
-  if (!Array.isArray(list)) return [];
-  return (list as Partial<ShelfChapter>[])
-    .filter(
-      (item) =>
-        !!item &&
-        typeof item.id === 'string' &&
-        typeof item.title === 'string' &&
-        !!item.title.trim() &&
-        typeof item.from_day === 'string' &&
-        DAY.test(item.from_day) &&
-        typeof item.to_day === 'string' &&
-        DAY.test(item.to_day) &&
-        item.from_day <= item.to_day,
-    )
-    .map((item) => ({
-      id: item.id!,
-      title: item.title!.trim(),
-      note: typeof item.note === 'string' ? item.note : '',
-      from_day: item.from_day!,
-      to_day: item.to_day!,
-    }));
+  return parseChapters(body);
 }
 
 /**

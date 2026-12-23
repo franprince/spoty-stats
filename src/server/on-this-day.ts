@@ -1,4 +1,5 @@
 import type { Database } from 'bun:sqlite';
+import { isLeapYear, isValidIsoDate } from '../shared/calendar';
 import type { Filters, Observation } from '../shared/types';
 import type { StoryMedia } from '../shared/listening-stories';
 import type {
@@ -15,21 +16,11 @@ import { createStoryArtwork } from './story-artwork';
 
 const TOP = 3;
 
-function isLeapYear(year: number): boolean {
-  return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
-}
-
 /** A real calendar date between 1900 and 2100, or null when none was sent. */
 export function parseDay(value: string | null): string | null {
   if (!value) return null;
   const year = Number(value.slice(0, 4));
-  if (
-    !/^\d{4}-\d{2}-\d{2}$/.test(value) ||
-    !Number.isFinite(Date.parse(value)) ||
-    new Date(value).toISOString().slice(0, 10) !== value ||
-    year < 1900 ||
-    year > 2100
-  )
+  if (!isValidIsoDate(value) || year < 1900 || year > 2100)
     throw new Error('Day must be a valid YYYY-MM-DD date.');
   return value;
 }

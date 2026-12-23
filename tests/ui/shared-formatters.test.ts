@@ -8,7 +8,7 @@ import {
 import { measured } from '../../src/components/explore/format';
 import { decimal } from '../../src/components/insights/format';
 import { favoriteWeekLabel } from '../../src/components/weekly-favorites';
-import { isLeapYear, MONTHS } from '../../src/shared/calendar';
+import { isLeapYear, isValidIsoDate, MONTHS } from '../../src/shared/calendar';
 import { createFormatterCache } from '../../src/shared/intl-cache';
 
 describe('shared calendar helpers', () => {
@@ -38,6 +38,48 @@ describe('shared calendar helpers', () => {
     expect(isLeapYear(2100)).toBe(false);
     expect(isLeapYear(2000)).toBe(true);
     expect(isLeapYear(2400)).toBe(true);
+  });
+
+  it('validates ISO calendar dates and rejects rollovers, malformed strings, and non-strings', () => {
+    expect(isValidIsoDate('2026-03-15')).toBe(true);
+    expect(isValidIsoDate('2000-01-01')).toBe(true);
+    expect(isValidIsoDate('1999-12-31')).toBe(true);
+
+    // Leap days
+    expect(isValidIsoDate('2024-02-29')).toBe(true);
+    expect(isValidIsoDate('2000-02-29')).toBe(true);
+    expect(isValidIsoDate('2025-02-29')).toBe(false);
+    expect(isValidIsoDate('1900-02-29')).toBe(false);
+    expect(isValidIsoDate('2100-02-29')).toBe(false);
+
+    // Rollover and out-of-range dates
+    expect(isValidIsoDate('2026-02-30')).toBe(false);
+    expect(isValidIsoDate('2026-04-31')).toBe(false);
+    expect(isValidIsoDate('2026-11-31')).toBe(false);
+    expect(isValidIsoDate('2026-00-10')).toBe(false);
+    expect(isValidIsoDate('2026-13-01')).toBe(false);
+    expect(isValidIsoDate('2026-01-00')).toBe(false);
+    expect(isValidIsoDate('2026-01-32')).toBe(false);
+
+    // Malformed strings
+    expect(isValidIsoDate('')).toBe(false);
+    expect(isValidIsoDate('2026-3-15')).toBe(false);
+    expect(isValidIsoDate('2026-03-5')).toBe(false);
+    expect(isValidIsoDate('26-03-15')).toBe(false);
+    expect(isValidIsoDate('2026/03/15')).toBe(false);
+    expect(isValidIsoDate('2026-03-15T00:00:00Z')).toBe(false);
+    expect(isValidIsoDate(' 2026-03-15')).toBe(false);
+    expect(isValidIsoDate('2026-03-15 ')).toBe(false);
+    expect(isValidIsoDate('not-a-date')).toBe(false);
+
+    // Non-string values
+    expect(isValidIsoDate(null)).toBe(false);
+    expect(isValidIsoDate(undefined)).toBe(false);
+    expect(isValidIsoDate(20260315)).toBe(false);
+    expect(isValidIsoDate(new Date('2026-03-15'))).toBe(false);
+    expect(isValidIsoDate({})).toBe(false);
+    expect(isValidIsoDate([])).toBe(false);
+    expect(isValidIsoDate(true)).toBe(false);
   });
 });
 

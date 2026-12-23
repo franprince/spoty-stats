@@ -389,7 +389,7 @@ export function NowPlayingDeck({
         </div>
       </div>
       {children}
-      {!readOnly && (
+      {!readOnly && detail && (
         <EntityDetailsDialog
           detail={detail}
           query={query}

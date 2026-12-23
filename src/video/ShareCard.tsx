@@ -5,6 +5,7 @@ import { useEffect, useState, type CSSProperties } from 'react';
 import { AbsoluteFill, Img, continueRender, delayRender } from 'remotion';
 import {
   shareCardHeadline,
+  shareCardImageFallbackMarker,
   type ShareCardData,
   type ShareCardLeader,
 } from '../shared/share-card';
@@ -63,7 +64,10 @@ function Picture({
     <Img
       src={leader.image}
       maxRetries={1}
-      onError={() => setFailed(true)}
+      onError={() => {
+        console.warn(shareCardImageFallbackMarker);
+        setFailed(true);
+      }}
       style={{ ...box, objectFit: 'cover' }}
     />
   );

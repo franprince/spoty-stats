@@ -294,7 +294,7 @@ export function LeaderDetail({
           )}
         </div>
       </div>
-      {!readOnly && (
+      {!readOnly && detail && (
         <EntityDetailsDialog
           detail={detail}
           query={query}

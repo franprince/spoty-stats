@@ -13,7 +13,7 @@ import {
   EmptySelectionState,
   ErrorBoundary,
   filtersFromQuery,
-  type FilterRecoveryActions,
+  type ActiveFilteredViewProps,
 } from './ui';
 import {
   keepPreviousData,
@@ -24,8 +24,6 @@ import { api } from '../api';
 import { navigation } from '../navigation';
 import { lazyWithRetry } from '../lib/lazy-recovery';
 import { counted } from '../shared/labels';
-import type { Filters } from '../shared/types';
-import type { RecordedSpan } from './filters/period-years';
 import type {
   ListeningStories as StoryData,
   ListeningStoriesGenreArtists,
@@ -77,15 +75,10 @@ export function ListeningStories({
   archiveEmpty,
   onOpenImport,
   recovery,
-}: {
-  query: string;
-  active: boolean;
-  filters?: Filters;
-  archive?: RecordedSpan;
+}: ActiveFilteredViewProps & {
   initialMonth?: string;
   archiveEmpty?: boolean;
   onOpenImport?: () => void;
-  recovery?: FilterRecoveryActions;
 }) {
   const result = useQuery({
     queryKey: ['listening-stories', query],

@@ -1,21 +1,15 @@
 import type { ReactNode } from 'react';
 import { Compass } from 'lucide-react';
-import type { Filters } from '../../../shared/types';
-import type { RecordedSpan } from '../../filters/period-years';
 import {
   EmptySelectionState,
   filtersFromQuery,
-  type FilterRecoveryActions,
+  type FilteredViewProps,
 } from '../../ui';
 import { contextCapabilities } from './capabilities';
 
-export interface ExtendedExportEmptyStateProps {
-  query: string;
-  filters?: Filters;
-  archive?: RecordedSpan;
+export interface ExtendedExportEmptyStateProps extends FilteredViewProps {
   title?: ReactNode;
   note: ReactNode;
-  recovery?: FilterRecoveryActions;
 }
 
 export function ExtendedExportEmptyState({

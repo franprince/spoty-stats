@@ -12,14 +12,13 @@ import {
 } from '../../shared/metadata-rankings';
 import { hours, number } from '../../api';
 import { locationSearch, type FilterCapabilities } from '../../navigation';
-import type { RecordedSpan } from '../filters/period-years';
 import { QueryFeedback } from '../QueryFeedback';
 import {
   Button,
   Empty,
   EmptySelectionState,
   diagnoseEmptySelection,
-  type FilterRecoveryActions,
+  type FilteredViewProps,
 } from '../ui';
 import { TimeListened } from './TimeListened';
 import { useRankingQuery } from './ranking-query';
@@ -101,12 +100,9 @@ export function MetadataRankings({
   filters,
   archive,
   recovery,
-}: {
+}: FilteredViewProps & {
   kind: MetadataRankingKind;
-  query: string;
   filters: Filters;
-  archive?: RecordedSpan;
-  recovery?: FilterRecoveryActions;
 }) {
   const words = wording[kind];
   const { search, term, offset, onSearchChange, rankings, tableRef, go } =

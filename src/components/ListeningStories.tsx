@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { QueryFeedback } from './QueryFeedback';
 import {
+  Button,
   EmptyArchiveState,
   EmptySelectionState,
   ErrorBoundary,
@@ -209,6 +210,26 @@ function StoryWorkspace({
     () => data.months.slice(from, to + 1),
     [data.months, from, to],
   );
+  const finePrintOverrides: string[] = [];
+  if (from > 0 && data.months[from]) {
+    finePrintOverrides.push(`From ${data.months[from].month}`);
+  }
+  if (to < data.months.length - 1 && data.months[to]) {
+    finePrintOverrides.push(`Through ${data.months[to].month}`);
+  }
+  if (metric !== 'share') {
+    finePrintOverrides.push(
+      metric === 'hours' ? 'Measured listening hours' : 'Recorded events',
+    );
+  }
+  const finePrintOverrideCount = finePrintOverrides.length;
+  const finePrintOverrideSummary = finePrintOverrides.join(' · ');
+  const resetFinePrint = () => {
+    setFromMonth('');
+    setThroughMonth('');
+    setMetric('share');
+    setTurnId('');
+  };
   const { attachRef, ...playback } = useStoryPlayback({
     count: months.length,
     datasetKey: `${query}:${fromMonth}:${throughMonth}:${months[0]?.month}:${metric}`,
@@ -360,7 +381,21 @@ function StoryWorkspace({
           query={query}
         />
         <details className="story-fine-print">
-          <summary>Date range, measures & recording details</summary>
+          <summary>
+            <span className="story-fine-print-title-row">
+              <span>Date range, measures & recording details</span>
+              {finePrintOverrideCount > 0 && (
+                <span className="story-fine-print-badge">
+                  {finePrintOverrideCount} changed
+                </span>
+              )}
+            </span>
+            {finePrintOverrideCount > 0 && (
+              <span className="story-fine-print-overrides">
+                {finePrintOverrideSummary}
+              </span>
+            )}
+          </summary>
           <div className="story-fields">
             <MonthSelect
               label="From month"
@@ -413,6 +448,13 @@ function StoryWorkspace({
               means first in the eligible archive, never first ever.
             </p>
           </details>
+          {finePrintOverrideCount > 0 && (
+            <div className="story-fine-print-footer">
+              <Button variant="quiet" size="compact" onClick={resetFinePrint}>
+                Reset to defaults
+              </Button>
+            </div>
+          )}
         </details>
       </section>
       <Favorites query={query} />

@@ -639,7 +639,7 @@ test('serving the card reads nothing and renders nothing', async () => {
   expect(f.visit(path)!.status).toBe(200);
 });
 
-test('unchanged daily rollovers, manual rebuilds, and frontend deploys skip rendering and preserve both active and rollover cards', async () => {
+test('unchanged daily rollovers, manual rebuilds, and frontend deploys skip rendering, keep the active card, and retire the previous rollover card', async () => {
   let mark = 0;
   const f = await fixture({ card: async () => JPEG(++mark) });
   await f.page.setEnabled(true);
@@ -657,28 +657,50 @@ test('unchanged daily rollovers, manual rebuilds, and frontend deploys skip rend
   const second = await image();
   expect(mark).toBe(2);
   expect(second).not.toBe(first);
+  expect(new Uint8Array(await f.visit(first)!.arrayBuffer())).toEqual(JPEG(1));
+  expect(new Uint8Array(await f.visit(second)!.arrayBuffer())).toEqual(JPEG(2));
 
-  // Unchanged manual rebuild skips rendering and preserves both cards.
+  // Unchanged manual rebuild skips rendering, keeps the active card, and retires the rollover card.
   f.state.now = DAY1 + 60_000;
   await f.page.rebuild();
   expect(mark).toBe(2);
   expect(await image()).toBe(second);
-  expect(new Uint8Array(await f.visit(first)!.arrayBuffer())).toEqual(JPEG(1));
+  expect(f.visit(first)!.status).toBe(404);
   expect(new Uint8Array(await f.visit(second)!.arrayBuffer())).toEqual(JPEG(2));
+  expect(
+    (await createPublicStore(f.publicDirectory).readCopy())?.oldCard,
+  ).toBeNull();
 
-  // Unchanged daily rollover skips rendering and preserves both cards.
+  // Another change populates rollover again; an unchanged daily rollover retires it without rendering.
+  importHistory(f.db, 'three.json', [listen('2026-01-01T10:00:00Z', 'Three')]);
+  await f.page.rebuild();
+  const third = await image();
+  expect(mark).toBe(3);
+  expect(third).not.toBe(second);
+  expect(new Uint8Array(await f.visit(second)!.arrayBuffer())).toEqual(JPEG(2));
+  expect(new Uint8Array(await f.visit(third)!.arrayBuffer())).toEqual(JPEG(3));
+
   f.state.now = DAY2;
   await f.page.refresh();
-  expect(mark).toBe(2);
-  expect(await image()).toBe(second);
-  expect(new Uint8Array(await f.visit(first)!.arrayBuffer())).toEqual(JPEG(1));
-  expect(new Uint8Array(await f.visit(second)!.arrayBuffer())).toEqual(JPEG(2));
+  expect(mark).toBe(3);
+  expect(await image()).toBe(third);
+  expect(f.visit(second)!.status).toBe(404);
+  expect(new Uint8Array(await f.visit(third)!.arrayBuffer())).toEqual(JPEG(3));
 
-  // Frontend-only deploy (new build ID, same card design fingerprint) skips rendering.
+  // Frontend-only deploy (new build ID, same card design fingerprint) skips rendering and retires rollover.
+  importHistory(f.db, 'four.json', [listen('2026-01-02T09:00:00Z', 'Four')]);
+  await f.page.rebuild();
+  const fourth = await image();
+  expect(mark).toBe(4);
+  expect(fourth).not.toBe(third);
+  expect(f.visit(third)!.status).toBe(200);
+
   const deployed = await f.create('build-2', 'card-design-1');
   await deployed.refresh();
-  expect(mark).toBe(2);
-  expect(await image(deployed)).toBe(second);
+  expect(mark).toBe(4);
+  expect(await image(deployed)).toBe(fourth);
+  const thirdUrl = new URL(third, 'http://share.test');
+  expect(deployed.handle(new Request(thirdUrl), thirdUrl)!.status).toBe(404);
 });
 
 test('after a new day with changed listening activity the previous card address still answers; with the page off neither does', async () => {
@@ -768,6 +790,17 @@ test('switching an artist frame preference to initials generates a new card URL 
   expect(new Uint8Array(await f.visit(withPhoto)!.arrayBuffer())).toEqual(
     JPEG(1),
   );
+  expect(new Uint8Array(await f.visit(withInitials)!.arrayBuffer())).toEqual(
+    JPEG(2),
+  );
+
+  // On the next build with no further changes, the card is reused without rendering
+  // and the hidden-photo card is retired to 404 (criterion 10a).
+  f.state.now = DAY2;
+  await f.page.refresh();
+  expect(mark).toBe(2);
+  expect(await image()).toBe(withInitials);
+  expect(f.visit(withPhoto)!.status).toBe(404);
   expect(new Uint8Array(await f.visit(withInitials)!.arrayBuffer())).toEqual(
     JPEG(2),
   );
@@ -865,9 +898,12 @@ test('startup loads a pre-existing random-ID snapshot and upgrades to a determin
   ).toBe(200);
   const rendersAfterUpgrade = mark;
 
-  // Subsequent unchanged rebuild skips rendering.
+  // Subsequent unchanged rebuild skips rendering and retires the legacy rollover card.
   await reloaded.rebuild();
   expect(mark).toBe(rendersAfterUpgrade);
+  expect(
+    reloaded.handle(new Request(legacyCardUrl), legacyCardUrl)!.status,
+  ).toBe(404);
 });
 
 test('a degraded render from a temporary artist photo failure is not reused, recovers on rebuild, and is reused afterward', async () => {
@@ -952,9 +988,13 @@ test('a degraded render from a temporary artist photo failure is not reused, rec
     ),
   ).toEqual(JPEG(2));
 
-  // Subsequent unchanged manual rebuild, daily rollover, and frontend-only deploy reuse the recovered card.
+  // Subsequent unchanged manual rebuild, daily rollover, and frontend-only deploy reuse the recovered card
+  // and retire the prior degraded fallback card.
   await reloaded.rebuild();
   expect(renders).toBe(3);
+  expect(reloaded.handle(new Request(rolloverUrl), rolloverUrl)!.status).toBe(
+    404,
+  );
   f.state.now = DAY2 + 86400000;
   await reloaded.refresh();
   expect(renders).toBe(3);

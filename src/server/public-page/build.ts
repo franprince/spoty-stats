@@ -80,27 +80,32 @@ export async function buildCopy(
   // A CDN can hand out yesterday's page for an hour, so its picture stays up.
   let card: Card | null = options.previous?.card ?? null;
   let oldCard: Card | null = options.previous?.oldCard ?? null;
-  if (options.card && card?.id !== cardId) {
-    try {
-      const rendered = await options.card(cardData);
-      const image = rendered instanceof Uint8Array ? rendered : rendered.image;
-      const degraded =
-        !(rendered instanceof Uint8Array) && Boolean(rendered.degraded);
-      oldCard = card ?? oldCard;
-      let id = cardId;
-      if (degraded) {
-        // Keep serving the initials fallback, but under a non-reusable ID so the
-        // next rebuild retries and CDNs do not pin it to the content-addressed URL.
-        do {
-          id = randomBytes(16).toString('hex');
-        } while (id === cardId);
+  if (options.card) {
+    if (card?.id === cardId) {
+      oldCard = null;
+    } else {
+      try {
+        const rendered = await options.card(cardData);
+        const image =
+          rendered instanceof Uint8Array ? rendered : rendered.image;
+        const degraded =
+          !(rendered instanceof Uint8Array) && Boolean(rendered.degraded);
+        oldCard = card ?? oldCard;
+        let id = cardId;
+        if (degraded) {
+          // Keep serving the initials fallback, but under a non-reusable ID so the
+          // next rebuild retries and CDNs do not pin it to the content-addressed URL.
+          do {
+            id = randomBytes(16).toString('hex');
+          } while (id === cardId);
+        }
+        card = { id, image };
+      } catch (error) {
+        console.warn(
+          'Share card rendering failed:',
+          error instanceof Error ? error.message : String(error),
+        );
       }
-      card = { id, image };
-    } catch (error) {
-      console.warn(
-        'Share card rendering failed:',
-        error instanceof Error ? error.message : String(error),
-      );
     }
   }
   const head = shareHead(

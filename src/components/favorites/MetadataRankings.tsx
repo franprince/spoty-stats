@@ -133,7 +133,6 @@ export function MetadataRankings({
   const isEmpty = Boolean(shown && shown.total === 0 && !stale);
   const hasNarrowedSelection =
     isEmpty &&
-    !term &&
     hasNarrowedFilters(
       diagnoseEmptySelection({
         filters,
@@ -213,7 +212,7 @@ export function MetadataRankings({
         </div>
       )}
       {coverage && coverage.known_events === 0 ? (
-        coverage.music_events === 0 && hasNarrowedFilters ? (
+        coverage.music_events === 0 && hasNarrowedSelection ? (
           <EmptySelectionState
             variant="inset"
             filters={filters}

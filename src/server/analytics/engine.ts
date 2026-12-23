@@ -25,7 +25,9 @@ import { artistResolver, exportArtistSettings } from '../artists';
 import {
   buildNeighborIntervals,
   computeSkippedMusicEventIds,
+  findNeighborInterval,
   loadEffectiveEvents,
+  type NeighborIntervalCache,
 } from '../activity-estimates';
 import { calendar, monthsBefore, shiftDay, sixMonthsBefore } from './calendar';
 import { getCoverage } from './coverage';
@@ -129,6 +131,7 @@ export function createAnalytics(db: Database, clock = Date.now) {
   let includedAll: Observation[] = [];
   let excludedIds = new Set<string>();
   let neighborIntervals: Map<string, number> | null = null;
+  let neighborIntervalCache: NeighborIntervalCache = {};
   let archiveCoverage: Coverage;
   let aliases = new Map<string, string>();
   let resolveArtist = artistResolver(db);
@@ -176,6 +179,7 @@ export function createAnalytics(db: Database, clock = Date.now) {
     });
     all = events;
     neighborIntervals = null;
+    neighborIntervalCache = {};
     const skipped = computeSkippedMusicEventIds(all, getNeighborIntervals);
     const exclusions = listExclusions(db);
     const hasExclusionRules = exclusions.length > 0;
@@ -376,6 +380,23 @@ export function createAnalytics(db: Database, clock = Date.now) {
   function dashboard(filters: Filters, now?: number) {
     return buildDashboardReport(buildReportInput(filters, now).input);
   }
+  function onRepeat(filters: Filters, now?: number) {
+    const { selected, entry } = ranked(filters, now);
+    const artistKeys = new Map(
+      entry.lists.artists.map((artist) => [artist.name, artist.key]),
+    );
+    return {
+      filters,
+      period: { from: selected.from, to: selected.to },
+      empty: selected.rows.length === 0,
+      tracks: entry.lists.tracks.slice(0, 10).map((track) => ({
+        ...track,
+        artist_key: artistKeys.get(track.artist) ?? track.artist,
+      })),
+      artists: entry.lists.artists.slice(0, 3),
+      albums: entry.lists.albums.slice(0, 3),
+    };
+  }
   function habits(filters: Filters, now?: number): HabitsReport {
     const selected = select(filters, now);
     const cachedRankings = rankedCache.get(selected.key)?.lists;
@@ -488,6 +509,7 @@ export function createAnalytics(db: Database, clock = Date.now) {
       (rollingRanges as readonly string[]).includes(filters.range) &&
       (filters.anchor === 'today' || select(filters).contentRows.length === 0),
     dashboard,
+    onRepeat,
     habits,
     dailyTrend,
     weeklyFavorites,
@@ -623,12 +645,15 @@ export function createAnalytics(db: Database, clock = Date.now) {
           }
         }
       }
-      const intervals = page.length > 0 ? getNeighborIntervals() : null;
+      const intervals = neighborIntervals;
       return {
         total,
         items: page.map((row) => ({
           ...row,
-          neighbor_interval_ms: intervals?.get(row.id) ?? null,
+          neighbor_interval_ms:
+            intervals !== null
+              ? (intervals.get(row.id) ?? null)
+              : findNeighborInterval(all, row, neighborIntervalCache),
         })),
         offset,
         limit,

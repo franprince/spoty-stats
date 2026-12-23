@@ -101,6 +101,7 @@ test('all analytical routes have identical cold/warm bodies and canonical defaul
     '/api/on-this-day?day=2026-01-01',
     '/api/milestones',
     '/api/home-timeline',
+    '/api/on-repeat',
     '/api/weekly-favorites?limit=3&full_first=1',
     '/api/spoken',
     '/api/spoken/episodes?kind=podcast&show=sample',

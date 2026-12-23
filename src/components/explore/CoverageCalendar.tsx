@@ -19,6 +19,7 @@ import type { Coverage, DashboardReport, Source } from '../../shared/types';
 import type { RecordedSpan } from '../filters/period-years';
 import { formatSource } from '../../shared/labels';
 import { QueryFeedback } from '../QueryFeedback';
+import { Button } from '../ui';
 import { dayName } from '../moments/panel-query';
 import { MomentReplay } from '../motion/MomentReplay';
 import { useMotionPreference } from '../motion/motion-preference';
@@ -109,6 +110,7 @@ export function CoverageCalendar({
     activeTape,
     settled,
     summaryError,
+    summaryFeedback,
     loaded,
   } = useCoverageYears({ report, archive, timezone }, active, year);
   const [selectedDay, setSelectedDay] = useState('');
@@ -144,6 +146,13 @@ export function CoverageCalendar({
     }
     return map;
   }, [loadedDays]);
+  const loadedYear = loaded.data?.year ?? shown;
+  const isYearFetching = loaded.isFetching;
+  const isYearBusy = isYearFetching || loaded.isPlaceholderData;
+  const showingPreviousYear =
+    loaded.isPlaceholderData &&
+    loaded.data !== undefined &&
+    loadedYear !== shown;
   const dayDetails = selectedDay ? daysByKey.get(selectedDay) : undefined;
   const deckReels = reducedMotion ? 'still' : reels;
   const winding = deckReels !== 'still';
@@ -211,7 +220,7 @@ export function CoverageCalendar({
     columns: liveGridColumns,
     segment: monthSegment,
     initialIndex: 0,
-    resetKey: shown,
+    resetKey: loadedYear,
     onPageMove: moveMonth,
   });
   const handleSelectDay = useCallback(
@@ -260,11 +269,11 @@ export function CoverageCalendar({
     <>
       <QueryFeedback
         query={{
-          data: ready ? loaded.data : undefined,
-          error: loaded.error ?? null,
-          isFetching: loaded.isFetching,
-          isPaused: loaded.isPaused,
-          refetch: () => loaded.refetch(),
+          data: ready ? summaryFeedback.data : undefined,
+          error: summaryFeedback.error,
+          isFetching: summaryFeedback.isFetching,
+          isPaused: summaryFeedback.isPaused,
+          refetch: () => summaryFeedback.refetch(),
         }}
         label="Reading your archive…"
         layout="chart"
@@ -389,9 +398,11 @@ export function CoverageCalendar({
                   </div>
                 </div>
               )}
-              {activeTape && selectedDay && (
-                <Selection day={selectedDay} details={dayDetails} />
-              )}
+              {activeTape &&
+                loaded.data &&
+                selectedDay.startsWith(`${loaded.data.year}-`) && (
+                  <Selection day={selectedDay} details={dayDetails} />
+                )}
               {sources.length > 0 && (
                 <div className="cov-sources">
                   <h3 id={sourcesId}>Sources on the tape</h3>
@@ -508,49 +519,76 @@ export function CoverageCalendar({
                   );
                 })}
               </ol>
-              {activeTape && loaded.data && (
+              {ready && summaryFeedback.data !== undefined && (
                 <section className="cov-loaded" aria-labelledby={monthsId}>
-                  <h3 id={monthsId}>In the deck: {shown}, month by month</h3>
-                  <ol className="cov-months">
-                    {activeTape.months.map((month) => {
-                      const prefix = `${shown}-${pad(month.month + 1)}-`;
-                      const startIndex = monthStarts[month.month] ?? 0;
-                      const monthSelectedDay = selectedDay.startsWith(prefix)
-                        ? selectedDay
-                        : '';
-                      const monthActiveIndex =
-                        activeIndex >= startIndex &&
-                        activeIndex < startIndex + month.days
-                          ? activeIndex
-                          : -1;
-                      return (
-                        <li key={month.month}>
-                          <Month
-                            year={shown}
-                            month={month}
-                            daysByKey={daysByKey}
-                            first={first}
-                            last={last}
-                            selectedDay={monthSelectedDay}
-                            startIndex={startIndex}
-                            activeIndex={monthActiveIndex}
-                            getCellHandlers={getCellHandlers}
-                            onSelect={handleSelectDay}
-                          />
-                          {/* Where the deck's own line would be out of view
-                              (one column, a short window), the picked day is
-                              said under its month instead; CSS shows one. */}
-                          {monthSelectedDay && (
-                            <Selection
-                              day={monthSelectedDay}
-                              details={dayDetails}
-                              near
+                  <div className="cov-loaded-head">
+                    <h3 id={monthsId}>In the deck: {shown}, month by month</h3>
+                    {(loaded.isPaused || isYearFetching) && (
+                      <span className="cov-loaded-status" role="status">
+                        {loaded.isPaused
+                          ? showingPreviousYear
+                            ? `Waiting for a connection. Showing ${loadedYear}.`
+                            : 'Waiting for a connection.'
+                          : `Reading ${shown}…`}
+                      </span>
+                    )}
+                  </div>
+                  {loaded.isError && loaded.error && (
+                    <div
+                      className="ui-notice is-error cov-loaded-error"
+                      role="alert"
+                    >
+                      <div className="cov-loaded-error-copy">
+                        <strong>Couldn&apos;t load {shown}.</strong>
+                        <span>{loaded.error.message}</span>
+                      </div>
+                      <Button onClick={() => void loaded.refetch()}>
+                        Try again
+                      </Button>
+                    </div>
+                  )}
+                  {activeTape && loaded.data && (
+                    <ol className="cov-months" aria-busy={isYearBusy}>
+                      {activeTape.months.map((month) => {
+                        const prefix = `${loadedYear}-${pad(month.month + 1)}-`;
+                        const startIndex = monthStarts[month.month] ?? 0;
+                        const monthSelectedDay = selectedDay.startsWith(prefix)
+                          ? selectedDay
+                          : '';
+                        const monthActiveIndex =
+                          activeIndex >= startIndex &&
+                          activeIndex < startIndex + month.days
+                            ? activeIndex
+                            : -1;
+                        return (
+                          <li key={month.month}>
+                            <Month
+                              year={loadedYear}
+                              month={month}
+                              daysByKey={daysByKey}
+                              first={first}
+                              last={last}
+                              selectedDay={monthSelectedDay}
+                              startIndex={startIndex}
+                              activeIndex={monthActiveIndex}
+                              getCellHandlers={getCellHandlers}
+                              onSelect={handleSelectDay}
                             />
-                          )}
-                        </li>
-                      );
-                    })}
-                  </ol>
+                            {/* Where the deck's own line would be out of view
+                                (one column, a short window), the picked day is
+                                said under its month instead; CSS shows one. */}
+                            {monthSelectedDay && (
+                              <Selection
+                                day={monthSelectedDay}
+                                details={dayDetails}
+                                near
+                              />
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ol>
+                  )}
                 </section>
               )}
             </div>

@@ -7,34 +7,13 @@ import type {
   OnThisDayYear,
 } from '../shared/on-this-day';
 import type { Analytics } from './explore/shared';
-import { createCatalog } from './catalog';
+import { MS_PER_DAY } from './analytics/calendar';
 import { artistProfileMap } from './artists';
+import { createCatalog } from './catalog';
+import { lowerBound, upperBound } from './observation-bounds';
 import { createStoryArtwork } from './story-artwork';
 
 const TOP = 3;
-const MS_PER_DAY = 86_400_000;
-
-function lowerBound(rows: readonly Observation[], target: number): number {
-  let lo = 0;
-  let hi = rows.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >>> 1;
-    if (rows[mid].occurred_at < target) lo = mid + 1;
-    else hi = mid;
-  }
-  return lo;
-}
-
-function upperBound(rows: readonly Observation[], target: number): number {
-  let lo = 0;
-  let hi = rows.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >>> 1;
-    if (rows[mid].occurred_at <= target) lo = mid + 1;
-    else hi = mid;
-  }
-  return lo;
-}
 
 function isLeapYear(year: number): boolean {
   return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;

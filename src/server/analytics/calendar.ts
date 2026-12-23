@@ -1,6 +1,6 @@
 const MS_PER_MINUTE = 60_000;
 const MS_PER_HOUR = 3_600_000;
-const MS_PER_DAY = 86_400_000;
+export const MS_PER_DAY = 86_400_000;
 const BUCKET_MS = 900_000;
 const DST_DAY = Number.NaN;
 

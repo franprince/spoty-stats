@@ -1,5 +1,6 @@
-import type { Observation, Source } from '../../shared/types';
+import type { Source } from '../../shared/types';
 import { parseFilters } from '../analytics';
+import { lowerBound, upperBound } from '../observation-bounds';
 import type { Analytics } from './shared';
 
 export type CoverageDayRecord = {
@@ -75,28 +76,6 @@ function parseDayCode(day: string): number {
   const m = (day.charCodeAt(5) - 48) * 10 + (day.charCodeAt(6) - 48) - 1;
   const d = (day.charCodeAt(8) - 48) * 10 + (day.charCodeAt(9) - 48);
   return y * 10000 + m * 100 + d;
-}
-
-function lowerBound(rows: readonly Observation[], target: number): number {
-  let lo = 0;
-  let hi = rows.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >>> 1;
-    if (rows[mid].occurred_at < target) lo = mid + 1;
-    else hi = mid;
-  }
-  return lo;
-}
-
-function upperBound(rows: readonly Observation[], target: number): number {
-  let lo = 0;
-  let hi = rows.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >>> 1;
-    if (rows[mid].occurred_at <= target) lo = mid + 1;
-    else hi = mid;
-  }
-  return lo;
 }
 
 export function validateCoverageYear(year: number) {

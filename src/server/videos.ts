@@ -18,6 +18,7 @@ import { listExclusions } from './exclusions';
 import { removeFileIfExists } from './fs';
 import { resolveRemotionBundle, spawnRemotionWorker } from './remotion-spawn';
 import { buildSoundtrackPreviewSnapshot } from './soundtrack';
+import { createWorkerSlot } from './worker-slot';
 
 const lifetime = 60 * 60 * 1000;
 const maxBytes = 256 * 1024 * 1024;
@@ -102,23 +103,31 @@ type PreviewJob = {
   resolve: (result: PreviewSnapshot) => void;
   reject: (error: Error) => void;
 };
+type PreviewWorkerRequest = {
+  id: number;
+  path: string;
+  input: unknown;
+};
+type PreviewWorkerResponse = {
+  id: number;
+  result?: PreviewSnapshot;
+  error?: string;
+  status?: number;
+};
 function createPreviewWorker(
   path: string,
   timeoutMs: number,
   makeWorker = () =>
     new Worker(new URL('./soundtrack-preview-worker.ts', import.meta.url).href),
 ) {
-  let worker: Worker | undefined;
+  const slot = createWorkerSlot<PreviewWorkerRequest, PreviewWorkerResponse>(
+    makeWorker,
+  );
   let active: PreviewJob | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const queue: PreviewJob[] = [];
   let nextId = 0;
   let closed = false;
-  function reset() {
-    const previous = worker;
-    worker = undefined;
-    void previous?.terminate();
-  }
   function finish(error?: Error, result?: PreviewSnapshot) {
     clearTimeout(timer);
     timer = undefined;
@@ -133,63 +142,35 @@ function createPreviewWorker(
   function start() {
     if (active || closed || !queue.length) return;
     active = queue.shift()!;
-    try {
-      if (!worker) {
-        worker = makeWorker();
-        const current = worker;
-        worker.onmessage = (
-          event: MessageEvent<{
-            id: number;
-            result?: PreviewSnapshot;
-            error?: string;
-            status?: number;
-          }>,
-        ) => {
-          if (worker !== current || active?.id !== event.data.id) return;
-          if (event.data.error) {
-            const status = event.data.status === 400 ? 400 : 503;
-            if (status !== 400) reset();
-            finish(new VideoError(event.data.error, status));
-          } else finish(undefined, event.data.result);
-        };
-        worker.addEventListener('close', () => {
-          if (worker !== current) return;
-          reset();
-          finish(
-            new VideoError(
-              'Soundtrack preview worker stopped. Retry shortly.',
-              503,
-            ),
-          );
-        });
-        worker.onerror = (event) => {
-          event.preventDefault();
-          if (worker !== current) return;
-          reset();
-          finish(
-            new VideoError(
-              'Soundtrack preview worker stopped. Retry shortly.',
-              503,
-            ),
-          );
-        };
-      }
-      timer = setTimeout(() => {
-        reset();
-        finish(
-          new VideoError('Soundtrack preview timed out. Retry shortly.', 503),
-        );
-      }, timeoutMs);
-      worker.postMessage({ id: active.id, path, input: active.input });
-    } catch {
-      reset();
+    timer = setTimeout(() => {
+      slot.reset();
       finish(
-        new VideoError(
-          'Soundtrack preview worker could not start. Retry shortly.',
-          503,
-        ),
+        new VideoError('Soundtrack preview timed out. Retry shortly.', 503),
       );
-    }
+    }, timeoutMs);
+    slot.run({ id: active.id, path, input: active.input }, (event) => {
+      if (event.type === 'message') {
+        if (event.data.error) {
+          const status = event.data.status === 400 ? 400 : 503;
+          if (status !== 400) slot.reset();
+          finish(new VideoError(event.data.error, status));
+        } else finish(undefined, event.data.result);
+      } else if (event.type === 'start-failed') {
+        finish(
+          new VideoError(
+            'Soundtrack preview worker could not start. Retry shortly.',
+            503,
+          ),
+        );
+      } else {
+        finish(
+          new VideoError(
+            'Soundtrack preview worker stopped. Retry shortly.',
+            503,
+          ),
+        );
+      }
+    });
   }
   return {
     compute(input: unknown): Promise<PreviewSnapshot> {
@@ -212,7 +193,7 @@ function createPreviewWorker(
       closed = true;
       clearTimeout(timer);
       timer = undefined;
-      reset();
+      slot.reset();
       const jobs = [...queue.splice(0), ...(active ? [active] : [])];
       active = undefined;
       for (const job of jobs)

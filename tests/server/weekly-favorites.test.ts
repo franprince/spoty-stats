@@ -108,7 +108,6 @@ test('a weekly winner outside the top 100 gets saved artwork and respects explic
   expect(before.weekly[0]).toMatchObject({
     title: 'Favorite',
     image,
-    image_kind: 'album',
     spotify_url: `https://open.spotify.com/track/${id}`,
   });
   setImageOverride(db, 'track', id, null);
@@ -136,7 +135,6 @@ test('saved artist portraits are a fallback when the winner has no cover', async
   ).json();
   expect(report.weekly[0]).toMatchObject({
     image,
-    image_kind: 'artist',
     count: 1,
   });
 });
@@ -229,7 +227,6 @@ test('/api/weekly-favorites matches /api/report across full weeks, partial fallb
   ]);
   expect(home.weekly[0]).toMatchObject({
     image: 'https://i.scdn.co/image/coverwinner',
-    image_kind: 'album',
     spotify_url: `https://open.spotify.com/track/${coverId}`,
   });
 

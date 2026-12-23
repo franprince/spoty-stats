@@ -222,7 +222,6 @@ export interface WeeklyFavorite {
   tied_tracks: number;
   daily: { date: string; count: number; in_period: boolean }[];
   image?: string | null;
-  image_kind?: 'album' | 'artist' | null;
   spotify_url?: string | null;
 }
 export interface WeeklyFavoritesResponse {

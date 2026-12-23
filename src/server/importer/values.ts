@@ -4,8 +4,11 @@ import { isRecord } from '../../shared/guards';
 export type Row = Record<string, unknown>;
 export const str = (value: unknown): string | null =>
   typeof value === 'string' && value.length > 0 ? value : null;
+const NON_ASCII = /[\u0080-\uffff]/;
 export const normalize = (value: string) =>
-  value.normalize('NFC').trim().toLocaleLowerCase('en-US');
+  NON_ASCII.test(value)
+    ? value.normalize('NFC').trim().toLocaleLowerCase('en-US')
+    : value.trim().toLowerCase();
 /**
  * Per-request memoizer for normalized `${artist}:${album}` keys so repeated
  * rows normalize each distinct artist and (artist, album) pair at most once.

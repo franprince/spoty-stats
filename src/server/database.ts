@@ -4,20 +4,11 @@ import { basename, dirname, resolve, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import { allowedLabels, contextFields } from './context-fields';
 
-const HAS_MISSING_OBSERVATION_ARRIVAL_SQL = `
-  SELECT 1
-  FROM observations o
-  WHERE NOT EXISTS (
-    SELECT 1 FROM observation_arrivals a WHERE a.observation_id=o.id
-  )
-  LIMIT 1
-`;
-
 const BACKFILL_OBSERVATION_ARRIVALS_SQL = `
   INSERT OR IGNORE INTO observation_arrivals(observation_id)
     SELECT o.id FROM observations o
     WHERE NOT EXISTS (SELECT 1 FROM observation_arrivals a WHERE a.observation_id=o.id)
-    ORDER BY o.rowid
+    ORDER BY o.rowid;
 `;
 
 const CREATE_RECORD_OBSERVATION_ARRIVAL_TRIGGER_SQL = `
@@ -180,21 +171,6 @@ export function syncObservationContext(db: Database): number {
   })();
 }
 
-/**
- * Ensures every row in `observations` has an entry in the append-only
- * `observation_arrivals` log. Fast-paths via a covering-index existence check
- * when all observations already have arrivals; otherwise appends missing
- * entries in original record order (`ORDER BY o.rowid`).
- */
-export function syncObservationArrivals(db: Database): number {
-  const missing = db
-    .query<unknown, []>(HAS_MISSING_OBSERVATION_ARRIVAL_SQL)
-    .get();
-  if (!missing) return 0;
-
-  return db.run(BACKFILL_OBSERVATION_ARRIVALS_SQL).changes;
-}
-
 export function backfillObservationArrivals(db: Database) {
   db.run(BACKFILL_OBSERVATION_ARRIVALS_SQL);
 }
@@ -306,6 +282,7 @@ export function openDatabase(
       seq INTEGER PRIMARY KEY AUTOINCREMENT,
       observation_id TEXT NOT NULL UNIQUE REFERENCES observations(id)
     );
+    ${BACKFILL_OBSERVATION_ARRIVALS_SQL}
     ${CREATE_RECORD_OBSERVATION_ARRIVAL_TRIGGER_SQL}
     CREATE TABLE IF NOT EXISTS observation_context (
       observation_id TEXT PRIMARY KEY REFERENCES observations(id),
@@ -425,7 +402,6 @@ export function openDatabase(
     'CREATE INDEX IF NOT EXISTS catalog_updated_rev ON catalog(updated_rev)',
   );
   migrateCatalogMetadataColumns(db);
-  syncObservationArrivals(db);
   syncObservationContext(db);
   return db;
 }

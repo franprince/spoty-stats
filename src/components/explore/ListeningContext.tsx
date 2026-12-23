@@ -2,11 +2,9 @@ import { Suspense, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { AnalyticsSkeleton, QueryFeedback } from '../QueryFeedback';
 import { api, number } from '../../api';
-import type { Filters } from '../../shared/types';
 import type { ContextField } from '../../shared/explore';
-import type { RecordedSpan } from '../filters/period-years';
 import { sentence } from './format';
-import { ErrorBoundary, type FilterRecoveryActions } from '../ui';
+import { ErrorBoundary, type ActiveFilteredViewProps } from '../ui';
 import { lazyWithRetry } from '../../lib/lazy-recovery';
 import { ExtendedExportEmptyState } from './context/ExtendedExportEmptyState';
 import './context/context.css';
@@ -41,13 +39,7 @@ export function ListeningContext({
   filters,
   archive,
   recovery,
-}: {
-  active: boolean;
-  query: string;
-  filters?: Filters;
-  archive?: RecordedSpan;
-  recovery?: FilterRecoveryActions;
-}) {
+}: ActiveFilteredViewProps) {
   const [view, setView] = useState<View>('details');
   const context = useQuery({
     queryKey: ['explore-context', query],

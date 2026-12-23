@@ -15,7 +15,9 @@ export {
 } from './EmptySearchState';
 export {
   EmptySelectionState,
+  type ActiveFilteredViewProps,
   type EmptySelectionStateProps,
+  type FilteredViewProps,
   type FilterRecoveryActions,
 } from './EmptySelectionState';
 export {

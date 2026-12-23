@@ -178,6 +178,53 @@ describe('useRovingGrid', () => {
     expect(cell(19)).toHaveFocus();
   });
 
+  it('keeps getCellHandlers reference-stable across activeIndex changes', async () => {
+    const user = userEvent.setup();
+    const seenHandlers: unknown[] = [];
+
+    function StableHandlersHarness() {
+      const { activeIndex, getCellHandlers, setActiveIndex } = useRovingGrid({
+        count: 6,
+        columns: 3,
+        initialIndex: 0,
+      });
+      seenHandlers.push(getCellHandlers);
+      return (
+        <div>
+          {Array.from({ length: 6 }, (_, index) => (
+            <button
+              key={index}
+              type="button"
+              {...getCellHandlers(index)}
+              tabIndex={index === activeIndex ? 0 : -1}
+              onClick={() => setActiveIndex(index)}
+            >
+              Cell {index}
+            </button>
+          ))}
+        </div>
+      );
+    }
+
+    render(<StableHandlersHarness />);
+    const cell = (i: number) =>
+      screen.getByRole('button', { name: `Cell ${i}` });
+
+    expect(cell(0)).toHaveAttribute('tabindex', '0');
+    await user.click(cell(2));
+    expect(cell(2)).toHaveAttribute('tabindex', '0');
+    expect(cell(0)).toHaveAttribute('tabindex', '-1');
+
+    await user.keyboard('{ArrowDown}');
+    expect(cell(5)).toHaveFocus();
+    expect(cell(5)).toHaveAttribute('tabindex', '0');
+
+    expect(seenHandlers.length).toBeGreaterThanOrEqual(3);
+    for (const fn of seenHandlers) {
+      expect(fn).toBe(seenHandlers[0]);
+    }
+  });
+
   it('counts the tracks of a computed grid-template-columns value', () => {
     expect(trackCount('24px 24px 24px')).toBe(3);
     expect(trackCount(Array(31).fill('24.5px').join(' '))).toBe(31);

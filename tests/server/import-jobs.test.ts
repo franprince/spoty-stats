@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdtemp, readdir, rm, stat } from 'node:fs/promises';
+import {
+  mkdtemp,
+  readFile,
+  readdir,
+  rename,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { openDatabase } from '../../src/server/database';
@@ -417,5 +425,111 @@ describe('durable offline import jobs', () => {
     } finally {
       await restarted.close();
     }
+  }, 30000);
+
+  test('coalesces burst progress writes to latest snapshot and persists final state atomically', async () => {
+    let writeCalls = 0;
+    let renameCalls = 0;
+    let importingWrites = 0;
+    let releaseFirstImporting!: () => void;
+    const firstImportingGate = new Promise<void>((resolve) => {
+      releaseFirstImporting = resolve;
+    });
+    let hitFirstImporting!: () => void;
+    const firstImportingStarted = new Promise<void>((resolve) => {
+      hitFirstImporting = resolve;
+    });
+
+    const { jobs, root } = await setup({
+      async writeFile(path, data, options) {
+        writeCalls++;
+        const parsed = JSON.parse(data) as { stage?: string };
+        if (parsed.stage === 'importing') {
+          importingWrites++;
+          if (importingWrites === 1) {
+            hitFirstImporting();
+            await firstImportingGate;
+          }
+        }
+        await writeFile(path, data, options);
+      },
+      async rename(oldPath, newPath) {
+        renameCalls++;
+        await rename(oldPath, newPath);
+      },
+    });
+
+    try {
+      // 10,000 records emits 40 importing progress callbacks (every 250 records).
+      const queued = await jobs.enqueue(upload(history(10000)), 'burst.json');
+      await firstImportingStarted;
+
+      // In-memory progress updates must remain immediate while the first disk write is in flight.
+      const deadline = Date.now() + 20000;
+      while (true) {
+        const current = jobs.get(queued.id);
+        if (
+          current.stage === 'reconciling' ||
+          terminalImport(current) ||
+          (current.stage === 'importing' && (current.processed ?? 0) >= 9750)
+        )
+          break;
+        if (Date.now() > deadline)
+          throw new Error('In-memory progress did not advance.');
+        await Bun.sleep(5);
+      }
+
+      releaseFirstImporting();
+      const complete = await finished(jobs, queued.id);
+      expect(complete.stage).toBe('complete');
+      expect(complete.result?.inserted).toBe(10000);
+
+      const persistedPath = join(
+        root,
+        'archive.db-imports',
+        queued.id + '.json',
+      );
+      const persisted = JSON.parse(await readFile(persistedPath, 'utf8'));
+      expect(persisted.stage).toBe('complete');
+      expect(persisted.result?.inserted).toBe(10000);
+      expect((await stat(persistedPath)).mode & 0o777).toBe(0o600);
+
+      // Coalescing must collapse the 40 importing callbacks into far fewer disk writes.
+      expect(importingWrites).toBeLessThanOrEqual(2);
+      expect(writeCalls).toBeLessThan(15);
+      expect(renameCalls).toBe(writeCalls);
+    } finally {
+      releaseFirstImporting();
+    }
+  }, 30000);
+
+  test('propagates disk write failures, kills the worker, clears in-flight state, and allows retry', async () => {
+    let failImporting = true;
+    const { jobs, root } = await setup({
+      async writeFile(path, data, options) {
+        const parsed = JSON.parse(data) as { stage?: string };
+        if (failImporting && parsed.stage === 'importing') {
+          failImporting = false;
+          throw new Error('disk full');
+        }
+        await writeFile(path, data, options);
+      },
+    });
+
+    const queued = await jobs.enqueue(upload(history(1000)), 'fail-write.json');
+    const failed = await finished(jobs, queued.id);
+    expect(failed.stage).toBe('failed');
+    expect(failed.error).toBe('disk full');
+    expect(failed.retryable).toBe(true);
+
+    const persistedPath = join(root, 'archive.db-imports', queued.id + '.json');
+    const persistedFailed = JSON.parse(await readFile(persistedPath, 'utf8'));
+    expect(persistedFailed.stage).toBe('failed');
+    expect(persistedFailed.error).toBe('disk full');
+
+    await jobs.retry(queued.id);
+    const complete = await finished(jobs, queued.id);
+    expect(complete.stage).toBe('complete');
+    expect(complete.result?.inserted).toBe(1000);
   }, 30000);
 });

@@ -126,6 +126,8 @@ const views = {
   topLists: { ...dashboard, layout: 'table' },
   // Soundtrack video manages its own period and always uses music.
   video: { ...reportFree, filters: noFilters },
+  // On repeat reads /api/on-repeat directly instead of /api/report.
+  onRepeat: { ...reportFree, emptyArchiveOnboarding: true },
   // Weekly favorites reads /api/weekly-favorites directly instead of /api/report.
   weekly: { ...reportFree, emptyArchiveOnboarding: true },
   // Spoken content ignores the dashboard's Content filter.
@@ -218,7 +220,7 @@ export const navigation: {
       },
       {
         id: 'on-repeat',
-        view: views.dashboard,
+        view: views.onRepeat,
         label: 'On repeat',
         hint: 'Cards to share',
         icon: PanelsTopLeft,

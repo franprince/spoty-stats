@@ -3,7 +3,12 @@ import {
   parseEntityRequest,
   parseHistoryRequest,
 } from '../analytics/filters';
-import type { TrackGroupSet, WeeklyFavorite } from '../../shared/types';
+import type {
+  CatalogItem,
+  SlimCatalogItem,
+  TrackGroupSet,
+  WeeklyFavorite,
+} from '../../shared/types';
 import { parseFilters, type createAnalytics } from '../analytics';
 import {
   isImageHidden,
@@ -27,6 +32,32 @@ type Services = {
   decorateGroup: (group: TrackGroupSet) => TrackGroupSet;
   metadataRankings: ReturnType<typeof createMetadataRankings>;
 };
+
+function slimCatalog(
+  item: CatalogItem | null | undefined,
+): SlimCatalogItem | null | undefined {
+  if (!item) return item;
+  const slim: SlimCatalogItem = {
+    kind: item.kind,
+    id: item.id,
+    name: item.name,
+    image: item.image,
+    recovered_at: item.recovered_at,
+  };
+  if (item.fetched_at !== undefined) slim.fetched_at = item.fetched_at;
+  if (item.overrides !== undefined) slim.overrides = item.overrides;
+  return slim;
+}
+
+function withSlimCatalog<T extends { catalog?: CatalogItem | null }>(
+  items: T[],
+): (Omit<T, 'catalog'> & { catalog?: SlimCatalogItem | null })[] {
+  return items.map((item) =>
+    item.catalog === undefined
+      ? item
+      : { ...item, catalog: slimCatalog(item.catalog) },
+  );
+}
 
 export function decorateWeeklyFavorites(
   weekly: WeeklyFavorite[],
@@ -99,6 +130,31 @@ export function routeReports(
       return json(services.metadataRankings(filters, { ...request, kind }));
     const page = analytics.rankings(filters, request);
     return json({ ...page, items: decorate[kind](page.items) });
+  }
+  if (path === '/api/on-repeat' && req.method === 'GET') {
+    const filters = parseFilters(url.searchParams);
+    const result = analytics.onRepeat(filters);
+    const hasItems =
+      result.tracks.length > 0 ||
+      result.artists.length > 0 ||
+      result.albums.length > 0;
+    if (!hasItems) return json(result);
+    const snap = catalog.snapshot();
+    const artistSnap = result.artists.some((item) => item.music_artist)
+      ? artists.lookupSnapshot()
+      : undefined;
+    const repeatDecorate = rankingDecorators(
+      catalog,
+      artists,
+      snap,
+      artistSnap,
+    );
+    return json({
+      ...result,
+      tracks: withSlimCatalog(repeatDecorate.tracks(result.tracks)),
+      artists: withSlimCatalog(repeatDecorate.artists(result.artists)),
+      albums: withSlimCatalog(repeatDecorate.albums(result.albums)),
+    });
   }
   if (path === '/api/weekly-favorites' && req.method === 'GET') {
     const filters = parseFilters(url.searchParams);

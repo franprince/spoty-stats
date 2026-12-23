@@ -394,6 +394,64 @@ it.each([
   },
 );
 
+it('shows artwork status and errors before query invalidation settles while keeping the button disabled', async () => {
+  const user = userEvent.setup();
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(
+      new Response(JSON.stringify({ job: { status: 'done', error: null } })),
+    )
+    .mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          job: { status: 'failed', error: 'Spotify oEmbed unavailable.' },
+        }),
+      ),
+    );
+  vi.stubGlobal('fetch', fetch);
+
+  let resolveInvalidation!: () => void;
+  const { client } = renderWithQuery(
+    <ArtworkLookup kind="track" id={'C'.repeat(22)} />,
+  );
+  vi.spyOn(client, 'invalidateQueries').mockImplementation(
+    () =>
+      new Promise<void>((resolve) => {
+        resolveInvalidation = resolve;
+      }),
+  );
+
+  await user.click(screen.getByRole('button', { name: 'Find cover' }));
+  expect(await screen.findByRole('status')).toHaveTextContent(
+    'Artwork updated.',
+  );
+  expect(
+    screen.getByRole('button', { name: 'Finding artwork…' }),
+  ).toBeDisabled();
+
+  await act(async () => {
+    resolveInvalidation();
+  });
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Find cover' })).toBeEnabled(),
+  );
+
+  await user.click(screen.getByRole('button', { name: 'Find cover' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Spotify oEmbed unavailable.',
+  );
+  expect(
+    screen.getByRole('button', { name: 'Finding artwork…' }),
+  ).toBeDisabled();
+
+  await act(async () => {
+    resolveInvalidation();
+  });
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Find cover' })).toBeEnabled(),
+  );
+});
+
 it('holds Compare eras in its own loading state until the archive span arrives', async () => {
   vi.stubGlobal(
     'fetch',

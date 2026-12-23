@@ -58,6 +58,7 @@ export function rankSelection({
   keyForTrack,
   resolveArtist,
   firstArtistTimestamps,
+  albumKey = createAlbumKeyMemoizer(),
 }: {
   rows: Observation[];
   contentRows: Observation[];
@@ -65,11 +66,11 @@ export function rankSelection({
   keyForTrack: (row: Observation) => string;
   resolveArtist: ReturnType<typeof artistResolver>;
   firstArtistTimestamps?: ReadonlyMap<string, number>;
+  albumKey?: (artist: string, album: string) => string;
 }): RankedSelection {
   const tracks = new Map<string, Ranking>();
   const artists = new Map<string, Ranking>();
   const albums = new Map<string, Ranking>();
-  const albumKey = createAlbumKeyMemoizer();
   // An artist's first recorded day ignores the date range and minimum duration.
   let firstArtist: Map<string, string> | undefined;
   if (!firstArtistTimestamps) {

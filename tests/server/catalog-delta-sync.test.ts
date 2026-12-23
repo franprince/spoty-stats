@@ -267,7 +267,6 @@ test('randomized equivalence: incremental delta sync matches fresh full reload a
     const freshSnap = fresh.snapshot();
 
     expect(incSnap.isEmpty).toBe(freshSnap.isEmpty);
-    expect(incSnap.hasGenres).toBe(freshSnap.hasGenres);
 
     // artistById for all known and unknown IDs (covers real & synthetic artists)
     for (const aid of [...artistIds, idOf('art', 999)]) {

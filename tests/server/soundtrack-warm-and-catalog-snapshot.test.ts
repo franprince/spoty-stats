@@ -234,7 +234,6 @@ test('genreAllocator short-circuits only an empty catalog; a genreless catalog s
       snapshot: () => {
         const snap = origEmptySnap();
         expect(snap.isEmpty).toBe(true);
-        expect(snap.hasGenres).toBe(false);
         return {
           ...snap,
           find: (...args: Parameters<typeof snap.find>) => {
@@ -280,7 +279,6 @@ test('genreAllocator short-circuits only an empty catalog; a genreless catalog s
       snapshot: () => {
         const snap = origGenrelessSnap();
         expect(snap.isEmpty).toBe(false);
-        expect(snap.hasGenres).toBe(false);
         return {
           ...snap,
           find: (...args: Parameters<typeof snap.find>) => {

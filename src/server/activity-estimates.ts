@@ -108,6 +108,125 @@ export function buildNeighborIntervals(events: IntervalEvent[]) {
   return intervals;
 }
 
+export type NeighborIntervalCache = Partial<
+  Record<Observation['timestamp_kind'], number[]>
+>;
+
+const MIXED_KIND_SCAN_LIMIT = 64;
+
+function lowerBoundEvents(
+  events: readonly Pick<Observation, 'occurred_at'>[],
+  target: number,
+): number {
+  let lo = 0;
+  let hi = events.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (events[mid].occurred_at < target) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+function lowerBoundNumber(values: readonly number[], target: number): number {
+  let lo = 0;
+  let hi = values.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (values[mid] < target) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+function collectKindTimestamps(
+  events: readonly Pick<Observation, 'timestamp_kind' | 'occurred_at'>[],
+  kind: Observation['timestamp_kind'],
+): number[] {
+  const timestamps: number[] = [];
+  for (let i = 0; i < events.length; i++) {
+    if (events[i].timestamp_kind === kind) {
+      timestamps.push(events[i].occurred_at);
+    }
+  }
+  return timestamps;
+}
+
+function findNeighborIntervalInTimestamps(
+  timestamps: readonly number[],
+  occurredAt: number,
+): number | null {
+  if (timestamps.length < 2) return null;
+  const lo = lowerBoundNumber(timestamps, occurredAt);
+  if (lo >= timestamps.length || timestamps[lo] !== occurredAt) return null;
+  if (lo + 1 < timestamps.length && timestamps[lo + 1] === occurredAt) {
+    return null;
+  }
+  if (lo === 0) return null;
+  const prevTs = timestamps[lo - 1];
+  if (lo >= 2 && timestamps[lo - 2] === prevTs) return null;
+  return occurredAt - prevTs;
+}
+
+/**
+ * Find the neighbor interval for a single event against an occurred_at-sorted
+ * archive without building a full-archive interval map. Matches
+ * buildNeighborIntervals semantics exactly.
+ */
+export function findNeighborInterval(
+  events: readonly Pick<Observation, 'timestamp_kind' | 'occurred_at'>[],
+  row: Pick<Observation, 'timestamp_kind' | 'occurred_at'>,
+  cache?: NeighborIntervalCache,
+): number | null {
+  if (events.length < 2) return null;
+  const kind = row.timestamp_kind;
+  const cached = cache?.[kind];
+  if (cached !== undefined) {
+    return findNeighborIntervalInTimestamps(cached, row.occurred_at);
+  }
+  const ts = row.occurred_at;
+  const lo = lowerBoundEvents(events, ts);
+  let sameTsCount = 0;
+  let otherKindSeen = 0;
+  for (let i = lo; i < events.length && events[i].occurred_at === ts; i++) {
+    if (events[i].timestamp_kind === kind) {
+      sameTsCount++;
+      if (sameTsCount > 1) return null;
+    } else if (
+      cache !== undefined &&
+      ++otherKindSeen >= MIXED_KIND_SCAN_LIMIT
+    ) {
+      const timestamps = collectKindTimestamps(events, kind);
+      cache[kind] = timestamps;
+      return findNeighborIntervalInTimestamps(timestamps, ts);
+    }
+  }
+  if (sameTsCount !== 1 || lo === 0) return null;
+  let prevIndex = -1;
+  for (let j = lo - 1; j >= 0; j--) {
+    if (events[j].timestamp_kind === kind) {
+      prevIndex = j;
+      break;
+    }
+    if (cache !== undefined && ++otherKindSeen >= MIXED_KIND_SCAN_LIMIT) {
+      const timestamps = collectKindTimestamps(events, kind);
+      cache[kind] = timestamps;
+      return findNeighborIntervalInTimestamps(timestamps, ts);
+    }
+  }
+  if (prevIndex === -1) return null;
+  const prevTs = events[prevIndex].occurred_at;
+  for (let k = prevIndex - 1; k >= 0 && events[k].occurred_at === prevTs; k--) {
+    if (events[k].timestamp_kind === kind) return null;
+    if (cache !== undefined && ++otherKindSeen >= MIXED_KIND_SCAN_LIMIT) {
+      const timestamps = collectKindTimestamps(events, kind);
+      cache[kind] = timestamps;
+      return findNeighborIntervalInTimestamps(timestamps, ts);
+    }
+  }
+  return ts - prevTs;
+}
+
 /** True when skip inference for this event may consult neighbor intervals. */
 export function needsNeighborIntervalForSkip(
   row: Pick<

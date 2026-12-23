@@ -1,5 +1,9 @@
 import { useMemo } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { api } from '../../api';
 import { createFormatterCache } from '../../shared/intl-cache';
 import type { DashboardReport } from '../../shared/types';
@@ -138,6 +142,7 @@ export function useCoverageYears(
     queryFn: () =>
       api<YearCoverageResponse>('/api/explore/coverage?' + yearParams),
     enabled: active && answered !== undefined && !isInitialActiveYear,
+    placeholderData: keepPreviousData,
     staleTime: Infinity,
   });
 
@@ -163,28 +168,40 @@ export function useCoverageYears(
   }, [answered, isInitialActiveYear, shown, yearQuery.data]);
 
   const activeTape = useMemo<YearTape | null>(
-    () => (loadedData ? yearTape(shown, loadedData.days, first, last) : null),
-    [loadedData, shown, first, last],
+    () =>
+      loadedData
+        ? yearTape(loadedData.year, loadedData.days, first, last)
+        : null,
+    [loadedData, first, last],
   );
 
   const settled = summaryQuery.data !== undefined || summaryQuery.isError;
   const summaryError = summaryQuery.isError && !summaryQuery.isFetching;
+  const summaryFeedback = {
+    data: summaryQuery.data,
+    error: summaryQuery.error ?? null,
+    isFetching: summaryQuery.isFetching,
+    isPaused: summaryQuery.isPaused,
+    refetch: summaryQuery.refetch,
+  };
   const loaded =
     isInitialActiveYear || !answered
       ? {
           data: loadedData,
-          error: summaryQuery.error,
-          isError: summaryError,
-          isFetching: summaryQuery.isFetching,
-          isPaused: summaryQuery.isPaused,
+          error: null,
+          isError: false,
+          isFetching: false,
+          isPaused: false,
+          isPlaceholderData: false,
           refetch: summaryQuery.refetch,
         }
       : {
           data: loadedData,
-          error: yearQuery.error,
+          error: yearQuery.error ?? null,
           isError: yearQuery.isError && !yearQuery.isFetching,
           isFetching: yearQuery.isFetching,
           isPaused: yearQuery.isPaused,
+          isPlaceholderData: yearQuery.isPlaceholderData,
           refetch: yearQuery.refetch,
         };
 
@@ -199,6 +216,7 @@ export function useCoverageYears(
     activeTape,
     settled,
     summaryError,
+    summaryFeedback,
     loaded,
   };
 }

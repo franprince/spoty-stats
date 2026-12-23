@@ -210,7 +210,130 @@ describe('lossless archive', () => {
     ).toEqual(new Map([['c', 1000]]));
   });
 
-  test('analytics defers neighbor interval calculation on measured archives until history is read', () => {
+  test('findNeighborInterval matches buildNeighborIntervals across edge cases and mixed-kind gaps', () => {
+    const { buildNeighborIntervals, findNeighborInterval } = activityEstimates;
+    type IntervalEvent = {
+      id: string;
+      timestamp_kind: 'end' | 'reported';
+      occurred_at: number;
+    };
+
+    const assertMatchesBuild = (events: IntervalEvent[]) => {
+      const expected = buildNeighborIntervals(events);
+      const cache: activityEstimates.NeighborIntervalCache = {};
+      for (const row of events) {
+        const expectedValue = expected.get(row.id) ?? null;
+        expect(findNeighborInterval(events, row)).toBe(expectedValue);
+        expect(findNeighborInterval(events, row, cache)).toBe(expectedValue);
+      }
+      // Re-run with populated cache to exercise cached per-kind lookup paths
+      for (const row of events) {
+        const expectedValue = expected.get(row.id) ?? null;
+        expect(findNeighborInterval(events, row, cache)).toBe(expectedValue);
+      }
+    };
+
+    // Empty and single-row inputs
+    expect(
+      findNeighborInterval([], { timestamp_kind: 'end', occurred_at: 1000 }),
+    ).toBeNull();
+    assertMatchesBuild([{ id: 'a', timestamp_kind: 'end', occurred_at: 1000 }]);
+
+    // Unique sorted timestamps
+    assertMatchesBuild([
+      { id: 'a', timestamp_kind: 'end', occurred_at: 1000 },
+      { id: 'b', timestamp_kind: 'end', occurred_at: 4000 },
+      { id: 'c', timestamp_kind: 'end', occurred_at: 9000 },
+    ]);
+
+    // Duplicate timestamp groups suppress all rows in the group and block the next anchor
+    assertMatchesBuild([
+      { id: 'd1', timestamp_kind: 'end', occurred_at: 1000 },
+      { id: 'd2', timestamp_kind: 'end', occurred_at: 1000 },
+      { id: 'u1', timestamp_kind: 'end', occurred_at: 2000 },
+      { id: 'u2', timestamp_kind: 'end', occurred_at: 3500 },
+      { id: 'm1', timestamp_kind: 'end', occurred_at: 5000 },
+      { id: 'm2', timestamp_kind: 'end', occurred_at: 5000 },
+      { id: 'm3', timestamp_kind: 'end', occurred_at: 5000 },
+      { id: 'u3', timestamp_kind: 'end', occurred_at: 8000 },
+      { id: 't1', timestamp_kind: 'end', occurred_at: 9000 },
+      { id: 't2', timestamp_kind: 'end', occurred_at: 9000 },
+    ]);
+
+    // Interleaved 'end' and 'reported' rows (including shared timestamps across kinds)
+    assertMatchesBuild([
+      { id: 'e1', timestamp_kind: 'end', occurred_at: 1000 },
+      { id: 'r1', timestamp_kind: 'reported', occurred_at: 1000 },
+      { id: 'e2', timestamp_kind: 'end', occurred_at: 2500 },
+      { id: 'r2', timestamp_kind: 'reported', occurred_at: 3000 },
+      { id: 'r3', timestamp_kind: 'reported', occurred_at: 3000 },
+      { id: 'e3', timestamp_kind: 'end', occurred_at: 5000 },
+      { id: 'r4', timestamp_kind: 'reported', occurred_at: 6000 },
+      { id: 'r5', timestamp_kind: 'reported', occurred_at: 7500 },
+    ]);
+
+    // Long mixed-kind gap (>64 opposite-kind rows) exercises lazy per-kind timestamp cache
+    const longGap: IntervalEvent[] = [
+      { id: 'r0', timestamp_kind: 'reported', occurred_at: 1000 },
+    ];
+    for (let i = 0; i < 100; i++) {
+      longGap.push({
+        id: `e${i}`,
+        timestamp_kind: 'end',
+        occurred_at: 2000 + i * 1000,
+      });
+    }
+    longGap.push({
+      id: 'r1',
+      timestamp_kind: 'reported',
+      occurred_at: 105000,
+    });
+    const gapCache: activityEstimates.NeighborIntervalCache = {};
+    expect(
+      findNeighborInterval(longGap, longGap[longGap.length - 1], gapCache),
+    ).toBe(104000);
+    expect(gapCache.reported).toEqual([1000, 105000]);
+    expect(gapCache.end).toBeUndefined();
+    assertMatchesBuild(longGap);
+
+    // Single reported row after >64 end rows returns null and caches only reported timestamps
+    const trailingReported: IntervalEvent[] = [];
+    for (let i = 0; i < 100; i++) {
+      trailingReported.push({
+        id: `e${i}`,
+        timestamp_kind: 'end',
+        occurred_at: 1000 + i * 1000,
+      });
+    }
+    trailingReported.push({
+      id: 'r-only',
+      timestamp_kind: 'reported',
+      occurred_at: 105000,
+    });
+    const trailingCache: activityEstimates.NeighborIntervalCache = {};
+    expect(
+      findNeighborInterval(
+        trailingReported,
+        trailingReported[trailingReported.length - 1],
+        trailingCache,
+      ),
+    ).toBeNull();
+    expect(trailingCache.reported).toEqual([105000]);
+    expect(trailingCache.end).toBeUndefined();
+    assertMatchesBuild(trailingReported);
+
+    // Excluded timing anchor remains in the full sorted array
+    const withExcludedAnchor: IntervalEvent[] = [
+      { id: 'visible-1', timestamp_kind: 'end', occurred_at: 1000 },
+      { id: 'excluded-anchor', timestamp_kind: 'end', occurred_at: 4000 },
+      { id: 'visible-2', timestamp_kind: 'end', occurred_at: 7000 },
+    ];
+    expect(
+      findNeighborInterval(withExcludedAnchor, withExcludedAnchor[2]),
+    ).toBe(3000);
+  });
+
+  test('analytics computes history neighbor intervals on demand on measured archives without calling buildNeighborIntervals', () => {
     const db = database();
     importHistory(db, 'measured.json', [
       ext('2026-01-01T12:00:00Z', 180000, 'One'),
@@ -223,25 +346,29 @@ describe('lossless archive', () => {
       expect(spy).not.toHaveBeenCalled();
 
       const firstPage = analytics.history(filters(), 0, 10);
-      expect(spy).toHaveBeenCalledTimes(1);
+      expect(spy).not.toHaveBeenCalled();
       expect(
         firstPage.items.find((item) => item.title === 'Two')
           ?.neighbor_interval_ms,
       ).toBe(180000);
+      expect(
+        firstPage.items.find((item) => item.title === 'One')
+          ?.neighbor_interval_ms,
+      ).toBeNull();
 
-      // Subsequent history reads reuse the cached map
+      // Subsequent history reads also avoid building a full-archive interval map
       analytics.history(filters(), 0, 10);
-      expect(spy).toHaveBeenCalledTimes(1);
+      expect(spy).not.toHaveBeenCalled();
 
-      // Revision change invalidates cached neighbor intervals without rebuilding eagerly
+      // Revision change keeps on-demand lookup without invoking buildNeighborIntervals
       importHistory(db, 'measured2.json', [
         ext('2026-01-01T12:08:00Z', 180000, 'Three'),
       ]);
       expect(analytics.dashboard(filters()).summary.events).toBe(3);
-      expect(spy).toHaveBeenCalledTimes(1);
+      expect(spy).not.toHaveBeenCalled();
 
       const updatedPage = analytics.history(filters(), 0, 10);
-      expect(spy).toHaveBeenCalledTimes(2);
+      expect(spy).not.toHaveBeenCalled();
       expect(
         updatedPage.items.find((item) => item.title === 'Three')
           ?.neighbor_interval_ms,

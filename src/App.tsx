@@ -168,6 +168,7 @@ function Workspace({
         )
       : readLocation(),
   );
+  const [monthSyncVersion, setMonthSyncVersion] = useState(0);
   const { tab, section, rankingKind, month } = location;
   const [localFilters, setFilters] = useState<Filters>(() =>
     initialFilters(!!initialHome),
@@ -211,6 +212,7 @@ function Workspace({
     const restore = () => {
       const next = readLocation();
       setLocation(next);
+      setMonthSyncVersion((v) => v + 1);
       setInvalidUrlPeriod(parseInvalidCustomPeriod(window.location.search));
       setFilters((old) => {
         const updated = { ...old, ...next.filters };
@@ -345,16 +347,21 @@ function Workspace({
     if (search !== window.location.search)
       history.replaceState(null, '', search);
   }, []);
-  function navigate(next: Partial<Location> & { tab: Destination }) {
-    const search = locationSearch({
-      ...next,
-      filters: localFiltersRef.current,
-    });
-    if (search !== window.location.search) history.pushState(null, '', search);
-    setLocation(readLocation());
-    setOpenHeaderPanel(null);
-    document.scrollingElement?.scrollTo?.({ top: 0, behavior: 'instant' });
-  }
+  const navigate = useCallback(
+    (next: Partial<Location> & { tab: Destination }) => {
+      const search = locationSearch({
+        ...next,
+        filters: localFiltersRef.current,
+      });
+      if (search !== window.location.search)
+        history.pushState(null, '', search);
+      setLocation(readLocation());
+      setMonthSyncVersion((v) => v + 1);
+      setOpenHeaderPanel(null);
+      document.scrollingElement?.scrollTo?.({ top: 0, behavior: 'instant' });
+    },
+    [],
+  );
   const openDestination = (id: Destination) =>
     navigate({ tab: id, section: defaultSection[id] });
   const setHomeMonth = useCallback((nextMonth: string | null) => {
@@ -366,12 +373,35 @@ function Workspace({
     });
     if (search !== window.location.search)
       history.replaceState(null, '', search);
-    setLocation((was) =>
-      was.tab === 'home' && was.section === '' && was.month === normalized
-        ? was
-        : { ...was, tab: 'home', section: '', month: normalized },
-    );
   }, []);
+  const journeyOriginRef = useRef<{
+    tab: Destination;
+    section: string;
+    label: string;
+  }>({
+    tab,
+    section,
+    label: currentSection ? currentSection.label : current.label,
+  });
+  useEffect(() => {
+    journeyOriginRef.current = {
+      tab,
+      section,
+      label: currentSection ? currentSection.label : current.label,
+    };
+  }, [tab, section, currentSection, current.label]);
+  const openArtistJourney = useCallback(
+    (artistKey: string) => {
+      const from = journeyOriginRef.current;
+      setJourneyLaunch((prev) => ({
+        key: artistKey,
+        from,
+        nonce: (prev?.nonce ?? 0) + 1,
+      }));
+      navigate({ tab: 'explore', section: 'journeys' });
+    },
+    [navigate],
+  );
   // Every filter change goes through here, so the URL and the ref that
   // navigation reads never fall behind the filters on screen.
   function applyFilters(next: Filters) {
@@ -548,15 +578,6 @@ function Workspace({
       : c?.first && c?.last
         ? { first_day: c.first.slice(0, 10), last_day: c.last.slice(0, 10) }
         : freshness.data;
-  const openArtistJourney = (artistKey: string) => {
-    const fromLabel = currentSection ? currentSection.label : current.label;
-    setJourneyLaunch((prev) => ({
-      key: artistKey,
-      from: { tab, section, label: fromLabel },
-      nonce: (prev?.nonce ?? 0) + 1,
-    }));
-    navigate({ tab: 'explore', section: 'journeys' });
-  };
   async function handleSignOut() {
     if (signingOut) return;
     setSigningOut(true);
@@ -826,6 +847,7 @@ function Workspace({
                       archive={archiveSpan}
                       timezone={filters.timezone}
                       month={month}
+                      monthSyncVersion={monthSyncVersion}
                       onMonthChange={setHomeMonth}
                       archiveEmpty={archiveEmpty}
                       onOpenData={openImport}

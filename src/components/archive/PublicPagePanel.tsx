@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ExternalLink, RefreshCw } from 'lucide-react';
 import { api } from '../../api';
 import type { PublicPageState } from '../../shared/public-page';
-import { Button, ButtonLink, Checkbox, Input } from '../ui';
+import { Button, ButtonLink, Checkbox, InlineConfirm, Input } from '../ui';
 import '../query-feedback.css';
 
 const queryKey = ['public-page'];
@@ -15,7 +15,6 @@ const json = (body: unknown): RequestInit => ({
 
 export function PublicPagePanel({ refreshMs = 3000 }: { refreshMs?: number }) {
   const client = useQueryClient();
-  const [confirming, setConfirming] = useState(false);
   const [copied, setCopied] = useState<'done' | 'manual' | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const query = useQuery({
@@ -53,7 +52,6 @@ export function PublicPagePanel({ refreshMs = 3000 }: { refreshMs?: number }) {
 
   function setEnabled(enabled: boolean) {
     setCopied(null);
-    setConfirming(false);
     setNotice(null);
     refresh.reset();
     change.mutate(() =>
@@ -62,17 +60,17 @@ export function PublicPagePanel({ refreshMs = 3000 }: { refreshMs?: number }) {
   }
   function replace() {
     setCopied(null);
-    setConfirming(false);
     setNotice(null);
     refresh.reset();
-    change.mutate(() =>
-      api<PublicPageState>('/api/public-page/link', { method: 'POST' }),
-    );
+    return change
+      .mutateAsync(() =>
+        api<PublicPageState>('/api/public-page/link', { method: 'POST' }),
+      )
+      .catch(() => undefined);
   }
   function refreshNow() {
     if (busy) return;
     setCopied(null);
-    setConfirming(false);
     setNotice(null);
     change.reset();
     refresh.mutate();
@@ -178,18 +176,16 @@ export function PublicPagePanel({ refreshMs = 3000 }: { refreshMs?: number }) {
                   <RefreshCw size={15} aria-hidden="true" />
                   Refresh now
                 </Button>
-                {confirming ? (
-                  <>
-                    <Button variant="primary" disabled={busy} onClick={replace}>
-                      Replace and cut off the old link
-                    </Button>
-                    <Button onClick={() => setConfirming(false)}>Cancel</Button>
-                  </>
-                ) : (
-                  <Button disabled={busy} onClick={() => setConfirming(true)}>
-                    Replace link
-                  </Button>
-                )}
+                <InlineConfirm
+                  triggerLabel="Replace link"
+                  prompt="Replace public link?"
+                  description="The current shared link will stop working immediately."
+                  confirmLabel="Replace and cut off the old link"
+                  pendingLabel="Replacing…"
+                  disabled={busy}
+                  resetKey={`${state.enabled}:${state.path ?? ''}`}
+                  onConfirm={replace}
+                />
               </div>
               {copied === 'done' && <p role="status">Link copied.</p>}
               {copied === 'manual' && (

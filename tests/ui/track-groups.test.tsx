@@ -102,7 +102,15 @@ it('reviews members and submits only selected groups, refreshes reports, and sup
     },
   });
   expect(client.getQueryState(['report', 'all'])?.isInvalidated).toBe(true);
-  await user.click(screen.getByRole('button', { name: 'Undo this group' }));
+  const undoTrigger = screen.getByRole('button', { name: 'Undo this group' });
+  expect(undoTrigger).toHaveClass('is-destructive');
+  await user.click(undoTrigger);
+  expect(writes).toHaveLength(1);
+  expect(
+    screen.getByRole('group', { name: 'Undo the Fatal group?' }),
+  ).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+  await user.click(screen.getByRole('button', { name: 'Confirm undo' }));
   expect(
     await screen.findByText(
       'Group undone. Its tracks are counted separately again.',
@@ -241,9 +249,33 @@ it('loads only the requested track context and separates an individual member of
   await user.click(
     await screen.findByRole('button', { name: 'Joined groups (1)' }),
   );
+  const separateTrigger = screen.getAllByRole('button', {
+    name: 'Separate this track',
+  })[0];
+  expect(separateTrigger).toHaveClass('is-destructive');
+  await user.click(separateTrigger);
+  expect(fetcher.mock.calls.some((call) => call[1]?.method === 'DELETE')).toBe(
+    false,
+  );
+  expect(
+    screen.getByRole('group', { name: 'Separate Fatal from this group?' }),
+  ).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+  await user.keyboard('{Escape}');
+  expect(
+    screen.queryByRole('group', { name: 'Separate Fatal from this group?' }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.getAllByRole('button', { name: 'Separate this track' })[0],
+  ).toHaveFocus();
+  expect(fetcher.mock.calls.some((call) => call[1]?.method === 'DELETE')).toBe(
+    false,
+  );
+
   await user.click(
     screen.getAllByRole('button', { name: 'Separate this track' })[0],
   );
+  await user.click(screen.getByRole('button', { name: 'Separate track' }));
   await screen.findByText('Track removed from the group. Statistics updated.');
   expect(fetcher.mock.calls[0][0]).toBe(
     '/api/track-groups?mode=suggestions&page=0&limit=20&uri=' +

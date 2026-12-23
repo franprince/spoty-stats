@@ -83,7 +83,8 @@
     color: var(--muted);
     font-size: var(--fs-meta);
   }
-  .group-members li > div > button {
+  .group-members li > div > button,
+  .group-members li > div > .ui-confirm {
     margin-top: var(--space-8);
   }
   @media (max-width: 480px) {

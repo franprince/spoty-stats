@@ -12,6 +12,7 @@ import {
   bumpCatalogRevision,
   displayCatalog,
   exportCatalog,
+  slimCatalog,
 } from './storage';
 import {
   candidateName,
@@ -819,11 +820,13 @@ export function createCatalog(db: Database) {
       ...(kind === 'album'
         ? { album_artwork: resolved.albumArtwork(item.name, item.artist) }
         : {}),
-      catalog: resolved.find(
-        kind,
-        item.name,
-        item.artist,
-        kind === 'track' ? item.uri || item.key : null,
+      catalog: slimCatalog(
+        resolved.find(
+          kind,
+          item.name,
+          item.artist,
+          kind === 'track' ? item.uri || item.key : null,
+        ),
       ),
     }));
   };

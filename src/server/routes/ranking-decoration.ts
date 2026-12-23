@@ -1,6 +1,10 @@
 import type { Ranking } from '../../shared/types';
 import type { EntityRankingKind } from '../../shared/rankings';
-import type { CatalogSnapshot, createCatalog } from '../catalog';
+import {
+  slimCatalog,
+  type CatalogSnapshot,
+  type createCatalog,
+} from '../catalog';
 import type { ArtistLookupSnapshot, createArtists } from '../artists';
 
 export function findArtistCatalog(
@@ -46,13 +50,13 @@ export function rankingDecorators(
           return {
             ...item,
             artist_names: artistSnap.groupMemberNames(item.key),
-            catalog: artistSnap.find(item.key, snap),
+            catalog: slimCatalog(artistSnap.find(item.key, snap)),
           };
         }
         return {
           ...item,
           artist_names: undefined,
-          catalog: snap.find('artist', item.name, item.artist),
+          catalog: slimCatalog(snap.find('artist', item.name, item.artist)),
         };
       });
     },

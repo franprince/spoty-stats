@@ -396,3 +396,69 @@ it('shows the device prompt while adding a passkey', async () => {
     expect(screen.getByRole('status')).toHaveTextContent(/Passkey added/),
   );
 });
+
+it('highlights passkey removal in danger styling, scrolls and focuses password, and restores focus on Cancel and Escape', async () => {
+  const user = userEvent.setup();
+  const second: SavedPasskey = {
+    ...saved,
+    id: 'second-credential',
+    name: 'Work laptop',
+  };
+  const scrollIntoView = vi.fn();
+  const originalScrollIntoView = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = scrollIntoView;
+  try {
+    const f = setup({ existing: true });
+    const original = f.calls.getMockImplementation()!;
+    f.calls.mockImplementation(async (url, init) => {
+      if (url === '/api/passkeys' && !init?.method) {
+        return new Response(
+          JSON.stringify({
+            status: {
+              enabled: true,
+              available: true,
+              rp_id: 'localhost',
+              reason: null,
+            },
+            passkeys: [saved, second],
+          }),
+          { headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return original(url, init);
+    });
+    f.mount();
+
+    const removeSecond = await screen.findByRole('button', {
+      name: 'Remove Work laptop',
+    });
+    expect(removeSecond).toHaveClass('ui-button', 'is-destructive');
+
+    await user.click(removeSecond);
+    const passwordInput = screen.getByLabelText('Confirm archive password');
+    const form = passwordInput.closest('form')!;
+    expect(form).toHaveClass('passkey-form', 'is-removing');
+    expect(scrollIntoView).toHaveBeenCalled();
+    expect(passwordInput).toHaveFocus();
+    const submitButton = screen.getByRole('button', {
+      name: 'Remove passkey',
+      exact: true,
+    });
+    expect(submitButton).toHaveClass('is-destructive', 'passkey-remove-commit');
+
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(form).not.toHaveClass('is-removing');
+    expect(removeSecond).toHaveFocus();
+
+    await user.click(removeSecond);
+    expect(passwordInput).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(form).not.toHaveClass('is-removing');
+    expect(removeSecond).toHaveFocus();
+    expect(
+      f.calls.mock.calls.some(([, init]) => init?.method === 'DELETE'),
+    ).toBe(false);
+  } finally {
+    Element.prototype.scrollIntoView = originalScrollIntoView;
+  }
+});

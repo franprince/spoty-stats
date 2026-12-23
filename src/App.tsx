@@ -492,8 +492,18 @@ function Workspace({
   const onClearMinimumMs = () => update('minimum_ms', 0);
   const onShowAllMusic = () => update('content', 'music');
   const onResetFilters = () => {
-    const timezoneChanged = filters.timezone !== resolvedDefaultTimezone;
-    applyFilters(defaultFilters(resolvedDefaultTimezone));
+    applyFilters(defaultFilters(localFiltersRef.current.timezone));
+    setBeforeSpan(null);
+    setInvalidUrlPeriod(null);
+  };
+  const onResetPopoverFilters = () => {
+    const resetTimezone = view.filters.timezone;
+    const nextTimezone = resetTimezone
+      ? resolvedDefaultTimezone
+      : localFiltersRef.current.timezone;
+    const timezoneChanged =
+      resetTimezone && filters.timezone !== resolvedDefaultTimezone;
+    applyFilters(defaultFilters(nextTimezone));
     setBeforeSpan(null);
     setInvalidUrlPeriod(null);
     if (timezoneChanged) {
@@ -618,7 +628,7 @@ function Workspace({
               defaultTimezone={resolvedDefaultTimezone}
               update={update}
               onApplyCustom={applyCustomPeriod}
-              onReset={onResetFilters}
+              onReset={onResetPopoverFilters}
               initialDraft={pickerDraftSeed}
               archive={freshness.data}
               capabilities={view.filters}

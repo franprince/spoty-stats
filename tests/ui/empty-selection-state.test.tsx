@@ -483,17 +483,31 @@ describe('EmptySelectionState integration across App views', () => {
     options: {
       lastDay?: string;
       period?: { from: string | null; to: string | null };
+      preferences?: { timezone?: string; theme?: string };
     } = {},
   ) {
     const requestedUrls: string[] = [];
-    const fetcher = vi.fn(async (input: string) => {
+    const savedPreferences: Array<Record<string, unknown>> = [];
+    const fetcher = vi.fn(async (input: string, init?: RequestInit) => {
       requestedUrls.push(input);
       const url = new URL(input, 'http://localhost');
       const params = url.searchParams;
       let body: unknown;
 
       if (url.pathname === '/api/session') {
-        body = { authenticated: true, password_required: false };
+        body = {
+          authenticated: true,
+          password_required: false,
+          ...(options.preferences ? { preferences: options.preferences } : {}),
+        };
+      } else if (
+        url.pathname === '/api/preferences' &&
+        init?.method === 'PATCH'
+      ) {
+        savedPreferences.push(
+          JSON.parse(String(init.body)) as Record<string, unknown>,
+        );
+        body = { ok: true };
       } else if (url.pathname === '/api/analytics/revision') {
         body = {
           revision: 2,
@@ -933,7 +947,7 @@ describe('EmptySelectionState integration across App views', () => {
     });
 
     vi.stubGlobal('fetch', fetcher);
-    return { fetcher, requestedUrls };
+    return { fetcher, requestedUrls, savedPreferences };
   }
 
   function mountApp(path: string) {
@@ -989,47 +1003,64 @@ describe('EmptySelectionState integration across App views', () => {
       'archive-filters',
       JSON.stringify({ timezone: 'Asia/Tokyo' }),
     );
-    const { requestedUrls } = setupAppMock();
-    mountApp('/?tab=favorites&section=top');
-
-    await screen.findAllByText('Recovered Song');
-
-    await user.click(
-      screen.getByRole('button', { name: /Period and filters/ }),
-    );
-    await user.click(screen.getByRole('button', { name: '28 days' }));
-    await user.click(screen.getByRole('button', { name: /More filters/ }));
-    await user.selectOptions(screen.getByLabelText('Window ends'), 'today');
+    const { requestedUrls, savedPreferences } = setupAppMock({
+      preferences: { timezone: 'Asia/Tokyo', theme: 'system' },
+    });
+    mountApp('/?tab=favorites&section=top&range=28d&anchor=today');
 
     const anchorBtn = await screen.findByRole('button', {
       name: 'End on latest recorded day',
     });
+    const beforeAnchor = requestedUrls.length;
     await user.click(anchorBtn);
 
     await waitFor(() =>
       expect(
-        requestedUrls.some(
-          (u) =>
-            u.startsWith('/api/report?') &&
-            u.includes('range=28d') &&
-            u.includes('anchor=latest'),
-        ),
+        requestedUrls
+          .slice(beforeAnchor)
+          .some(
+            (u) =>
+              u.startsWith('/api/report?') &&
+              u.includes('range=28d') &&
+              u.includes('anchor=latest') &&
+              u.includes('timezone=Asia%2FTokyo'),
+          ),
       ).toBe(true),
     );
 
+    const beforeReset = requestedUrls.length;
     // Clicking Reset filters restores range=all while preserving Asia/Tokyo timezone.
     await user.click(screen.getByRole('button', { name: 'Reset filters' }));
     expect(
       (await screen.findAllByText('Recovered Song')).length,
     ).toBeGreaterThan(0);
+    await waitFor(() => {
+      const afterReset = requestedUrls.slice(beforeReset);
+      expect(afterReset).toEqual(
+        expect.arrayContaining([
+          expect.stringMatching(
+            /^\/api\/report\?(?=.*range=all)(?=.*timezone=Asia%2FTokyo)/,
+          ),
+        ]),
+      );
+    });
+    const afterReset = requestedUrls.slice(beforeReset);
+    const reportRequestsAfterReset = afterReset.filter((u) =>
+      u.startsWith('/api/report?'),
+    );
+    expect(reportRequestsAfterReset.length).toBeGreaterThan(0);
     expect(
-      requestedUrls.some(
-        (u) =>
-          u.startsWith('/api/report?') &&
-          u.includes('range=all') &&
-          u.includes('timezone=Asia%2FTokyo'),
+      reportRequestsAfterReset.every((u) =>
+        u.includes('timezone=Asia%2FTokyo'),
       ),
     ).toBe(true);
+    expect(afterReset.some((u) => u.startsWith('/api/preferences'))).toBe(
+      false,
+    );
+    expect(savedPreferences).toEqual([]);
+    expect(JSON.parse(localStorage.getItem('archive-filters') || '{}')).toEqual(
+      { timezone: 'Asia/Tokyo' },
+    );
   });
 
   it('offers Show every event on Podcasts & audiobooks when Count >=30s matches zero events', async () => {

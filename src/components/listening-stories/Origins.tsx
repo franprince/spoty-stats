@@ -30,6 +30,7 @@ import type {
 import { useMotionPreference } from '../motion/motion-preference';
 import { EntityDetailsDialog } from '../EntityDetailsDialog';
 import { QueryFeedback } from '../QueryFeedback';
+import { SearchField } from '../ui';
 import { WORLD_LAND_PATH, COUNTRY_POINTS } from '../../shared/world-map';
 
 interface Candidate {
@@ -688,13 +689,11 @@ function OriginEditorForm({
   return (
     <>
       <div className="story-fields">
-        <label>
-          Public artist search{' '}
-          <input
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-          />
-        </label>
+        <SearchField
+          label="Public artist search"
+          value={search}
+          onChange={setSearch}
+        />
         <button
           type="button"
           disabled={lookup.isPending || search.trim().length < 2}

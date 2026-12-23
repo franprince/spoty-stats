@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import { SlidersHorizontal } from 'lucide-react';
 import { allFilters, type FilterCapabilities } from '../../navigation';
+import { defaultFilters } from '../../home-bootstrap';
 import { rollingRanges, type Filters } from '../../shared/types';
 import { Button, Field, Select } from '../ui';
 import './filters.css';
@@ -24,6 +25,23 @@ export function changedFilterCount(
       filters.anchor !== 'latest',
     capabilities.timezone && filters.timezone !== defaultTimezone,
   ].filter(Boolean).length;
+}
+
+// eslint-disable-next-line react-refresh/only-export-components -- shared with PeriodControl and its tests
+export function hasActiveFilters(
+  filters: Filters,
+  defaultTimezone: string,
+  capabilities: FilterCapabilities = allFilters,
+) {
+  const defaults = defaultFilters(defaultTimezone);
+  return (
+    (capabilities.period &&
+      (filters.range !== defaults.range ||
+        (isRolling(filters.range) && filters.anchor !== defaults.anchor))) ||
+    (capabilities.content && filters.content !== defaults.content) ||
+    (capabilities.count && filters.minimum_ms !== defaults.minimum_ms) ||
+    (capabilities.timezone && filters.timezone !== defaults.timezone)
+  );
 }
 
 export function MoreFilters({

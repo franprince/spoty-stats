@@ -257,6 +257,7 @@ function Workspace({
     hydrating || defaults.timezone === browserZone
       ? initialTimezone
       : undefined;
+  const resolvedDefaultTimezone = defaultZone ?? defaults.timezone;
   const filters = {
     ...localFilters,
     timezone: preferences?.values.timezone ?? bootZone ?? localFilters.timezone,
@@ -495,6 +496,44 @@ function Workspace({
     setBeforeSpan(null);
     setInvalidUrlPeriod(null);
   };
+  const onResetPopoverFilters = () => {
+    const currentFilters = localFiltersRef.current;
+    const nextDefaults = defaultFilters(resolvedDefaultTimezone);
+    const next: Filters = {
+      ...currentFilters,
+      ...(view.filters.period
+        ? {
+            range: nextDefaults.range,
+            anchor: nextDefaults.anchor,
+            from: nextDefaults.from,
+            to: nextDefaults.to,
+          }
+        : {}),
+      ...(view.filters.content ? { content: nextDefaults.content } : {}),
+      ...(view.filters.count ? { minimum_ms: nextDefaults.minimum_ms } : {}),
+      ...(view.filters.timezone ? { timezone: nextDefaults.timezone } : {}),
+    };
+    const timezoneChanged =
+      view.filters.timezone && filters.timezone !== resolvedDefaultTimezone;
+    applyFilters(next);
+    if (view.filters.period) {
+      setBeforeSpan(null);
+      setInvalidUrlPeriod(null);
+    }
+    if (timezoneChanged) {
+      void preferences
+        ?.save({ timezone: resolvedDefaultTimezone })
+        .catch(() => {});
+      try {
+        localStorage.setItem(
+          'archive-filters',
+          JSON.stringify({ timezone: resolvedDefaultTimezone }),
+        );
+      } catch {
+        /* Local storage may be unavailable. */
+      }
+    }
+  };
   const filterRecovery: FilterRecoveryActions = {
     onAllHistory,
     onAnchorLatest,
@@ -600,9 +639,10 @@ function Workspace({
           {showFilters && (
             <PeriodControl
               filters={filters}
-              defaultTimezone={defaultZone ?? defaults.timezone}
+              defaultTimezone={resolvedDefaultTimezone}
               update={update}
               onApplyCustom={applyCustomPeriod}
+              onReset={onResetPopoverFilters}
               initialDraft={pickerDraftSeed}
               archive={freshness.data}
               capabilities={view.filters}

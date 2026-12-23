@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
@@ -11,38 +11,6 @@ const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) await cleanup();
 });
-
-function isProcessAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code !== 'ESRCH';
-  }
-}
-
-async function waitForFile(path: string, timeoutMs = 5000): Promise<string> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    try {
-      const content = (await readFile(path, 'utf8')).trim();
-      if (content) return content;
-    } catch {
-      // Wait for worker to write file.
-    }
-    await Bun.sleep(20);
-  }
-  throw new Error(`Timed out waiting for ${path}`);
-}
-
-async function waitForExit(pid: number, timeoutMs = 5000): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if (!isProcessAlive(pid)) return;
-    await Bun.sleep(20);
-  }
-  throw new Error(`Process ${pid} did not exit within ${timeoutMs}ms`);
-}
 
 async function createTempDir(prefix: string): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), prefix));
@@ -145,87 +113,6 @@ describe('db-worker', () => {
     expect(events).toEqual(['spawn', 'validate:0']);
   });
 
-  test('runJsonDatabaseWorker rejects immediately when signal is already aborted without spawning', async () => {
-    const dir = await createTempDir('spotystats-db-worker-preabort-');
-    const databasePath = join(dir, 'archive.db');
-    const workerPath = join(dir, 'never-run.ts');
-    const controller = new AbortController();
-    const reason = new Error('Already cancelled.');
-    controller.abort(reason);
-
-    const spawn = spyOn(Bun, 'spawn');
-    try {
-      await expect(
-        runJsonDatabaseWorker({
-          workerPath,
-          databasePath,
-          signal: controller.signal,
-        }),
-      ).rejects.toBe(reason);
-      expect(spawn).not.toHaveBeenCalled();
-    } finally {
-      spawn.mockRestore();
-    }
-  });
-
-  test('runJsonDatabaseWorker terminates the child process on abort and cleans up', async () => {
-    const dir = await createTempDir('spotystats-db-worker-abort-');
-    const databasePath = join(dir, 'archive.db');
-    const pidFile = join(dir, 'worker.pid');
-    const workerPath = join(dir, 'slow-worker.ts');
-    await writeFile(
-      workerPath,
-      `
-      import { writeFileSync } from 'node:fs';
-      writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
-      await Bun.sleep(60000);
-      `,
-    );
-
-    const controller = new AbortController();
-    const reason = new Error('Stop requested.');
-    const pending = runJsonDatabaseWorker({
-      workerPath,
-      databasePath,
-      signal: controller.signal,
-    });
-
-    const pid = Number(await waitForFile(pidFile));
-    expect(isProcessAlive(pid)).toBe(true);
-
-    controller.abort(reason);
-    await expect(pending).rejects.toBe(reason);
-    await waitForExit(pid);
-  });
-
-  test('runJsonDatabaseWorker kills stalled workers on timeoutMs and formats error', async () => {
-    const dir = await createTempDir('spotystats-db-worker-timeout-');
-    const databasePath = join(dir, 'archive.db');
-    const pidFile = join(dir, 'worker.pid');
-    const workerPath = join(dir, 'stalled-worker.ts');
-    await writeFile(
-      workerPath,
-      `
-      import { writeFileSync } from 'node:fs';
-      writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
-      await Bun.sleep(60000);
-      `,
-    );
-
-    const pending = runJsonDatabaseWorker({
-      workerPath,
-      databasePath,
-      timeoutMs: 250,
-      onTimeout: (ms) => new Error(`Custom timeout after ${ms}ms`),
-    });
-
-    const pid = Number(await waitForFile(pidFile));
-    expect(isProcessAlive(pid)).toBe(true);
-
-    await expect(pending).rejects.toThrow('Custom timeout after 250ms');
-    await waitForExit(pid);
-  });
-
   test('runJsonDatabaseWorker handles non-zero exit with custom and default errors and runs validate first', async () => {
     const dir = await createTempDir('spotystats-db-worker-exit-');
     const databasePath = join(dir, 'archive.db');
@@ -268,6 +155,16 @@ describe('db-worker', () => {
         onExitError: () => new Error('Should not be thrown'),
       }),
     ).rejects.toThrow('Controller closed.');
+
+    // Fallback default error when stderr is empty.
+    const silentFailWorkerPath = join(dir, 'silent-fail-worker.ts');
+    await writeFile(silentFailWorkerPath, `process.exit(9);`);
+    await expect(
+      runJsonDatabaseWorker({
+        workerPath: silentFailWorkerPath,
+        databasePath,
+      }),
+    ).rejects.toThrow('Database worker exited with code 9.');
   });
 
   test('runJsonDatabaseWorker rejects when stdout is invalid JSON', async () => {

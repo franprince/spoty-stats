@@ -31,66 +31,38 @@ export interface RunJsonDatabaseWorkerOptions {
   workerPath: string;
   databasePath: string;
   args?: readonly string[];
-  signal?: AbortSignal;
-  timeoutMs?: number;
   onSpawn?: (child: DatabaseWorkerProcess) => void;
   validate?: (result: { code: number; stdout: string; stderr: string }) => void;
-  onTimeout?: (timeoutMs: number) => Error;
   onExitError?: (code: number, stderr: string) => Error;
 }
 
 /**
  * Runs a database worker to completion, buffers stdout/stderr alongside exit,
- * enforces optional abort/timeout/validation hooks, and parses stdout as JSON.
+ * enforces optional spawn/validation hooks, and parses stdout as JSON.
  */
 export async function runJsonDatabaseWorker<T>({
   workerPath,
   databasePath,
   args,
-  signal,
-  timeoutMs,
   onSpawn,
   validate,
-  onTimeout,
   onExitError,
 }: RunJsonDatabaseWorkerOptions): Promise<T> {
-  signal?.throwIfAborted();
   const child = spawnDatabaseWorker({ workerPath, databasePath, args });
-  let timedOut = false;
-  const kill = () => child.kill();
-  signal?.addEventListener('abort', kill, { once: true });
-  const timer =
-    timeoutMs !== undefined
-      ? setTimeout(() => {
-          timedOut = true;
-          child.kill();
-        }, timeoutMs)
-      : undefined;
-  try {
-    onSpawn?.(child);
-    const [code, stdout, stderr] = await Promise.all([
-      child.exited,
-      new Response(child.stdout).text(),
-      new Response(child.stderr).text(),
-    ]);
-    signal?.throwIfAborted();
-    if (timedOut) {
-      throw onTimeout
-        ? onTimeout(timeoutMs!)
-        : new Error(`Database worker timed out after ${timeoutMs}ms.`);
-    }
-    validate?.({ code, stdout, stderr });
-    if (code !== 0) {
-      throw onExitError
-        ? onExitError(code, stderr)
-        : new Error(
-            stderr.trim().slice(0, 300) ||
-              `Database worker exited with code ${code}.`,
-          );
-    }
-    return JSON.parse(stdout) as T;
-  } finally {
-    clearTimeout(timer);
-    signal?.removeEventListener('abort', kill);
+  onSpawn?.(child);
+  const [code, stdout, stderr] = await Promise.all([
+    child.exited,
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+  ]);
+  validate?.({ code, stdout, stderr });
+  if (code !== 0) {
+    throw onExitError
+      ? onExitError(code, stderr)
+      : new Error(
+          stderr.trim().slice(0, 300) ||
+            `Database worker exited with code ${code}.`,
+        );
   }
+  return JSON.parse(stdout) as T;
 }

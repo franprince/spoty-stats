@@ -841,6 +841,28 @@ export function createListeningStoriesEras(
   };
 }
 
+const EMPTY_COUNTRIES: string[] = [];
+const SAFE_MONTH_MARGIN_MS = 15 * 3_600_000;
+
+type OriginMonthBucket = {
+  countries: Values;
+  events: number;
+  ms: number;
+  unknownEvents: number;
+  unknownMs: number;
+};
+
+type OriginArtistAccumulator = {
+  key: string;
+  name: string;
+  events: number;
+  musicCountries: string[];
+  weight: number;
+  hasMusic: boolean;
+  hasNonMusic: boolean;
+  lastCountries: string[];
+};
+
 /**
  * Sourced artist geography payload loaded on demand when the collapsed
  * "Your music around the world" panel opens.
@@ -853,55 +875,160 @@ export function createListeningStoriesOrigins(
     const { data, rows, last, start } = loadStoryWindow(analytics, filters);
     const entries = listArtistOrigins(db),
       origins = new Map(entries.map((o) => [o.artist_key, o]));
-    const monthData = new Map<
-      string,
-      { countries: Values; events: number; ms: number }
-    >();
-    const totalArtists: Values = new Map(),
-      totalCountries: Values = new Map(),
-      countryArtists = new Map<string, Set<string>>();
-    const artistCountries = new Map<string, string[]>();
+    const monthData = new Map<string, OriginMonthBucket>();
+    const artistStats = new Map<string, OriginArtistAccumulator>();
+    // Totals add up row by row: summing the month subtotals of fractional
+    // weights would round differently.
+    const totalCountries: Values = new Map();
+    let unknownEvents = 0,
+      unknownMs = 0;
+    let cachedMonth = '';
+    let cachedBucket: OriginMonthBucket | undefined;
+    let skipMonth = false;
+    let safeStartMs = Number.POSITIVE_INFINITY;
+    let safeEndMs = Number.NEGATIVE_INFINITY;
     let total = 0,
       totalMs = 0;
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i];
-      const day = data.local(row.occurred_at).day,
-        month = day.slice(0, 7);
-      if (start && month < start) continue;
+      const ts = row.occurred_at;
+      let bucket: OriginMonthBucket;
+      if (ts >= safeStartMs && ts < safeEndMs) {
+        if (skipMonth) continue;
+        bucket = cachedBucket!;
+      } else {
+        const month = data.local(ts).day.slice(0, 7);
+        if (month !== cachedMonth) {
+          cachedMonth = month;
+          const year = Number(month.slice(0, 4));
+          const monthIndex = Number(month.slice(5, 7)) - 1;
+          safeStartMs = Date.UTC(year, monthIndex, 1) + SAFE_MONTH_MARGIN_MS;
+          safeEndMs = Date.UTC(year, monthIndex + 1, 1) - SAFE_MONTH_MARGIN_MS;
+          skipMonth = Boolean(start && month < start);
+          if (skipMonth) {
+            cachedBucket = undefined;
+            continue;
+          }
+          let existing = monthData.get(month);
+          if (!existing) {
+            existing = {
+              countries: new Map(),
+              events: 0,
+              ms: 0,
+              unknownEvents: 0,
+              unknownMs: 0,
+            };
+            monthData.set(month, existing);
+          }
+          cachedBucket = existing;
+        } else if (skipMonth) {
+          continue;
+        }
+        bucket = cachedBucket!;
+      }
       const artist = data.resolveArtist(row),
         ms = row.ms_played ?? 0;
-      let bucket = monthData.get(month);
-      if (!bucket) {
-        bucket = { countries: new Map(), events: 0, ms: 0 };
-        monthData.set(month, bucket);
-      }
       bucket.events++;
       bucket.ms += ms;
-      add(totalArtists, artist.key, artist.name, 1, ms);
-      const countries =
-        row.content_type === 'music'
-          ? (origins.get(artist.key)?.countries ?? [])
-          : [];
-      artistCountries.set(artist.key, countries);
-      for (const country of countries.length ? countries : ['Unknown']) {
-        const key = country === 'Unknown' ? 'unknown' : country;
-        const weight = 1 / (countries.length || 1);
-        add(bucket.countries, key, country, weight, ms * weight);
-        add(totalCountries, key, country, weight, ms * weight);
-        const ids = countryArtists.get(key) ?? new Set();
-        ids.add(artist.key);
-        countryArtists.set(key, ids);
+      let acc = artistStats.get(artist.key);
+      if (!acc) {
+        const musicCountries =
+          origins.get(artist.key)?.countries ?? EMPTY_COUNTRIES;
+        acc = {
+          key: artist.key,
+          name: artist.name,
+          events: 0,
+          musicCountries,
+          weight: 1 / (musicCountries.length || 1),
+          hasMusic: false,
+          hasNonMusic: false,
+          lastCountries: EMPTY_COUNTRIES,
+        };
+        artistStats.set(artist.key, acc);
+      }
+      acc.events++;
+      if (row.content_type === 'music') {
+        acc.hasMusic = true;
+        const countries = acc.musicCountries;
+        acc.lastCountries = countries;
+        if (countries.length === 0) {
+          bucket.unknownEvents++;
+          bucket.unknownMs += ms;
+          unknownEvents++;
+          unknownMs += ms;
+        } else if (countries.length === 1) {
+          const country = countries[0];
+          const key = country === 'Unknown' ? 'unknown' : country;
+          add(bucket.countries, key, country, 1, ms);
+          add(totalCountries, key, country, 1, ms);
+        } else {
+          const weight = acc.weight;
+          const weightedMs = ms * weight;
+          for (let j = 0; j < countries.length; j++) {
+            const country = countries[j];
+            const key = country === 'Unknown' ? 'unknown' : country;
+            add(bucket.countries, key, country, weight, weightedMs);
+            add(totalCountries, key, country, weight, weightedMs);
+          }
+        }
+      } else {
+        acc.hasNonMusic = true;
+        acc.lastCountries = EMPTY_COUNTRIES;
+        bucket.unknownEvents++;
+        bucket.unknownMs += ms;
+        unknownEvents++;
+        unknownMs += ms;
       }
       total++;
       totalMs += ms;
     }
+    if (unknownEvents > 0)
+      add(totalCountries, 'unknown', 'Unknown', unknownEvents, unknownMs);
+    for (const bucket of monthData.values()) {
+      if (bucket.unknownEvents > 0) {
+        add(
+          bucket.countries,
+          'unknown',
+          'Unknown',
+          bucket.unknownEvents,
+          bucket.unknownMs,
+        );
+      }
+    }
+    const countryArtists = new Map<string, Set<string>>();
+    const addCountryArtist = (key: string, artistKey: string) => {
+      let ids = countryArtists.get(key);
+      if (!ids) {
+        ids = new Set();
+        countryArtists.set(key, ids);
+      }
+      ids.add(artistKey);
+    };
+    for (const acc of artistStats.values()) {
+      if (acc.hasMusic) {
+        if (acc.musicCountries.length > 0) {
+          for (let j = 0; j < acc.musicCountries.length; j++) {
+            const country = acc.musicCountries[j];
+            addCountryArtist(
+              country === 'Unknown' ? 'unknown' : country,
+              acc.key,
+            );
+          }
+        } else {
+          addCountryArtist('unknown', acc.key);
+        }
+      }
+      if (acc.hasNonMusic) {
+        addCountryArtist('unknown', acc.key);
+      }
+    }
     const months: StoryOriginMonth[] = [];
     for (const month of windowMonths(start, last)) {
-      const b = monthData.get(month) ?? {
-        countries: new Map(),
-        events: 0,
-        ms: 0,
-      };
+      const b = monthData.get(month);
+      if (!b) {
+        months.push({ month, countries: [], origin_coverage: 0 });
+        continue;
+      }
       months.push({
         month,
         countries: values(b.countries, b.events, b.ms),
@@ -914,14 +1041,12 @@ export function createListeningStoriesOrigins(
       months,
       origins: {
         entries,
-        artists: values(totalArtists, total, totalMs)
-          .slice(0, 500)
-          .map((v) => ({
-            key: v.key,
-            name: v.name,
-            events: v.events,
-            countries: artistCountries.get(v.key) ?? [],
-          })),
+        artists: topKByEvents(artistStats.values(), 500).map((acc) => ({
+          key: acc.key,
+          name: acc.name,
+          events: acc.events,
+          countries: acc.lastCountries,
+        })),
         countries: values(totalCountries, total, totalMs).map((v) => ({
           ...v,
           artist_count: countryArtists.get(v.key)?.size ?? 0,

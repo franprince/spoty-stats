@@ -114,6 +114,18 @@ export interface CatalogItem {
   fields?: Record<string, CatalogField>;
   overrides?: { image?: string | null };
 }
+export type SlimCatalogItem = CatalogListItem;
+export type OnRepeatRanking = Ranking & {
+  artist_key?: string;
+};
+export interface OnRepeatResponse {
+  filters: Filters;
+  period: { from: string | null; to: string | null };
+  empty: boolean;
+  tracks: OnRepeatRanking[];
+  artists: OnRepeatRanking[];
+  albums: OnRepeatRanking[];
+}
 export interface ActivityHistoryItem extends Observation {
   catalog: CatalogListItem | null;
   activity_listen_ms: number | null;

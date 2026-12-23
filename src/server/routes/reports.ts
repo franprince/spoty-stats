@@ -101,6 +101,31 @@ export function routeReports(
     const page = analytics.rankings(filters, request);
     return json({ ...page, items: decorate[kind](page.items) });
   }
+  if (path === '/api/on-repeat' && req.method === 'GET') {
+    const filters = parseFilters(url.searchParams);
+    const result = analytics.onRepeat(filters);
+    const hasItems =
+      result.tracks.length > 0 ||
+      result.artists.length > 0 ||
+      result.albums.length > 0;
+    if (!hasItems) return json(result);
+    const snap = catalog.snapshot();
+    const artistSnap = result.artists.some((item) => item.music_artist)
+      ? artists.lookupSnapshot()
+      : undefined;
+    const repeatDecorate = rankingDecorators(
+      catalog,
+      artists,
+      snap,
+      artistSnap,
+    );
+    return json({
+      ...result,
+      tracks: repeatDecorate.tracks(result.tracks),
+      artists: repeatDecorate.artists(result.artists),
+      albums: repeatDecorate.albums(result.albums),
+    });
+  }
   if (path === '/api/weekly-favorites' && req.method === 'GET') {
     const filters = parseFilters(url.searchParams);
     const { limit, fullFirst } = parseWeeklyFavoritesRequest(url.searchParams);

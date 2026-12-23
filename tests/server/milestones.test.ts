@@ -450,6 +450,73 @@ test('other content keeps archive totals and leaves song and artist marks to mus
   );
 });
 
+test('mixed content handles non-music listens marks, unidentified artists, and multi-hour jumps', () => {
+  const db = memory();
+  const trackUri = 'spotify:track:' + 'U'.repeat(22);
+  const episodeUri = 'spotify:episode:' + 'M'.repeat(22);
+  importHistory(db, 'history.json', [
+    // 250 plays of a song with an unidentified artist.
+    ...run('2021-12-20T00:00:00Z', 250, () => [
+      'Mystery Song',
+      'Unidentified artist',
+      { spotify_track_uri: trackUri, ms_played: 60000 },
+    ]),
+    // 750 podcast episodes so the 1,000th overall listen is a podcast episode,
+    // and the 999th listen crosses both 100h and 500h in a single listen.
+    ...Array.from({ length: 750 }, (_, i) => ({
+      ts: new Date(Date.parse('2022-06-01T00:00:00Z') + i * 3600000)
+        .toISOString()
+        .replace('.000Z', 'Z'),
+      ms_played: i === 748 ? 600 * 3600000 : 60000,
+      episode_name: 'Episode ' + i,
+      episode_show_name: 'Show',
+      spotify_episode_uri: episodeUri,
+    })),
+  ]);
+  const result = createMilestones(
+    db,
+    createAnalytics(db),
+    at('2026-12-20T12:00:00Z'),
+  )(filters('&content=all'));
+  expect(result.total).toBe(1);
+  expect(ids(result.reached)).toEqual([
+    'listens:1000',
+    'hours:100',
+    'hours:500',
+    'song:250:' + trackUri,
+  ]);
+  expect(result.reached[0].track).toEqual({
+    key: episodeUri,
+    name: 'Episode 749',
+    artist: 'Show',
+  });
+  expect(result.reached[3].track).toEqual({
+    key: trackUri,
+    name: 'Mystery Song',
+    artist: 'Unidentified artist',
+  });
+  // Unidentified artists are not tracked for artist milestones or anniversaries,
+  // and non-music listens milestones do not emit media entries.
+  expect(result.upcoming).toEqual([]);
+  expect(result.media).toEqual({
+    ['track:' + trackUri]: {
+      kind: 'track',
+      name: 'Mystery Song',
+      artist: 'Unidentified artist',
+      image: null,
+      artwork_kind: null,
+    },
+  });
+  expect(result.next).toEqual({
+    listens: { from: 1000, threshold: 5000, remaining: 4000 },
+    hours: {
+      from: 500,
+      threshold: 1000,
+      remaining_ms: 1000 * 3600000 - (600 * 3600000 + 999 * 60000),
+    },
+  });
+});
+
 test('saved artwork is attached for the listed songs and artists only', () => {
   const db = memory();
   const trackId = 'T'.repeat(22),

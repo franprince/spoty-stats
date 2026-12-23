@@ -11,7 +11,9 @@ import { QueryFeedback } from './QueryFeedback';
 import { api, hours } from '../api';
 import { createFormatterCache } from '../shared/intl-cache';
 import type {
+  CatalogItem,
   CatalogKind,
+  CatalogListItem,
   EntityDetailItem,
   EntityDetails as Detail,
   Ranking,
@@ -56,6 +58,12 @@ const DETAIL_TABS = [
   { id: 'overview', label: 'Overview' },
   { id: 'catalog', label: 'Catalog & options' },
 ];
+
+function isFullCatalogItem(
+  item: CatalogListItem | null | undefined,
+): item is CatalogItem {
+  return !!item && 'genres' in item && Array.isArray(item.genres);
+}
 
 export function EntityDetails({
   kind,
@@ -176,10 +184,15 @@ export function EntityDetails({
   const activeKind = current.kind;
   const activeItem = current.item;
   const uri = activeItem.uri ?? null;
-  const catalog = data ? data.catalog : activeItem.catalog;
+  const previewCatalog = data ? data.catalog : activeItem.catalog;
+  const catalog = data
+    ? data.catalog
+    : isFullCatalogItem(activeItem.catalog)
+      ? activeItem.catalog
+      : null;
   const albumArtwork = data ? data.album_artwork : activeItem.album_artwork;
   const spotifyId =
-    catalog?.id ??
+    previewCatalog?.id ??
     (activeKind === 'track'
       ? uri?.match(/^spotify:track:([a-zA-Z0-9]{22})$/)?.[1]
       : undefined);
@@ -249,7 +262,7 @@ export function EntityDetails({
           kind={activeKind}
           item={activeItem}
           data={data}
-          catalog={catalog}
+          catalog={previewCatalog}
           albumArtwork={albumArtwork}
           query={query}
           timezone={timezone}
@@ -349,92 +362,91 @@ export function EntityDetails({
             <>
               <section className="catalog-note">
                 <h3>Saved catalog data</h3>
-                {albumArtwork && !catalog?.image && (
+                {albumArtwork && !previewCatalog?.image && (
                   <p className="ui-muted">
                     Representative cover from a saved track on this album.
                   </p>
                 )}
-                {data ? (
-                  data.catalog ? (
-                    <>
-                      {data.catalog.genres.length > 0 && (
-                        <p className="genre-list">
-                          {data.catalog.genres.map((genre) => (
-                            <span className="ui-badge" key={genre}>
-                              {genre}
-                            </span>
-                          ))}
-                        </p>
-                      )}
-                      {activeKind === 'artist' &&
-                        !data.catalog.genres.length && <p>No genres saved.</p>}
-                      {activeKind !== 'artist' && (
-                        <p>
-                          Release date:{' '}
-                          {data.catalog.release_date || 'Not saved'}
-                        </p>
-                      )}
-                      {!data.catalog.image && !albumArtwork && (
-                        <p>No artwork URL saved.</p>
-                      )}
-                      {data.catalog.source === 'owner-selection' ? (
-                        <p className="ui-muted">
-                          Profile selected by you. Spotify metadata has not been
-                          fetched for this identity.
-                        </p>
-                      ) : data.catalog.source === 'legacy-cache' ? (
-                        <p className="ui-muted">
-                          Recovered from your previous Spotify cache. Original
-                          fetch date is unknown; this information may be
-                          outdated.
-                        </p>
-                      ) : (
-                        <p className="ui-muted">
-                          Last metadata lookup:{' '}
-                          {data.catalog.fetched_at
-                            ? date(data.catalog.fetched_at)
-                            : 'Unknown'}
-                          . Sources are recorded per field.
-                        </p>
-                      )}
-                      {data.catalog.fields && (
-                        <details>
-                          <summary>Metadata sources and missing fields</summary>
-                          <ul className="ui-results">
-                            {Object.entries(data.catalog.fields).map(
-                              ([field, evidence]) => (
-                                <li key={field}>
-                                  {field.replaceAll('_', ' ')} ·{' '}
-                                  {formatCatalogFieldStatus(evidence.status)} ·{' '}
-                                  {formatCatalogSource(evidence.source)}
-                                  {evidence.fetched_at
-                                    ? ' · ' + date(evidence.fetched_at)
-                                    : evidence.source === 'owner-selection'
-                                      ? ' · selected by you'
-                                      : ' · original date unknown'}
-                                </li>
-                              ),
-                            )}
-                          </ul>
-                        </details>
-                      )}
-                      {data.catalog.overrides && (
-                        <p>Artwork has a manual override.</p>
-                      )}
-                      {!!data.catalog.artists?.length && (
-                        <p>
-                          Credited artists:{' '}
-                          {data.catalog.artists.map((a) => a.name).join(', ')}
-                        </p>
-                      )}
-                    </>
-                  ) : (
-                    <p>
-                      No unambiguous catalog match is saved. Your listening
-                      history is still available.
-                    </p>
-                  )
-                ) : null}
+                {catalog ? (
+                  <>
+                    {catalog.genres.length > 0 && (
+                      <p className="genre-list">
+                        {catalog.genres.map((genre) => (
+                          <span className="ui-badge" key={genre}>
+                            {genre}
+                          </span>
+                        ))}
+                      </p>
+                    )}
+                    {activeKind === 'artist' && !catalog.genres.length && (
+                      <p>No genres saved.</p>
+                    )}
+                    {activeKind !== 'artist' && (
+                      <p>Release date: {catalog.release_date || 'Not saved'}</p>
+                    )}
+                    {!catalog.image && !albumArtwork && (
+                      <p>No artwork URL saved.</p>
+                    )}
+                    {catalog.source === 'owner-selection' ? (
+                      <p className="ui-muted">
+                        Profile selected by you. Spotify metadata has not been
+                        fetched for this identity.
+                      </p>
+                    ) : catalog.source === 'legacy-cache' ? (
+                      <p className="ui-muted">
+                        Recovered from your previous Spotify cache. Original
+                        fetch date is unknown; this information may be outdated.
+                      </p>
+                    ) : (
+                      <p className="ui-muted">
+                        Last metadata lookup:{' '}
+                        {catalog.fetched_at
+                          ? date(catalog.fetched_at)
+                          : 'Unknown'}
+                        . Sources are recorded per field.
+                      </p>
+                    )}
+                    {catalog.fields && (
+                      <details>
+                        <summary>Metadata sources and missing fields</summary>
+                        <ul className="ui-results">
+                          {Object.entries(catalog.fields).map(
+                            ([field, evidence]) => (
+                              <li key={field}>
+                                {field.replaceAll('_', ' ')} ·{' '}
+                                {formatCatalogFieldStatus(evidence.status)} ·{' '}
+                                {formatCatalogSource(evidence.source)}
+                                {evidence.fetched_at
+                                  ? ' · ' + date(evidence.fetched_at)
+                                  : evidence.source === 'owner-selection'
+                                    ? ' · selected by you'
+                                    : ' · original date unknown'}
+                              </li>
+                            ),
+                          )}
+                        </ul>
+                      </details>
+                    )}
+                    {catalog.overrides && <p>Artwork has a manual override.</p>}
+                    {!!catalog.artists?.length && (
+                      <p>
+                        Credited artists:{' '}
+                        {catalog.artists.map((a) => a.name).join(', ')}
+                      </p>
+                    )}
+                  </>
+                ) : !data && detail.isLoading ? (
+                  <p className="ui-muted">Loading saved catalog data…</p>
+                ) : !data && previewCatalog ? (
+                  <p className="ui-muted">
+                    Saved catalog data couldn't be loaded.
+                  </p>
+                ) : (
+                  <p>
+                    No unambiguous catalog match is saved. Your listening
+                    history is still available.
+                  </p>
+                )}
               </section>
               {data &&
                 ((activeKind === 'track' && data.music_track) ||
@@ -474,7 +486,7 @@ export function EntityDetails({
                   key={`${activeKind}:${spotifyId}`}
                   kind={activeKind}
                   id={spotifyId}
-                  catalog={catalog}
+                  catalog={previewCatalog}
                 />
               ) : (
                 <section>

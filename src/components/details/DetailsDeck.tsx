@@ -121,6 +121,10 @@ export function DetailsDeck({
     catalog?.overrides?.image === null
       ? null
       : catalog?.image || albumArtwork?.image || null;
+  const album =
+    catalog && 'album' in catalog && typeof catalog.album === 'string'
+      ? catalog.album
+      : null;
   const months = data?.months ?? [];
   const busiest = busiestMonth(months);
   const peak = chartPeak(months);
@@ -187,10 +191,10 @@ export function DetailsDeck({
           {kind !== 'artist' && (
             <p className="details-by">
               {artist}
-              {kind === 'track' && data?.catalog?.album && (
+              {kind === 'track' && album && (
                 <>
                   {' '}
-                  · <span>{data.catalog.album}</span>
+                  · <span>{album}</span>
                 </>
               )}
             </p>

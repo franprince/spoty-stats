@@ -12,14 +12,13 @@ import {
 } from '../../shared/metadata-rankings';
 import { hours, number } from '../../api';
 import { locationSearch, type FilterCapabilities } from '../../navigation';
-import type { RecordedSpan } from '../filters/period-years';
 import { QueryFeedback } from '../QueryFeedback';
 import {
   Button,
   Empty,
   EmptySelectionState,
   diagnoseEmptySelection,
-  type FilterRecoveryActions,
+  type FilteredViewProps,
 } from '../ui';
 import { TimeListened } from './TimeListened';
 import { useRankingQuery } from './ranking-query';
@@ -101,12 +100,9 @@ export function MetadataRankings({
   filters,
   archive,
   recovery,
-}: {
+}: FilteredViewProps & {
   kind: MetadataRankingKind;
-  query: string;
   filters: Filters;
-  archive?: RecordedSpan;
-  recovery?: FilterRecoveryActions;
 }) {
   const words = wording[kind];
   const { search, term, offset, onSearchChange, rankings, tableRef, go } =
@@ -219,30 +215,44 @@ export function MetadataRankings({
         </div>
       )}
       {coverage && coverage.known_events === 0 ? (
-        <div className="ui-empty-note metadata-empty">
-          {coverage.music_events === 0 ? (
-            <p>No counted music listens in this selection.</p>
-          ) : (
-            <>
-              <p>
-                No {words.one} to show yet: none of the{' '}
-                {number(coverage.music_events)} counted music listens in this
-                selection has {words.known}.
-              </p>
-              <p>
-                {words.many[0].toUpperCase() + words.many.slice(1)} come from{' '}
-                {words.source} in your saved catalog, never from guesses. Fill
-                it in under{' '}
-                <a
-                  href={locationSearch({ tab: 'data', section: 'connections' })}
-                >
-                  Your data → Connections &amp; artwork
-                </a>
-                . Your other rankings and statistics do not need it.
-              </p>
-            </>
-          )}
-        </div>
+        coverage.music_events === 0 && hasNarrowedFilters ? (
+          <EmptySelectionState
+            variant="inset"
+            filters={filters}
+            capabilities={metadataFilterCapabilities}
+            archive={archive}
+            title={`No ${words.many} for this selection`}
+            recovery={recovery}
+          />
+        ) : (
+          <div className="ui-empty-note metadata-empty">
+            {coverage.music_events === 0 ? (
+              <p>No counted music listens in this selection.</p>
+            ) : (
+              <>
+                <p>
+                  No {words.one} to show yet: none of the{' '}
+                  {number(coverage.music_events)} counted music listens in this
+                  selection has {words.known}.
+                </p>
+                <p>
+                  {words.many[0].toUpperCase() + words.many.slice(1)} come from{' '}
+                  {words.source} in your saved catalog, never from guesses. Fill
+                  it in under{' '}
+                  <a
+                    href={locationSearch({
+                      tab: 'data',
+                      section: 'connections',
+                    })}
+                  >
+                    Your data → Connections &amp; artwork
+                  </a>
+                  . Your other rankings and statistics do not need it.
+                </p>
+              </>
+            )}
+          </div>
+        )
       ) : (
         shown && (
           <>
@@ -258,11 +268,11 @@ export function MetadataRankings({
             </p>
             {(shown.total > 0 || stale) && (
               <div
-                className="ui-table-scroll ranking-table"
+                className="ui-table-scroll ranking-table is-stacked"
                 ref={tableRef}
                 aria-busy={stale}
               >
-                <table>
+                <table className="ui-table-stacked metadata-table is-stacked">
                   <thead>
                     <tr>
                       <th>Rank</th>
@@ -283,7 +293,7 @@ export function MetadataRankings({
                             <td className="ui-table-rank">
                               {String(item.rank).padStart(2, '0')}
                             </td>
-                            <td>
+                            <td className="metadata-name">
                               <button
                                 className="ui-button is-text metadata-toggle"
                                 aria-expanded={isOpen}
@@ -300,16 +310,26 @@ export function MetadataRankings({
                                 {item.name}
                               </button>
                             </td>
-                            <td>{listens(item.count)}</td>
-                            <td>{percent(item.share)}</td>
-                            <td>
+                            <td
+                              className="metadata-metric"
+                              data-label="Listens"
+                            >
+                              {listens(item.count)}
+                            </td>
+                            <td className="metadata-metric" data-label="Share">
+                              {percent(item.share)}
+                            </td>
+                            <td
+                              className="metadata-metric"
+                              data-label={words.members}
+                            >
                               {number(
                                 'artists' in item
                                   ? item.artist_count
                                   : item.album_count,
                               )}
                             </td>
-                            <td>
+                            <td className="metadata-time">
                               <TimeListened
                                 item={item}
                                 unit="listens"

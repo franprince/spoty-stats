@@ -1,13 +1,12 @@
 import { useState } from 'react';
 import { navigation } from '../../navigation';
-import type { Filters } from '../../shared/types';
-import type { RecordedSpan } from '../filters/period-years';
 import { SectionTabs } from '../SectionTabs';
 import { Milestones } from './Milestones';
 import { OnThisDay } from './OnThisDay';
+import type { PanelProps } from './panel-query';
 import '../query-feedback.css';
 import './moments.css';
-import { ErrorBoundary, type FilterRecoveryActions } from '../ui';
+import { ErrorBoundary } from '../ui';
 
 const sections = navigation.find((n) => n.id === 'moments')!.sections;
 
@@ -22,16 +21,8 @@ export function Moments({
   onAllHistory,
   recovery,
   onSection,
-}: {
+}: PanelProps & {
   section: string;
-  query: string;
-  filters?: Filters;
-  archive?: RecordedSpan;
-  timezone: string;
-  archiveEmpty?: boolean;
-  onOpenImport?: () => void;
-  onAllHistory?: () => void;
-  recovery?: FilterRecoveryActions;
   onSection: (id: string) => void;
 }) {
   const current = sections.find((item) => item.id === section) ?? sections[0];

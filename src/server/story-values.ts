@@ -72,6 +72,18 @@ export function monthWindow(first: string | null, last: string | null) {
   const earliest = nextMonth(last.slice(0, 7), -(MAX_MONTHS - 1));
   return first.slice(0, 7) < earliest ? earliest : first.slice(0, 7);
 }
+export function windowMonths(
+  start: string | null,
+  last: string | null,
+): string[] {
+  const first = monthWindow(start, last);
+  if (!first || !last) return [];
+  const end = last.slice(0, 7);
+  const months: string[] = [];
+  for (let month = first; month <= end; month = nextMonth(month))
+    months.push(month);
+  return months;
+}
 export function loadStoryWindow(
   analytics: Pick<Analytics, 'exploreData'>,
   filters: Filters,
@@ -111,14 +123,27 @@ export function recordStoryAlbum(
 export function isPartialMonth(
   month: string,
   first: string | null,
-  last: string,
+  last: string | null,
 ) {
   return (
     (month === first?.slice(0, 7) && first !== month + '-01') ||
-    (month === last.slice(0, 7) &&
+    (month === last?.slice(0, 7) &&
       last !==
         new Date(Date.parse(nextMonth(month) + '-01') - 86400000)
           .toISOString()
           .slice(0, 10))
+  );
+}
+export const MIN_SUPPORTED_MONTH_EVENTS = 40;
+export const MIN_SUPPORTED_MONTH_ACTIVE_DAYS = 7;
+export function isSupportedMonth(
+  partial: boolean,
+  events: number,
+  activeDays: number,
+): boolean {
+  return (
+    !partial &&
+    events >= MIN_SUPPORTED_MONTH_EVENTS &&
+    activeDays >= MIN_SUPPORTED_MONTH_ACTIVE_DAYS
   );
 }

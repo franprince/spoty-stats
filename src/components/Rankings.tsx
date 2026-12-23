@@ -15,7 +15,6 @@ import {
   type RankingPage,
 } from '../shared/rankings';
 import { allFilters } from '../navigation';
-import type { RecordedSpan } from './filters/period-years';
 import { hours, number } from '../api';
 import { Artwork, SpotifyLink } from './Artwork';
 import { QueryFeedback } from './QueryFeedback';
@@ -27,7 +26,7 @@ import {
   ErrorBoundary,
   diagnoseEmptySelection,
   filtersFromQuery,
-  type FilterRecoveryActions,
+  type FilteredViewProps,
 } from './ui';
 import { lazyWithRetry } from '../lib/lazy-recovery';
 import { TimeListened } from './favorites/TimeListened';
@@ -110,12 +109,8 @@ export function Rankings({
   initialKind = 'tracks',
   onKindChange,
   onOpenWeekly,
-}: {
+}: FilteredViewProps & {
   report: DashboardReport;
-  query: string;
-  filters?: Filters;
-  archive?: RecordedSpan;
-  recovery?: FilterRecoveryActions;
   initialKind?: RankingKind;
   onKindChange?: (kind: RankingKind) => void;
   onOpenWeekly?: () => void;
@@ -203,14 +198,11 @@ function EntityRankings({
   archive,
   recovery,
   onOpenWeekly,
-}: {
+}: FilteredViewProps & {
   kind: EntityRankingKind;
   heading: ReactNode;
   report: DashboardReport;
-  query: string;
   filters: Filters;
-  archive?: RecordedSpan;
-  recovery?: FilterRecoveryActions;
   onOpenWeekly?: () => void;
 }) {
   const {

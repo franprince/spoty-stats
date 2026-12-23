@@ -1,20 +1,19 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, number } from '../../../api';
-import type { CatalogKind, Filters } from '../../../shared/types';
+import type { CatalogKind } from '../../../shared/types';
 import type {
   ContextStarts,
   StartEntity,
   StartKind,
   StartLists,
 } from '../../../shared/explore-context';
-import type { RecordedSpan } from '../../filters/period-years';
 import {
   EntityDetailsDialog,
   type EntityDetailTarget,
 } from '../../EntityDetailsDialog';
 import { QueryFeedback } from '../../QueryFeedback';
-import type { FilterRecoveryActions } from '../../ui';
+import type { FilteredViewProps } from '../../ui';
 import { sentence } from '../format';
 import { EvidenceTable } from './EvidenceTable';
 import { ExtendedExportEmptyState } from './ExtendedExportEmptyState';
@@ -152,12 +151,7 @@ export function PlayStarts({
   filters,
   archive,
   recovery,
-}: {
-  query: string;
-  filters?: Filters;
-  archive?: RecordedSpan;
-  recovery?: FilterRecoveryActions;
-}) {
+}: FilteredViewProps) {
   const starts = useQuery({
     queryKey: ['explore-context', query, 'starts'],
     queryFn: () => {

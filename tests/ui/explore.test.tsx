@@ -1126,18 +1126,20 @@ it('separates artist search misses in DiscoveryJourneys and restores choices via
   const searchInput = screen.getByLabelText('Find an artist');
   await user.type(searchInput, 'zzzz');
 
-  expect(
-    await screen.findByRole(
-      'heading',
-      { level: 3, name: 'No artists match “zzzz”' },
-      { timeout: searchDelayMs + 1500 },
-    ),
-  ).toBeInTheDocument();
+  const emptyHeading = await screen.findByRole(
+    'heading',
+    { level: 3, name: 'No artists match “zzzz”' },
+    { timeout: searchDelayMs + 1500 },
+  );
+  expect(emptyHeading).toBeInTheDocument();
   expect(
     screen.getByRole('button', { name: 'Show all music' }),
   ).toBeInTheDocument();
 
-  await user.click(screen.getByRole('button', { name: 'Clear search' }));
+  const emptySection = emptyHeading.closest('section')!;
+  await user.click(
+    within(emptySection).getByRole('button', { name: 'Clear search' }),
+  );
   expect(searchInput).toHaveValue('');
   expect(
     await screen.findByText(
@@ -1146,4 +1148,14 @@ it('separates artist search misses in DiscoveryJourneys and restores choices via
       { timeout: searchDelayMs + 1500 },
     ),
   ).toBeInTheDocument();
+
+  // Inline clear button clears the query and restores focus to the input.
+  await user.type(searchInput, 'alpha');
+  const inlineClear = document.querySelector(
+    'button.ui-search-clear',
+  ) as HTMLButtonElement;
+  expect(inlineClear).toBeVisible();
+  await user.click(inlineClear);
+  expect(searchInput).toHaveValue('');
+  expect(searchInput).toHaveFocus();
 });

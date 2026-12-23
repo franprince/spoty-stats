@@ -637,11 +637,10 @@ it('renders Clear search recovery for zero-event local search, hides empty table
     { defaultOptions: { queries: { retry: false, gcTime: 0 } } },
   );
 
-  expect(
-    await screen.findByRole('heading', {
-      name: 'No events match “nonexistent”',
-    }),
-  ).toBeVisible();
+  const emptyHeading = await screen.findByRole('heading', {
+    name: 'No events match “nonexistent”',
+  });
+  expect(emptyHeading).toBeVisible();
   expect(screen.getByLabelText('Search history')).toHaveValue('nonexistent');
   expect(screen.queryByRole('table')).not.toBeInTheDocument();
   expect(
@@ -654,12 +653,26 @@ it('renders Clear search recovery for zero-event local search, hides empty table
     screen.queryByRole('button', { name: 'Reset filters' }),
   ).not.toBeInTheDocument();
 
-  await user.click(screen.getByRole('button', { name: 'Clear search' }));
+  const emptySection = emptyHeading.closest('section')!;
+  await user.click(
+    within(emptySection).getByRole('button', { name: 'Clear search' }),
+  );
   expect(screen.getByLabelText('Search history')).toHaveValue('');
   expect(window.location.search).toBe('?tab=data&section=activity&range=all');
   expect(
     await screen.findByRole('button', { name: 'Fixture song' }),
   ).toBeVisible();
+
+  // Typing a query reveals the inline clear button, which clears and restores focus.
+  const searchInput = screen.getByLabelText('Search history');
+  await user.type(searchInput, 'fixture');
+  const inlineClear = document.querySelector(
+    'button.ui-search-clear',
+  ) as HTMLButtonElement;
+  expect(inlineClear).toBeVisible();
+  await user.click(inlineClear);
+  expect(searchInput).toHaveValue('');
+  expect(searchInput).toHaveFocus();
 });
 
 it('includes secondary global filter recovery actions when zero-event local search also has narrowed filters', async () => {
@@ -693,12 +706,14 @@ it('includes secondary global filter recovery actions when zero-event local sear
     { defaultOptions: { queries: { retry: false, gcTime: 0 } } },
   );
 
+  const emptyHeading = await screen.findByRole('heading', {
+    name: 'No events match “radiohead”',
+  });
+  expect(emptyHeading).toBeVisible();
+  const emptySection = emptyHeading.closest('section')!;
   expect(
-    await screen.findByRole('heading', {
-      name: 'No events match “radiohead”',
-    }),
+    within(emptySection).getByRole('button', { name: 'Clear search' }),
   ).toBeVisible();
-  expect(screen.getByRole('button', { name: 'Clear search' })).toBeVisible();
   await user.click(
     screen.getByRole('button', { name: 'Switch to All history' }),
   );

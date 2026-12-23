@@ -5,6 +5,7 @@ import { refreshAfterExclusion } from '../../analytics-queries';
 import { api, number } from '../../api';
 import type { ListeningExclusion } from '../../shared/exclusions';
 import { QueryFeedback } from '../QueryFeedback';
+import { Button, Empty, SearchField } from '../ui';
 
 export function ExclusionsPanel() {
   const client = useQueryClient();
@@ -79,77 +80,83 @@ export function ExclusionsPanel() {
       )}
       {!!exclusions.length && (
         <>
-          <label className="ui-search">
-            Search exclusions
-            <input
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Song or artist"
+          <SearchField
+            label="Search exclusions"
+            value={search}
+            onChange={setSearch}
+            placeholder="Song or artist"
+          />
+          {!visible.length ? (
+            <Empty
+              title="No exclusions match your search."
+              action={
+                <Button variant="primary" onClick={() => setSearch('')}>
+                  Clear search
+                </Button>
+              }
             />
-          </label>
-          {!visible.length && (
-            <p className="ui-empty-note">No exclusions match your search.</p>
-          )}
-          <div className="ui-table-scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th>Excluded entry</th>
-                  <th>Scope</th>
-                  <th>Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {visible.map((entry) => (
-                  <tr key={entry.id}>
-                    <td>
-                      <strong>{entry.name}</strong>
-                      <span className="ui-table-subtext">
-                        {entry.kind === 'track'
-                          ? 'Song · ' + entry.artist
-                          : 'Artist'}
-                      </span>
-                      <span className="ui-table-subtext">
-                        Excluded{' '}
-                        {new Date(entry.created_at).toLocaleDateString()}
-                      </span>
-                    </td>
-                    <td>
-                      <details>
-                        <summary>
-                          {entry.members.length}{' '}
-                          {entry.kind === 'track' ? 'track' : 'artist'}{' '}
-                          {entry.members.length === 1
-                            ? 'identity'
-                            : 'identities'}
-                        </summary>
-                        <ul>
-                          {entry.members.map((member) => (
-                            <li
-                              key={member}
-                              style={{ overflowWrap: 'anywhere' }}
-                            >
-                              {member}
-                            </li>
-                          ))}
-                        </ul>
-                      </details>
-                    </td>
-                    <td>
-                      <button
-                        disabled={busy !== null}
-                        onClick={() => void remove(entry)}
-                        aria-label={`Remove exclusion for ${entry.name}`}
-                      >
-                        <RotateCcw size={16} aria-hidden="true" />{' '}
-                        {busy === entry.id ? 'Removing…' : 'Remove exclusion'}
-                      </button>
-                    </td>
+          ) : (
+            <div className="ui-table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Excluded entry</th>
+                    <th>Scope</th>
+                    <th>Action</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {visible.map((entry) => (
+                    <tr key={entry.id}>
+                      <td>
+                        <strong>{entry.name}</strong>
+                        <span className="ui-table-subtext">
+                          {entry.kind === 'track'
+                            ? 'Song · ' + entry.artist
+                            : 'Artist'}
+                        </span>
+                        <span className="ui-table-subtext">
+                          Excluded{' '}
+                          {new Date(entry.created_at).toLocaleDateString()}
+                        </span>
+                      </td>
+                      <td>
+                        <details>
+                          <summary>
+                            {entry.members.length}{' '}
+                            {entry.kind === 'track' ? 'track' : 'artist'}{' '}
+                            {entry.members.length === 1
+                              ? 'identity'
+                              : 'identities'}
+                          </summary>
+                          <ul>
+                            {entry.members.map((member) => (
+                              <li
+                                key={member}
+                                style={{ overflowWrap: 'anywhere' }}
+                              >
+                                {member}
+                              </li>
+                            ))}
+                          </ul>
+                        </details>
+                      </td>
+                      <td>
+                        <button
+                          disabled={busy !== null}
+                          onClick={() => void remove(entry)}
+                          aria-label={`Remove exclusion for ${entry.name}`}
+                        >
+                          <RotateCcw size={16} aria-hidden="true" />{' '}
+                          {busy === entry.id ? 'Removing…' : 'Remove exclusion'}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </>
       )}
     </section>

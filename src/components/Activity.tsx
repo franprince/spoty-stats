@@ -5,6 +5,7 @@ import {
   Empty,
   EmptyArchiveState,
   EmptySelectionState,
+  SearchField,
   diagnoseEmptySelection,
   filtersFromQuery,
   type FilteredViewProps,
@@ -23,7 +24,6 @@ import {
 } from '../shared/labels';
 import { Artwork, SpotifyLink } from './Artwork';
 import { EntityDetailsDialog } from './EntityDetailsDialog';
-import { Search } from 'lucide-react';
 
 const PAGE_SIZE = 50;
 const activityDateTimeFormat = createFormatterCache(
@@ -147,17 +147,12 @@ export function Activity({
         />
       ) : (
         <>
-          <label className="ui-search">
-            Search history
-            <span className="ui-search-field">
-              <Search size={17} aria-hidden="true" />
-              <input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search artists, tracks and albums"
-              />
-            </span>
-          </label>
+          <SearchField
+            label="Search history"
+            value={search}
+            onChange={setSearch}
+            placeholder="Search artists, tracks and albums"
+          />
           <QueryFeedback
             query={history}
             label="Loading history…"

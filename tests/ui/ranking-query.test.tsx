@@ -353,7 +353,8 @@ it('renders RankingPagination for nullable totals, multi-page totals, and hides 
   expect(onPageChange).toHaveBeenLastCalledWith(50);
 });
 
-it('renders RankingSearchField with accessible markup, maxLength, and onChange', () => {
+it('renders RankingSearchField with accessible markup, maxLength, and onChange', async () => {
+  const user = userEvent.setup();
   const onChange = vi.fn();
   const { container } = render(
     <RankingSearchField
@@ -363,15 +364,25 @@ it('renders RankingSearchField with accessible markup, maxLength, and onChange',
       onChange={onChange}
     />,
   );
-  const label = container.querySelector('label.ui-search');
+  const wrapper = container.querySelector('div.ui-search');
+  expect(wrapper).toBeInTheDocument();
+  const label = wrapper?.querySelector('label');
   expect(label).toBeInTheDocument();
   expect(container.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
   const input = screen.getByLabelText('Search genres');
+  expect(label).toHaveAttribute('for', input.id);
+  expect(label?.querySelector('button')).toBeNull();
   expect(input).toHaveAttribute('maxlength', String(rankingSearchLimit));
   expect(input).toHaveAttribute('placeholder', 'Genre name');
   expect(input).toHaveValue('rock');
   fireEvent.change(input, { target: { value: 'jazz' } });
   expect(onChange).toHaveBeenCalledWith('jazz');
+
+  const clearBtn = screen.getByRole('button', { name: 'Clear search' });
+  expect(clearBtn).toHaveClass('ui-search-clear');
+  await user.click(clearBtn);
+  expect(onChange).toHaveBeenLastCalledWith('');
+  expect(input).toHaveFocus();
 });
 
 it('skips fetching when shouldFetch returns false and fetches when offset or term enables it', async () => {

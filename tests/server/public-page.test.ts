@@ -9,7 +9,10 @@ import { mergeCatalog } from '../../src/server/catalog';
 import { createAnalyticsService } from '../../src/server/analytics-cache/service';
 import { createCalculator } from '../../src/server/analytics-cache/calculator';
 import { createPublicPage } from '../../src/server/public-page';
-import { shareCardId } from '../../src/server/public-page/card';
+import {
+  shareCardId,
+  type RenderedShareCard,
+} from '../../src/server/public-page/card';
 import { createPublicStore } from '../../src/server/public-page/store';
 import { addExclusion } from '../../src/server/exclusions';
 import { saveChapter } from '../../src/server/chapters';
@@ -47,7 +50,7 @@ async function fixture(
     build?: string;
     cardFingerprint?: string;
     empty?: boolean;
-    card?: (data: ShareCardData) => Promise<Uint8Array>;
+    card?: (data: ShareCardData) => Promise<Uint8Array | RenderedShareCard>;
   } = {},
 ) {
   const directory = mkdtempSync(join(tmpdir(), 'spotystats-public-test-'));
@@ -865,6 +868,100 @@ test('startup loads a pre-existing random-ID snapshot and upgrades to a determin
   // Subsequent unchanged rebuild skips rendering.
   await reloaded.rebuild();
   expect(mark).toBe(rendersAfterUpgrade);
+});
+
+test('a degraded render from a temporary artist photo failure is not reused, recovers on rebuild, and is reused afterward', async () => {
+  let renders = 0;
+  let photoAvailable = false;
+  const f = await fixture({
+    cardFingerprint: 'design-v1',
+    card: async () => {
+      renders++;
+      return { image: JPEG(renders), degraded: !photoAvailable };
+    },
+  });
+  mergeCatalog(
+    f.db,
+    'artist',
+    'a'.repeat(22),
+    {
+      name: 'Test Artist',
+      artist: 'Test Artist',
+      image: 'https://i.scdn.co/image/artistphoto',
+    },
+    'spotify-api',
+  );
+  const expectedId = shareCardId(
+    {
+      hours: 0,
+      events: 1,
+      months: 1,
+      since: '2026',
+      leaders: [
+        { name: 'Test Artist', image: 'https://i.scdn.co/image/artistphoto' },
+      ],
+    },
+    'design-v1',
+  );
+  const cardPath = async (page = f.page) => {
+    const url = new URL(`/share/${f.tokenOf()}`, 'http://share.test');
+    const html = await page.handle(new Request(url), url)!.text();
+    return new URL(metas(html, 'og:image')[0]!).pathname;
+  };
+
+  // Initial build fails to download the artist photo: serves fallback under a non-reusable ID.
+  await f.page.setEnabled(true);
+  const firstFallback = await cardPath();
+  expect(renders).toBe(1);
+  expect(firstFallback).toMatch(/^\/share\/card\/[a-f0-9]{32}\.jpg$/);
+  expect(firstFallback).not.toBe(`/share/card/${expectedId}.jpg`);
+  expect(new Uint8Array(await f.visit(firstFallback)!.arrayBuffer())).toEqual(
+    JPEG(1),
+  );
+
+  // Reloading from disk keeps serving the fallback and still retries on rebuild while degraded.
+  const reloaded = await f.create('build-1', 'design-v1');
+  await reloaded.rebuild();
+  const secondFallback = await cardPath(reloaded);
+  expect(renders).toBe(2);
+  expect(secondFallback).not.toBe(`/share/card/${expectedId}.jpg`);
+  expect(secondFallback).not.toBe(firstFallback);
+
+  // Once the photo recovers, the next daily rollover retries and promotes the clean deterministic card.
+  photoAvailable = true;
+  f.state.now = DAY2;
+  await reloaded.refresh();
+  const recovered = await cardPath(reloaded);
+  expect(renders).toBe(3);
+  expect(recovered).toBe(`/share/card/${expectedId}.jpg`);
+  const recoveredUrl = new URL(recovered, 'http://share.test');
+  expect(
+    new Uint8Array(
+      await reloaded
+        .handle(new Request(recoveredUrl), recoveredUrl)!
+        .arrayBuffer(),
+    ),
+  ).toEqual(JPEG(3));
+  // The previous fallback remains available in the rollover slot.
+  const rolloverUrl = new URL(secondFallback, 'http://share.test');
+  expect(
+    new Uint8Array(
+      await reloaded
+        .handle(new Request(rolloverUrl), rolloverUrl)!
+        .arrayBuffer(),
+    ),
+  ).toEqual(JPEG(2));
+
+  // Subsequent unchanged manual rebuild, daily rollover, and frontend-only deploy reuse the recovered card.
+  await reloaded.rebuild();
+  expect(renders).toBe(3);
+  f.state.now = DAY2 + 86400000;
+  await reloaded.refresh();
+  expect(renders).toBe(3);
+  const deployed = await f.create('build-2', 'design-v1');
+  await deployed.refresh();
+  expect(renders).toBe(3);
+  expect(await cardPath(deployed)).toBe(`/share/card/${expectedId}.jpg`);
 });
 
 test('rebuild forces a same-day rebuild and updates built_at', async () => {

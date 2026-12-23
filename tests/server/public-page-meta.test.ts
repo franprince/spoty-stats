@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pageTemplate, publicBuild } from '../../src/server/home-page';
 import {
+  parseShareCardWorkerOutput,
   shareCardFingerprint,
   shareCardId,
 } from '../../src/server/public-page/card';
@@ -221,4 +222,18 @@ test('shareCardFingerprint hashes packaged bundle assets while ignoring index.ht
   const second = await shareCardFingerprint(dir);
   expect(second).toMatch(/^[a-f0-9]{32}$/);
   expect(second).not.toBe(first);
+});
+
+test('parseShareCardWorkerOutput reads the worker degraded status and defaults safely', () => {
+  expect(parseShareCardWorkerOutput('{"degraded":false}\n')).toEqual({
+    degraded: false,
+  });
+  expect(parseShareCardWorkerOutput('{"degraded":true}\n')).toEqual({
+    degraded: true,
+  });
+  expect(
+    parseShareCardWorkerOutput('noise line\n{"degraded":false}\ntrailing'),
+  ).toEqual({ degraded: false });
+  expect(parseShareCardWorkerOutput('')).toEqual({ degraded: true });
+  expect(parseShareCardWorkerOutput('not-json')).toEqual({ degraded: true });
 });

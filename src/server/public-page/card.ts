@@ -74,10 +74,32 @@ export async function shareCardFingerprint(
   return hash.digest('hex').slice(0, 32);
 }
 
+export interface RenderedShareCard {
+  image: Uint8Array;
+  degraded?: boolean;
+}
+
+export function parseShareCardWorkerOutput(stdout: string): {
+  degraded: boolean;
+} {
+  const lines = stdout.trim().split(/\r?\n/).reverse();
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    try {
+      const parsed = JSON.parse(line) as { degraded?: unknown };
+      if (typeof parsed.degraded === 'boolean')
+        return { degraded: parsed.degraded };
+    } catch {
+      // Ignore unrelated stdout lines.
+    }
+  }
+  return { degraded: true };
+}
+
 /** One Chromium still in a child process, like the video export. */
 export async function renderShareCard(
   data: ShareCardData,
-): Promise<Uint8Array> {
+): Promise<RenderedShareCard> {
   const bundle = await resolveRemotionBundle('The video bundle is missing.');
   const directory = await mkdtemp(join(tmpdir(), 'share-card-'));
   try {
@@ -89,25 +111,32 @@ export async function renderShareCard(
       input,
       output,
       bundle,
-      stdout: 'ignore',
+      stdout: 'pipe',
     });
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;
       child.kill('SIGKILL');
     }, LIMIT_MS);
+    let stdout = '';
     try {
-      const [error, code] = await Promise.all([
+      const [out, error, code] = await Promise.all([
+        new Response(child.stdout).text(),
         new Response(child.stderr).text(),
         child.exited,
       ]);
+      stdout = out;
       if (timedOut) throw new Error('Share card rendering timed out.');
       if (code !== 0)
         throw new Error(error.slice(-2000) || 'Share card rendering failed.');
     } finally {
       clearTimeout(timer);
     }
-    return new Uint8Array(await readFile(output));
+    const { degraded } = parseShareCardWorkerOutput(stdout);
+    return {
+      image: new Uint8Array(await readFile(output)),
+      degraded,
+    };
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

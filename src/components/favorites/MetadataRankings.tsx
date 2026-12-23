@@ -258,11 +258,11 @@ export function MetadataRankings({
             </p>
             {(shown.total > 0 || stale) && (
               <div
-                className="ui-table-scroll ranking-table"
+                className="ui-table-scroll ranking-table is-stacked"
                 ref={tableRef}
                 aria-busy={stale}
               >
-                <table>
+                <table className="ui-table-stacked metadata-table is-stacked">
                   <thead>
                     <tr>
                       <th>Rank</th>
@@ -283,7 +283,7 @@ export function MetadataRankings({
                             <td className="ui-table-rank">
                               {String(item.rank).padStart(2, '0')}
                             </td>
-                            <td>
+                            <td className="metadata-name">
                               <button
                                 className="ui-button is-text metadata-toggle"
                                 aria-expanded={isOpen}
@@ -300,16 +300,26 @@ export function MetadataRankings({
                                 {item.name}
                               </button>
                             </td>
-                            <td>{listens(item.count)}</td>
-                            <td>{percent(item.share)}</td>
-                            <td>
+                            <td
+                              className="metadata-metric"
+                              data-label="Listens"
+                            >
+                              {listens(item.count)}
+                            </td>
+                            <td className="metadata-metric" data-label="Share">
+                              {percent(item.share)}
+                            </td>
+                            <td
+                              className="metadata-metric"
+                              data-label={words.members}
+                            >
                               {number(
                                 'artists' in item
                                   ? item.artist_count
                                   : item.album_count,
                               )}
                             </td>
-                            <td>
+                            <td className="metadata-time">
                               <TimeListened
                                 item={item}
                                 unit="listens"

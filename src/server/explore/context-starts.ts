@@ -85,6 +85,46 @@ function incrementTallyKind(item: Tally, kindCode: number) {
   else item.other++;
 }
 
+function tallyEntity(
+  tallies: Map<string, Tally>,
+  key: string,
+  name: string,
+  artist: string,
+  uri: string | null,
+  row: Observation,
+  kindCode: number,
+  ordered: boolean,
+) {
+  let item = tallies.get(key);
+  if (!item) {
+    item = {
+      key,
+      name,
+      artist,
+      uri,
+      starts: 0,
+      chosen: 0,
+      continued: 0,
+      skipped: 0,
+      other: 0,
+      at: row.occurred_at,
+      id: row.id,
+    };
+    tallies.set(key, item);
+  } else if (
+    !ordered &&
+    (row.occurred_at < item.at ||
+      (row.occurred_at === item.at && row.id < item.id))
+  ) {
+    item.name = name;
+    item.artist = artist;
+    item.uri = uri;
+    item.at = row.occurred_at;
+    item.id = row.id;
+  }
+  incrementTallyKind(item, kindCode);
+}
+
 /** How counted music events started, according to `reason_start` in extended exports. */
 export function createContextStarts(analytics: Analytics, index: ContextIndex) {
   const field = fieldAt('reason_start');
@@ -99,79 +139,6 @@ export function createContextStarts(analytics: Analytics, index: ContextIndex) {
     const artists = new Map<string, Tally>();
     let eligible = 0;
     let supplied = 0;
-
-    function tallySong(
-      key: string,
-      row: Observation,
-      kindCode: number,
-      ordered: boolean,
-    ) {
-      let item = songs.get(key);
-      if (!item) {
-        item = {
-          key,
-          name: row.title,
-          artist: row.artist,
-          uri: key.startsWith('spotify:track:') ? key : row.uri,
-          starts: 0,
-          chosen: 0,
-          continued: 0,
-          skipped: 0,
-          other: 0,
-          at: row.occurred_at,
-          id: row.id,
-        };
-        songs.set(key, item);
-      } else if (
-        !ordered &&
-        (row.occurred_at < item.at ||
-          (row.occurred_at === item.at && row.id < item.id))
-      ) {
-        item.name = row.title;
-        item.artist = row.artist;
-        item.uri = key.startsWith('spotify:track:') ? key : row.uri;
-        item.at = row.occurred_at;
-        item.id = row.id;
-      }
-      incrementTallyKind(item, kindCode);
-    }
-
-    function tallyArtist(
-      key: string,
-      name: string,
-      row: Observation,
-      kindCode: number,
-      ordered: boolean,
-    ) {
-      let item = artists.get(key);
-      if (!item) {
-        item = {
-          key,
-          name,
-          artist: name,
-          uri: null,
-          starts: 0,
-          chosen: 0,
-          continued: 0,
-          skipped: 0,
-          other: 0,
-          at: row.occurred_at,
-          id: row.id,
-        };
-        artists.set(key, item);
-      } else if (
-        !ordered &&
-        (row.occurred_at < item.at ||
-          (row.occurred_at === item.at && row.id < item.id))
-      ) {
-        item.name = name;
-        item.artist = name;
-        item.uri = null;
-        item.at = row.occurred_at;
-        item.id = row.id;
-      }
-      incrementTallyKind(item, kindCode);
-    }
 
     const reasonEntries: [string, number][] = [];
     if (selection > 0) {
@@ -195,9 +162,27 @@ export function createContextStarts(analytics: Analytics, index: ContextIndex) {
           splitCounts[kindCode]++;
           reasonCounts[code]++;
           const song = data.keyForTrack(row);
-          tallySong(song, row, kindCode, true);
+          tallyEntity(
+            songs,
+            song,
+            row.title,
+            row.artist,
+            song.startsWith('spotify:track:') ? song : row.uri,
+            row,
+            kindCode,
+            true,
+          );
           const artist = data.resolveArtist(row);
-          tallyArtist(artist.key, artist.name, row, kindCode, true);
+          tallyEntity(
+            artists,
+            artist.key,
+            artist.name,
+            artist.name,
+            null,
+            row,
+            kindCode,
+            true,
+          );
         });
         split.chosen = splitCounts[KIND_CHOSEN];
         split.continued = splitCounts[KIND_CONTINUED];
@@ -220,9 +205,27 @@ export function createContextStarts(analytics: Analytics, index: ContextIndex) {
           split[kind]++;
           reasons.set(reason, (reasons.get(reason) ?? 0) + 1);
           const song = data.keyForTrack(row);
-          tallySong(song, row, kindCode, false);
+          tallyEntity(
+            songs,
+            song,
+            row.title,
+            row.artist,
+            song.startsWith('spotify:track:') ? song : row.uri,
+            row,
+            kindCode,
+            false,
+          );
           const artist = data.resolveArtist(row);
-          tallyArtist(artist.key, artist.name, row, kindCode, false);
+          tallyEntity(
+            artists,
+            artist.key,
+            artist.name,
+            artist.name,
+            null,
+            row,
+            kindCode,
+            false,
+          );
         });
         for (const entry of reasons) reasonEntries.push(entry);
       }

@@ -119,9 +119,12 @@ function saveGroup(db: Database, group: ArtistGroup) {
 }
 
 /** A resolver changes music artist identity only, leaving every source row intact. */
-export function artistResolver(db: Database) {
+export function artistResolver(
+  db: Database,
+  settings: ReturnType<typeof exportArtistSettings> = exportArtistSettings(db),
+) {
   const aliases = new Map(
-    exportArtistSettings(db).artist_groups.flatMap((g) =>
+    settings.artist_groups.flatMap((g) =>
       g.members.map((m) => [m, { key: g.key, name: g.name }] as const),
     ),
   );

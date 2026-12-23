@@ -5,7 +5,7 @@ import type { ArtistConfiguration, ArtistEntry } from '../shared/artists';
 import type { CatalogItem } from '../shared/types';
 import { Artwork, SpotifyLink } from './Artwork';
 import { sentence } from './explore/format';
-import { InlineConfirm } from './ui';
+import { Button, Empty, InlineConfirm, SearchField } from './ui';
 import './catalog-controls.css';
 
 export function ArtistOptions({
@@ -208,14 +208,12 @@ export function ArtistOptions({
             Undo artist group below.
           </p>
         )}
-        <label>
-          Find another artist entry
-          <input
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search credited artist names"
-          />
-        </label>
+        <SearchField
+          label="Find another artist entry"
+          value={search}
+          onChange={setSearch}
+          placeholder="Search credited artist names"
+        />
         {review.isLoading && <p role="status">Loading artist entries…</p>}
         {review.error && <p role="alert">{review.error.message}</p>}
         <ul className="artist-members artist-search-results">
@@ -247,9 +245,19 @@ export function ArtistOptions({
             entry.
           </p>
         )}
-        {review.data?.total === 0 && (
-          <p>No artist entries match this search.</p>
-        )}
+        {review.data?.total === 0 &&
+          (search.trim() ? (
+            <Empty
+              title="No artist entries match this search."
+              action={
+                <Button variant="primary" onClick={() => setSearch('')}>
+                  Clear search
+                </Button>
+              }
+            />
+          ) : (
+            <p>No artist entries match this search.</p>
+          ))}
         <div className="ui-actions">
           <button
             disabled={busy || members.length < 2 || !name.trim()}

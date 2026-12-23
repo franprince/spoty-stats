@@ -5,7 +5,7 @@ import { useDebouncedValue, useRetainedQuery } from '../retained-query';
 import type { TrackGroupReview, TrackGroupSet } from '../shared/types';
 import { Artwork, SpotifyLink } from './Artwork';
 import { sentence } from './explore/format';
-import { InlineConfirm } from './ui';
+import { Button, Empty, InlineConfirm, SearchField } from './ui';
 import './catalog-controls.css';
 
 const PAGE_SIZE = 20;
@@ -181,17 +181,15 @@ export function TrackGrouping({ uri }: { uri?: string }) {
               Refresh groups
             </button>
           </div>
-          <label className="group-search">
-            Find a song, artist or album
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                setPage(0);
-              }}
-            />
-          </label>
+          <SearchField
+            className="group-search"
+            label="Find a song, artist or album"
+            value={search}
+            onChange={(value) => {
+              setSearch(value);
+              setPage(0);
+            }}
+          />
           {(query.isPending || switchingMode) && (
             <p role="status">Loading track groups…</p>
           )}
@@ -246,15 +244,31 @@ export function TrackGrouping({ uri }: { uri?: string }) {
             </div>
           )}
           {busy && <p role="status">Updating track groups…</p>}
-          {data && !query.isPlaceholderData && !filteredTotal && (
-            <p>
-              {debouncedSearch
-                ? 'No groups match your search.'
-                : mode === 'suggestions'
+          {data &&
+            !query.isPlaceholderData &&
+            !filteredTotal &&
+            (debouncedSearch ? (
+              <Empty
+                title="No groups match your search."
+                action={
+                  <Button
+                    variant="primary"
+                    onClick={() => {
+                      setSearch('');
+                      setPage(0);
+                    }}
+                  >
+                    Clear search
+                  </Button>
+                }
+              />
+            ) : (
+              <p>
+                {mode === 'suggestions'
                   ? 'No matching duplicates to review.'
                   : 'No joined groups yet.'}
-            </p>
-          )}
+              </p>
+            ))}
           {!switchingMode && filteredTotal > pageSize && (
             <div className="ui-actions">
               <button

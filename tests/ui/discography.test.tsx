@@ -1174,3 +1174,54 @@ it('marks required chapter fields and links disabled-submit helper text until fi
   expect(submit).toBeEnabled();
   expect(submit).not.toHaveAttribute('aria-describedby');
 });
+
+it('separates sleeve artwork stage from the title band on pressing and standard records', async () => {
+  const user = userEvent.setup();
+  stub();
+  mount();
+  const buttons = await spines();
+
+  // Default open record is now pressing: stage holds center hole and stamp, followed by title band.
+  const deck = screen.getByRole('region', { name: 'Turntable' });
+  const pressingCover = deck.querySelector('.disco-cover')!;
+  expect(pressingCover).toHaveAttribute('data-pressing');
+  const pressingChildren = Array.from(pressingCover.children);
+  expect(pressingChildren.map((el) => el.className)).toEqual([
+    'disco-cover-stage',
+    'disco-cover-band',
+  ]);
+  expect(
+    pressingChildren[0].querySelector('.disco-cover-hole'),
+  ).toBeInTheDocument();
+  expect(
+    pressingChildren[0].querySelector('.disco-cover-stamp'),
+  ).toHaveTextContent('Now pressing');
+  expect(
+    pressingChildren[0].querySelector('.disco-cover-eq'),
+  ).not.toBeInTheDocument();
+  expect(
+    pressingChildren[1].querySelector('.disco-cover-name'),
+  ).toHaveTextContent('Winter tapes');
+
+  // Pulling a standard record places artwork and monthly bars inside the stage, followed by title band.
+  await user.click(buttons[0]);
+  const standardCover = deck.querySelector('.disco-cover')!;
+  expect(standardCover).not.toHaveAttribute('data-pressing');
+  const standardChildren = Array.from(standardCover.children);
+  expect(standardChildren.map((el) => el.className)).toEqual([
+    'disco-cover-stage',
+    'disco-cover-band',
+  ]);
+  expect(
+    standardChildren[0].querySelector('.disco-cover-art'),
+  ).toBeInTheDocument();
+  expect(
+    standardChildren[0].querySelector('.disco-cover-eq'),
+  ).toBeInTheDocument();
+  expect(
+    standardChildren[0].querySelector('.disco-cover-hole'),
+  ).not.toBeInTheDocument();
+  expect(
+    standardChildren[1].querySelector('.disco-cover-name'),
+  ).toHaveTextContent('Alpha');
+});

@@ -32,6 +32,11 @@
     gap: var(--space-16);
     margin: var(--space-20) 0;
   }
+  .story-fields > .ui-search {
+    flex: 1 1 240px;
+    min-width: 0;
+    margin: 0;
+  }
   .story-fields > label,
   .story-panel > label,
   .story-origin-editor > label {
@@ -1019,6 +1024,10 @@
     }
   }
   @media (max-width: 480px) {
+    .story-fields > .ui-search {
+      flex: 1 1 100%;
+      max-width: none;
+    }
     .story-premiere {
       padding: var(--space-20) var(--space-16);
     }

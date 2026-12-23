@@ -12,6 +12,7 @@ import type { DashboardReport } from '../../src/shared/types';
 import { CoverageCalendar } from '../../src/components/explore/CoverageCalendar';
 import {
   dayLevel,
+  dayState,
   gapWords,
   yearTape,
   type CoverageDay,
@@ -359,6 +360,42 @@ describe('Coverage as tape', () => {
       '/api/explore/coverage?timezone=UTC&compact=1',
       '/api/explore/coverage?timezone=UTC&year=2024',
     ]);
+  });
+
+  it('only re-renders the 1 or 2 affected months when selecting days or moving focus across months', async () => {
+    const user = userEvent.setup();
+    const dayStateSpy = vi.mocked(dayState);
+    mount();
+    await tower();
+
+    const renderedMonths = () =>
+      new Set(dayStateSpy.mock.calls.map(([day]) => day.slice(0, 7)));
+
+    // Initial activeIndex is 0 (January). Clicking another January day affects only January.
+    dayStateSpy.mockClear();
+    await user.click(dayButton('2026-01-04: 2 records'));
+    expect(renderedMonths()).toEqual(new Set(['2026-01']));
+
+    // Clicking a day in March affects only January (previous) and March (new).
+    dayStateSpy.mockClear();
+    await user.click(dayButton('2026-03-10: 0 records'));
+    expect(renderedMonths()).toEqual(new Set(['2026-01', '2026-03']));
+
+    // Moving focus with PageDown to April without changing selectedDay affects only March and April.
+    dayStateSpy.mockClear();
+    await user.keyboard('{PageDown}');
+    expect(dayButton('2026-04-10: 0 records')).toHaveFocus();
+    expect(dayButton('2026-04-10: 0 records')).toHaveAttribute('tabindex', '0');
+    expect(dayButton('2026-03-10: 0 records')).toHaveAttribute(
+      'tabindex',
+      '-1',
+    );
+    expect(dayButton('2026-03-10: 0 records')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(renderedMonths()).toEqual(new Set(['2026-03', '2026-04']));
+    expect(dayStateSpy).toHaveBeenCalledTimes(61);
   });
 
   it('shows loading and retry feedback while an unvisited year is pending or fails without drawing it blank', async () => {

@@ -1,4 +1,5 @@
 import {
+  memo,
   useCallback,
   useEffect,
   useId,
@@ -10,7 +11,7 @@ import { useCoverageYears } from './useCoverageYears';
 import {
   liveGridColumns,
   useRovingGrid,
-  type RovingCellProps,
+  type RovingCellHandlers,
 } from '../use-roving-grid';
 import { Play } from 'lucide-react';
 import { number } from '../../api';
@@ -133,7 +134,17 @@ export function CoverageCalendar({
   /** What a year with no answer says: failed, or still being read. */
   const unread = () =>
     summaryError ? "Couldn't read this year" : 'Reading this year…';
-  const dayDetails = loaded.data?.days.find((item) => item.day === selectedDay);
+  const loadedDays = loaded.data?.days;
+  const daysByKey = useMemo(() => {
+    const map = new Map<string, CoverageDay>();
+    if (loadedDays) {
+      for (const item of loadedDays) {
+        map.set(item.day, item);
+      }
+    }
+    return map;
+  }, [loadedDays]);
+  const dayDetails = selectedDay ? daysByKey.get(selectedDay) : undefined;
   const deckReels = reducedMotion ? 'still' : reels;
   const winding = deckReels !== 'still';
   const monthStarts = useMemo(() => {
@@ -195,7 +206,7 @@ export function CoverageCalendar({
     },
     [monthOf, monthStarts, activeTape, totalDays],
   );
-  const { getCellProps, setActiveIndex } = useRovingGrid({
+  const { activeIndex, getCellHandlers, setActiveIndex } = useRovingGrid({
     count: totalDays,
     columns: liveGridColumns,
     segment: monthSegment,
@@ -203,6 +214,13 @@ export function CoverageCalendar({
     resetKey: shown,
     onPageMove: moveMonth,
   });
+  const handleSelectDay = useCallback(
+    (day: string, dayIndex: number) => {
+      setActiveIndex(dayIndex);
+      setSelectedDay(day);
+    },
+    [setActiveIndex],
+  );
 
   const load = (
     next: number,
@@ -494,36 +512,44 @@ export function CoverageCalendar({
                 <section className="cov-loaded" aria-labelledby={monthsId}>
                   <h3 id={monthsId}>In the deck: {shown}, month by month</h3>
                   <ol className="cov-months">
-                    {activeTape.months.map((month) => (
-                      <li key={month.month}>
-                        <Month
-                          year={shown}
-                          month={month}
-                          days={loaded.data!.days}
-                          first={first}
-                          last={last}
-                          selectedDay={selectedDay}
-                          startIndex={monthStarts[month.month] ?? 0}
-                          getCellProps={getCellProps}
-                          onSelect={(day, dayIndex) => {
-                            setActiveIndex(dayIndex);
-                            setSelectedDay(day);
-                          }}
-                        />
-                        {/* Where the deck's own line would be out of view
-                            (one column, a short window), the picked day is
-                            said under its month instead; CSS shows one. */}
-                        {selectedDay.startsWith(
-                          `${shown}-${pad(month.month + 1)}-`,
-                        ) && (
-                          <Selection
-                            day={selectedDay}
-                            details={dayDetails}
-                            near
+                    {activeTape.months.map((month) => {
+                      const prefix = `${shown}-${pad(month.month + 1)}-`;
+                      const startIndex = monthStarts[month.month] ?? 0;
+                      const monthSelectedDay = selectedDay.startsWith(prefix)
+                        ? selectedDay
+                        : '';
+                      const monthActiveIndex =
+                        activeIndex >= startIndex &&
+                        activeIndex < startIndex + month.days
+                          ? activeIndex
+                          : -1;
+                      return (
+                        <li key={month.month}>
+                          <Month
+                            year={shown}
+                            month={month}
+                            daysByKey={daysByKey}
+                            first={first}
+                            last={last}
+                            selectedDay={monthSelectedDay}
+                            startIndex={startIndex}
+                            activeIndex={monthActiveIndex}
+                            getCellHandlers={getCellHandlers}
+                            onSelect={handleSelectDay}
                           />
-                        )}
-                      </li>
-                    ))}
+                          {/* Where the deck's own line would be out of view
+                              (one column, a short window), the picked day is
+                              said under its month instead; CSS shows one. */}
+                          {monthSelectedDay && (
+                            <Selection
+                              day={monthSelectedDay}
+                              details={dayDetails}
+                              near
+                            />
+                          )}
+                        </li>
+                      );
+                    })}
                   </ol>
                 </section>
               )}
@@ -574,28 +600,29 @@ function Selection({
 }
 
 /** One month as a tape: its day buttons, then its blank stretches in words. */
-function Month({
+const Month = memo(function Month({
   year,
   month,
-  days: recorded,
+  daysByKey,
   first,
   last,
   selectedDay,
   startIndex,
-  getCellProps,
+  activeIndex,
+  getCellHandlers,
   onSelect,
 }: {
   year: number;
   month: MonthTape;
-  days: CoverageDay[];
+  daysByKey: ReadonlyMap<string, CoverageDay>;
   first: string | null;
   last: string | null;
   selectedDay: string;
   startIndex: number;
-  getCellProps: (index: number) => RovingCellProps;
+  activeIndex: number;
+  getCellHandlers: (index: number) => RovingCellHandlers;
   onSelect: (day: string, dayIndex: number) => void;
 }) {
-  const totals = new Map(recorded.map((item) => [item.day, item.total]));
   const prefix = `${year}-${pad(month.month + 1)}`;
   return (
     <TapeSpine
@@ -617,13 +644,14 @@ function Month({
           {Array.from({ length: month.days }, (_, index) => {
             const dayIndex = startIndex + index;
             const day = `${prefix}-${pad(index + 1)}`;
-            const count = totals.get(day) ?? 0;
+            const count = daysByKey.get(day)?.total ?? 0;
             const state = dayState(day, count > 0, first, last);
             const label = `${day}: ${sentence(count, 'record')}`;
             return (
               <button
                 key={day}
-                {...getCellProps(dayIndex)}
+                {...getCellHandlers(dayIndex)}
+                tabIndex={dayIndex === activeIndex ? 0 : -1}
                 className={count ? `recorded level-${dayLevel(count)}` : ''}
                 aria-pressed={selectedDay === day}
                 aria-label={label}
@@ -641,4 +669,4 @@ function Month({
       <span className="cov-words">{gapWords(month)}</span>
     </TapeSpine>
   );
-}
+});

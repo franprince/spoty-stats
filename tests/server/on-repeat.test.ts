@@ -13,7 +13,6 @@ import { createTrackGroups } from '../../src/server/track-groups';
 import { createMetadataRankings } from '../../src/server/metadata-rankings';
 import { routeReports } from '../../src/server/routes/reports';
 import type {
-  CatalogItem,
   DashboardReport,
   OnRepeatResponse,
   SlimCatalogItem,
@@ -54,7 +53,7 @@ function trackEvent(
 }
 
 function projectSlim(
-  item: CatalogItem | null | undefined,
+  item: SlimCatalogItem | null | undefined,
 ): SlimCatalogItem | null | undefined {
   if (!item) return item;
   const slim: SlimCatalogItem = {
@@ -62,8 +61,8 @@ function projectSlim(
     id: item.id,
     name: item.name,
     image: item.image,
-    recovered_at: item.recovered_at,
   };
+  if (item.recovered_at !== undefined) slim.recovered_at = item.recovered_at;
   if (item.fetched_at !== undefined) slim.fetched_at = item.fetched_at;
   if (item.overrides !== undefined) slim.overrides = item.overrides;
   return slim;

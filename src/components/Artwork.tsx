@@ -1,6 +1,6 @@
 import { ArtistThumbnail } from './artwork/ArtistArt';
 import { Disc3, UserRound } from 'lucide-react';
-import type { SlimCatalogItem } from '../shared/types';
+import type { CatalogListItem } from '../shared/types';
 import { responsiveImage } from './spotify-image';
 import { useImageFallback } from './image-fallback';
 
@@ -13,7 +13,7 @@ export function Artwork({
   large = false,
   linked = true,
 }: {
-  item?: SlimCatalogItem | null;
+  item?: CatalogListItem | null;
   fallbackImage?: string | null;
   name: string;
   artistKey?: string;
@@ -85,7 +85,7 @@ export function SpotifyLink({
   uri,
   name,
 }: {
-  item?: SlimCatalogItem | null;
+  item?: CatalogListItem | null;
   uri?: string | null;
   name?: string | null;
 }) {

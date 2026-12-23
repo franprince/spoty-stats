@@ -13,10 +13,10 @@ import { createFormatterCache } from '../shared/intl-cache';
 import type {
   CatalogItem,
   CatalogKind,
+  CatalogListItem,
   EntityDetailItem,
   EntityDetails as Detail,
   Ranking,
-  SlimCatalogItem,
 } from '../shared/types';
 import {
   formatCatalogFieldStatus,
@@ -60,7 +60,7 @@ const DETAIL_TABS = [
 ];
 
 function isFullCatalogItem(
-  item: SlimCatalogItem | null | undefined,
+  item: CatalogListItem | null | undefined,
 ): item is CatalogItem {
   return !!item && 'genres' in item && Array.isArray(item.genres);
 }
@@ -362,7 +362,7 @@ export function EntityDetails({
             <>
               <section className="catalog-note">
                 <h3>Saved catalog data</h3>
-                {albumArtwork && !catalog?.image && (
+                {albumArtwork && !previewCatalog?.image && (
                   <p className="ui-muted">
                     Representative cover from a saved track on this album.
                   </p>
@@ -486,7 +486,7 @@ export function EntityDetails({
                   key={`${activeKind}:${spotifyId}`}
                   kind={activeKind}
                   id={spotifyId}
-                  catalog={catalog}
+                  catalog={previewCatalog}
                 />
               ) : (
                 <section>

@@ -10,7 +10,7 @@ import {
   type TrackGroupReviewSnapshot,
   type TrackGroupsOptions,
 } from '../track-groups';
-import type { createCatalog } from '../catalog';
+import { slimCatalog, type createCatalog } from '../catalog';
 import { json } from './response';
 
 export function createLibrary(
@@ -30,7 +30,9 @@ export function createLibrary(
       ...group,
       members: group.members.map((member) => ({
         ...member,
-        catalog: snap.find('track', member.name, member.artist, member.uri),
+        catalog: slimCatalog(
+          snap.find('track', member.name, member.artist, member.uri),
+        ),
       })),
     };
   };

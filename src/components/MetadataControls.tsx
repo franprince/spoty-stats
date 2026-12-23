@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
-import type { CatalogItem, CatalogKind } from '../shared/types';
+import type { CatalogKind, CatalogListItem } from '../shared/types';
 import { jobFailed } from './metadata-job';
 import './catalog-controls.css';
 
@@ -12,7 +12,7 @@ export function MetadataControls({
 }: {
   kind: CatalogKind;
   id: string;
-  catalog?: CatalogItem | null;
+  catalog?: CatalogListItem | null;
 }) {
   const client = useQueryClient();
   const [busy, setBusy] = useState(false);

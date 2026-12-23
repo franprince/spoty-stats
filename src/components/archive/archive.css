@@ -173,6 +173,37 @@
     max-width: 420px;
     margin-top: var(--space-20);
   }
+  .passkey-form.is-removing {
+    padding: var(--space-16) var(--space-20);
+    border: 1px solid var(--danger-border);
+    border-radius: var(--radius-card);
+    background: var(--danger-soft);
+  }
+  .passkey-form.is-removing h3 {
+    margin: 0;
+    font-size: var(--fs-body);
+  }
+  .passkey-form.is-removing p {
+    margin: var(--space-6) 0 0;
+    color: var(--muted);
+    font-size: var(--fs-meta);
+  }
+  .passkey-form.is-removing .ui-actions {
+    margin: 0;
+  }
+  .ui-button.passkey-remove-commit {
+    border-color: var(--danger);
+    background: var(--danger);
+    color: var(--on-danger);
+  }
+  .ui-button.passkey-remove-commit:hover:not(:disabled) {
+    border-color: var(--danger);
+    background: var(--danger);
+    filter: brightness(0.92);
+  }
+  .ui-button.passkey-remove-cancel {
+    background: var(--surface);
+  }
   .passkey-list {
     list-style: none;
     margin: var(--space-20) 0;

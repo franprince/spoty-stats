@@ -4,7 +4,11 @@ import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { Artwork } from '../../src/components/Artwork';
 import { EntityDetails } from '../../src/components/EntityDetails';
-import type { CatalogItem, Ranking } from '../../src/shared/types';
+import type {
+  CatalogItem,
+  CatalogListItem,
+  Ranking,
+} from '../../src/shared/types';
 import { renderWithQuery } from './fixtures/query-harness';
 import { restoreDialog, stubDialog } from './fixtures/dialog';
 
@@ -209,4 +213,61 @@ it('keeps an unmatched album cover visible in details without enabling edition-s
     screen.queryByRole('button', { name: /Fetch missing details/ }),
   ).not.toBeInTheDocument();
   expect(fetcher).toHaveBeenCalledOnce();
+});
+
+it('handles a slim catalog item in EntityDetails while /api/entity is pending and renders full metadata once loaded', async () => {
+  const user = userEvent.setup();
+  stubDialog();
+  const slimCatalogItem: CatalogListItem = {
+    kind: 'artist',
+    id: 'a'.repeat(22),
+    name: 'Artist',
+    image: 'https://i.scdn.co/image/abc',
+    recovered_at: '2026-09-08T12:00:00Z',
+  };
+  let resolveEntity!: (response: Response) => void;
+  const pendingEntity = new Promise<Response>((resolve) => {
+    resolveEntity = resolve;
+  });
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(() => pendingEntity),
+  );
+  renderWithQuery(
+    <EntityDetails
+      kind="artist"
+      item={{ ...item, catalog: slimCatalogItem }}
+      query="range=28d&anchor=latest&timezone=UTC"
+      timezone="UTC"
+      close={vi.fn()}
+    />,
+  );
+  await user.click(screen.getByRole('button', { name: 'Catalog & options' }));
+  expect(screen.getByText('Saved catalog data')).toBeInTheDocument();
+  expect(
+    screen.queryByText(/No unambiguous catalog match/),
+  ).not.toBeInTheDocument();
+
+  resolveEntity(
+    new Response(
+      JSON.stringify({
+        kind: 'artist',
+        key: 'artist',
+        name: 'Artist',
+        artist: 'Artist',
+        catalog,
+        events: 2,
+        measured_ms: 120000,
+        measured_events: 2,
+        first: '2026-01-01T12:00:00Z',
+        last: '2026-01-02T12:00:00Z',
+        tracks: [],
+        albums: [],
+      }),
+    ),
+  );
+  expect(await screen.findByText('rock')).toBeInTheDocument();
+  expect(
+    screen.getByText(/Original fetch date is unknown/),
+  ).toBeInTheDocument();
 });

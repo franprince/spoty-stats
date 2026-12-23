@@ -21,6 +21,7 @@ import {
   ingestSpotifyCatalog,
   mergeCatalog,
   setImageOverride,
+  slimCatalog,
 } from '../../src/server/catalog';
 import { createApp } from '../../src/server/http';
 import { addExclusion } from '../../src/server/exclusions';
@@ -1216,9 +1217,11 @@ test('ArtistLookupSnapshot preserves decoration parity, skips artistCandidates, 
       artist_names: config?.group
         ? config.members.map((member) => member.name)
         : undefined,
-      catalog: owned
-        ? library.artists.find(item.key)
-        : catalog.find('artist', item.name, item.artist),
+      catalog: slimCatalog(
+        owned
+          ? library.artists.find(item.key)
+          : catalog.find('artist', item.name, item.artist),
+      ),
     };
   });
   expect(decorated).toEqual(expected);

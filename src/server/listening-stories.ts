@@ -877,6 +877,11 @@ export function createListeningStoriesOrigins(
       origins = new Map(entries.map((o) => [o.artist_key, o]));
     const monthData = new Map<string, OriginMonthBucket>();
     const artistStats = new Map<string, OriginArtistAccumulator>();
+    // Totals add up row by row: summing the month subtotals of fractional
+    // weights would round differently.
+    const totalCountries: Values = new Map();
+    let unknownEvents = 0,
+      unknownMs = 0;
     let cachedMonth = '';
     let cachedBucket: OriginMonthBucket | undefined;
     let skipMonth = false;
@@ -949,10 +954,13 @@ export function createListeningStoriesOrigins(
         if (countries.length === 0) {
           bucket.unknownEvents++;
           bucket.unknownMs += ms;
+          unknownEvents++;
+          unknownMs += ms;
         } else if (countries.length === 1) {
           const country = countries[0];
           const key = country === 'Unknown' ? 'unknown' : country;
           add(bucket.countries, key, country, 1, ms);
+          add(totalCountries, key, country, 1, ms);
         } else {
           const weight = acc.weight;
           const weightedMs = ms * weight;
@@ -960,6 +968,7 @@ export function createListeningStoriesOrigins(
             const country = countries[j];
             const key = country === 'Unknown' ? 'unknown' : country;
             add(bucket.countries, key, country, weight, weightedMs);
+            add(totalCountries, key, country, weight, weightedMs);
           }
         }
       } else {
@@ -967,11 +976,14 @@ export function createListeningStoriesOrigins(
         acc.lastCountries = EMPTY_COUNTRIES;
         bucket.unknownEvents++;
         bucket.unknownMs += ms;
+        unknownEvents++;
+        unknownMs += ms;
       }
       total++;
       totalMs += ms;
     }
-    const totalCountries: Values = new Map();
+    if (unknownEvents > 0)
+      add(totalCountries, 'unknown', 'Unknown', unknownEvents, unknownMs);
     for (const bucket of monthData.values()) {
       if (bucket.unknownEvents > 0) {
         add(
@@ -980,15 +992,6 @@ export function createListeningStoriesOrigins(
           'Unknown',
           bucket.unknownEvents,
           bucket.unknownMs,
-        );
-      }
-      for (const value of bucket.countries.values()) {
-        add(
-          totalCountries,
-          value.key,
-          value.name,
-          value.events,
-          value.measured_ms,
         );
       }
     }

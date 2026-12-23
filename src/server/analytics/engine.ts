@@ -376,6 +376,23 @@ export function createAnalytics(db: Database, clock = Date.now) {
   function dashboard(filters: Filters, now?: number) {
     return buildDashboardReport(buildReportInput(filters, now).input);
   }
+  function onRepeat(filters: Filters, now?: number) {
+    const { selected, entry } = ranked(filters, now);
+    const artistKeys = new Map(
+      entry.lists.artists.map((artist) => [artist.name, artist.key]),
+    );
+    return {
+      filters,
+      period: { from: selected.from, to: selected.to },
+      empty: selected.rows.length === 0,
+      tracks: entry.lists.tracks.slice(0, 10).map((track) => ({
+        ...track,
+        artist_key: artistKeys.get(track.artist) ?? track.artist,
+      })),
+      artists: entry.lists.artists.slice(0, 3),
+      albums: entry.lists.albums.slice(0, 3),
+    };
+  }
   function habits(filters: Filters, now?: number): HabitsReport {
     const selected = select(filters, now);
     const cachedRankings = rankedCache.get(selected.key)?.lists;
@@ -488,6 +505,7 @@ export function createAnalytics(db: Database, clock = Date.now) {
       (rollingRanges as readonly string[]).includes(filters.range) &&
       (filters.anchor === 'today' || select(filters).contentRows.length === 0),
     dashboard,
+    onRepeat,
     habits,
     dailyTrend,
     weeklyFavorites,

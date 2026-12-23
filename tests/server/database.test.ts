@@ -265,6 +265,126 @@ describe('syncObservationArrivals', () => {
       .map((row) => row.id);
   }
 
+  function splitTopLevelSqlStatements(sql: string): string[] {
+    const statements: string[] = [];
+    let current = '';
+    let blockDepth = 0;
+
+    for (let i = 0; i < sql.length; i++) {
+      const ch = sql[i];
+      const next = sql[i + 1];
+
+      // Skip line comments so leading comments do not mask statement keywords.
+      if (ch === '-' && next === '-') {
+        i += 2;
+        while (i < sql.length && sql[i] !== '\n') i++;
+        current += ' ';
+        continue;
+      }
+
+      // Skip block comments.
+      if (ch === '/' && next === '*') {
+        i += 2;
+        while (i < sql.length && !(sql[i] === '*' && sql[i + 1] === '/')) i++;
+        i++;
+        current += ' ';
+        continue;
+      }
+
+      // Copy single- and double-quoted literals verbatim without interpreting keywords or semicolons.
+      if (ch === "'" || ch === '"') {
+        const quote = ch;
+        current += ch;
+        i++;
+        while (i < sql.length) {
+          current += sql[i];
+          if (sql[i] === quote) {
+            if (sql[i + 1] === quote) {
+              i++;
+              current += sql[i];
+            } else {
+              break;
+            }
+          }
+          i++;
+        }
+        continue;
+      }
+
+      // Track BEGIN/CASE ... END blocks so semicolons inside triggers stay inside their CREATE TRIGGER statement.
+      if (/[A-Za-z_]/.test(ch)) {
+        const start = i;
+        while (i + 1 < sql.length && /[A-Za-z0-9_]/.test(sql[i + 1])) i++;
+        const word = sql.slice(start, i + 1);
+        const upper = word.toUpperCase();
+        if (upper === 'BEGIN' || upper === 'CASE') blockDepth++;
+        else if (upper === 'END' && blockDepth > 0) blockDepth--;
+        current += word;
+        continue;
+      }
+
+      if (ch === ';' && blockDepth === 0) {
+        const trimmed = current.trim();
+        if (trimmed) statements.push(trimmed);
+        current = '';
+        continue;
+      }
+
+      current += ch;
+    }
+
+    const trailing = current.trim();
+    if (trailing) statements.push(trailing);
+    return statements;
+  }
+
+  function recordExecutedStatements<T>(fn: () => T): {
+    result: T;
+    statements: string[];
+  } {
+    const statements: string[] = [];
+    const originalRun = Database.prototype.run;
+    const originalExec = Database.prototype.exec;
+
+    Database.prototype.run = function (
+      sql: string,
+      ...args: unknown[]
+    ): ReturnType<typeof originalRun> {
+      statements.push(...splitTopLevelSqlStatements(sql));
+      return originalRun.apply(this, [sql, ...args] as Parameters<
+        typeof originalRun
+      >);
+    };
+    Database.prototype.exec = function (
+      sql: string,
+      ...args: unknown[]
+    ): ReturnType<typeof originalExec> {
+      statements.push(...splitTopLevelSqlStatements(sql));
+      return originalExec.apply(this, [sql, ...args] as Parameters<
+        typeof originalExec
+      >);
+    };
+
+    try {
+      return { result: fn(), statements };
+    } finally {
+      Database.prototype.run = originalRun;
+      Database.prototype.exec = originalExec;
+    }
+  }
+
+  function hasTopLevelArrivalBackfillInsert(statements: string[]) {
+    return statements.some((sql) =>
+      /^INSERT\b[\s\S]*?\bINTO\s+observation_arrivals\b/i.test(sql),
+    );
+  }
+
+  function hasTopLevelArrivalDelete(statements: string[]) {
+    return statements.some((sql) =>
+      /^DELETE\s+FROM\s+observation_arrivals\b/i.test(sql),
+    );
+  }
+
   test('skips the arrival backfill insert on up-to-date archives using covering indexes', () => {
     const dbPath = tempDbPath();
     const initial = openDatabase(dbPath);
@@ -297,37 +417,27 @@ describe('syncObservationArrivals', () => {
       initial.close();
     }
 
-    // Reopening an up-to-date archive must not execute the backfill INSERT or delete arrival rows.
-    const executedSql: string[] = [];
-    const originalRun = Database.prototype.run;
-    Database.prototype.run = function (
-      sql: string,
-      ...args: unknown[]
-    ): ReturnType<typeof originalRun> {
-      executedSql.push(sql);
-      return originalRun.apply(this, [sql, ...args] as Parameters<
-        typeof originalRun
-      >);
-    };
-    let reopened: Database;
-    try {
-      reopened = trackDatabase(openDatabase(dbPath));
-    } finally {
-      Database.prototype.run = originalRun;
-    }
+    // Reopening an up-to-date archive must not execute the backfill INSERT (even inside the init block) or delete arrival rows.
+    const { result: reopened, statements } = recordExecutedStatements(() =>
+      trackDatabase(openDatabase(dbPath)),
+    );
 
     expect(
-      executedSql.some((sql) =>
-        sql
-          .trimStart()
-          .startsWith('INSERT OR IGNORE INTO observation_arrivals'),
+      statements.some((sql) =>
+        /^CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+observation_arrivals\b/i.test(
+          sql,
+        ),
       ),
-    ).toBe(false);
+    ).toBe(true);
     expect(
-      executedSql.some((sql) =>
-        sql.includes('DELETE FROM observation_arrivals'),
+      statements.some((sql) =>
+        /^CREATE\s+TRIGGER\s+IF\s+NOT\s+EXISTS\s+record_observation_arrival\b/i.test(
+          sql,
+        ),
       ),
-    ).toBe(false);
+    ).toBe(true);
+    expect(hasTopLevelArrivalBackfillInsert(statements)).toBe(false);
+    expect(hasTopLevelArrivalDelete(statements)).toBe(false);
     expect(listArrivals(reopened)).toEqual(expectedArrivals);
 
     // Direct call on an already-synced database also fast-paths with 0 changes.
@@ -348,7 +458,10 @@ describe('syncObservationArrivals', () => {
       initial.close();
     }
 
-    const reopened = trackDatabase(openDatabase(dbPath));
+    const { result: reopened, statements } = recordExecutedStatements(() =>
+      trackDatabase(openDatabase(dbPath)),
+    );
+    expect(hasTopLevelArrivalBackfillInsert(statements)).toBe(true);
     const arrivals = listArrivals(reopened);
     expect(arrivals.map((row) => row.observation_id)).toEqual(expectedIds);
   });
@@ -404,36 +517,19 @@ describe('syncObservationArrivals', () => {
       initial.close();
     }
 
-    const executedSql: string[] = [];
-    const originalRun = Database.prototype.run;
-    Database.prototype.run = function (
-      sql: string,
-      ...args: unknown[]
-    ): ReturnType<typeof originalRun> {
-      executedSql.push(sql);
-      return originalRun.apply(this, [sql, ...args] as Parameters<
-        typeof originalRun
-      >);
-    };
-    let reopened: Database;
-    try {
-      reopened = trackDatabase(openDatabase(dbPath));
-    } finally {
-      Database.prototype.run = originalRun;
-    }
+    const { result: reopened, statements } = recordExecutedStatements(() =>
+      trackDatabase(openDatabase(dbPath)),
+    );
 
     expect(
-      executedSql.some((sql) =>
-        sql
-          .trimStart()
-          .startsWith('INSERT OR IGNORE INTO observation_arrivals'),
+      statements.some((sql) =>
+        /^CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+observation_arrivals\b/i.test(
+          sql,
+        ),
       ),
-    ).toBe(false);
-    expect(
-      executedSql.some((sql) =>
-        sql.includes('DELETE FROM observation_arrivals'),
-      ),
-    ).toBe(false);
+    ).toBe(true);
+    expect(hasTopLevelArrivalBackfillInsert(statements)).toBe(false);
+    expect(hasTopLevelArrivalDelete(statements)).toBe(false);
     expect(listArrivals(reopened)).toEqual(expectedArrivals);
   });
 

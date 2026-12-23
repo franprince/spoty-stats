@@ -1,5 +1,6 @@
 import type { CalculatedResult, Executor } from './calculator';
 import type { Calculation } from './request';
+import { createWorkerSlot, type WorkerSlot } from '../worker-slot';
 
 export class AnalyticsError extends Error {
   status = 503;
@@ -46,8 +47,21 @@ type Job = {
   detach: () => void;
 };
 
+type AnalyticsWorkerRequest = {
+  id: number;
+  path: string;
+  request: Calculation;
+  now: number;
+};
+
+type AnalyticsWorkerResponse = {
+  id: number;
+  result?: CalculatedResult;
+  error?: string;
+};
+
 type Slot = {
-  worker?: Worker;
+  worker: WorkerSlot<AnalyticsWorkerRequest, AnalyticsWorkerResponse>;
   active?: Job;
 };
 
@@ -77,16 +91,14 @@ export function createWorkerExecutor(
     0,
     Math.floor(options.maxQueueSize ?? MAX_WORKER_QUEUE),
   );
-  const slots: Slot[] = Array.from({ length: concurrency }, () => ({}));
+  const slots: Slot[] = Array.from({ length: concurrency }, () => ({
+    worker: createWorkerSlot<AnalyticsWorkerRequest, AnalyticsWorkerResponse>(
+      makeWorker,
+    ),
+  }));
   const queue: Job[] = [];
   let nextId = 0;
   let closed = false;
-
-  function resetSlot(slot: Slot) {
-    const previous = slot.worker;
-    slot.worker = undefined;
-    void previous?.terminate();
-  }
 
   function finishSlot(slot: Slot, error?: Error, result?: CalculatedResult) {
     const job = slot.active;
@@ -101,7 +113,7 @@ export function createWorkerExecutor(
 
   function pickIdleSlot(): Slot | undefined {
     return (
-      slots.find((slot) => !slot.active && slot.worker) ??
+      slots.find((slot) => !slot.active && slot.worker.isWarm()) ??
       slots.find((slot) => !slot.active)
     );
   }
@@ -112,58 +124,37 @@ export function createWorkerExecutor(
       if (!slot) return;
       const job = queue.shift()!;
       slot.active = job;
-      try {
-        if (!slot.worker) {
-          const current = makeWorker();
-          slot.worker = current;
-          current.onmessage = (
-            event: MessageEvent<{
-              id: number;
-              result?: CalculatedResult;
-              error?: string;
-            }>,
-          ) => {
-            if (slot.worker !== current || slot.active?.id !== event.data.id)
-              return;
-            if (event.data.error) {
-              resetSlot(slot);
-              finishSlot(slot, new AnalyticsError(event.data.error));
-            } else finishSlot(slot, undefined, event.data.result);
-          };
-          current.addEventListener('close', () => {
-            if (slot.worker !== current) return;
-            resetSlot(slot);
-            finishSlot(
-              slot,
-              new AnalyticsError('Analytics worker stopped. Retry shortly.'),
-            );
-          });
-          current.onerror = (event) => {
-            event.preventDefault();
-            if (slot.worker !== current) return;
-            resetSlot(slot);
-            finishSlot(
-              slot,
-              new AnalyticsError('Analytics worker stopped. Retry shortly.'),
-            );
-          };
-        }
-        slot.worker.postMessage({
+      slot.worker.run(
+        {
           id: job.id,
           path,
           request: job.request,
           now: job.now,
-        });
-      } catch {
-        resetSlot(slot);
-        slot.active = undefined;
-        job.detach();
-        job.reject(
-          new AnalyticsError(
-            'Analytics worker could not start. Retry shortly.',
-          ),
-        );
-      }
+        },
+        (event) => {
+          if (event.type === 'message') {
+            if (event.data.error) {
+              slot.worker.reset();
+              finishSlot(slot, new AnalyticsError(event.data.error));
+            } else {
+              finishSlot(slot, undefined, event.data.result);
+            }
+          } else if (event.type === 'start-failed') {
+            slot.active = undefined;
+            job.detach();
+            job.reject(
+              new AnalyticsError(
+                'Analytics worker could not start. Retry shortly.',
+              ),
+            );
+          } else {
+            finishSlot(
+              slot,
+              new AnalyticsError('Analytics worker stopped. Retry shortly.'),
+            );
+          }
+        },
+      );
     }
   }
 
@@ -190,7 +181,7 @@ export function createWorkerExecutor(
       function abort() {
         const activeSlot = slots.find((slot) => slot.active === job);
         if (activeSlot) {
-          resetSlot(activeSlot);
+          activeSlot.worker.reset();
           finishSlot(
             activeSlot,
             new AnalyticsError('Analytics deadline exceeded. Retry shortly.'),
@@ -219,7 +210,7 @@ export function createWorkerExecutor(
           jobs.push(slot.active);
           slot.active = undefined;
         }
-        resetSlot(slot);
+        slot.worker.reset();
       }
       for (const job of jobs) {
         job.detach();

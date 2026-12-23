@@ -1,12 +1,15 @@
 import { afterEach, expect, test } from 'bun:test';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDatabase, writeState } from '../../src/server/database';
 import { importHistory } from '../../src/server/importer';
+import { mergeCatalog } from '../../src/server/catalog';
 import { createAnalyticsService } from '../../src/server/analytics-cache/service';
 import { createCalculator } from '../../src/server/analytics-cache/calculator';
 import { createPublicPage } from '../../src/server/public-page';
+import { shareCardId } from '../../src/server/public-page/card';
 import { createPublicStore } from '../../src/server/public-page/store';
 import { addExclusion } from '../../src/server/exclusions';
 import { saveChapter } from '../../src/server/chapters';
@@ -42,6 +45,7 @@ async function fixture(
     file?: boolean;
     busy?: boolean;
     build?: string;
+    cardFingerprint?: string;
     empty?: boolean;
     card?: (data: ShareCardData) => Promise<Uint8Array>;
   } = {},
@@ -79,11 +83,14 @@ async function fixture(
   });
   cleanups.push(() => analytics.close?.());
   const publicDirectory = join(directory, 'public-page');
-  const create = (build = options.build ?? 'build-1') =>
+  const create = (
+    build = options.build ?? 'build-1',
+    cardFingerprint = options.cardFingerprint ?? 'card-design-1',
+  ) =>
     createPublicPage(db, {
       directory: publicDirectory,
       analytics,
-      rendering: { template, build, card: options.card },
+      rendering: { template, build, card: options.card, cardFingerprint },
       origin: 'https://share.test',
       timezone: () => 'UTC',
       hosts: () => true,
@@ -550,10 +557,12 @@ test('replacing the link keeps the card address and renders nothing', async () =
 
 test('a failed render keeps the previous card; with none the page is built without a picture', async () => {
   let fail = true;
+  let renders = 0;
   const f = await fixture({
     card: async () => {
+      renders++;
       if (fail) throw new Error('no browser');
-      return JPEG(2);
+      return JPEG(renders);
     },
   });
   await f.page.setEnabled(true);
@@ -571,13 +580,28 @@ test('a failed render keeps the previous card; with none the page is built witho
   );
   expect(first.length).toBe(1);
 
+  // Content changes while rendering fails: updated HTML still publishes with the prior card.
   fail = true;
+  importHistory(f.db, 'two.json', [listen('2026-01-02T09:00:00Z', 'Two')]);
   f.state.now = DAY2 + 86400000;
   await f.page.refresh();
   const html = await f.visit(`/share/${f.tokenOf()}`)!.text();
+  expect(html).toContain('<p>2</p>');
   expect(metas(html, 'og:image')).toEqual(first);
   const picture = f.visit(new URL(first[0]!).pathname)!;
   expect(new Uint8Array(await picture.arrayBuffer())).toEqual(JPEG(2));
+  expect(renders).toBe(3);
+
+  // Once rendering recovers, the next rebuild renders the updated card.
+  fail = false;
+  await f.page.rebuild();
+  const recovered = metas(
+    await f.visit(`/share/${f.tokenOf()}`)!.text(),
+    'og:image',
+  );
+  expect(recovered.length).toBe(1);
+  expect(recovered).not.toEqual(first);
+  expect(renders).toBe(4);
 });
 
 test('a new store on the same directory serves the stored card without rendering', async () => {
@@ -612,7 +636,49 @@ test('serving the card reads nothing and renders nothing', async () => {
   expect(f.visit(path)!.status).toBe(200);
 });
 
-test('after a new day the previous card address still answers; with the page off neither does', async () => {
+test('unchanged daily rollovers, manual rebuilds, and frontend deploys skip rendering and preserve both active and rollover cards', async () => {
+  let mark = 0;
+  const f = await fixture({ card: async () => JPEG(++mark) });
+  await f.page.setEnabled(true);
+  const image = async (page = f.page) => {
+    const url = new URL(`/share/${f.tokenOf()}`, 'http://share.test');
+    const html = await page.handle(new Request(url), url)!.text();
+    return new URL(metas(html, 'og:image')[0]!).pathname;
+  };
+  const first = await image();
+  expect(mark).toBe(1);
+
+  // Produce a second card so both active and rollover slots are populated.
+  importHistory(f.db, 'two.json', [listen('2026-01-01T09:00:00Z', 'Two')]);
+  await f.page.rebuild();
+  const second = await image();
+  expect(mark).toBe(2);
+  expect(second).not.toBe(first);
+
+  // Unchanged manual rebuild skips rendering and preserves both cards.
+  f.state.now = DAY1 + 60_000;
+  await f.page.rebuild();
+  expect(mark).toBe(2);
+  expect(await image()).toBe(second);
+  expect(new Uint8Array(await f.visit(first)!.arrayBuffer())).toEqual(JPEG(1));
+  expect(new Uint8Array(await f.visit(second)!.arrayBuffer())).toEqual(JPEG(2));
+
+  // Unchanged daily rollover skips rendering and preserves both cards.
+  f.state.now = DAY2;
+  await f.page.refresh();
+  expect(mark).toBe(2);
+  expect(await image()).toBe(second);
+  expect(new Uint8Array(await f.visit(first)!.arrayBuffer())).toEqual(JPEG(1));
+  expect(new Uint8Array(await f.visit(second)!.arrayBuffer())).toEqual(JPEG(2));
+
+  // Frontend-only deploy (new build ID, same card design fingerprint) skips rendering.
+  const deployed = await f.create('build-2', 'card-design-1');
+  await deployed.refresh();
+  expect(mark).toBe(2);
+  expect(await image(deployed)).toBe(second);
+});
+
+test('after a new day with changed listening activity the previous card address still answers; with the page off neither does', async () => {
   let mark = 0;
   const f = await fixture({ card: async () => JPEG(++mark) });
   await f.page.setEnabled(true);
@@ -621,12 +687,14 @@ test('after a new day the previous card address still answers; with the page off
       metas(await f.visit(`/share/${f.tokenOf()}`)!.text(), 'og:image')[0]!,
     ).pathname;
   const first = await image();
+  importHistory(f.db, 'two.json', [listen('2026-01-02T01:00:00Z', 'Two')]);
   f.state.now = DAY2;
   await f.page.refresh();
   const second = await image();
   expect(second).not.toBe(first);
   expect(new Uint8Array(await f.visit(first)!.arrayBuffer())).toEqual(JPEG(1));
   expect(new Uint8Array(await f.visit(second)!.arrayBuffer())).toEqual(JPEG(2));
+  importHistory(f.db, 'three.json', [listen('2026-01-03T01:00:00Z', 'Three')]);
   f.state.now = DAY2 + 86400000;
   await f.page.refresh();
   expect(f.visit(first)!.status).toBe(404);
@@ -636,6 +704,167 @@ test('after a new day the previous card address still answers; with the page off
   expect(
     f.visit(await f.page.setEnabled(true).then(() => image()))!.status,
   ).toBe(200);
+});
+
+test('switching an artist frame preference to initials generates a new card URL and retains the prior card in rollover', async () => {
+  let mark = 0;
+  const seen: ShareCardData[] = [];
+  const f = await fixture({
+    card: async (data) => {
+      seen.push(data);
+      return JPEG(++mark);
+    },
+  });
+  const answer = await f.analytics.handle(
+    new Request('http://x.test/api/home-timeline?timezone=UTC'),
+    new URL('http://x.test/api/home-timeline?timezone=UTC'),
+  );
+  const leaderKey = (await answer!.json()).summary.leaders[0].key as string;
+  mergeCatalog(
+    f.db,
+    'artist',
+    'a'.repeat(22),
+    {
+      name: 'Test Artist',
+      artist: 'Test Artist',
+      image: 'https://i.scdn.co/image/artistphoto',
+    },
+    'spotify-api',
+  );
+  await f.page.setEnabled(true);
+  const image = async () =>
+    new URL(
+      metas(await f.visit(`/share/${f.tokenOf()}`)!.text(), 'og:image')[0]!,
+    ).pathname;
+  const withPhoto = await image();
+  expect(seen[0]!.leaders[0]!.image).toBe(
+    'https://i.scdn.co/image/artistphoto',
+  );
+
+  writeState(
+    f.db,
+    'presentation_v1',
+    JSON.stringify({
+      timezone: 'UTC',
+      frames: {
+        [`artist:${leaderKey}`]: {
+          style: 'Sleeve',
+          mat: 'Ink',
+          size: 24,
+          pad: 4,
+          source: 'Initials',
+        },
+      },
+    }),
+  );
+  await f.page.rebuild();
+  const withInitials = await image();
+  expect(mark).toBe(2);
+  expect(withInitials).not.toBe(withPhoto);
+  expect(seen[1]!.leaders[0]!.image).toBeNull();
+  expect(new Uint8Array(await f.visit(withPhoto)!.arrayBuffer())).toEqual(
+    JPEG(1),
+  );
+  expect(new Uint8Array(await f.visit(withInitials)!.arrayBuffer())).toEqual(
+    JPEG(2),
+  );
+});
+
+test('a modified packaged card design fingerprint triggers a fresh render even with unchanged listening data', async () => {
+  let mark = 0;
+  const f = await fixture({
+    card: async () => JPEG(++mark),
+    cardFingerprint: 'design-v1',
+  });
+  await f.page.setEnabled(true);
+  const pathOf = async (page = f.page) => {
+    const url = new URL(`/share/${f.tokenOf()}`, 'http://share.test');
+    const html = await page.handle(new Request(url), url)!.text();
+    return new URL(metas(html, 'og:image')[0]!).pathname;
+  };
+  const before = await pathOf();
+  expect(mark).toBe(1);
+
+  const updated = await f.create('build-1', 'design-v2');
+  await updated.rebuild();
+  const after = await pathOf(updated);
+  expect(mark).toBe(2);
+  expect(after).not.toBe(before);
+  const oldUrl = new URL(before, 'http://share.test');
+  const newUrl = new URL(after, 'http://share.test');
+  expect(
+    new Uint8Array(
+      await updated.handle(new Request(oldUrl), oldUrl)!.arrayBuffer(),
+    ),
+  ).toEqual(JPEG(1));
+  expect(
+    new Uint8Array(
+      await updated.handle(new Request(newUrl), newUrl)!.arrayBuffer(),
+    ),
+  ).toEqual(JPEG(2));
+});
+
+test('startup loads a pre-existing random-ID snapshot and upgrades to a deterministic ID on the next rebuild', async () => {
+  let mark = 0;
+  const f = await fixture({
+    card: async () => JPEG(++mark),
+    cardFingerprint: 'design-v1',
+  });
+  const state = await f.page.setEnabled(true);
+  const randomId = 'f'.repeat(32);
+  const legacyHtml = new TextEncoder().encode(
+    `<head><meta property="og:image" content="https://share.test/share/card/${randomId}.jpg" /></head><p>legacy</p>`,
+  );
+  const legacyEtag = `"${createHash('sha256').update(legacyHtml).digest('hex').slice(0, 32)}"`;
+  await createPublicStore(f.publicDirectory).writeCopy({
+    day: '2026-01-01',
+    build: 'build-1',
+    built_at: '2026-01-01T12:00:00.000Z',
+    etag: legacyEtag,
+    html: legacyHtml,
+    gzip: legacyHtml,
+    br: legacyHtml,
+    card: { id: randomId, image: JPEG(99) },
+    oldCard: null,
+  });
+
+  // Startup loads the legacy random-ID snapshot without error and serves it.
+  const reloaded = await f.create('build-1', 'design-v1');
+  const legacyCardUrl = new URL(
+    `/share/card/${randomId}.jpg`,
+    'http://share.test',
+  );
+  const legacyPic = reloaded.handle(new Request(legacyCardUrl), legacyCardUrl)!;
+  expect(legacyPic.status).toBe(200);
+  expect(new Uint8Array(await legacyPic.arrayBuffer())).toEqual(JPEG(99));
+
+  // Next rebuild upgrades the card ID to the deterministic identifier and retains the legacy card in rollover.
+  await reloaded.rebuild();
+  const pageUrl = new URL(state.path!, 'http://share.test');
+  const upgradedHtml = await reloaded
+    .handle(new Request(pageUrl), pageUrl)!
+    .text();
+  const expectedId = shareCardId(
+    {
+      hours: 0,
+      events: 1,
+      months: 1,
+      since: '2026',
+      leaders: [{ name: 'Test Artist', image: null }],
+    },
+    'design-v1',
+  );
+  expect(metas(upgradedHtml, 'og:image')).toEqual([
+    `https://share.test/share/card/${expectedId}.jpg`,
+  ]);
+  expect(
+    reloaded.handle(new Request(legacyCardUrl), legacyCardUrl)!.status,
+  ).toBe(200);
+  const rendersAfterUpgrade = mark;
+
+  // Subsequent unchanged rebuild skips rendering.
+  await reloaded.rebuild();
+  expect(mark).toBe(rendersAfterUpgrade);
 });
 
 test('rebuild forces a same-day rebuild and updates built_at', async () => {

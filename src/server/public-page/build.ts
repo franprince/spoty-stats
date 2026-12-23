@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { promisify } from 'node:util';
 import { brotliCompress, constants, gzip } from 'node:zlib';
 import type { Database } from 'bun:sqlite';
@@ -7,6 +7,7 @@ import { readPreferences } from '../preferences';
 import type { HomeTimeline } from '../../shared/home-timeline';
 import type { PublicHomeBootstrap } from '../../shared/public-page';
 import { shareCardData, type ShareCardData } from '../../shared/share-card';
+import { shareCardId } from './card';
 import { shareHead } from './meta';
 import type { Card, Copy } from './store';
 
@@ -19,6 +20,7 @@ export interface BuildOptions {
   };
   template: (initial: PublicHomeBootstrap, head?: string) => string;
   card?: (data: ShareCardData) => Promise<Uint8Array>;
+  cardFingerprint?: string;
   previous?: Pick<Copy, 'card' | 'oldCard'> | null;
   origin: string;
   build: string;
@@ -74,14 +76,15 @@ export async function buildCopy(
     },
   };
   const cardData = shareCardData(timeline, frames);
+  const cardId = shareCardId(cardData, options.cardFingerprint);
   // A CDN can hand out yesterday's page for an hour, so its picture stays up.
   let card: Card | null = options.previous?.card ?? null;
   let oldCard: Card | null = options.previous?.oldCard ?? null;
-  if (options.card) {
+  if (options.card && card?.id !== cardId) {
     try {
       const image = await options.card(cardData);
       oldCard = card ?? oldCard;
-      card = { id: randomBytes(16).toString('hex'), image };
+      card = { id: cardId, image };
     } catch (error) {
       console.warn(
         'Share card rendering failed:',

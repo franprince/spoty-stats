@@ -38,6 +38,7 @@ export async function createPublicPage(
     rendering?: {
       template: (initial: PublicHomeBootstrap, head?: string) => string;
       card?: (data: ShareCardData) => Promise<Uint8Array>;
+      cardFingerprint?: string;
       build: string;
     };
     origin: string;
@@ -68,6 +69,7 @@ export async function createPublicPage(
         analytics: options.analytics,
         template: rendering!.template,
         card: rendering!.card,
+        cardFingerprint: rendering!.cardFingerprint,
         previous: copy,
         origin: options.origin,
         build: rendering!.build,

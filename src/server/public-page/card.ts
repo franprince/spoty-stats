@@ -1,10 +1,78 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative, resolve, sep } from 'node:path';
 import type { ShareCardData } from '../../shared/share-card';
 import { resolveRemotionBundle, spawnRemotionWorker } from '../remotion-spawn';
 
 const LIMIT_MS = 60000;
+const CARD_ID_VERSION = 'share-card-v1';
+
+/** Deterministic 32-hex identifier for a share card's content and design bundle. */
+export function shareCardId(data: ShareCardData, fingerprint = ''): string {
+  const canonical: ShareCardData = {
+    hours: data.hours,
+    events: data.events,
+    months: data.months,
+    since: data.since,
+    leaders: data.leaders.map(({ name, image }) => ({ name, image })),
+  };
+  return createHash('sha256')
+    .update(CARD_ID_VERSION)
+    .update('\0')
+    .update(fingerprint)
+    .update('\0')
+    .update(JSON.stringify(canonical))
+    .digest('hex')
+    .slice(0, 32);
+}
+
+/** Stable fingerprint of the packaged Remotion card bundle, ignoring mtime-sensitive HTML and sourcemaps. */
+export async function shareCardFingerprint(
+  bundlePath = 'dist-video',
+): Promise<string | undefined> {
+  const bundle = resolve(bundlePath);
+  const indexPath = join(bundle, 'index.html');
+  if (!(await Bun.file(indexPath).exists())) return undefined;
+
+  const files: string[] = [];
+  async function walk(directory: string) {
+    const entries = await readdir(directory, { withFileTypes: true });
+    for (const entry of entries) {
+      const full = join(directory, entry.name);
+      const rel = relative(bundle, full).split(sep).join('/');
+      if (entry.isDirectory()) {
+        if (rel === 'public') continue;
+        await walk(full);
+      } else if (entry.isFile()) {
+        if (
+          rel === 'index.html' ||
+          rel === 'favicon.ico' ||
+          entry.name.endsWith('.map')
+        )
+          continue;
+        files.push(full);
+      }
+    }
+  }
+  await walk(bundle);
+  if (files.length === 0) files.push(indexPath);
+  files.sort((a, b) =>
+    relative(bundle, a)
+      .split(sep)
+      .join('/')
+      .localeCompare(relative(bundle, b).split(sep).join('/')),
+  );
+
+  const hash = createHash('sha256');
+  for (const full of files) {
+    hash.update(relative(bundle, full).split(sep).join('/'));
+    hash.update('\0');
+    hash.update(await readFile(full));
+    hash.update('\0');
+  }
+  return hash.digest('hex').slice(0, 32);
+}
 
 /** One Chromium still in a child process, like the video export. */
 export async function renderShareCard(

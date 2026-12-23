@@ -16,8 +16,9 @@ import {
 import { allFilters } from '../../src/navigation';
 import { ReadOnlyContext } from '../../src/read-only';
 import type { Filters } from '../../src/shared/types';
-import { mountApp as renderApp } from './fixtures/app-harness';
+import { emptySpokenSide, mountApp as renderApp } from './fixtures/app-harness';
 import { emptyTimeline } from './fixtures/home-timeline';
+import { listeningInsights } from './fixtures/insights';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -352,25 +353,11 @@ describe('EmptySelectionState integration across App views', () => {
         };
       } else if (url.pathname === '/api/spoken') {
         const isEmpty = Number(params.get('minimum_ms') || 0) > 0;
-        const emptySide = (kind: 'podcast' | 'audiobook') => ({
-          kind,
-          events: 0,
-          measured_ms: 0,
-          measured_events: 0,
-          shows_total: 0,
-          episodes: 0,
-          days: 0,
-          first_day: null,
-          last_day: null,
-          shows: [],
-          months: [],
-          recent: [],
-        });
         body = {
           period: { from: null, to: null },
           minimum_ms: Number(params.get('minimum_ms') || 0),
           podcast: isEmpty
-            ? emptySide('podcast')
+            ? emptySpokenSide('podcast')
             : {
                 kind: 'podcast',
                 events: 4,
@@ -397,7 +384,7 @@ describe('EmptySelectionState integration across App views', () => {
                 months: [],
                 recent: [],
               },
-          audiobook: emptySide('audiobook'),
+          audiobook: emptySpokenSide('audiobook'),
         };
       } else if (url.pathname === '/api/explore/habits') {
         const isEmpty =
@@ -432,13 +419,7 @@ describe('EmptySelectionState integration across App views', () => {
             first_observed_artists: isEmpty ? 0 : 2,
           },
           hours: isEmpty ? [] : [{ hour: 21, count: 10 }],
-          insights: {
-            patterns: {
-              clocks: [],
-              shared_days: [],
-              taste_shifts: [],
-              boomerangs: [],
-            },
+          insights: listeningInsights({
             totals: {
               events: isEmpty ? 0 : 10,
               unique_tracks: isEmpty ? 0 : 5,
@@ -453,20 +434,7 @@ describe('EmptySelectionState integration across App views', () => {
               first_observed_tracks: 0,
               busiest_day: null,
             },
-            heatmap: Array.from({ length: 168 }, (_, i) => ({
-              weekday: Math.floor(i / 24),
-              hour: i % 24,
-              count: 0,
-              artists: [],
-            })),
-            dayparts: [],
-            connections: [],
-            connected_transitions: 0,
-            repeat_runs: [],
-            rediscoveries: [],
-            artist_depth: [],
-            months: [],
-          },
+          }),
         };
       } else if (url.pathname === '/api/explore/context') {
         const isEmpty =

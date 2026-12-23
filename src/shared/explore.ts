@@ -19,8 +19,6 @@ export interface EraSummary {
   measured_events: number;
   active_days: number;
   relationship: {
-    earlier_artists: number;
-    later_artists: number;
     shared_artists: number;
     new_artists: number;
     past_artists: number;

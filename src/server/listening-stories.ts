@@ -20,12 +20,14 @@ import {
   add,
   blank,
   isPartialMonth,
+  isSupportedMonth,
   loadStoryWindow,
   nextMonth,
   recordStoryAlbum,
   topKByEvents,
   topValues,
   values,
+  windowMonths,
   type Values,
 } from './story-values';
 import { createStoryArtwork } from './story-artwork';
@@ -556,41 +558,36 @@ export function createListeningStories(
       for (const v of bucket.artists.values())
         add(totalArtists, v.key, v.name, v.events, v.measured_ms);
     const months: StoryMonth[] = [];
-    if (start && last)
-      for (
-        let month = start;
-        month <= last.slice(0, 7);
-        month = nextMonth(month)
-      ) {
-        const b = monthData.get(month) ?? {
-          artists: new Map(),
-          genres: new Map(),
-          events: 0,
-          ms: 0,
-          measured: 0,
-          days: new Set(),
-        };
-        const partial = isPartialMonth(month, first, last);
-        const artists = values(b.artists, b.events, b.ms);
-        const monthAlbums = monthlyAlbums.get(month);
-        months.push({
-          month,
-          events: b.events,
-          measured_ms: b.ms,
-          measured_events: b.measured,
-          active_days: b.days.size,
-          partial,
-          supported: !partial && b.events >= 40 && b.days.size >= 7,
-          artists,
-          genres: values(b.genres, b.events, b.ms),
-          albums: monthAlbums ? topKByEvents(monthAlbums.values(), 6) : [],
-          leaders: artists.slice(0, 6),
-          genre_artists: {},
-          genre_coverage: b.events
-            ? 1 - (b.genres.get('unknown')?.events ?? 0) / b.events
-            : 0,
-        });
-      }
+    for (const month of windowMonths(start, last)) {
+      const b = monthData.get(month) ?? {
+        artists: new Map(),
+        genres: new Map(),
+        events: 0,
+        ms: 0,
+        measured: 0,
+        days: new Set(),
+      };
+      const partial = isPartialMonth(month, first, last);
+      const artists = values(b.artists, b.events, b.ms);
+      const monthAlbums = monthlyAlbums.get(month);
+      months.push({
+        month,
+        events: b.events,
+        measured_ms: b.ms,
+        measured_events: b.measured,
+        active_days: b.days.size,
+        partial,
+        supported: isSupportedMonth(partial, b.events, b.days.size),
+        artists,
+        genres: values(b.genres, b.events, b.ms),
+        albums: monthAlbums ? topKByEvents(monthAlbums.values(), 6) : [],
+        leaders: artists.slice(0, 6),
+        genre_artists: {},
+        genre_coverage: b.events
+          ? 1 - (b.genres.get('unknown')?.events ?? 0) / b.events
+          : 0,
+      });
+    }
     const artistCategories = topValues(totalArtists, total, totalMs, 8),
       genreCategories = topValues(totalGenres, total, totalMs, 9)
         .filter((v) => v.key !== 'unknown')
@@ -768,36 +765,31 @@ export function createListeningStoriesEras(
     const turningMonths: TurningPointMonth[] = [];
     const months: ListeningStoriesEras['months'] = [];
     const leaderKeys = new Set<string>();
-    if (start && last)
-      for (
-        let month = start;
-        month <= last.slice(0, 7);
-        month = nextMonth(month)
-      ) {
-        const b = monthData.get(month) ?? {
-          artists: new Map(),
-          events: 0,
-          ms: 0,
-          days: new Set(),
-        };
-        const partial = isPartialMonth(month, first, last);
-        const artists = values(b.artists, b.events, b.ms);
-        const leaders = artists.slice(0, 6);
-        if (leaders[0]) leaderKeys.add(leaders[0].key);
-        turningMonths.push({
-          month,
-          events: b.events,
-          measured_ms: b.ms,
-          supported: !partial && b.events >= 40 && b.days.size >= 7,
-          artists,
-        });
-        months.push({
-          month,
-          events: b.events,
-          measured_ms: b.ms,
-          leaders,
-        });
-      }
+    for (const month of windowMonths(start, last)) {
+      const b = monthData.get(month) ?? {
+        artists: new Map(),
+        events: 0,
+        ms: 0,
+        days: new Set(),
+      };
+      const partial = isPartialMonth(month, first, last);
+      const artists = values(b.artists, b.events, b.ms);
+      const leaders = artists.slice(0, 6);
+      if (leaders[0]) leaderKeys.add(leaders[0].key);
+      turningMonths.push({
+        month,
+        events: b.events,
+        measured_ms: b.ms,
+        supported: isSupportedMonth(partial, b.events, b.days.size),
+        artists,
+      });
+      months.push({
+        month,
+        events: b.events,
+        measured_ms: b.ms,
+        leaders,
+      });
+    }
     const turning_points = selectTurningPointCandidates(turningMonths).map(
       ({ month }) => ({ month }),
     );
@@ -904,25 +896,20 @@ export function createListeningStoriesOrigins(
       totalMs += ms;
     }
     const months: StoryOriginMonth[] = [];
-    if (start && last)
-      for (
-        let month = start;
-        month <= last.slice(0, 7);
-        month = nextMonth(month)
-      ) {
-        const b = monthData.get(month) ?? {
-          countries: new Map(),
-          events: 0,
-          ms: 0,
-        };
-        months.push({
-          month,
-          countries: values(b.countries, b.events, b.ms),
-          origin_coverage: b.events
-            ? 1 - (b.countries.get('unknown')?.events ?? 0) / b.events
-            : 0,
-        });
-      }
+    for (const month of windowMonths(start, last)) {
+      const b = monthData.get(month) ?? {
+        countries: new Map(),
+        events: 0,
+        ms: 0,
+      };
+      months.push({
+        month,
+        countries: values(b.countries, b.events, b.ms),
+        origin_coverage: b.events
+          ? 1 - (b.countries.get('unknown')?.events ?? 0) / b.events
+          : 0,
+      });
+    }
     return {
       months,
       origins: {
@@ -1113,8 +1100,8 @@ export function createListeningStoriesGenreArtists(
     if (month) {
       artists = contributorsForMonth(month);
       for (const artist of artists) mediaArtistKeys.add(artist.key);
-    } else if (start && last) {
-      for (let m = start; m <= last.slice(0, 7); m = nextMonth(m)) {
+    } else {
+      for (const m of windowMonths(start, last)) {
         const monthArtists = contributorsForMonth(m);
         if (!monthArtists.length) continue;
         months[m] = monthArtists;

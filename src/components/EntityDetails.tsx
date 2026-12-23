@@ -437,6 +437,10 @@ export function EntityDetails({
                   </>
                 ) : !data && detail.isLoading ? (
                   <p className="ui-muted">Loading saved catalog data…</p>
+                ) : !data && previewCatalog ? (
+                  <p className="ui-muted">
+                    Saved catalog data couldn't be loaded.
+                  </p>
                 ) : (
                   <p>
                     No unambiguous catalog match is saved. Your listening

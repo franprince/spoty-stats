@@ -1,6 +1,12 @@
 import '@testing-library/jest-dom/vitest';
-import { memo, type ComponentProps } from 'react';
-import { act, screen, within } from '@testing-library/react';
+import {
+  useState,
+  type ComponentProps,
+  type ComponentType,
+  type MemoExoticComponent,
+  type ReactNode,
+} from 'react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
@@ -9,31 +15,55 @@ const onSleeveRender = vi.fn();
 const onEraCoverRender = vi.fn();
 const onTurntableRender = vi.fn();
 
+/**
+ * Instruments a React component's render function without introducing any
+ * memoization of its own. If the real component is wrapped in `React.memo`,
+ * its own memo wrapper is preserved and only its inner render function is
+ * observed; if `React.memo` is removed from the real component, the returned
+ * spy is a plain unmemoized function so redundant renders are observed.
+ */
+function spyOnComponent<P extends object>(
+  component: ComponentType<P>,
+  onRender: (props: P) => void,
+): ComponentType<P> {
+  if (typeof component === 'function') {
+    const Render = component as (props: P) => ReactNode;
+    return function Instrumented(props: P) {
+      onRender(props);
+      return Render(props);
+    };
+  }
+  const memoized = component as MemoExoticComponent<ComponentType<P>> & {
+    type?: ComponentType<P>;
+  };
+  if (memoized && typeof memoized.type === 'function') {
+    const Inner = memoized.type as (props: P) => ReactNode;
+    return {
+      ...memoized,
+      type: function Instrumented(props: P) {
+        onRender(props);
+        return Inner(props);
+      },
+    } as unknown as ComponentType<P>;
+  }
+  throw new Error('Expected a function or memoized React component');
+}
+
 vi.mock('../../src/components/motion/Shelf', async (importOriginal) => {
   const actual =
     await importOriginal<typeof import('../../src/components/motion/Shelf')>();
-  const ActualShelf = actual.Shelf;
   return {
     ...actual,
-    Shelf: memo(function SpyShelf(props: ComponentProps<typeof ActualShelf>) {
-      onShelfRender(props.spines);
-      return <ActualShelf {...props} />;
-    }),
+    Shelf: spyOnComponent(actual.Shelf, (props) => onShelfRender(props.spines)),
   };
 });
 
 vi.mock('../../src/components/motion/Sleeve', async (importOriginal) => {
   const actual =
     await importOriginal<typeof import('../../src/components/motion/Sleeve')>();
-  const ActualSleeve = actual.Sleeve;
   return {
     ...actual,
-    Sleeve: memo(function SpySleeve(
-      props: ComponentProps<typeof ActualSleeve>,
-    ) {
-      onSleeveRender();
-      return <ActualSleeve {...props} />;
-    }),
+    Sleeve: spyOnComponent(actual.Sleeve, () => onSleeveRender()),
   };
 });
 
@@ -44,15 +74,9 @@ vi.mock(
       await importOriginal<
         typeof import('../../src/components/explore/discography/EraCover')
       >();
-    const ActualEraCover = actual.EraCover;
     return {
       ...actual,
-      EraCover: memo(function SpyEraCover(
-        props: ComponentProps<typeof ActualEraCover>,
-      ) {
-        onEraCoverRender();
-        return <ActualEraCover {...props} />;
-      }),
+      EraCover: spyOnComponent(actual.EraCover, () => onEraCoverRender()),
     };
   },
 );
@@ -75,6 +99,11 @@ vi.mock('../../src/components/motion/Turntable', async (importOriginal) => {
 });
 
 import * as copy from '../../src/components/explore/discography/copy';
+import { EraCover } from '../../src/components/explore/discography/EraCover';
+import {
+  pressRecords,
+  readStories,
+} from '../../src/components/explore/discography/eras';
 import { LifeChapters } from '../../src/components/explore/LifeChapters';
 import {
   DROP_MS,
@@ -285,4 +314,45 @@ it('preserves shelf keyboard focus and spine controls while a record is playing'
   expect(firstSpine).toHaveFocus();
   expect(firstSpine).toHaveAttribute('tabindex', '0');
   expect(onShelfRender).toHaveBeenCalledTimes(0);
+});
+
+it('skips EraCover rebuilds when a parent re-renders with identical cover props', async () => {
+  const user = userEvent.setup();
+  const parsed = readStories(STORIES_36);
+  const { records } = pressRecords({
+    months: parsed?.months ?? [],
+    turns: parsed?.turns ?? [],
+    names: parsed?.names ?? {},
+    chapters: [],
+  });
+  const record = records[1];
+  const media = {};
+
+  function Host() {
+    const [tick, setTick] = useState(0);
+    return (
+      <div>
+        <button type="button" onClick={() => setTick((n) => n + 1)}>
+          Tick {tick}
+        </button>
+        <EraCover
+          record={record}
+          color="var(--accent)"
+          media={media}
+          most={135}
+          pressing={false}
+        />
+      </div>
+    );
+  }
+
+  render(<Host />);
+  expect(onEraCoverRender).toHaveBeenCalledTimes(1);
+  onEraCoverRender.mockClear();
+
+  await user.click(screen.getByRole('button', { name: 'Tick 0' }));
+  await user.click(screen.getByRole('button', { name: 'Tick 1' }));
+
+  expect(screen.getByRole('button', { name: 'Tick 2' })).toBeInTheDocument();
+  expect(onEraCoverRender).toHaveBeenCalledTimes(0);
 });

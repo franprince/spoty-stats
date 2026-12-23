@@ -10,8 +10,11 @@ import { lazyWithRetry } from '../../lib/lazy-recovery';
 import { Rankings } from '../Rankings';
 import './favorites.css';
 
-const OnRepeat = lazyWithRetry(
-  () => import('../OnRepeat').then((m) => ({ default: m.OnRepeat })),
+const OnRepeatSection = lazyWithRetry(
+  () =>
+    import('./OnRepeatSection').then((m) => ({
+      default: m.OnRepeatSection,
+    })),
   { key: 'favorites-on-repeat' },
 );
 const SoundtrackStudio = lazyWithRetry(
@@ -100,7 +103,14 @@ export function Favorites({
             />
           )}
           <Suspense fallback={<AnalyticsSkeleton label="Loading favorites…" />}>
-            {section === 'on-repeat' && report && <OnRepeat report={report} />}
+            {section === 'on-repeat' && (
+              <OnRepeatSection
+                query={queryOf(query, 'on-repeat')}
+                filters={filters}
+                archive={archive}
+                recovery={recovery}
+              />
+            )}
             {section === 'weekly' && (
               <WeeklyFavoritesSection
                 query={queryOf(query, 'weekly')}

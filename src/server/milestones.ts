@@ -17,6 +17,8 @@ import { identifiedArtist } from './on-this-day';
 
 const HOUR = 3600000;
 const KIND_ORDER: MilestoneKind[] = ['listens', 'hours', 'artist', 'song'];
+const SONG_THRESHOLDS: ReadonlySet<number> = new Set(RULES.song);
+const ARTIST_THRESHOLDS: ReadonlySet<number> = new Set(RULES.artist);
 /** The listed round numbers, then one more every `every` after the last. */
 const threshold = (listed: readonly number[], every: number, index: number) =>
   index < listed.length
@@ -26,14 +28,36 @@ const threshold = (listed: readonly number[], every: number, index: number) =>
 const anniversaryIn = (year: number, first: string) =>
   `${year}-${first.slice(5) === '02-29' && !isLeapYear(year) ? '02-28' : first.slice(5)}`;
 
-type Found = {
-  kind: MilestoneKind;
-  threshold: number;
-  index: number;
-  row: Observation;
-  artist: { key: string; name: string };
-  trackKey: string;
-};
+type Found =
+  | {
+      kind: 'hours';
+      threshold: number;
+      index: number;
+      row: Observation;
+    }
+  | {
+      kind: 'artist';
+      threshold: number;
+      index: number;
+      row: Observation;
+      artist: { key: string; name: string };
+    }
+  | {
+      kind: 'song';
+      threshold: number;
+      index: number;
+      row: Observation;
+      artist: { key: string; name: string };
+      trackKey: string;
+    }
+  | {
+      kind: 'listens';
+      threshold: number;
+      index: number;
+      row: Observation;
+      artist?: { key: string; name: string };
+      trackKey: string;
+    };
 
 /** Round-number moments in the selected period's counted history, plus upcoming anniversaries. */
 export function createMilestones(
@@ -60,35 +84,77 @@ export function createMilestones(
       threshold(RULES.listens, RULES.listensEvery, index);
     const hoursAt = (index: number) =>
       threshold(RULES.hours, RULES.hoursEvery, index);
-    for (const [index, row] of rows.entries()) {
-      const artist = data.resolveArtist(row);
-      const trackKey = data.keyForTrack(row);
-      const reach = (kind: MilestoneKind, value: number) =>
-        found.push({ kind, threshold: value, index, row, artist, trackKey });
-      if (index + 1 === listensAt(nextListens))
-        reach('listens', listensAt(nextListens++));
+    let nextListensThreshold = listensAt(nextListens);
+    let nextHoursThreshold = hoursAt(nextHours);
+    let nextHoursMs = nextHoursThreshold * HOUR;
+    for (let index = 0; index < rows.length; index++) {
+      const row = rows[index];
+      if (index + 1 === nextListensThreshold) {
+        found.push({
+          kind: 'listens',
+          threshold: nextListensThreshold,
+          index,
+          row,
+          artist:
+            row.content_type === 'music' ? data.resolveArtist(row) : undefined,
+          trackKey: data.keyForTrack(row),
+        });
+        nextListens++;
+        nextListensThreshold = listensAt(nextListens);
+      }
       // Unknown durations add nothing: only measured time reaches an hours mark.
       if (row.ms_played !== null) {
         measuredMs += row.ms_played;
         measuredEvents++;
-        while (measuredMs >= hoursAt(nextHours) * HOUR)
-          reach('hours', hoursAt(nextHours++));
+        while (measuredMs >= nextHoursMs) {
+          found.push({
+            kind: 'hours',
+            threshold: nextHoursThreshold,
+            index,
+            row,
+          });
+          nextHours++;
+          nextHoursThreshold = hoursAt(nextHours);
+          nextHoursMs = nextHoursThreshold * HOUR;
+        }
       }
       if (row.content_type !== 'music') continue;
+      const trackKey = data.keyForTrack(row);
       const plays = (songs.get(trackKey) ?? 0) + 1;
       songs.set(trackKey, plays);
-      if ((RULES.song as readonly number[]).includes(plays))
-        reach('song', plays);
+      const artist = data.resolveArtist(row);
+      if (SONG_THRESHOLDS.has(plays)) {
+        found.push({
+          kind: 'song',
+          threshold: plays,
+          index,
+          row,
+          artist,
+          trackKey,
+        });
+      }
       if (!identifiedArtist(artist.key)) continue;
-      const entry = artists.get(artist.key) ?? {
-        ...artist,
-        events: 0,
-        first: row,
-      };
-      entry.events++;
-      artists.set(artist.key, entry);
-      if ((RULES.artist as readonly number[]).includes(entry.events))
-        reach('artist', entry.events);
+      let entry = artists.get(artist.key);
+      if (entry === undefined) {
+        entry = {
+          key: artist.key,
+          name: artist.name,
+          events: 1,
+          first: row,
+        };
+        artists.set(artist.key, entry);
+      } else {
+        entry.events++;
+      }
+      if (ARTIST_THRESHOLDS.has(entry.events)) {
+        found.push({
+          kind: 'artist',
+          threshold: entry.events,
+          index,
+          row,
+          artist,
+        });
+      }
     }
     const art = createStoryArtwork(catalog, artistProfileMap(db));
     const media: Record<string, StoryMedia> = {};
@@ -127,7 +193,7 @@ export function createMilestones(
             artist: item.artist,
           };
         }
-        keep(item.row, item.artist, 'track:' + item.trackKey);
+        if (item.artist) keep(item.row, item.artist, 'track:' + item.trackKey);
         return {
           id:
             item.kind === 'song'
@@ -196,14 +262,14 @@ export function createMilestones(
         ? {
             listens: {
               from: nextListens ? listensAt(nextListens - 1) : 0,
-              threshold: listensAt(nextListens),
-              remaining: listensAt(nextListens) - rows.length,
+              threshold: nextListensThreshold,
+              remaining: nextListensThreshold - rows.length,
             },
             hours: measuredEvents
               ? {
                   from: nextHours ? hoursAt(nextHours - 1) : 0,
-                  threshold: hoursAt(nextHours),
-                  remaining_ms: hoursAt(nextHours) * HOUR - measuredMs,
+                  threshold: nextHoursThreshold,
+                  remaining_ms: nextHoursMs - measuredMs,
                 }
               : null,
           }

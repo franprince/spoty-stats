@@ -1,4 +1,12 @@
-import { Suspense, useEffect, useId, useRef, useState } from 'react';
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown } from 'lucide-react';
 import { api } from '../api';
@@ -169,6 +177,21 @@ export function SoundtrackStudio({
   const secondsShown = shown('seconds', secondsError);
   const titleShown = shown('title', titleError);
   const hasCollapsedError = Boolean(secondsShown || titleShown);
+  const showMore = moreOpen || hasCollapsedError;
+  const genreChoices = useMemo(
+    () =>
+      (bounds.data?.genres ?? []).map((genre) => ({
+        key: genre,
+        name: genre,
+      })),
+    [bounds.data?.genres],
+  );
+  const handleExcludeGenres = useCallback((genres: string[]) => {
+    setSettings((old) => ({ ...old, exclude_genres: genres }));
+  }, []);
+  const handleExcludeArtists = useCallback((artists: string[]) => {
+    setSettings((old) => ({ ...old, exclude_artists: artists }));
+  }, []);
   const valid = Boolean(
     boundsFrom && !fromError && !toError && !secondsError && !titleError,
   );
@@ -404,7 +427,7 @@ export function SoundtrackStudio({
             <details
               ref={detailsRef}
               className="soundtrack-more"
-              open={moreOpen || hasCollapsedError}
+              open={showMore}
               onToggle={(event) => {
                 if (hasCollapsedError && !event.currentTarget.open) {
                   event.currentTarget.open = true;
@@ -551,23 +574,24 @@ export function SoundtrackStudio({
                       </span>
                     )}
                   </div>
-                  <SoundtrackExclusions
-                    label="Exclude genres"
-                    noun="genre"
-                    choices={bounds.data.genres.map((genre) => ({
-                      key: genre,
-                      name: genre,
-                    }))}
-                    selected={settings.exclude_genres}
-                    onChange={(genres) => update('exclude_genres', genres)}
-                  />
-                  <SoundtrackExclusions
-                    label="Exclude artists"
-                    noun="artist"
-                    choices={bounds.data.artists}
-                    selected={settings.exclude_artists}
-                    onChange={(artists) => update('exclude_artists', artists)}
-                  />
+                  {showMore && (
+                    <>
+                      <SoundtrackExclusions
+                        label="Exclude genres"
+                        noun="genre"
+                        choices={genreChoices}
+                        selected={settings.exclude_genres}
+                        onChange={handleExcludeGenres}
+                      />
+                      <SoundtrackExclusions
+                        label="Exclude artists"
+                        noun="artist"
+                        choices={bounds.data.artists}
+                        selected={settings.exclude_artists}
+                        onChange={handleExcludeArtists}
+                      />
+                    </>
+                  )}
                 </div>
                 <p className="ui-muted">
                   {settings.mode === 'rolling'

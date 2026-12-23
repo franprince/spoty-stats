@@ -217,6 +217,24 @@ it('ranks genres with their coverage, rule and shares, and opens a leading artis
     'Artists',
     'Time listened',
   ]);
+  const table = screen.getByRole('table');
+  expect(table.parentElement).toHaveClass(
+    'ui-table-scroll',
+    'ranking-table',
+    'is-stacked',
+  );
+  expect(table).toHaveClass('ui-table-stacked', 'metadata-table', 'is-stacked');
+  const rockCells = within(
+    screen.getByRole('button', { name: 'rock' }).closest('tr')!,
+  ).getAllByRole('cell');
+  expect(rockCells[1]).toHaveClass('metadata-name');
+  expect(rockCells[2]).toHaveClass('metadata-metric');
+  expect(rockCells[2]).toHaveAttribute('data-label', 'Listens');
+  expect(rockCells[3]).toHaveClass('metadata-metric');
+  expect(rockCells[3]).toHaveAttribute('data-label', 'Share');
+  expect(rockCells[4]).toHaveClass('metadata-metric');
+  expect(rockCells[4]).toHaveAttribute('data-label', 'Artists');
+  expect(rockCells[5]).toHaveClass('metadata-time');
   expect(cells('rock')).toEqual([
     '01',
     'rock',
@@ -288,6 +306,24 @@ it('ranks decades with release-date coverage, years and leading albums', async (
     'Albums',
     'Time listened',
   ]);
+  const table = screen.getByRole('table');
+  expect(table.parentElement).toHaveClass(
+    'ui-table-scroll',
+    'ranking-table',
+    'is-stacked',
+  );
+  expect(table).toHaveClass('ui-table-stacked', 'metadata-table', 'is-stacked');
+  const decadeCells = within(
+    screen.getByRole('button', { name: '1990s' }).closest('tr')!,
+  ).getAllByRole('cell');
+  expect(decadeCells[1]).toHaveClass('metadata-name');
+  expect(decadeCells[2]).toHaveClass('metadata-metric');
+  expect(decadeCells[2]).toHaveAttribute('data-label', 'Listens');
+  expect(decadeCells[3]).toHaveClass('metadata-metric');
+  expect(decadeCells[3]).toHaveAttribute('data-label', 'Share');
+  expect(decadeCells[4]).toHaveClass('metadata-metric');
+  expect(decadeCells[4]).toHaveAttribute('data-label', 'Albums');
+  expect(decadeCells[5]).toHaveClass('metadata-time');
   expect(cells('1990s')).toEqual(['01', '1990s', '90', '45%', '12', '5 hrs']);
   expect(requests(fetcher)[0].get('kind')).toBe('decades');
 

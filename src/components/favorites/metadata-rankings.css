@@ -107,6 +107,87 @@
     text-align: right;
     white-space: nowrap;
   }
+  @media (max-width: 750px) {
+    .metadata-table tbody tr:not(.metadata-detail) {
+      display: grid;
+      grid-template-columns: auto minmax(0, auto) minmax(0, 1fr);
+      column-gap: var(--space-12);
+      row-gap: var(--space-6);
+      align-items: start;
+      padding: var(--space-12) 0;
+      border-bottom: 1px solid var(--line);
+    }
+    .metadata-table tbody tr:not(.metadata-detail):has(+ .metadata-detail) {
+      border-bottom: 0;
+    }
+    .metadata-table td.ui-table-rank {
+      grid-column: 1;
+      grid-row: 1;
+      align-self: center;
+      width: auto;
+      min-width: 0;
+    }
+    .metadata-table td.metadata-name {
+      grid-column: 2 / -1;
+      grid-row: 1;
+      min-width: 0;
+      overflow-wrap: break-word;
+    }
+    .metadata-table .metadata-toggle {
+      max-width: 100%;
+      overflow-wrap: anywhere;
+    }
+    .metadata-table td.metadata-metric {
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+    }
+    .metadata-table td.metadata-metric::before {
+      content: attr(data-label) ' ';
+      color: var(--muted);
+      font-weight: var(--weight-regular);
+    }
+    .metadata-table td.metadata-metric:nth-child(3) {
+      grid-column: 2;
+      grid-row: 2;
+    }
+    .metadata-table td.metadata-metric:nth-child(4) {
+      grid-column: 3;
+      grid-row: 2;
+      text-align: end;
+    }
+    .metadata-table td.metadata-metric:nth-child(5) {
+      grid-column: 2;
+      grid-row: 3;
+    }
+    .metadata-table td.metadata-time {
+      grid-column: 3;
+      grid-row: 3;
+      font-variant-numeric: tabular-nums;
+      text-align: end;
+    }
+    .metadata-table td.metadata-time .ui-table-subtext {
+      margin-top: var(--space-2);
+      line-height: var(--leading-control);
+    }
+    .metadata-table tr.metadata-detail {
+      display: block;
+      width: 100%;
+      padding: 0 0 var(--space-12);
+      border-bottom: 1px solid var(--line);
+    }
+    .metadata-table tr.metadata-detail:hover {
+      background: transparent;
+    }
+    .metadata-table tr.metadata-detail > td {
+      display: block;
+      width: 100%;
+      padding: var(--space-12) var(--space-16);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-card);
+      background: var(--surface-soft);
+      overflow-wrap: break-word;
+    }
+  }
   @media (max-width: 480px) {
     .metadata-leaders li > span:first-child,
     .metadata-leader-count {

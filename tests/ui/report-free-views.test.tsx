@@ -30,6 +30,15 @@ function respond(url: string): unknown {
       artists: [],
     };
   if (url.startsWith('/api/spoken')) return emptySpoken;
+  if (url.startsWith('/api/on-repeat'))
+    return {
+      filters: report.filters,
+      period: report.period,
+      empty: false,
+      tracks: report.tracks,
+      artists: report.artists,
+      albums: report.albums,
+    };
   if (url.startsWith('/api/weekly-favorites')) return { weekly: [] };
   if (url.startsWith('/api/chapters')) return { chapters: [] };
   if (url.startsWith('/api/explore/rediscovery'))
@@ -156,6 +165,11 @@ const mountApp = (path: string) =>
 
 describe('report-free navigation views', () => {
   it.each([
+    [
+      'favorites/on-repeat',
+      '/?tab=favorites&section=on-repeat',
+      '/api/on-repeat',
+    ],
     ['favorites/video', '/?tab=favorites&section=video', '/api/soundtrack'],
     [
       'favorites/weekly',
@@ -199,10 +213,7 @@ describe('report-free navigation views', () => {
     },
   );
 
-  it.each([
-    ['favorites/top', '/?tab=favorites&section=top', true],
-    ['favorites/on-repeat', '/?tab=favorites&section=on-repeat', true],
-  ])(
+  it.each([['favorites/top', '/?tab=favorites&section=top', true]])(
     '%s still fetches /api/report with expected insights flag',
     async (_name, path, withoutInsights) => {
       const calls = mountApp(path);
@@ -213,6 +224,27 @@ describe('report-free navigation views', () => {
       expect(reportUrl.includes('insights=0')).toBe(withoutInsights);
     },
   );
+
+  it('fetches /api/on-repeat on filter changes in favorites/on-repeat with zero /api/report requests', async () => {
+    const user = userEvent.setup();
+    const calls = mountApp('/?tab=favorites&section=on-repeat');
+    await waitFor(() =>
+      expect(calls.some((url) => url.startsWith('/api/on-repeat?'))).toBe(true),
+    );
+    await user.click(
+      screen.getByRole('button', { name: /^Period and filters/ }),
+    );
+    await user.click(screen.getByRole('button', { name: '28 days' }));
+    await waitFor(() =>
+      expect(
+        calls.some(
+          (url) =>
+            url.startsWith('/api/on-repeat?') && url.includes('range=28d'),
+        ),
+      ).toBe(true),
+    );
+    expect(calls.filter((url) => url.startsWith('/api/report'))).toEqual([]);
+  });
 
   it('fetches /api/weekly-favorites on filter changes in favorites/weekly with zero /api/report requests', async () => {
     const user = userEvent.setup();

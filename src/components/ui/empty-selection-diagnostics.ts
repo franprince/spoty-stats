@@ -9,6 +9,17 @@ export type EmptySelectionRecoveryActionId =
   | 'show-all-music'
   | 'reset-filters';
 
+export const EMPTY_SELECTION_ACTION_LABELS: Record<
+  EmptySelectionRecoveryActionId,
+  string
+> = {
+  'all-history': 'Switch to All history',
+  'anchor-latest': 'End on latest recorded day',
+  'clear-minimum-ms': 'Show every event',
+  'show-all-music': 'Show all music',
+  'reset-filters': 'Reset filters',
+};
+
 export interface EmptySelectionDiagnosticsInput {
   filters: Filters;
   capabilities?: FilterCapabilities;
@@ -241,4 +252,19 @@ export function diagnoseEmptySelection({
     summaryRows,
     recommendedActions,
   };
+}
+
+/** True when any enabled filter dimension narrows the selection from default. */
+export function hasNarrowedFilters(
+  diagnostics: Pick<
+    EmptySelectionDiagnostics,
+    'periodNarrowed' | 'anchorToday' | 'contentNarrowed' | 'countNarrowed'
+  >,
+): boolean {
+  return (
+    diagnostics.periodNarrowed ||
+    diagnostics.anchorToday ||
+    diagnostics.contentNarrowed ||
+    diagnostics.countNarrowed
+  );
 }

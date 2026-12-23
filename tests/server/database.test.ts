@@ -4,7 +4,6 @@ import {
   readArchiveCatalogStamp,
   createObservationContextWriter,
   readRevisionState,
-  upsertObservationContext,
   writeState,
 } from '../../src/server/database';
 import {
@@ -126,8 +125,8 @@ describe('readRevisionState', () => {
   });
 });
 
-describe('observation_context writers', () => {
-  test('upsertObservationContext and createObservationContextWriter pack labels with empty-string fallbacks, replace existing rows, and cache full-batch statements', () => {
+describe('createObservationContextWriter', () => {
+  test('packs labels with empty-string fallbacks, replaces existing rows, and caches full-batch statements', () => {
     const db = database();
     const obs = Array.from({ length: 5 }, (_, i) =>
       parseObservation(
@@ -148,8 +147,10 @@ describe('observation_context writers', () => {
     );
     expect(insertObservations(db, obs)).toBe(obs.length);
 
-    // Single-row upsert replaces existing row and fills missing labels with ''.
-    upsertObservationContext(db, obs[0].id, ['iOS', 'Yes']);
+    // Single-row write replaces existing row and fills missing labels with ''.
+    const singleWriter = createObservationContextWriter(db);
+    singleWriter.add(obs[0].id, ['iOS', 'Yes']);
+    expect(singleWriter.flush()).toBe(1);
     expect(
       db
         .query(

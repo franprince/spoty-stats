@@ -9,8 +9,9 @@ import { useDebouncedValue, useRetainedQuery } from '../../retained-query';
 import { Artwork } from '../Artwork';
 import {
   Button,
+  EmptySearchState,
   EmptySelectionState,
-  diagnoseEmptySelection,
+  SearchField,
   filtersFromQuery,
   type ActiveFilteredViewProps,
 } from '../ui';
@@ -70,14 +71,6 @@ export function DiscoveryJourneys({
   const isEmpty = Boolean(
     journeys.data && !journeys.isPlaceholderData && !journey,
   );
-  const searchDiagnostics =
-    isEmpty && debouncedSearch
-      ? diagnoseEmptySelection({
-          filters: activeFilters,
-          capabilities: journeysCapabilities,
-          archive,
-        })
-      : null;
   const months = useMemo(
     () => calendarJourney(journey?.months ?? []),
     [journey],
@@ -120,19 +113,12 @@ export function DiscoveryJourneys({
         </p>
       </header>
       <div className="explore-journey-controls">
-        <label className="explore-search-label">
-          Find an artist
-          <span>
-            <Search size={17} aria-hidden="true" />
-            <input
-              value={journeySearch}
-              onChange={(event) => {
-                setJourneySearch(event.target.value);
-              }}
-              placeholder="Search recorded artists"
-            />
-          </span>
-        </label>
+        <SearchField
+          label="Find an artist"
+          value={journeySearch}
+          onChange={setJourneySearch}
+          placeholder="Search recorded artists"
+        />
         {!!journeys.data?.choices.length && (
           <label>
             Artist
@@ -180,38 +166,19 @@ export function DiscoveryJourneys({
         )}
         {isEmpty &&
           (debouncedSearch ? (
-            <section className="ui-empty is-inset">
-              <Search size={30} aria-hidden="true" />
-              <h3>No artists match “{debouncedSearch}”</h3>
-              <p>
-                {searchDiagnostics?.contentNarrowed
-                  ? 'No recorded artists match your search for the active Content filter. Clear the search or broaden your content filter.'
-                  : 'No recorded artists match your search. Try a different name or clear the search.'}
-              </p>
-              <div className="ui-empty-selection-actions">
-                <Button variant="primary" onClick={() => setJourneySearch('')}>
-                  Clear search
-                </Button>
-                {searchDiagnostics?.contentNarrowed &&
-                  (recovery?.onShowAllMusic ? (
-                    <Button
-                      variant="secondary"
-                      onClick={recovery.onShowAllMusic}
-                    >
-                      Show all music
-                    </Button>
-                  ) : (
-                    recovery?.onResetFilters && (
-                      <Button
-                        variant="secondary"
-                        onClick={recovery.onResetFilters}
-                      >
-                        Reset filters
-                      </Button>
-                    )
-                  ))}
-              </div>
-            </section>
+            <EmptySearchState
+              variant="inset"
+              icon={<Search size={30} aria-hidden="true" />}
+              headingLevel={3}
+              title={`No artists match “${debouncedSearch}”`}
+              filters={activeFilters}
+              capabilities={journeysCapabilities}
+              archive={archive}
+              narrowedDescription="No recorded artists match your search for the active Content filter. Clear the search or broaden your content filter."
+              defaultDescription="No recorded artists match your search. Try a different name or clear the search."
+              onClearSearch={() => setJourneySearch('')}
+              recovery={recovery}
+            />
           ) : (
             <EmptySelectionState
               variant="inset"

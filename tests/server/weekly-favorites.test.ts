@@ -206,7 +206,7 @@ test('/api/weekly-favorites matches /api/report across full weeks, partial fallb
     // Empty selection.
     'range=custom&from=2025-01-01&to=2025-01-07&timezone=UTC',
   ]) {
-    const report = await fetchJson<Report>(`/api/report?${query}&insights=0`);
+    const report = await fetchJson<Report>(`/api/report?${query}`);
     const allWeekly = await fetchJson<WeeklyFavoritesResponse>(
       `/api/weekly-favorites?${query}`,
     );
@@ -236,7 +236,7 @@ test('/api/weekly-favorites matches /api/report across full weeks, partial fallb
   // Catalog image override invalidates and matches /api/report.
   setImageOverride(db, 'track', coverId, null);
   const reportAfterHide = await fetchJson<Report>(
-    '/api/report?range=all&timezone=UTC&insights=0',
+    '/api/report?range=all&timezone=UTC',
   );
   const homeAfterHide = await fetchJson<WeeklyFavoritesResponse>(
     '/api/weekly-favorites?range=all&timezone=UTC&limit=3&full_first=1',

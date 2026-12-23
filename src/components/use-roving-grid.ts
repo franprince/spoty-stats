@@ -23,11 +23,14 @@ export interface UseRovingGridOptions {
   onPageMove?: (index: number, direction: -1 | 1) => number;
 }
 
-export interface RovingCellProps {
+export interface RovingCellHandlers {
   ref: (node: HTMLButtonElement | null) => void;
-  tabIndex: 0 | -1;
   onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
   onFocus: () => void;
+}
+
+export interface RovingCellProps extends RovingCellHandlers {
+  tabIndex: 0 | -1;
 }
 
 const clamp = (index: number, count: number) =>
@@ -171,22 +174,30 @@ export function useRovingGrid({
     [columns, count, moveFocusTo, onPageMove, segment],
   );
 
-  const getCellProps = useCallback(
-    (index: number): RovingCellProps => ({
+  const getCellHandlers = useCallback(
+    (index: number): RovingCellHandlers => ({
       ref: (node) => {
         if (node) cellsRef.current.set(index, node);
         else cellsRef.current.delete(index);
       },
-      tabIndex: index === activeIndex ? 0 : -1,
       onKeyDown: (event) => handleKeyDown(index, event),
       onFocus: () => setActiveIndex(index),
     }),
-    [activeIndex, handleKeyDown, setActiveIndex],
+    [handleKeyDown, setActiveIndex],
+  );
+
+  const getCellProps = useCallback(
+    (index: number): RovingCellProps => ({
+      ...getCellHandlers(index),
+      tabIndex: index === activeIndex ? 0 : -1,
+    }),
+    [activeIndex, getCellHandlers],
   );
 
   return {
     activeIndex,
     setActiveIndex,
+    getCellHandlers,
     getCellProps,
   };
 }

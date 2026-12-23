@@ -107,16 +107,6 @@ function packContextRow(
   for (let i = 0; i < contextFields.length; i++) target.push(labels[i] ?? '');
 }
 
-export function upsertObservationContext(
-  db: Database,
-  id: string,
-  labels: readonly string[],
-) {
-  const params: string[] = [];
-  packContextRow(params, id, labels);
-  db.query(observationContextInsertSql(1)).run(...params);
-}
-
 export function createObservationContextWriter(
   db: Database,
   batchSize = CONTEXT_BACKFILL_BATCH_SIZE,

@@ -9,14 +9,7 @@ export interface ResultStore {
 }
 export const MAX_RESULT_BYTES = 16 * 1024 * 1024;
 const MAX_PENDING_COMMANDS = 8;
-const MAX_PENDING_BYTES = 32 * 1024 * 1024;
-const UNSUPPORTED_COMMAND = Symbol('unsupported');
-
-function isUnsupportedCommandError(error: unknown) {
-  return (
-    error instanceof Error && /\bNOPERM\b|unknown command/i.test(error.message)
-  );
-}
+const MAX_PENDING_WRITE_BYTES = 32 * 1024 * 1024;
 
 /** Optional Redis storage. Every failure degrades to a small, bounded local cache. */
 export function createResultStore(
@@ -40,7 +33,6 @@ export function createResultStore(
   let retryAt = 0;
   let pending = 0;
   let pendingBytes = 0;
-  let strlenSupported = true;
   let closed = false;
   const stats = {
     redisHits: 0,
@@ -70,7 +62,6 @@ export function createResultStore(
   async function run<T>(
     bytes: number,
     operation: (connection: RedisClient) => Promise<T>,
-    stepTimeoutMs = timeoutMs,
   ): Promise<T | null> {
     if (
       closed ||
@@ -81,16 +72,9 @@ export function createResultStore(
       return null;
     if (
       pending >= MAX_PENDING_COMMANDS ||
-      pendingBytes + bytes > MAX_PENDING_BYTES ||
-      (bytes === 0 && pendingBytes >= MAX_PENDING_BYTES)
+      (bytes > 0 && pendingBytes + bytes > MAX_PENDING_WRITE_BYTES)
     ) {
       stats.bypasses++;
-      return null;
-    }
-    if (stepTimeoutMs <= 0) {
-      stats.failures++;
-      if (client) retire(client);
-      else retryAt = Date.now() + cooldownMs;
       return null;
     }
     let current: RedisClient | undefined;
@@ -100,7 +84,7 @@ export function createResultStore(
     try {
       if (!client) {
         client = new RedisClient(options.url, {
-          connectionTimeout: stepTimeoutMs,
+          connectionTimeout: timeoutMs,
           enableOfflineQueue: false,
           autoReconnect: false,
           maxRetries: 0,
@@ -117,7 +101,7 @@ export function createResultStore(
         new Promise<never>((_, reject) => {
           timer = setTimeout(
             () => reject(new Error('Cache deadline exceeded.')),
-            stepTimeoutMs,
+            timeoutMs,
           );
         }),
       ]);
@@ -156,41 +140,7 @@ export function createResultStore(
         stats.memoryHits++;
         return local;
       }
-      const deadline = Date.now() + timeoutMs;
-      let reservation = MAX_RESULT_BYTES;
-      if (strlenSupported) {
-        const size = await run(
-          0,
-          async (connection) => {
-            try {
-              return await connection.strlen(key);
-            } catch (error) {
-              if (isUnsupportedCommandError(error)) {
-                strlenSupported = false;
-                return UNSUPPORTED_COMMAND;
-              }
-              throw error;
-            }
-          },
-          timeoutMs,
-        );
-        if (size === null) {
-          stats.misses++;
-          return null;
-        }
-        if (size !== UNSUPPORTED_COMMAND) {
-          if (size <= 0 || size > MAX_RESULT_BYTES) {
-            stats.misses++;
-            return null;
-          }
-          reservation = size;
-        }
-      }
-      const value = await run(
-        reservation,
-        (connection) => connection.getBuffer(key),
-        deadline - Date.now(),
-      );
+      const value = await run(0, (connection) => connection.getBuffer(key));
       if (value && value.byteLength <= MAX_RESULT_BYTES) {
         stats.redisHits++;
         return value;

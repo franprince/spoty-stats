@@ -11,7 +11,7 @@ chmod 755 /run/redis
 password_hash=$(printf %s "$REDIS_PASSWORD" | sha256sum | cut -d ' ' -f 1)
 {
   printf '%s\n' 'user default off'
-  printf 'user spotystats on #%s ~spoty-stats:analytics:* +get +set +strlen +ping +hello +client|setinfo +client|setname\n' "$password_hash"
+  printf 'user spotystats on #%s ~spoty-stats:analytics:* +get +set +ping +hello +client|setinfo +client|setname\n' "$password_hash"
 } > /run/redis/users.acl
 chown redis:redis /run/redis/users.acl
 exec /bin/setpriv --reuid redis --regid redis --clear-groups --nnp /usr/local/bin/redis-server /usr/local/etc/redis/redis.conf

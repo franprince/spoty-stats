@@ -477,7 +477,7 @@ export function createListeningStories(
     let total = 0,
       totalMs = 0;
     const art = createStoryArtwork(catalog, profiles);
-    const albumKey = createAlbumKeyMemoizer();
+    const albumKey = data.albumKey ?? createAlbumKeyMemoizer();
     const musicArtists = new Map<string, string>();
     const albumLabels = new Map<string, { name: string; artist: string }>();
     const monthlyAlbums = new Map<string, Map<string, StoryAlbum>>();

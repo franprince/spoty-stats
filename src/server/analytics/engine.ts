@@ -331,6 +331,7 @@ export function createAnalytics(db: Database, clock = Date.now) {
         keyForTrack,
         resolveArtist,
         firstArtistTimestamps: firstArtistForContent(filters.content),
+        albumKey,
       });
       entry = { lists, searchText: {} };
       // Entries mostly reference strings held by the observation snapshot; the
@@ -541,6 +542,7 @@ export function createAnalytics(db: Database, clock = Date.now) {
         all: includedAll,
         keyForTrack,
         resolveArtist,
+        albumKey,
         local: localCalendar(filters.timezone),
       };
     },

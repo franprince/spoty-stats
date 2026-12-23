@@ -1636,23 +1636,27 @@ describe('statistics semantics', () => {
     importHistory(db, 'repeats.json', rows);
     const analytics = createAnalytics(db);
     const normalizeSpy = spyOn(String.prototype, 'normalize');
+    const toLowerCaseSpy = spyOn(String.prototype, 'toLowerCase');
     try {
       // First search normalizes the query term once + each of the 5 distinct metadata tuples once
+      // without invoking Unicode NFC normalization on plain ASCII strings
       const first = analytics.history(filters(), 0, 20, 'Track 2');
       expect(first.total).toBe(100);
       expect(first.items).toHaveLength(20);
-      expect(normalizeSpy).toHaveBeenCalledTimes(1 + 5);
+      expect(normalizeSpy).not.toHaveBeenCalled();
+      expect(toLowerCaseSpy).toHaveBeenCalledTimes(1 + 5);
 
       // Subsequent searches in the same revision only normalize the search term
-      normalizeSpy.mockClear();
+      toLowerCaseSpy.mockClear();
       for (let i = 0; i < 10; i++) {
         const res = analytics.history(filters(), 0, 20, `Track ${i % 5}`);
         expect(res.total).toBe(100);
       }
-      expect(normalizeSpy).toHaveBeenCalledTimes(10);
+      expect(normalizeSpy).not.toHaveBeenCalled();
+      expect(toLowerCaseSpy).toHaveBeenCalledTimes(10);
 
       // Different filter selections on the same revision reuse cached row search text
-      normalizeSpy.mockClear();
+      toLowerCaseSpy.mockClear();
       const filtered = analytics.history(
         filters('minimum_ms=30000&timezone=America/New_York'),
         0,
@@ -1660,7 +1664,8 @@ describe('statistics semantics', () => {
         'Track 3',
       );
       expect(filtered.total).toBe(100);
-      expect(normalizeSpy).toHaveBeenCalledTimes(1);
+      expect(normalizeSpy).not.toHaveBeenCalled();
+      expect(toLowerCaseSpy).toHaveBeenCalledTimes(1);
 
       // Importing new data invalidates the revision cache; next search re-normalizes only distinct tuples
       importHistory(db, 'repeats2.json', [
@@ -1675,11 +1680,14 @@ describe('statistics semantics', () => {
         },
       ]);
       normalizeSpy.mockClear();
+      toLowerCaseSpy.mockClear();
       const afterImport = analytics.history(filters(), 0, 20, 'Track 2');
       expect(afterImport.total).toBe(101);
-      expect(normalizeSpy).toHaveBeenCalledTimes(1 + 5);
+      expect(normalizeSpy).not.toHaveBeenCalled();
+      expect(toLowerCaseSpy).toHaveBeenCalledTimes(1 + 5);
     } finally {
       normalizeSpy.mockRestore();
+      toLowerCaseSpy.mockRestore();
     }
   });
 });

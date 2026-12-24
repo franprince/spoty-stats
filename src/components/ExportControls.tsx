@@ -1,17 +1,22 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { ArrowLeftRight } from 'lucide-react';
 import { api } from '../api';
 import {
   partialExportNotice,
   type ArchiveExportSource,
   type PreparedExport,
 } from '../shared/archive-export';
+import { isInvertedDateRange } from '../shared/calendar';
 import { counted, formatExportSource } from '../shared/labels';
 import { Button, Checkbox, Field, Input, Select } from './ui';
 
 export function ExportControls({ embedded = false }: { embedded?: boolean }) {
+  const id = useId();
+  const dateErrorId = `${id}-date-error`;
   const [source, setSource] = useState<ArchiveExportSource>('recent');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
+  const invertedDateRange = isInvertedDateRange(from, to);
   const [incremental, setIncremental] = useState(false);
   const [prepared, setPrepared] = useState<PreparedExport | null>(null);
   const [downloaded, setDownloaded] = useState(false);
@@ -68,6 +73,7 @@ export function ExportControls({ embedded = false }: { embedded?: boolean }) {
   }
 
   async function exportSelection() {
+    if (isInvertedDateRange(from, to)) return;
     setBusy('Preparing export…');
     setError('');
     setSummary('');
@@ -205,20 +211,49 @@ export function ExportControls({ embedded = false }: { embedded?: boolean }) {
               type="date"
               value={from}
               disabled={!!busy}
+              aria-invalid={invertedDateRange || undefined}
+              aria-describedby={invertedDateRange ? dateErrorId : undefined}
               title="Inclusive UTC start date; leave empty for no limit"
               onChange={(event) => setFrom(event.target.value)}
             />
           </Field>
+          {invertedDateRange && (
+            <Button
+              type="button"
+              size="compact"
+              className="archive-export-swap"
+              disabled={!!busy}
+              title="Swap start and end dates"
+              onClick={() => {
+                setFrom(to);
+                setTo(from);
+              }}
+            >
+              <ArrowLeftRight size={14} aria-hidden="true" />
+              Swap
+            </Button>
+          )}
           <Field label="To date (UTC)">
             <Input
               type="date"
               value={to}
               disabled={!!busy}
+              aria-invalid={invertedDateRange || undefined}
+              aria-describedby={invertedDateRange ? dateErrorId : undefined}
               title="Inclusive UTC end date; leave empty for no limit"
               onChange={(event) => setTo(event.target.value)}
             />
           </Field>
         </div>
+        {invertedDateRange && (
+          <p
+            id={dateErrorId}
+            role="alert"
+            className="archive-export-date-error"
+          >
+            Start date must be on or before end date.
+          </p>
+        )}
         <div className="archive-export-footer">
           <div className="archive-export-options">
             <Checkbox
@@ -243,7 +278,11 @@ export function ExportControls({ embedded = false }: { embedded?: boolean }) {
               </p>
             </details>
           </div>
-          <Button type="submit" variant="primary" disabled={!!busy}>
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={!!busy || invertedDateRange}
+          >
             Export selection
           </Button>
         </div>

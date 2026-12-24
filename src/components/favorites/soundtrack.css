@@ -30,7 +30,7 @@
   }
   .soundtrack-date-swap {
     flex: none;
-    margin-top: calc(var(--fs-meta) * var(--leading-body) + var(--space-8));
+    margin-top: calc(var(--fs-meta) * var(--leading-control) + var(--space-8));
     min-height: var(--target-min);
     padding: var(--space-4) var(--space-12);
     border-color: color-mix(in srgb, var(--warning-ink) 35%, transparent);
@@ -40,23 +40,6 @@
   .soundtrack-date-swap:hover:not(:disabled) {
     border-color: var(--warning-ink);
     background: color-mix(in srgb, var(--warning-bg) 80%, var(--warning-ink));
-  }
-  .soundtrack-fields > label,
-  .soundtrack-field {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-8);
-    font-size: var(--fs-meta);
-  }
-  .soundtrack-fields > label > input,
-  .soundtrack-fields > label > select,
-  .soundtrack-field > input,
-  .soundtrack-field > select {
-    width: 100%;
-    min-width: 0;
-  }
-  .soundtrack-field > input[aria-invalid='true'] {
-    border-color: var(--error-ink);
   }
   .soundtrack-actions {
     margin-top: var(--space-16);
@@ -150,15 +133,6 @@
   }
   .soundtrack-exclusions p {
     margin: 0;
-  }
-  .soundtrack-full {
-    display: flex;
-    flex-direction: row;
-    gap: var(--space-12);
-    align-items: center;
-  }
-  .soundtrack-full > input {
-    width: auto;
   }
   .soundtrack-player {
     overflow: hidden;

@@ -7,25 +7,49 @@ export function Field({
   label,
   help,
   error,
+  htmlFor,
+  errorId,
+  errorLive = 'assertive',
   className,
   children,
 }: {
   label: ReactNode;
   help?: ReactNode;
   error?: ReactNode;
+  htmlFor?: string;
+  errorId?: string;
+  errorLive?: 'polite' | 'assertive';
   className?: string;
   children: ReactNode;
 }) {
+  const errorEl = error ? (
+    <span
+      id={errorId}
+      className="ui-field-error"
+      role={errorLive === 'polite' ? undefined : 'alert'}
+      aria-live={errorLive === 'polite' ? 'polite' : undefined}
+    >
+      {error}
+    </span>
+  ) : null;
+
+  if (htmlFor) {
+    return (
+      <div className={cx('ui-field', className)}>
+        <label htmlFor={htmlFor}>{label}</label>
+        {children}
+        {help && <span className="ui-field-help">{help}</span>}
+        {errorEl}
+      </div>
+    );
+  }
+
   return (
     <label className={cx('ui-field', className)}>
       <span>{label}</span>
       {children}
       {help && <span className="ui-field-help">{help}</span>}
-      {error && (
-        <span className="ui-field-error" role="alert">
-          {error}
-        </span>
-      )}
+      {errorEl}
     </label>
   );
 }

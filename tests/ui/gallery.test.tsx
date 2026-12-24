@@ -6,6 +6,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -29,8 +30,12 @@ import type { HomeMonth, HomeTimeline } from '../../src/shared/home-timeline';
 import type { Filters } from '../../src/shared/types';
 import { leader, month as baseMonth } from './fixtures/home-timeline';
 
+let mockWall:
+  | ((props: { onChoose: (month: string, whole: boolean) => void }) => unknown)
+  | null = null;
+
 vi.mock('../../src/components/home/record-wall-loader', () => ({
-  useRecordWall: () => null,
+  useRecordWall: (ready: boolean) => (ready ? mockWall : null),
 }));
 
 const base: Filters = {
@@ -58,6 +63,7 @@ const gap = (m: string) =>
   month(m, { events: 0, leaders: [], active_days: 0, supported: false });
 
 afterEach(() => {
+  mockWall = null;
   vi.unstubAllGlobals();
   document.documentElement.removeAttribute('style');
 });
@@ -867,6 +873,75 @@ it('embeds the artwork frame editor inside the hero deck, scrolls the deck with 
     act(() => {
       window.dispatchEvent(new Event('spotystats-motion-change'));
     });
+    // @ts-expect-error jsdom has no scrollIntoView of its own to restore.
+    delete Element.prototype.scrollIntoView;
+  }
+});
+
+it('uses block start when a framing deck taller than the viewport is clipped at the top, and keeps the deck heading target when choosing a same-leader month from the wall', async () => {
+  const user = userEvent.setup();
+  const scroll = vi.fn();
+  Element.prototype.scrollIntoView = scroll;
+  const tallClippedRect = {
+    top: -120,
+    bottom: window.innerHeight + 240,
+    height: window.innerHeight + 360,
+  } as DOMRect;
+  const origRect = HTMLElement.prototype.getBoundingClientRect;
+  const rectSpy = vi
+    .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains('home-deck-top')) return tallClippedRect;
+      return origRect.call(this);
+    });
+  mockWall = ({ onChoose }) => (
+    <button type="button" onClick={() => onChoose('2025-02', true)}>
+      Wall February 2025
+    </button>
+  );
+  try {
+    localStorage.removeItem('spotystats-reduced-motion');
+    mountHome();
+    const view = await openMonth('March 2025', user);
+
+    // Deck exceeds viewport height and is clipped both top and bottom: must use
+    // block: 'start' so artwork and title scroll back into view.
+    await user.click(within(view).getByRole('button', { name: 'Frame art' }));
+    const editorHeading = await within(view).findByRole('heading', {
+      name: 'Artwork frame',
+    });
+    const deckTop = view.querySelector('.home-deck-top')!;
+    await waitFor(() => {
+      expect(editorHeading).toHaveFocus();
+      expect(scroll).toHaveBeenCalledTimes(1);
+    });
+    expect(scroll.mock.contexts[0]).toBe(deckTop);
+    expect(scroll).toHaveBeenLastCalledWith({
+      block: 'start',
+      behavior: 'smooth',
+    });
+
+    // While framing ALPHA on March 2025, choosing February 2025 (same leader)
+    // from the wall must still scroll to and focus the deck's heading.
+    scroll.mockClear();
+    await user.click(
+      await screen.findByRole('button', { name: 'Wall February 2025' }),
+    );
+    const febView = screen.getByRole('region', { name: 'February 2025' });
+    expect(febView.querySelector('.artist-editor')).not.toBeNull();
+    const deckHeading = within(febView).getByRole('heading', {
+      level: 2,
+      name: /February 2025/,
+    });
+    expect(scroll).toHaveBeenCalledTimes(1);
+    expect(scroll.mock.contexts[0]).toBe(deckHeading);
+    expect(scroll).toHaveBeenLastCalledWith({
+      block: 'start',
+      behavior: 'smooth',
+    });
+    expect(deckHeading).toHaveFocus();
+  } finally {
+    rectSpy.mockRestore();
     // @ts-expect-error jsdom has no scrollIntoView of its own to restore.
     delete Element.prototype.scrollIntoView;
   }

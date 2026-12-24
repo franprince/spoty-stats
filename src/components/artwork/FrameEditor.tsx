@@ -44,7 +44,7 @@ export function FrameEditor({
       (box.bottom > bottomBound && (fitsViewport || box.top >= bottomBound));
     if (clipped) {
       target.scrollIntoView?.({
-        block: 'nearest',
+        block: !fitsViewport ? 'start' : 'nearest',
         behavior: reducedMotion ? 'auto' : 'smooth',
       });
     }

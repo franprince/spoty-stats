@@ -191,9 +191,14 @@ export function NowPlayingDeck({
         <div className="home-deck-meta">
           {isFraming && lead ? (
             <>
-              <span id={nameId} className="sr-only">
-                {month ? monthName(month) : label}
-              </span>
+              <h2
+                className="home-kicker sr-only"
+                ref={headingRef}
+                tabIndex={-1}
+              >
+                {month ? 'On the deck' : 'Now playing'} ·{' '}
+                <span id={nameId}>{month ? monthName(month) : label}</span>
+              </h2>
               <ErrorBoundary
                 tier="widget"
                 name="Artwork frame"

@@ -21,7 +21,7 @@ export function createWarmup(options: {
   const requests = options.timezone
     ? [
         '/api/home-timeline',
-        '/api/report?insights=0',
+        '/api/report',
         '/api/listening-stories',
         '/api/explore/habits',
         // The timeline Stories requests as soon as its favorites stage is shown.

@@ -93,9 +93,9 @@ describe('lossless archive', () => {
       reported('2026-01-01T12:09:20Z', 'Kept at 90%'),
     ]);
     const analytics = createAnalytics(db);
-    const report = analytics.report(filters());
+    const report = analytics.dashboard(filters());
     expect(report.summary.events).toBe(3);
-    // The report's JSON keeps main's key order.
+    // The dashboard report's JSON keeps a stable key order.
     expect(Object.keys(report)).toEqual([
       'filters',
       'period',
@@ -104,10 +104,6 @@ describe('lossless archive', () => {
       'tracks',
       'artists',
       'albums',
-      'daily',
-      'hours',
-      'weekly',
-      'insights',
     ]);
     expect(report.tracks.map((row) => row.name).sort()).toEqual([
       'First',
@@ -386,7 +382,7 @@ describe('lossless archive', () => {
       { ...ext('2026-01-01T12:02:00Z', 1500), skipped: true },
     ]);
     expect(result.inserted).toBe(3);
-    const report = createAnalytics(db).report(filters());
+    const report = createAnalytics(db).dashboard(filters());
     expect(report.summary.measured_ms).toBe(180000);
     expect(report.summary.events).toBe(2);
     expect(createAnalytics(db).history(filters(), 0, 10).total).toBe(2);
@@ -480,7 +476,7 @@ describe('lossless archive', () => {
     ]);
     expect(getCoverage(db).review).toBe(1);
     expect(getCoverage(db).observations).toBe(3);
-    const report = createAnalytics(db).report(filters());
+    const report = createAnalytics(db).dashboard(filters());
     expect(report.summary.unique_artists).toBe(2);
     expect(report.summary.events).toBe(2);
   });
@@ -544,9 +540,9 @@ describe('lossless archive', () => {
       { ts: '2026-01-01T14:00:00Z', ms_played: 0 },
     ]);
     expect(getCoverage(db).effective).toBe(3);
-    expect(createAnalytics(db).report(filters()).summary.events).toBe(0);
+    expect(createAnalytics(db).dashboard(filters()).summary.events).toBe(0);
     expect(
-      createAnalytics(db).report(filters('content=all')).summary.events,
+      createAnalytics(db).dashboard(filters('content=all')).summary.events,
     ).toBe(3);
   });
   test('backup round trip preserves sources, raw records, rejects, counts and repeated imports', () => {
@@ -1257,12 +1253,12 @@ describe('statistics semantics', () => {
         },
       },
     ]);
-    const report = createAnalytics(db).report(filters());
+    const report = createAnalytics(db).dashboard(filters());
     expect(report.summary.measured_events).toBe(0);
     expect(report.summary.measured_ms).toBe(0);
     expect(report.summary.estimated_ms).toBe(200000);
     expect(
-      createAnalytics(db).report(filters('minimum_ms=30000')).summary.events,
+      createAnalytics(db).dashboard(filters('minimum_ms=30000')).summary.events,
     ).toBe(0);
   });
   test('an export supersedes provisional events in its interval', () => {
@@ -1286,9 +1282,9 @@ describe('statistics semantics', () => {
     const db = database();
     const analytics = createAnalytics(db);
     importHistory(db, 'a', [ext()]);
-    expect(analytics.report(filters()).summary.events).toBe(1);
+    expect(analytics.dashboard(filters()).summary.events).toBe(1);
     importHistory(db, 'b', [ext('2026-01-01T12:05:00Z')]);
-    expect(analytics.report(filters()).summary.events).toBe(2);
+    expect(analytics.dashboard(filters()).summary.events).toBe(2);
   });
   test('timezone and DST apply consistently to report and activity filters', () => {
     const db = database();
@@ -1300,7 +1296,7 @@ describe('statistics semantics', () => {
     const f = filters(
       'range=custom&from=2026-03-07&to=2026-03-07&timezone=America/New_York',
     );
-    expect(analytics.report(f).summary.events).toBe(1);
+    expect(analytics.dashboard(f).summary.events).toBe(1);
     expect(analytics.history(f, 0, 50).total).toBe(1);
     expect(
       calendar('America/New_York')(Date.parse('2026-03-08T07:30:00Z')),
@@ -1503,11 +1499,11 @@ describe('statistics semantics', () => {
     importHistory(db, 'a', [ext()]);
     const analytics = createAnalytics(db);
     expect(
-      analytics.report(filters('range=28d'), Date.parse('2026-09-08')).summary
-        .events,
+      analytics.dashboard(filters('range=28d'), Date.parse('2026-09-08'))
+        .summary.events,
     ).toBe(1);
     expect(
-      analytics.report(
+      analytics.dashboard(
         filters('range=28d&anchor=today'),
         Date.parse('2026-09-08'),
       ).summary.events,
@@ -1521,10 +1517,10 @@ describe('statistics semantics', () => {
     ]);
     importHistory(db, 'b', [std('2026-02-01 12:00')]);
     const analytics = createAnalytics(db);
-    expect(analytics.report(filters('minimum_ms=30000')).summary.events).toBe(
-      2,
-    );
-    expect(analytics.report(filters()).summary.events).toBe(2);
+    expect(
+      analytics.dashboard(filters('minimum_ms=30000')).summary.events,
+    ).toBe(2);
+    expect(analytics.dashboard(filters()).summary.events).toBe(2);
   });
   test('validates filters and detects malformed timestamps', () => {
     expect(() => filters('timezone=invalid')).toThrow();

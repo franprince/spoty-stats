@@ -83,13 +83,14 @@ test('Fatal joins 150 + 65 events without changing observations, album totals or
   const analytics = createAnalytics(db);
   const groups = createTrackGroups(db);
   const before = exportBackup(db);
-  const beforeSummary = analytics.report(filters).summary;
+  const beforeSummary = analytics.dashboard(filters).summary;
   expect(groups.review().suggestions).toHaveLength(1);
   expect(
     analytics.details(filters, 'album', 'pearl jam:lost dogs')!.tracks,
   ).toHaveLength(2);
   groups.join(selection(groups));
-  const report = analytics.report(filters);
+  const report = analytics.dashboard(filters);
+  const habits = analytics.habits(filters);
   expect(report.summary).toEqual({ ...beforeSummary, unique_tracks: 1 });
   expect(report.tracks).toHaveLength(1);
   expect(report.tracks[0]).toMatchObject({
@@ -98,11 +99,11 @@ test('Fatal joins 150 + 65 events without changing observations, album totals or
     count: 215,
     measured_ms: 38025306,
   });
-  expect(report.weekly[0].count).toBe(215);
-  expect(report.insights.totals.unique_tracks).toBe(1);
-  expect(report.insights.totals.first_observed_tracks).toBe(1);
-  expect(report.insights.repeat_runs[0].count).toBe(215);
-  expect(report.insights.artist_depth[0].top_track_count).toBe(215);
+  expect(analytics.weeklyFavorites(filters)[0].count).toBe(215);
+  expect(habits.insights.totals.unique_tracks).toBe(1);
+  expect(habits.insights.totals.first_observed_tracks).toBe(1);
+  expect(habits.insights.repeat_runs[0].count).toBe(215);
+  expect(habits.insights.artist_depth[0].top_track_count).toBe(215);
   expect(analytics.details(filters, 'track', uri('b'))).toMatchObject({
     key: uri('a'),
     events: 215,
@@ -121,7 +122,7 @@ test('Fatal joins 150 + 65 events without changing observations, album totals or
   expect(exportBackup(db).observations).toEqual(before.observations);
   expect(exportBackup(db).source_records).toEqual(before.source_records);
   groups.undo({ revision: groups.review().revision, key: uri('a') });
-  expect(analytics.report(filters).summary).toEqual(beforeSummary);
+  expect(analytics.dashboard(filters).summary).toEqual(beforeSummary);
   expect(analytics.details(filters, 'track', uri('b'))!.events).toBe(65);
 });
 
@@ -195,13 +196,13 @@ test('filters preserve unknown/zero/partial time; grouped discovery uses earlier
   const groups = createTrackGroups(db);
   const analytics = createAnalytics(db);
   groups.join(selection(groups));
-  expect(analytics.report(filters).summary).toMatchObject({
+  expect(analytics.dashboard(filters).summary).toMatchObject({
     events: 4,
     measured_events: 3,
     measured_ms: 61000,
   });
   expect(
-    analytics.report({ ...filters, minimum_ms: 30000 }).tracks[0].count,
+    analytics.dashboard({ ...filters, minimum_ms: 30000 }).tracks[0].count,
   ).toBe(1);
   const march = {
     ...filters,
@@ -214,8 +215,8 @@ test('filters preserve unknown/zero/partial time; grouped discovery uses earlier
     measured_events: 0,
     measured_ms: 0,
   });
-  expect(analytics.report(march).insights.totals.first_observed_tracks).toBe(0);
-  expect(analytics.report(march).insights.rediscoveries[0].entity.key).toBe(
+  expect(analytics.habits(march).insights.totals.first_observed_tracks).toBe(0);
+  expect(analytics.habits(march).insights.rediscoveries[0].entity.key).toBe(
     uri('a'),
   );
   // A later import never expands the group or assigns its album to older events.
@@ -275,7 +276,7 @@ test('new matching IDs are suggested but never absorbed automatically; metadata 
   importHistory(db, 'first.json', [event('a', 0), event('b', 1)]);
   const groups = createTrackGroups(db);
   groups.join(selection(groups));
-  const before = JSON.stringify(createAnalytics(db).report(filters));
+  const before = JSON.stringify(createAnalytics(db).dashboard(filters));
   mergeCatalog(
     db,
     'track',
@@ -283,7 +284,7 @@ test('new matching IDs are suggested but never absorbed automatically; metadata 
     { name: 'Different', album: 'Different album' },
     'spotify-api',
   );
-  expect(JSON.stringify(createAnalytics(db).report(filters))).toBe(before);
+  expect(JSON.stringify(createAnalytics(db).dashboard(filters))).toBe(before);
   importHistory(db, 'new.json', [event('c', 2)]);
   expect(exportTrackGroups(db)[0].members).toHaveLength(2);
   expect(groups.review().suggestions[0].members).toHaveLength(3);
@@ -564,11 +565,8 @@ test('createCalculator shares analytics.statisticalEvents with createTrackGroups
   const calculate = createCalculator(db);
   const base = 'http://127.0.0.1:3005';
 
-  // Warm the calculator's analytics snapshot with /api/report?insights=0.
-  await calculate(
-    calculationFor(new URL('/api/report?insights=0', base))!,
-    Date.now(),
-  );
+  // Warm the calculator's analytics snapshot with /api/report.
+  await calculate(calculationFor(new URL('/api/report', base))!, Date.now());
 
   const queries = instrumentQueries(db, {
     predicates: {

@@ -3,7 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { Rankings } from '../../src/components/Rankings';
-import type { Report, Ranking } from '../../src/shared/types';
+import type { DashboardReport, Ranking } from '../../src/shared/types';
 import type { RankingKind } from '../../src/shared/rankings';
 import { renderWithQuery } from './fixtures/query-harness';
 
@@ -72,7 +72,7 @@ const reportOf = (lists: Record<RankingKind, Ranking[]>) =>
       unique_albums: lists.albums.length,
     },
     filters: { timezone: 'UTC' },
-  }) as Report;
+  }) as DashboardReport;
 
 /** Answers /api/rankings the way the server does: search, then page, true ranks. */
 function serve(
@@ -404,9 +404,7 @@ it('steps back to the last page when the ranking shrinks underneath it', async (
   await waitFor(() => expect(rows()[0]).toBe('101'));
   lists = { ...archive, tracks: songs.slice(0, 60) };
   serve(lists);
-  rerender(
-    <Rankings report={reportOf(lists)} query="timezone=UTC" />,
-  );
+  rerender(<Rankings report={reportOf(lists)} query="timezone=UTC" />);
   await client.invalidateQueries({ queryKey: ['rankings'] });
   await waitFor(() => expect(rows()[0]).toBe('51'));
   expect(rows()).toHaveLength(10);

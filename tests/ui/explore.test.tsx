@@ -11,7 +11,7 @@ import {
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { useState } from 'react';
-import type { Report } from '../../src/shared/types';
+import type { DashboardReport } from '../../src/shared/types';
 import { Explore } from '../../src/components/Explore';
 import { ArtworkLookup } from '../../src/components/explore/ArtworkLookup';
 import { DiscoveryJourneys } from '../../src/components/explore/DiscoveryJourneys';
@@ -34,7 +34,7 @@ const report = {
     minimum_ms: 0,
   },
   summary: { events: 1 },
-} as Report;
+} as DashboardReport;
 
 function ControlledExplore() {
   const [section, setSection] = useState('compare');

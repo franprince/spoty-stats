@@ -308,11 +308,10 @@ function Workspace({
     (!!filters.from && !!filters.to && filters.from <= filters.to);
   const needsReport = view.report !== 'none';
   const showFilters = hasAnyFilter(view.filters);
-  const reportQuery = query + '&insights=0';
   const report = useQuery({
-    queryKey: ['report', reportQuery],
+    queryKey: ['report', query],
     queryFn: ({ signal }) =>
-      api<DashboardReport>('/api/report?' + reportQuery, { signal }),
+      api<DashboardReport>('/api/report?' + query, { signal }),
     enabled: !!session.data?.authenticated && customValid && needsReport,
     retry: retryGateway,
     retryDelay: GATEWAY_RETRY_DELAY,

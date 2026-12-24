@@ -68,7 +68,7 @@ function projectSlim(
   return slim;
 }
 
-test('/api/on-repeat matches /api/report?insights=0 for period, top 10 tracks, top 3 artists, top 3 albums, artist_key, and slim catalog across filters', async () => {
+test('/api/on-repeat matches /api/report for period, top 10 tracks, top 3 artists, top 3 albums, artist_key, and slim catalog across filters', async () => {
   const db = memory();
   const events: ReturnType<typeof trackEvent>[] = [];
   let minute = 0;
@@ -192,9 +192,7 @@ test('/api/on-repeat matches /api/report?insights=0 for period, top 10 tracks, t
     'range=custom&from=2026-09-10&to=2026-09-19&timezone=UTC',
     'range=custom&from=2025-01-01&to=2025-01-07&timezone=UTC',
   ]) {
-    const report = await fetchJson<DashboardReport>(
-      `/api/report?${query}&insights=0`,
-    );
+    const report = await fetchJson<DashboardReport>(`/api/report?${query}`);
     const repeat = await fetchJson<OnRepeatResponse>(`/api/on-repeat?${query}`);
 
     expect(repeat.filters).toEqual(report.filters);
@@ -251,7 +249,7 @@ test('/api/on-repeat matches /api/report?insights=0 for period, top 10 tracks, t
   const soloSmash = full.tracks.find((t) => t.name === 'Solo Smash')!;
   expect(soloSmash).toBeDefined();
   const fullReport = await fetchJson<DashboardReport>(
-    '/api/report?range=all&timezone=UTC&insights=0',
+    '/api/report?range=all&timezone=UTC',
   );
   const artist4 = fullReport.artists.find((a) => a.name === 'Artist 4')!;
   expect(soloSmash.artist_key).toBe(artist4.key);

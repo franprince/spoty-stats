@@ -34,19 +34,6 @@ export function createAlbumKeyMemoizer() {
 }
 export const hash = (value: string) =>
   createHash('sha256').update(value).digest('hex');
-export function stable(value: unknown): string {
-  if (Array.isArray(value)) return '[' + value.map(stable).join(',') + ']';
-  if (isRecord(value))
-    return (
-      '{' +
-      Object.keys(value)
-        .sort()
-        .map((k) => JSON.stringify(k) + ':' + stable(value[k]))
-        .join(',') +
-      '}'
-    );
-  return JSON.stringify(value);
-}
 
 const SHAPE_CACHE_LIMIT = 16;
 
@@ -65,11 +52,11 @@ function keysMatch(a: readonly string[], b: readonly string[]): boolean {
 }
 
 /**
- * Per-import canonical serializer that caches sorted key order and pre-encoded
- * key prefixes across repeated object shapes while staying byte-for-byte
- * identical to `stable()`.
+ * Per-import canonical serializer that produces sorted-key JSON output while
+ * caching sorted key order and pre-encoded key prefixes across repeated object
+ * shapes.
  */
-export function createStableSerializer(): (value: unknown) => string {
+function createStableSerializer(): (value: unknown) => string {
   const shapes: ObjectShape[] = [];
 
   function lookupShape(rawKeys: string[]): ObjectShape {

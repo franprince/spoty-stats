@@ -426,3 +426,188 @@ it('shows the overflow row in the start-reason evidence table when less common v
   expect(within(overflow).getByText('Other')).toBeInTheDocument();
   expect(within(overflow).getByText('7')).toBeInTheDocument();
 });
+
+it('renders plain-language headings, translated labels, and collapsed raw evidence disclosures on recorded details', async () => {
+  const user = userEvent.setup();
+  mount({
+    details: {
+      eligible: 1415,
+      fields: {
+        platform: {
+          supplied: 1415,
+          values: [
+            { name: 'TV / console / speaker', count: 301 },
+            { name: 'macOS', count: 291 },
+          ],
+          raw: [
+            {
+              name: 'Partner cast_tv;Google_Chromecast',
+              label: 'TV / console / speaker',
+              count: 301,
+            },
+            { name: 'OSX 14.3', label: 'macOS', count: 291 },
+          ],
+          raw_more: { values: 3, events: 823 },
+        },
+        shuffle: {
+          supplied: 1415,
+          values: [
+            { name: 'No', count: 731 },
+            { name: 'Yes', count: 684 },
+          ],
+        },
+        offline: {
+          supplied: 1415,
+          values: [
+            { name: 'No', count: 1400 },
+            { name: 'Yes', count: 15 },
+          ],
+        },
+        reason_start: {
+          supplied: 1415,
+          values: [{ name: 'Previous track finished', count: 900 }],
+          raw: [
+            {
+              name: 'trackdone',
+              label: 'Previous track finished',
+              count: 900,
+            },
+          ],
+          raw_more: { values: 0, events: 0 },
+        },
+        reason_end: {
+          supplied: 1415,
+          values: [{ name: 'App closed while paused', count: 120 }],
+          raw: [
+            {
+              name: 'unexpected-exit-while-paused',
+              label: 'App closed while paused',
+              count: 120,
+            },
+          ],
+          raw_more: { values: 0, events: 0 },
+        },
+        country: {
+          supplied: 1415,
+          values: [
+            { name: 'United States', count: 1400 },
+            { name: 'Unknown', count: 15 },
+          ],
+          raw: [
+            { name: 'US', label: 'United States', count: 1400 },
+            { name: 'ZZ', label: 'Unknown', count: 15 },
+          ],
+          raw_more: { values: 0, events: 0 },
+        },
+      },
+    },
+    starts,
+  });
+
+  expect(
+    await screen.findByText('1,415 extended-export events'),
+  ).toBeInTheDocument();
+
+  // Plain-language headings on all six cards.
+  for (const heading of [
+    'Devices',
+    'Shuffle',
+    'Offline listening',
+    'How plays started',
+    'How plays ended',
+    'Connection country',
+  ]) {
+    expect(
+      screen.getByRole('heading', { level: 3, name: heading }),
+    ).toBeInTheDocument();
+  }
+
+  // Raw schema keys are not shown as headings.
+  expect(
+    screen.queryByRole('heading', { name: /reason_start|reason_end/i }),
+  ).not.toBeInTheDocument();
+
+  // Translated labels appear in the main list of each translated card.
+  const devicesCard = screen
+    .getByRole('heading', { level: 3, name: 'Devices' })
+    .closest('article')!;
+  expect(
+    within(devicesCard.querySelector('ul')!).getByText(
+      'TV / console / speaker',
+    ),
+  ).toBeInTheDocument();
+  const startCard = screen
+    .getByRole('heading', { level: 3, name: 'How plays started' })
+    .closest('article')!;
+  expect(
+    within(startCard.querySelector('ul')!).getByText('Previous track finished'),
+  ).toBeInTheDocument();
+  const endCard = screen
+    .getByRole('heading', { level: 3, name: 'How plays ended' })
+    .closest('article')!;
+  expect(
+    within(endCard.querySelector('ul')!).getByText('App closed while paused'),
+  ).toBeInTheDocument();
+  const countryCard = screen
+    .getByRole('heading', { level: 3, name: 'Connection country' })
+    .closest('article')!;
+  expect(
+    within(countryCard.querySelector('ul')!).getByText('United States'),
+  ).toBeInTheDocument();
+
+  // Shuffle and Offline listening do not render redundant raw disclosures.
+  const shuffleCard = screen
+    .getByRole('heading', { level: 3, name: 'Shuffle' })
+    .closest('article')!;
+  expect(
+    within(shuffleCard).queryByText(/Show raw export values/),
+  ).not.toBeInTheDocument();
+  const offlineCard = screen
+    .getByRole('heading', { level: 3, name: 'Offline listening' })
+    .closest('article')!;
+  expect(
+    within(offlineCard).queryByText(/Show raw export values/),
+  ).not.toBeInTheDocument();
+
+  // Each translated card starts with its raw disclosure collapsed and expands on click.
+  const devicesDetails = devicesCard.querySelector('details')!;
+  expect(devicesDetails).not.toHaveAttribute('open');
+  const devicesSummary = within(devicesCard).getByText(
+    'Show raw export values (5)',
+  );
+  await user.click(devicesSummary);
+  expect(devicesDetails).toHaveAttribute('open');
+
+  const devicesTable = within(devicesCard).getByRole('table', {
+    name: 'Raw devices export values in this selection and how each is counted',
+  });
+  const castRow = within(devicesTable)
+    .getByText('Partner cast_tv;Google_Chromecast')
+    .closest('tr')!;
+  expect(
+    within(castRow).getByText('TV / console / speaker'),
+  ).toBeInTheDocument();
+  expect(within(castRow).getByText('301')).toBeInTheDocument();
+  const overflowRow = within(devicesTable)
+    .getByText('3 less common values')
+    .closest('tr')!;
+  expect(
+    within(overflowRow).getByText('Grouped by the same rules'),
+  ).toBeInTheDocument();
+  expect(within(overflowRow).getByText('823')).toBeInTheDocument();
+
+  const endDetails = endCard.querySelector('details')!;
+  expect(endDetails).not.toHaveAttribute('open');
+  await user.click(within(endCard).getByText('Show raw export values (1)'));
+  expect(endDetails).toHaveAttribute('open');
+  const endTable = within(endCard).getByRole('table', {
+    name: 'Raw how plays ended export values in this selection and how each is counted',
+  });
+  const exitRow = within(endTable)
+    .getByText('unexpected-exit-while-paused')
+    .closest('tr')!;
+  expect(
+    within(exitRow).getByText('App closed while paused'),
+  ).toBeInTheDocument();
+  expect(within(exitRow).getByText('120')).toBeInTheDocument();
+});

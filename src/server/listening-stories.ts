@@ -61,24 +61,6 @@ function distanceShareMaps(
   }
   return sum / 2;
 }
-function distanceShareMapToCountMap(
-  a: Map<string, number>,
-  bCounts: Map<string, number>,
-  totalB: number,
-): number {
-  let sum = 0;
-  for (const [key, aShare] of a) {
-    const bCount = bCounts.get(key);
-    const bShare = bCount && totalB ? bCount / totalB : 0;
-    sum += Math.abs(aShare - bShare);
-  }
-  if (totalB) {
-    for (const [key, bCount] of bCounts) {
-      if (!a.has(key)) sum += Math.abs(bCount / totalB);
-    }
-  }
-  return sum / 2;
-}
 function distanceCountMapToValues(
   aCounts: Map<string, number>,
   totalA: number,
@@ -188,13 +170,6 @@ function alignedDistributions(
   };
   return [fold(b), fold(a)];
 }
-interface TurningPointMonth {
-  month: string;
-  events: number;
-  measured_ms: number;
-  supported: boolean;
-  artists: StoryValue[];
-}
 interface TurningPointCountMonth {
   month: string;
   events: number;
@@ -204,23 +179,6 @@ interface TurningPointCountMonth {
 }
 interface InternalStoryMonth extends Omit<StoryMonth, 'artists'> {
   artists: Values;
-}
-interface TurningPointCandidate {
-  index: number;
-  month: string;
-  distance: number;
-  before: StoryValue[];
-  after: StoryValue[];
-}
-function aggregateArtists(months: TurningPointMonth[]) {
-  const map: Values = new Map();
-  for (const m of months)
-    for (const v of m.artists) add(map, v.key, v.name, v.events, v.measured_ms);
-  return values(
-    map,
-    months.reduce((n, m) => n + m.events, 0),
-    months.reduce((n, m) => n + m.measured_ms, 0),
-  );
 }
 interface RawTurningPointCandidate {
   index: number;
@@ -295,73 +253,6 @@ function selectTurningPointIndices(
     }
   }
   return consolidateTurningPointPeaks(candidates);
-}
-export function selectTurningPointCandidates(
-  months: TurningPointMonth[],
-): TurningPointCandidate[] {
-  if (months.length <= 3) return [];
-  const windowCounts = new Map<string, number>();
-  let windowEvents = 0;
-  const addMonth = (m: TurningPointMonth) => {
-    windowEvents += m.events;
-    for (let j = 0; j < m.artists.length; j++) {
-      const v = m.artists[j];
-      if (!v.events) continue;
-      windowCounts.set(v.key, (windowCounts.get(v.key) ?? 0) + v.events);
-    }
-  };
-  const removeMonth = (m: TurningPointMonth) => {
-    windowEvents -= m.events;
-    for (let j = 0; j < m.artists.length; j++) {
-      const v = m.artists[j];
-      if (!v.events) continue;
-      const next = (windowCounts.get(v.key) ?? 0) - v.events;
-      if (next <= 0) windowCounts.delete(v.key);
-      else windowCounts.set(v.key, next);
-    }
-  };
-  addMonth(months[0]);
-  addMonth(months[1]);
-  addMonth(months[2]);
-  const candidates: RawTurningPointCandidate[] = [];
-  for (let i = 3; i < months.length; i++) {
-    const afterMonth = months[i];
-    if (
-      afterMonth.supported &&
-      months[i - 3].supported &&
-      months[i - 2].supported &&
-      months[i - 1].supported
-    ) {
-      const d = distanceShareMapToCountMap(
-        shareMap(afterMonth.artists),
-        windowCounts,
-        windowEvents,
-      );
-      if (d >= 0.35) {
-        candidates.push({
-          index: i,
-          month: afterMonth.month,
-          time: Date.parse(afterMonth.month + '-01'),
-          distance: d,
-        });
-      }
-    }
-    if (i + 1 < months.length) {
-      removeMonth(months[i - 3]);
-      addMonth(afterMonth);
-    }
-  }
-  return consolidateTurningPointPeaks(candidates).map(({ index, month }) => {
-    const before = aggregateArtists(months.slice(index - 3, index));
-    const after = months[index].artists;
-    return {
-      index,
-      month,
-      distance: distanceShareMaps(shareMap(before), shareMap(after)),
-      before,
-      after,
-    };
-  });
 }
 function turningPoints(months: InternalStoryMonth[]): TurningPoint[] {
   return selectTurningPointIndices(months).map(({ index: i, distance: d }) => {

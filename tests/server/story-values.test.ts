@@ -6,7 +6,6 @@ import {
   createListeningStories,
   createListeningStoriesEras,
   createListeningStoriesGenreArtists,
-  selectTurningPointCandidates,
 } from '../../src/server/listening-stories';
 import { importHistory } from '../../src/server/importer';
 import { createCatalog, mergeCatalog } from '../../src/server/catalog';
@@ -393,104 +392,199 @@ test('add() only calls map.set on first insertion and accumulates in place on hi
   expect(map.get('beta')?.events).toBe(1);
 });
 
-test('selectTurningPointCandidates avoids localeCompare for non-selected windows and matches full-window output', () => {
-  const makeMonth = (
-    month: string,
-    artistCounts: [string, string, number][],
-  ) => {
-    const events = artistCounts.reduce((n, [, , c]) => n + c, 0);
-    const measured_ms = events * 120000;
-    return {
-      month,
-      events,
-      measured_ms,
-      supported: true,
-      artists: artistCounts.map(([key, name, c]) => ({
-        key,
-        name,
-        events: c,
-        measured_ms: c * 120000,
-        share: c / events,
-        time_share: (c * 120000) / measured_ms,
-      })),
-    };
+test('turning-point peak consolidation, multi-peak separation, and zero localeCompare on non-selected windows', () => {
+  const buildMonthRows = (month: string, artistCounts: [string, number][]) => {
+    const [yearStr, monthStr] = month.split('-');
+    const lastDay = new Date(
+      Date.UTC(Number(yearStr), Number(monthStr), 0),
+    ).getUTCDate();
+    const rows = [];
+    let leaderIdx = 0;
+    let tailIdx = 0;
+    for (const [artist, count] of artistCounts) {
+      for (let p = 0; p < count; p++) {
+        // Ensure day 01 and the actual last calendar day are covered so boundary
+        // months are full (non-partial) and supported, and schedule leaders in
+        // the morning so distinct leaders enter maps before 1-play tail artists.
+        const isTail = count === 1;
+        const idx = isTail ? tailIdx++ : leaderIdx++;
+        const dayNum = isTail
+          ? 1 + (idx % lastDay)
+          : p === 0
+            ? 1
+            : p === 1
+              ? lastDay
+              : 1 + (p % lastDay);
+        const dd = String(dayNum).padStart(2, '0');
+        const baseHour = isTail ? 14 : 9;
+        const hh = String(baseHour + Math.floor(idx / 60)).padStart(2, '0');
+        const mm = String(idx % 60).padStart(2, '0');
+        rows.push({
+          ts: `${month}-${dd}T${hh}:${mm}:00Z`,
+          ms_played: 120000,
+          master_metadata_track_name: `${artist} Track`,
+          master_metadata_album_artist_name: artist,
+          master_metadata_album_album_name: `${artist} Album`,
+          spotify_track_uri: `spotify:track:${artist.replace(/\s+/g, '')}`,
+          skipped: false,
+        });
+      }
+    }
+    return rows;
   };
 
-  // Months 0..8 have 40 tied artists (would trigger heavy localeCompare if sorted).
-  // Months 9..11 have distinct artist counts, and month 12 shifts sharply so only
-  // month 12 is selected (with distinct counts in its before window -> 0 localeCompare).
-  const tiedArtists: [string, string, number][] = Array.from(
-    { length: 40 },
-    (_, i) => [`tied-${String(i).padStart(2, '0')}`, `Tied ${i}`, 2],
-  );
-  const distinctArtists: [string, string, number][] = Array.from(
-    { length: 10 },
-    (_, i) => [`dist-${String(i).padStart(2, '0')}`, `Dist ${i}`, 20 - i],
-  );
-  const shiftedArtists: [string, string, number][] = Array.from(
-    { length: 10 },
-    (_, i) => [`new-${String(i).padStart(2, '0')}`, `New ${i}`, 20 - i],
-  );
+  const withSeries = (
+    series: [string, [string, number][]][],
+    run: (
+      db: ReturnType<typeof openDatabase>,
+      analytics: ReturnType<typeof createAnalytics>,
+      filters: ReturnType<typeof parseFilters>,
+    ) => void,
+  ) => {
+    const db = openDatabase(':memory:');
+    try {
+      const rows = series.flatMap(([month, counts]) =>
+        buildMonthRows(month, counts),
+      );
+      importHistory(db, 'turning-points.json', rows);
+      const filters = parseFilters(
+        new URLSearchParams('range=all&timezone=UTC'),
+      );
+      const analytics = createAnalytics(db);
+      // Warm exploreData outside any localeCompare spy.
+      analytics.exploreData(filters);
+      run(db, analytics, filters);
+    } finally {
+      db.close();
+    }
+  };
 
-  // Case 1: steady series with no turning points -> 0 localeCompare calls.
-  const steadyMonths = Array.from({ length: 12 }, (_, m) =>
-    makeMonth(`2024-${String(m + 1).padStart(2, '0')}`, tiedArtists),
-  );
-
-  // Case 2: shifted series with non-selected tied windows and 2 separated peaks (>93 days apart).
-  const shiftedMonths = [
-    ...Array.from({ length: 9 }, (_, m) =>
-      makeMonth(`2024-${String(m + 1).padStart(2, '0')}`, tiedArtists),
+  const tiedTail: [string, number][] = Array.from({ length: 40 }, (_, i) => [
+    `Tied ${String(i).padStart(2, '0')}`,
+    1,
+  ]);
+  const eraA: [string, number][] = [
+    ...[28, 25, 22, 20, 18, 16, 14, 12, 10, 8, 6, 4].map(
+      (c, i): [string, number] => [`EraA ${i}`, c],
     ),
-    makeMonth('2024-10', distinctArtists),
-    makeMonth('2024-11', distinctArtists),
-    makeMonth('2024-12', distinctArtists),
-    makeMonth('2025-01', distinctArtists),
-    makeMonth('2025-02', shiftedArtists),
+    ...tiedTail,
+  ];
+  const eraB: [string, number][] = [20, 18, 16, 14, 12, 10, 8, 6, 4, 2].map(
+    (c, i) => [`EraB ${i}`, c],
+  );
+  const eraC: [string, number][] = [25, 22, 19, 17, 15, 13, 11, 9, 7, 4].map(
+    (c, i) => [`EraC ${i}`, c],
+  );
+  const eraCWithTiedTail: [string, number][] = [
+    ...[25, 22, 19, 17, 15, 13, 11, 9].map((c, i): [string, number] => [
+      `EraC ${i}`,
+      c,
+    ]),
+    ...tiedTail,
   ];
 
-  const orig = String.prototype.localeCompare;
-  let calls = 0;
-  String.prototype.localeCompare = function (...args: Parameters<typeof orig>) {
-    calls++;
-    return orig.apply(this, args);
+  const countLocaleCompares = <T>(
+    fn: () => T,
+  ): { result: T; calls: number } => {
+    const orig = String.prototype.localeCompare;
+    let calls = 0;
+    String.prototype.localeCompare = function (
+      ...args: Parameters<typeof orig>
+    ) {
+      calls++;
+      return orig.apply(this, args);
+    };
+    try {
+      return { result: fn(), calls };
+    } finally {
+      String.prototype.localeCompare = orig;
+    }
   };
-  try {
-    expect(selectTurningPointCandidates(steadyMonths)).toEqual([]);
-    expect(calls).toBe(0);
 
-    const winners = selectTurningPointCandidates(shiftedMonths);
-    expect(winners.map((w) => w.month)).toEqual(['2024-10', '2025-02']);
-    // 2024-10 has tiedArtists in its before window (selected), while all earlier
-    // non-selected tied windows (months 3..8) were never sorted.
-    // Re-check specifically with only distinct-count winners:
-    calls = 0;
-    const distinctOnly = [
-      ...Array.from({ length: 6 }, (_, m) =>
-        makeMonth(`2024-${String(m + 1).padStart(2, '0')}`, tiedArtists),
-      ),
-      makeMonth('2024-07', tiedArtists),
-    ];
-    expect(selectTurningPointCandidates(distinctOnly)).toEqual([]);
-    expect(calls).toBe(0);
+  const afterAllMonths = () => Date.UTC(2025, 3, 1);
 
-    // Peak consolidation: 2025-01 (d=1.0) suppresses 2025-02 (d~0.67) without sorting 2025-02.
-    calls = 0;
-    const peakSeries = [
-      makeMonth('2024-10', distinctArtists),
-      makeMonth('2024-11', distinctArtists),
-      makeMonth('2024-12', distinctArtists),
-      makeMonth('2025-01', shiftedArtists),
-      makeMonth('2025-02', shiftedArtists),
-    ];
-    const peakWinners = selectTurningPointCandidates(peakSeries);
-    expect(peakWinners).toHaveLength(1);
-    expect(peakWinners[0].month).toBe('2025-01');
-    expect(peakWinners[0].distance).toBe(1);
-    expect(calls).toBe(0);
-  } finally {
-    String.prototype.localeCompare = orig;
-  }
+  // Case 1: steady series with no turning points -> 0 localeCompare calls.
+  withSeries(
+    Array.from({ length: 8 }, (_, m) => [
+      `2024-${String(m + 1).padStart(2, '0')}`,
+      eraA,
+    ]),
+    (db, analytics, filters) => {
+      const storiesRun = countLocaleCompares(() =>
+        createListeningStories(db, analytics, afterAllMonths, false)(filters),
+      );
+      expect(storiesRun.result.turning_points).toEqual([]);
+      expect(storiesRun.calls).toBe(0);
+
+      const erasRun = countLocaleCompares(() =>
+        createListeningStoriesEras(db, analytics)(filters),
+      );
+      expect(erasRun.result.turning_points).toEqual([]);
+      expect(erasRun.calls).toBe(0);
+    },
+  );
+
+  // Case 2: multi-peak separation (>93 days apart: 2024-10 and 2025-02).
+  withSeries(
+    [
+      ...Array.from({ length: 9 }, (_, m): [string, [string, number][]] => [
+        `2024-${String(m + 1).padStart(2, '0')}`,
+        eraA,
+      ]),
+      ['2024-10', eraB],
+      ['2024-11', eraB],
+      ['2024-12', eraB],
+      ['2025-01', eraB],
+      ['2025-02', eraC],
+    ],
+    (db, analytics, filters) => {
+      const stories = createListeningStories(
+        db,
+        analytics,
+        afterAllMonths,
+        false,
+      )(filters);
+      expect(stories.turning_points.map((w) => w.month)).toEqual([
+        '2024-10',
+        '2025-02',
+      ]);
+
+      const eras = createListeningStoriesEras(db, analytics)(filters);
+      expect(eras.turning_points.map((w) => w.month)).toEqual([
+        '2024-10',
+        '2025-02',
+      ]);
+    },
+  );
+
+  // Case 3: 93-day peak consolidation: 2025-01 (d=1.0) suppresses 2025-02
+  // (d>=0.60, within 93 days) without sorting 2025-02's tied tail artists.
+  withSeries(
+    [
+      ['2024-10', eraB],
+      ['2024-11', eraB],
+      ['2024-12', eraB],
+      ['2025-01', eraC],
+      ['2025-02', eraCWithTiedTail],
+    ],
+    (db, analytics, filters) => {
+      const storiesRun = countLocaleCompares(() =>
+        createListeningStories(db, analytics, afterAllMonths, false)(filters),
+      );
+      expect(storiesRun.result.turning_points).toHaveLength(1);
+      expect(storiesRun.result.turning_points[0].month).toBe('2025-01');
+      expect(storiesRun.result.turning_points[0].distance).toBe(1);
+      expect(storiesRun.calls).toBe(0);
+
+      const erasRun = countLocaleCompares(() =>
+        createListeningStoriesEras(db, analytics)(filters),
+      );
+      expect(erasRun.result.turning_points.map((w) => w.month)).toEqual([
+        '2025-01',
+      ]);
+      expect(erasRun.calls).toBe(0);
+    },
+  );
 });
 
 test('createListeningStories skips unknown and non-top-3 genre artist attribution while matching full-pass output', () => {

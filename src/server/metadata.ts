@@ -386,7 +386,51 @@ export function createMetadata(
     coverageCache = { key, value };
     return { ...value };
   }
+  function formatEntityLabel(
+    kind: CatalogKind,
+    name: string | null | undefined,
+    artist?: string | null,
+  ): string | null {
+    const cleanName = name?.trim();
+    if (!cleanName) return null;
+    if (kind === 'artist') return cleanName;
+    const cleanArtist = artist?.trim();
+    return cleanArtist ? `${cleanName} by ${cleanArtist}` : cleanName;
+  }
+  function resolveJobDisplayName(
+    job: Pick<Job, 'kind' | 'entity_id'>,
+  ): string | null {
+    let cached: CatalogItem | null = null;
+    try {
+      cached = getCatalog(db, job.kind, job.entity_id);
+    } catch {
+      cached = null;
+    }
+    if (cached) {
+      const shown = displayCatalog(cached);
+      const label = formatEntityLabel(job.kind, shown.name, shown.artist);
+      if (label) return label;
+    }
+    if (job.kind === 'track') {
+      const obs = db
+        .query<{ title: string; artist: string }, [string]>(
+          'SELECT title, artist FROM observations WHERE uri=? AND uri IS NOT NULL LIMIT 1',
+        )
+        .get(`spotify:track:${job.entity_id}`);
+      if (obs) return formatEntityLabel('track', obs.title, obs.artist);
+    }
+    return null;
+  }
   function status() {
+    const recent = db
+      .query<Job, []>(
+        'SELECT * FROM metadata_jobs ORDER BY updated_at DESC,job_key LIMIT 20',
+      )
+      .all()
+      .map((job) => ({
+        ...job,
+        display_name: resolveJobDisplayName(job),
+      }));
     return {
       enabled: readState(db, 'metadata_enabled') === 'true',
       running: active.size > 0,
@@ -399,11 +443,7 @@ export function createMetadata(
           'SELECT status,COUNT(*) AS count FROM metadata_jobs GROUP BY status',
         )
         .all(),
-      recent: db
-        .query(
-          'SELECT * FROM metadata_jobs ORDER BY updated_at DESC,job_key LIMIT 20',
-        )
-        .all(),
+      recent,
       coverage: coverage(),
     };
   }

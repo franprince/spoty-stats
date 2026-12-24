@@ -235,6 +235,32 @@ it('Field labels its control and announces an error', async () => {
   expect(screen.getByRole('alert')).toHaveTextContent('Wrong password.');
 });
 
+it('Field supports explicit htmlFor, errorId, and polite live errors without wrapping the control', () => {
+  const { container } = render(
+    <Field
+      label="Video title"
+      htmlFor="video-title"
+      error="Enter a video title."
+      errorId="video-title-error"
+      errorLive="polite"
+    >
+      <Input
+        id="video-title"
+        aria-invalid={true}
+        aria-describedby="video-title-error"
+      />
+    </Field>,
+  );
+  expect(container.querySelector('div.ui-field')).toBeInTheDocument();
+  const input = screen.getByLabelText('Video title');
+  expect(input).toHaveClass('ui-input');
+  expect(input).toHaveAccessibleDescription('Enter a video title.');
+  const errorEl = screen.getByText('Enter a video title.');
+  expect(errorEl).toHaveAttribute('id', 'video-title-error');
+  expect(errorEl).toHaveAttribute('aria-live', 'polite');
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
 it('Checkbox ticks from its label', async () => {
   const user = userEvent.setup();
   render(<Checkbox label="New observations only" />);

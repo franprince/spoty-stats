@@ -38,7 +38,10 @@ export function useArchive() {
       setLastFailedAction({ kind: 'action', action });
     } finally {
       setBusy('');
-      await client.invalidateQueries({ queryKey: ['archive'] });
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ['archive'] }),
+        client.invalidateQueries({ queryKey: ['metadata-status'] }),
+      ]);
     }
   }
   async function togglePolling(enabled: boolean) {

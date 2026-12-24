@@ -46,6 +46,7 @@ import type { SessionStatus } from './shared/auth';
 import type { HomeTimeline } from './shared/home-timeline';
 import type { ListeningStories } from './shared/listening-stories';
 import {
+  comparePeriodsKey,
   defaultSection,
   hasAnyFilter,
   isPlainLeftClick,
@@ -478,10 +479,7 @@ function Workspace({
     setLocation((was) =>
       was.tab === 'explore' &&
       was.section === 'compare' &&
-      was.compare?.earlier_from === periods.earlier_from &&
-      was.compare?.earlier_to === periods.earlier_to &&
-      was.compare?.later_from === periods.later_from &&
-      was.compare?.later_to === periods.later_to
+      comparePeriodsKey(was.compare) === comparePeriodsKey(periods)
         ? was
         : { ...was, compare: periods },
     );

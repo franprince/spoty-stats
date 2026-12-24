@@ -458,6 +458,59 @@ export type InvalidCustomPeriod = {
   inverted: boolean;
 };
 
+export type UrlHistoryMode = 'replace' | 'push';
+
+export function readUrlParam(
+  name: string,
+  options?: { trim?: boolean },
+): string {
+  if (typeof window === 'undefined') return '';
+  const value = new URLSearchParams(window.location.search).get(name) ?? '';
+  return options?.trim ? value.trim() : value;
+}
+
+export function writeUrlParam(
+  name: string,
+  value: string,
+  mode: UrlHistoryMode = 'replace',
+): void {
+  if (typeof window === 'undefined') return;
+  const normalized = value.trim();
+  const params = new URLSearchParams(window.location.search);
+  if (mode === 'replace') {
+    const current = (params.get(name) ?? '').trim();
+    if (normalized === current) return;
+  }
+  if (normalized) params.set(name, normalized);
+  else params.delete(name);
+  const nextSearch = params.toString();
+  const nextUrl = nextSearch ? '?' + nextSearch : window.location.pathname;
+  if (mode === 'push') {
+    if (nextUrl !== (window.location.search || window.location.pathname))
+      window.history.pushState(null, '', nextUrl);
+    return;
+  }
+  window.history.replaceState(null, '', nextUrl);
+}
+
+export function comparePeriodsKey(
+  periods: ComparePeriods | null | undefined,
+): string {
+  return periods
+    ? `${periods.earlier_from}|${periods.earlier_to}|${periods.later_from}|${periods.later_to}`
+    : '';
+}
+
+function setComparePeriodParams(
+  params: URLSearchParams,
+  periods: ComparePeriods,
+): void {
+  params.set('earlier_from', periods.earlier_from);
+  params.set('earlier_to', periods.earlier_to);
+  params.set('later_from', periods.later_from);
+  params.set('later_to', periods.later_to);
+}
+
 export function isValidComparePeriods(
   periods: Partial<ComparePeriods> | null | undefined,
 ): periods is ComparePeriods {
@@ -483,6 +536,25 @@ export function parseComparePeriods(
     later_to: params.get('later_to') ?? '',
   };
   return isValidComparePeriods(candidate) ? candidate : null;
+}
+
+export function readUrlCompare(): ComparePeriods | null {
+  return typeof window === 'undefined'
+    ? null
+    : parseComparePeriods(new URLSearchParams(window.location.search));
+}
+
+export function writeUrlCompare(
+  periods: ComparePeriods,
+  mode: UrlHistoryMode = 'replace',
+): void {
+  if (typeof window === 'undefined' || !isValidComparePeriods(periods)) return;
+  const params = new URLSearchParams(window.location.search);
+  setComparePeriodParams(params, periods);
+  const nextUrl = '?' + params.toString();
+  if (nextUrl === window.location.search) return;
+  if (mode === 'push') window.history.pushState(null, '', nextUrl);
+  else window.history.replaceState(null, '', nextUrl);
 }
 
 /**
@@ -611,10 +683,7 @@ export function locationSearch(
     next.section === 'compare' &&
     isValidComparePeriods(next.compare)
   ) {
-    params.set('earlier_from', next.compare.earlier_from);
-    params.set('earlier_to', next.compare.earlier_to);
-    params.set('later_from', next.compare.later_from);
-    params.set('later_to', next.compare.later_to);
+    setComparePeriodParams(params, next.compare);
   }
   const filters = next.filters;
   if (filters) {

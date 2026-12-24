@@ -1,6 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { ExportControls } from '../../src/components/ExportControls';
@@ -433,5 +439,173 @@ it('reports a single exported observation in the singular', async () => {
   await user.click(screen.getByRole('button', { name: 'Export selection' }));
   expect(
     await screen.findByText(`Exported 1 observation (${file.length} bytes).`),
+  ).toBeInTheDocument();
+});
+
+it('blocks inverted UTC date ranges on the client and recovers via inline Swap', async () => {
+  const user = userEvent.setup();
+  const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === '/api/exports') return json(prepared);
+    if (init?.method === 'DELETE') return json({ discarded: true });
+    return new Response(file);
+  });
+  vi.stubGlobal('fetch', fetcher);
+
+  render(<ExportControls />);
+  const fromInput = screen.getByLabelText('From date (UTC)');
+  const toInput = screen.getByLabelText('To date (UTC)');
+  const submit = screen.getByRole('button', { name: 'Export selection' });
+
+  await user.type(fromInput, '2025-06-15');
+  await user.type(toInput, '2025-05-01');
+
+  const alert = screen.getByRole('alert');
+  expect(alert).toHaveTextContent('Start date must be on or before end date.');
+  const alertId = alert.getAttribute('id')!;
+  expect(alertId).toBeTruthy();
+  expect(fromInput).toHaveAttribute('aria-invalid', 'true');
+  expect(fromInput).toHaveAttribute('aria-describedby', alertId);
+  expect(toInput).toHaveAttribute('aria-invalid', 'true');
+  expect(toInput).toHaveAttribute('aria-describedby', alertId);
+  expect(submit).toBeDisabled();
+
+  // Programmatic form submit while inverted must not call POST /api/exports.
+  fireEvent.submit(fromInput.closest('form')!);
+  expect(fetcher).not.toHaveBeenCalled();
+
+  const swapButton = screen.getByRole('button', { name: 'Swap' });
+  expect(
+    fromInput.compareDocumentPosition(swapButton) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(
+    swapButton.compareDocumentPosition(toInput) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+
+  await user.click(swapButton);
+
+  expect(fromInput).toHaveValue('2025-05-01');
+  expect(toInput).toHaveValue('2025-06-15');
+  expect(fromInput).toHaveFocus();
+  expect(fromInput).not.toHaveAttribute('aria-invalid');
+  expect(fromInput).not.toHaveAttribute('aria-describedby');
+  expect(toInput).not.toHaveAttribute('aria-invalid');
+  expect(toInput).not.toHaveAttribute('aria-describedby');
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: 'Swap' }),
+  ).not.toBeInTheDocument();
+  expect(submit).toBeEnabled();
+
+  await user.click(submit);
+  expect(
+    await screen.findByText(`Exported 3 observations (${file.length} bytes).`),
+  ).toBeInTheDocument();
+  expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toEqual({
+    source: 'recent',
+    from: '2025-05-01',
+    to: '2025-06-15',
+    incremental: false,
+  });
+});
+
+it('allows single-bound UTC exports with only From or only To filled', async () => {
+  const user = userEvent.setup();
+  const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === '/api/exports') return json(prepared);
+    if (init?.method === 'DELETE') return json({ discarded: true });
+    return new Response(file);
+  });
+  vi.stubGlobal('fetch', fetcher);
+
+  render(<ExportControls />);
+  const fromInput = screen.getByLabelText('From date (UTC)');
+  const toInput = screen.getByLabelText('To date (UTC)');
+  const submit = screen.getByRole('button', { name: 'Export selection' });
+
+  await user.type(fromInput, '2025-06-15');
+  expect(fromInput).not.toHaveAttribute('aria-invalid');
+  expect(toInput).not.toHaveAttribute('aria-invalid');
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: 'Swap' }),
+  ).not.toBeInTheDocument();
+  expect(submit).toBeEnabled();
+
+  await user.click(submit);
+  await screen.findByText(`Exported 3 observations (${file.length} bytes).`);
+  expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toEqual({
+    source: 'recent',
+    from: '2025-06-15',
+    incremental: false,
+  });
+
+  await user.clear(fromInput);
+  await user.type(toInput, '2025-05-01');
+  expect(fromInput).not.toHaveAttribute('aria-invalid');
+  expect(toInput).not.toHaveAttribute('aria-invalid');
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: 'Swap' }),
+  ).not.toBeInTheDocument();
+  expect(submit).toBeEnabled();
+
+  await user.click(submit);
+  await waitFor(() =>
+    expect(
+      fetcher.mock.calls.filter(([url]) => url === '/api/exports'),
+    ).toHaveLength(2),
+  );
+  const secondPost = fetcher.mock.calls.filter(
+    ([url]) => url === '/api/exports',
+  )[1];
+  expect(JSON.parse(String(secondPost[1]?.body))).toEqual({
+    source: 'recent',
+    to: '2025-05-01',
+    incremental: false,
+  });
+});
+
+it('renders migrated UI primitives across normal and inverted UTC date states', async () => {
+  const user = userEvent.setup();
+  const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === '/api/exports') return json(prepared);
+    if (init?.method === 'DELETE') return json({ discarded: true });
+    return new Response(file);
+  });
+  vi.stubGlobal('fetch', fetcher);
+
+  render(<ExportControls />);
+  const sourceSelect = screen.getByLabelText('Export source');
+  const fromInput = screen.getByLabelText('From date (UTC)');
+  const toInput = screen.getByLabelText('To date (UTC)');
+  const submit = screen.getByRole('button', { name: 'Export selection' });
+
+  expect(sourceSelect).toHaveClass('ui-input');
+  expect(sourceSelect.closest('label')).toHaveClass('ui-field');
+  expect(fromInput).toHaveClass('ui-input');
+  expect(fromInput.closest('label')).toHaveClass('ui-field');
+  expect(toInput).toHaveClass('ui-input');
+  expect(toInput.closest('label')).toHaveClass('ui-field');
+  expect(submit).toHaveClass('ui-button', 'is-primary');
+
+  await user.type(fromInput, '2025-08-10');
+  await user.type(toInput, '2025-08-01');
+
+  const swap = screen.getByRole('button', { name: 'Swap' });
+  expect(swap).toHaveClass('ui-button', 'is-compact', 'archive-export-swap');
+  expect(fromInput).toHaveAttribute('aria-invalid', 'true');
+  expect(toInput).toHaveAttribute('aria-invalid', 'true');
+  expect(submit).toBeDisabled();
+
+  await user.click(swap);
+  expect(fromInput).toHaveValue('2025-08-01');
+  expect(toInput).toHaveValue('2025-08-10');
+  expect(submit).toBeEnabled();
+
+  await user.click(submit);
+  expect(
+    await screen.findByText(`Exported 3 observations (${file.length} bytes).`),
   ).toBeInTheDocument();
 });

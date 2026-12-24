@@ -1,5 +1,7 @@
-import { useId, type SubmitEvent } from 'react';
-import { Textarea } from '../../ui';
+import { useId, useRef, type SubmitEvent } from 'react';
+import { ArrowLeftRight } from 'lucide-react';
+import { isInvertedDateRange } from '../../../shared/calendar';
+import { DateSwapButton, Textarea } from '../../ui';
 import type { ChapterDraft } from './draft';
 
 /**
@@ -23,14 +25,13 @@ export function ChapterForm({
   onCancel?: () => void;
 }) {
   const id = useId();
+  const fromInputRef = useRef<HTMLInputElement>(null);
   const titleId = `${id}-title`;
   const fromId = `${id}-from`;
   const toId = `${id}-to`;
   const errorId = `${id}-error`;
   const hintId = `${id}-hint`;
-  const inverted = Boolean(
-    draft.from_day && draft.to_day && draft.from_day > draft.to_day,
-  );
+  const inverted = isInvertedDateRange(draft.from_day, draft.to_day);
   const incomplete = !draft.title.trim() || !draft.from_day || !draft.to_day;
   const showHint = incomplete && !inverted;
   const set = (field: keyof ChapterDraft) => (value: string) =>
@@ -58,7 +59,11 @@ export function ChapterForm({
           placeholder="A new city, a new soundtrack"
         />
       </div>
-      <div className="disco-form-dates">
+      <div
+        className={
+          inverted ? 'disco-form-dates is-inverted' : 'disco-form-dates'
+        }
+      >
         <div className="disco-form-field">
           <span className="disco-form-label">
             <label htmlFor={fromId}>From</label>
@@ -67,6 +72,7 @@ export function ChapterForm({
             </span>
           </span>
           <input
+            ref={fromInputRef}
             id={fromId}
             required
             type="date"
@@ -76,6 +82,23 @@ export function ChapterForm({
             onChange={(event) => set('from_day')(event.target.value)}
           />
         </div>
+        {inverted && (
+          <DateSwapButton
+            className="disco-form-swap"
+            title="Swap start and end dates"
+            focusTargetRef={fromInputRef}
+            onSwap={() =>
+              onChange({
+                ...draft,
+                from_day: draft.to_day,
+                to_day: draft.from_day,
+              })
+            }
+          >
+            <ArrowLeftRight size={14} aria-hidden="true" />
+            Swap
+          </DateSwapButton>
+        )}
         <div className="disco-form-field">
           <span className="disco-form-label">
             <label htmlFor={toId}>Through</label>

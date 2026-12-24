@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { list, parse, type Rule } from 'postcss';
 import { readdirSync, readFileSync } from 'node:fs';
+import ts from 'typescript';
 import { expect, it } from 'vitest';
 
 const read = (path: string) => readFileSync(path, 'utf8');
@@ -1625,4 +1626,236 @@ it('paints paper accents with --object-paper-accent at WCAG AA contrast', () => 
   expect(
     contrastRatio(accentRgb, paperRgb, stampOpacity),
   ).toBeGreaterThanOrEqual(4.5);
+});
+
+it('keeps the section rail at a fixed width and stacks scope cues on a second line', () => {
+  const decls = sheet('src/shell.css').declarations;
+  const baseDecls = (selector: string) =>
+    Object.fromEntries(
+      decls
+        .filter(
+          (d) =>
+            list.comma(d.selector).includes(selector) &&
+            !d.at.some((rule) => rule.startsWith('@media')),
+        )
+        .map((d) => [d.name, d.value]),
+    );
+
+  // The rail flex item must not expand past its fixed basis when section links
+  // carry scope cues or switch to bold active text.
+  const rail = baseDecls('.app-rail');
+  expect(rail.flex).toBe('0 0 268px');
+  expect(rail['min-width']).toBe('0');
+
+  const railNav = baseDecls('.app-rail > nav');
+  expect(railNav['grid-template-columns']).toBe('minmax(0, 1fr)');
+
+  // Section links place icon + full-width label on row 1 and any scope cue on
+  // row 2 in column 2 so the cue can neither widen the rail nor clip the label.
+  const section = baseDecls('.app-section');
+  expect(section.display).toBe('grid');
+  expect(section['grid-template-columns']).toBe('auto minmax(0, 1fr)');
+  expect(section['min-width']).toBe('0');
+  expect(section['white-space']).toBeUndefined();
+
+  const scope = baseDecls('.app-section-scope');
+  expect(scope['grid-column']).toBe('2');
+  expect(scope['min-width']).toBe('0');
+  expect(scope['margin-left']).toBeUndefined();
+  expect(scope['flex-shrink']).toBeUndefined();
+});
+
+it('sets dark color-scheme on the always-dark home hero deck', () => {
+  const colorScheme = sheet('src/components/home/deck.css').declarations.find(
+    (d) =>
+      d.at.includes('@layer sections') &&
+      d.selector === '.home-deck-top' &&
+      d.name === 'color-scheme',
+  )?.value;
+  expect(colorScheme).toBe('dark');
+});
+
+const MIGRATED_ARCHIVE_PANELS = [
+  'src/components/ExportControls.tsx',
+  'src/components/ImportControls.tsx',
+  'src/components/MetadataPanel.tsx',
+  'src/components/PasskeyPanel.tsx',
+  'src/components/TrackGrouping.tsx',
+  'src/components/archive/ArchiveCoverage.tsx',
+  'src/components/archive/ExclusionsPanel.tsx',
+  'src/components/archive/ScheduledBackups.tsx',
+  'src/components/archive/SpotifyConnection.tsx',
+];
+
+const MIGRATED_ARCHIVE_FORM_PANELS = new Set([
+  'src/components/ExportControls.tsx',
+  'src/components/ImportControls.tsx',
+  'src/components/MetadataPanel.tsx',
+  'src/components/archive/ArchiveCoverage.tsx',
+  'src/components/archive/ExclusionsPanel.tsx',
+  'src/components/archive/ScheduledBackups.tsx',
+  'src/components/archive/SpotifyConnection.tsx',
+]);
+
+function jsxStringAttribute(
+  node: ts.JsxOpeningLikeElement,
+  name: string,
+  sourceFile: ts.SourceFile,
+): string | undefined {
+  for (const prop of node.attributes.properties) {
+    if (
+      !ts.isJsxAttribute(prop) ||
+      prop.name.getText(sourceFile) !== name ||
+      !prop.initializer
+    ) {
+      continue;
+    }
+    if (ts.isStringLiteral(prop.initializer)) return prop.initializer.text;
+    if (
+      ts.isJsxExpression(prop.initializer) &&
+      prop.initializer.expression &&
+      (ts.isStringLiteral(prop.initializer.expression) ||
+        ts.isNoSubstitutionTemplateLiteral(prop.initializer.expression))
+    ) {
+      return prop.initializer.expression.text;
+    }
+  }
+  return undefined;
+}
+
+function findRawArchiveControls(path: string, source: string): string[] {
+  const sourceFile = ts.createSourceFile(
+    path,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TSX,
+  );
+  const checkFormControls = MIGRATED_ARCHIVE_FORM_PANELS.has(path);
+  const offenders: string[] = [];
+
+  const visit = (node: ts.Node) => {
+    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+      const tag = node.tagName.getText(sourceFile);
+      const line =
+        sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile))
+          .line + 1;
+      if (tag === 'button' || tag === 'select') {
+        offenders.push(`${path}:${line} <${tag}>`);
+      } else if (checkFormControls && tag === 'label') {
+        offenders.push(`${path}:${line} <label>`);
+      } else if (checkFormControls && tag === 'input') {
+        const type = jsxStringAttribute(node, 'type', sourceFile);
+        const isImportFileInput =
+          path === 'src/components/ImportControls.tsx' && type === 'file';
+        if (!isImportFileInput) {
+          offenders.push(
+            `${path}:${line} <input${type ? ` type="${type}"` : ''}>`,
+          );
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+
+  visit(sourceFile);
+  return offenders;
+}
+
+it('detects native archive form controls while allowing the import file input', () => {
+  expect(
+    findRawArchiveControls(
+      'src/components/ExportControls.tsx',
+      '<form><label>From<input type="date" /></label><input type="checkbox" /></form>',
+    ),
+  ).toEqual([
+    'src/components/ExportControls.tsx:1 <label>',
+    'src/components/ExportControls.tsx:1 <input type="date">',
+    'src/components/ExportControls.tsx:1 <input type="checkbox">',
+  ]);
+  expect(
+    findRawArchiveControls(
+      'src/components/MetadataPanel.tsx',
+      '<label>Limit<input type="number" /></label>',
+    ),
+  ).toEqual([
+    'src/components/MetadataPanel.tsx:1 <label>',
+    'src/components/MetadataPanel.tsx:1 <input type="number">',
+  ]);
+  expect(
+    findRawArchiveControls(
+      'src/components/ImportControls.tsx',
+      '<div><input type="file" hidden /><input type="text" /></div>',
+    ),
+  ).toEqual(['src/components/ImportControls.tsx:1 <input type="text">']);
+});
+
+it('uses shared UI primitives instead of raw controls in migrated archive panels', () => {
+  const offenders = MIGRATED_ARCHIVE_PANELS.flatMap((path) =>
+    findRawArchiveControls(path, read(path)),
+  );
+  expect(offenders).toEqual([]);
+});
+
+it('lets the import retry button wrap long export names inside its spine', () => {
+  expect(read('src/components/ImportControls.tsx')).toMatch(
+    /<Button\b[^>]*\bclassName="import-retry"/,
+  );
+  const buttonDecls = Object.fromEntries(
+    sheet('src/components/ui/button.css')
+      .declarations.filter((d) => d.selector === '.ui-button')
+      .map((d) => [d.name, d.value]),
+  );
+  expect(buttonDecls['white-space']).toBe('nowrap');
+
+  const retryDecls = Object.fromEntries(
+    sheet('src/components/archive/import-tape.css')
+      .declarations.filter((d) => d.selector === '.import-retry')
+      .map((d) => [d.name, d.value]),
+  );
+  expect(retryDecls['white-space']).toBe('normal');
+  expect(retryDecls['overflow-wrap']).toBe('anywhere');
+  expect(retryDecls['max-width']).toBe('100%');
+});
+
+it('keeps the listening context view switcher on one scrollable mobile row', () => {
+  const declarations = sheet(
+    'src/components/explore/context/context.css',
+  ).declarations;
+  const mobileMedia = '@media (max-width: 750px)';
+  const narrowMedia = '@media (max-width: 480px)';
+
+  const mobileViews = Object.fromEntries(
+    declarations
+      .filter(
+        (d) =>
+          list.comma(d.selector).includes('.context-views') &&
+          d.at.includes(mobileMedia),
+      )
+      .map((d) => [d.name, d.value]),
+  );
+  expect(mobileViews['flex-wrap']).toBe('nowrap');
+  expect(mobileViews['overflow-x']).toBe('auto');
+
+  const mobileChip = Object.fromEntries(
+    declarations
+      .filter(
+        (d) =>
+          list.comma(d.selector).includes('.context-views > .ui-chip') &&
+          d.at.includes(mobileMedia),
+      )
+      .map((d) => [d.name, d.value]),
+  );
+  expect(mobileChip.flex).toBe('1 0 auto');
+
+  const narrowChip = Object.fromEntries(
+    declarations
+      .filter(
+        (d) =>
+          list.comma(d.selector).includes('.context-views > .ui-chip') &&
+          d.at.includes(narrowMedia),
+      )
+      .map((d) => [d.name, d.value]),
+  );
+  expect(narrowChip.padding).toBe('var(--space-6) var(--space-4)');
 });

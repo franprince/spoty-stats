@@ -234,16 +234,31 @@ function choicesFromMusic(
   const kept = choiceLists.get(db);
   if (kept?.stamp === stamp)
     return { genres: kept.genres, artists: kept.artists };
-  const genresOf = genreReader(db, catalog);
-  const artistFor = artistResolver(db);
+  const settings = exportArtistSettings(db);
+  const profiles = new Map(
+    settings.artist_profiles.map((profile) => [
+      profile.artist_key,
+      profile.artist_id,
+    ]),
+  );
+  const allocate = genreAllocator(catalog ?? createCatalog(db), profiles);
+  const artistFor = artistResolver(db, settings);
+  const seenAllocations = new Set<Map<string, number>>();
   const genres = new Set<string>();
   const plays = new Map<string, { key: string; name: string; count: number }>();
   for (const row of music) {
     const artist = artistFor(row);
-    for (const genre of genresOf(row, artist)) genres.add(genre);
-    const item = plays.get(artist.key) ?? { ...artist, count: 0 };
-    item.count++;
-    plays.set(artist.key, item);
+    const allocation = allocate(row, artist);
+    if (!seenAllocations.has(allocation)) {
+      seenAllocations.add(allocation);
+      for (const genre of allocation.keys()) genres.add(genre);
+    }
+    const item = plays.get(artist.key);
+    if (item) {
+      item.count++;
+    } else {
+      plays.set(artist.key, { key: artist.key, name: artist.name, count: 1 });
+    }
   }
   genres.delete(unknownGenre);
   const choices = {

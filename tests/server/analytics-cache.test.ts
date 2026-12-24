@@ -764,7 +764,7 @@ test('compressed analytics retain private headers, raw byte accounting and revis
   expect((await get(cache)).headers.get('Content-Encoding')).toBeNull();
 });
 
-test('dashboard results omit insights, match the full report and cache each view separately', async () => {
+test('/api/report returns dashboard payload and ignores legacy insights query parameters on a single cache entry', async () => {
   const { db } = database();
   importHistory(
     db,
@@ -772,33 +772,22 @@ test('dashboard results omit insights, match the full report and cache each view
     Array.from({ length: 30 }, (_, i) => row(i)),
   );
   const cache = service(db);
-  const dashboard = await (await get(cache, '/api/report?insights=0')).json();
-  expect(dashboard.insights).toBeUndefined();
-  expect(dashboard.daily).toBeUndefined();
-  expect(dashboard.hours).toBeUndefined();
-  expect(dashboard.weekly).toBeUndefined();
-  const full = await (await get(cache)).json();
-  expect(full.insights.totals.events).toBe(30);
-  const expected = { ...full };
-  delete expected.insights;
-  delete expected.daily;
-  delete expected.hours;
-  delete expected.weekly;
-  expect(dashboard).toEqual(expected);
-  expect(
-    (await get(cache, '/api/report?insights=1')).headers.get(
-      'X-Analytics-Cache',
-    ),
-  ).toBe('hit');
-  expect(
-    (await get(cache, '/api/report?insights=0')).headers.get(
-      'X-Analytics-Cache',
-    ),
-  ).toBe('hit');
-  expect(cache.stats.computations).toBe(2);
-  await expect(get(cache, '/api/report?insights=maybe')).rejects.toThrow(
-    'Invalid report insights option',
-  );
+  const report = await (await get(cache, '/api/report')).json();
+  expect(report.summary.events).toBe(30);
+  expect(report.insights).toBeUndefined();
+  expect(report.daily).toBeUndefined();
+  expect(report.hours).toBeUndefined();
+  expect(report.weekly).toBeUndefined();
+  const legacyOff = await get(cache, '/api/report?insights=0');
+  expect(legacyOff.headers.get('X-Analytics-Cache')).toBe('hit');
+  expect(await legacyOff.json()).toEqual(report);
+  const legacyOn = await get(cache, '/api/report?insights=1');
+  expect(legacyOn.headers.get('X-Analytics-Cache')).toBe('hit');
+  expect(await legacyOn.json()).toEqual(report);
+  const legacyOther = await get(cache, '/api/report?insights=maybe');
+  expect(legacyOther.headers.get('X-Analytics-Cache')).toBe('hit');
+  expect(await legacyOther.json()).toEqual(report);
+  expect(cache.stats.computations).toBe(1);
 });
 
 test('startup warms default views, preserves gzip parity and still invalidates on archive changes', async () => {
@@ -821,7 +810,7 @@ test('startup warms default views, preserves gzip parity and still invalidates o
   expect(cache.stats.computations).toBe(5);
   for (const path of [
     '/api/home-timeline',
-    '/api/report?insights=0',
+    '/api/report',
     '/api/listening-stories',
     '/api/explore/habits',
   ]) {
@@ -856,10 +845,7 @@ test('startup warms default views, preserves gzip parity and still invalidates o
     ).headers.get('X-Analytics-Cache'),
   ).toBe('miss');
   importHistory(db, 'warmup-new.json', [row(31)]);
-  const fresh = await get(
-    cache,
-    '/api/report?insights=0&timezone=America/Buenos_Aires',
-  );
+  const fresh = await get(cache, '/api/report?timezone=America/Buenos_Aires');
   expect(fresh.headers.get('X-Analytics-Cache')).toBe('miss');
   expect((await fresh.json()).summary.events).toBe(31);
 });
@@ -927,15 +913,11 @@ test('file-backed startup warming leaves HTTP health and authentication availabl
   expect(health.status).toBe(200);
   expect(performance.now() - started).toBeLessThan(1000);
   await warming;
-  const unauthorized = await app.handle(
-    new Request(base + '/api/report?insights=0'),
-  );
+  const unauthorized = await app.handle(new Request(base + '/api/report'));
   expect(unauthorized.status).toBe(401);
   expect(cache.diagnostics().warmup.state).toBe('complete');
   expect(
-    (await get(cache, '/api/report?insights=0')).headers.get(
-      'X-Analytics-Cache',
-    ),
+    (await get(cache, '/api/report')).headers.get('X-Analytics-Cache'),
   ).toBe('hit');
 });
 
@@ -1011,7 +993,7 @@ test('the real server startup honors the warm timezone without an owner visit', 
     }
     expect(state).toBe('complete');
     for (const endpoint of [
-      '/api/report?insights=0',
+      '/api/report',
       '/api/listening-stories',
       '/api/explore/habits',
       '/api/listening-stories/favorites',

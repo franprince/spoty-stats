@@ -25,7 +25,7 @@ const event = (ts: string, title = 'A', artist = 'Alpha', ms = 60000) =>
 test('insight denominators keep zeros and unknown durations separate; empty data is finite', () => {
   const db = database();
   const analytics = createAnalytics(db);
-  const empty = analytics.report(filters()).insights;
+  const empty = analytics.habits(filters()).insights;
   expect(empty.totals.average_measured_ms).toBeNull();
   expect(empty.totals.events_per_active_day).toBeNull();
   expect(empty.heatmap).toHaveLength(168);
@@ -44,7 +44,7 @@ test('insight denominators keep zeros and unknown durations separate; empty data
       },
     },
   ]);
-  const insight = analytics.report(filters()).insights;
+  const insight = analytics.habits(filters()).insights;
   expect(insight.totals).toMatchObject({
     events: 3,
     unique_tracks: 2,
@@ -62,7 +62,7 @@ test('insight denominators keep zeros and unknown durations separate; empty data
     first_observed_artists: 2,
   });
   // Reuse now happens at the serialized HTTP boundary; calculator values remain equal.
-  expect(analytics.report(filters()).insights).toEqual(insight);
+  expect(analytics.habits(filters()).insights).toEqual(insight);
 });
 
 test('connections count both directions and repeats stop at excluded events and 30-minute gaps', () => {
@@ -80,7 +80,7 @@ test('connections count both directions and repeats stop at excluded events and 
     event('2026-01-02T13:30:00Z', 'B', 'Beta'),
   ]);
   const analytics = createAnalytics(db);
-  const all = analytics.report(filters()).insights;
+  const all = analytics.habits(filters()).insights;
   expect(all.connections[0]).toMatchObject({
     count: 3,
     days: 2,
@@ -89,7 +89,7 @@ test('connections count both directions and repeats stop at excluded events and 
   });
   expect(all.repeat_runs).toHaveLength(1);
   expect(all.repeat_runs[0].count).toBe(3);
-  const measured = analytics.report(filters('minimum_ms=30000')).insights;
+  const measured = analytics.habits(filters('minimum_ms=30000')).insights;
   expect(measured.connected_transitions).toBe(3);
   expect(measured.connections).toHaveLength(1);
   expect(measured.repeat_runs).toHaveLength(1);
@@ -120,11 +120,11 @@ test('mixed content, tied timestamp groups and timestamp conventions cannot inve
     },
   ]);
   const analytics = createAnalytics(db);
-  expect(analytics.report(filters()).insights.connections).toEqual([]);
-  expect(analytics.report(filters('content=all')).insights.connections).toEqual(
+  expect(analytics.habits(filters()).insights.connections).toEqual([]);
+  expect(analytics.habits(filters('content=all')).insights.connections).toEqual(
     [],
   );
-  expect(analytics.report(filters()).insights.repeat_runs).toEqual([]);
+  expect(analytics.habits(filters()).insights.repeat_runs).toEqual([]);
 });
 
 test('rediscoveries and first appearances use earlier full history even when duration and date filters exclude it', () => {
@@ -138,7 +138,7 @@ test('rediscoveries and first appearances use earlier full history even when dur
     event('2026-02-01T12:05:00Z'),
   ]);
   const analytics = createAnalytics(db);
-  const insight = analytics.report(
+  const insight = analytics.habits(
     filters('range=custom&from=2026-01-31&to=2026-02-01&minimum_ms=30000'),
   ).insights;
   expect(insight.rediscoveries.map((r) => [r.entity.name, r.gap_days])).toEqual(
@@ -157,7 +157,7 @@ test('rediscoveries and first appearances use earlier full history even when dur
     [1, 1],
     [0, 0],
   ]);
-  const singleDay = analytics.report(
+  const singleDay = analytics.habits(
     filters('range=custom&from=2026-02-01&to=2026-02-01'),
   ).insights;
   expect(singleDay.repeat_runs[0].count).toBe(2);
@@ -172,7 +172,7 @@ test('local weekday and hours honor DST and quarter-hour timezone offsets', () =
     event('2026-03-08T18:20:00Z'),
   ]);
   const analytics = createAnalytics(db);
-  const ny = analytics.report(filters('timezone=America/New_York')).insights;
+  const ny = analytics.habits(filters('timezone=America/New_York')).insights;
   expect(ny.heatmap.find((c) => c.weekday === 5 && c.hour === 23)?.count).toBe(
     1,
   );
@@ -182,7 +182,7 @@ test('local weekday and hours honor DST and quarter-hour timezone offsets', () =
   expect(ny.heatmap.find((c) => c.weekday === 6 && c.hour === 2)?.count).toBe(
     0,
   );
-  const ktm = analytics.report(
+  const ktm = analytics.habits(
     filters(
       'timezone=Asia/Kathmandu&range=custom&from=2026-03-09&to=2026-03-09',
     ),
@@ -206,7 +206,7 @@ test('artist breadth and concentration use complete aggregates and exclude unide
       master_metadata_album_artist_name: null,
     },
   ]);
-  const insights = createAnalytics(db).report(filters()).insights;
+  const insights = createAnalytics(db).habits(filters()).insights;
   expect(insights.totals.known_artist_events).toBe(7);
   expect(insights.artist_depth[0]).toMatchObject({
     count: 7,
@@ -218,7 +218,7 @@ test('artist breadth and concentration use complete aggregates and exclude unide
   expect(insights.totals.top_five_artist_events).toBe(7);
 });
 
-test('insights share the authenticated offline report endpoint and never request metadata', async () => {
+test('insights use the authenticated offline habits endpoint and never request metadata', async () => {
   const db = database();
   importHistory(db, 'history', [event('2026-01-01T12:00:00Z')]);
   const publicUrl = 'http://127.0.0.1:3005';
@@ -234,7 +234,7 @@ test('insights share the authenticated offline report endpoint and never request
     metadataFetch: external,
   });
   expect(
-    (await app.handle(new Request(publicUrl + '/api/report'))).status,
+    (await app.handle(new Request(publicUrl + '/api/explore/habits'))).status,
   ).toBe(401);
   const login = await app.handle(
     new Request(publicUrl + '/api/session', {
@@ -243,7 +243,7 @@ test('insights share the authenticated offline report endpoint and never request
     }),
   );
   const response = await app.handle(
-    new Request(publicUrl + '/api/report', {
+    new Request(publicUrl + '/api/explore/habits', {
       headers: { Cookie: login.headers.get('Set-Cookie')! },
     }),
   );
@@ -266,12 +266,14 @@ test('full-archive breadth is independent of top-100 rankings and ties are stabl
   const reversed = database();
   importHistory(db, 'history', rows);
   importHistory(reversed, 'history', rows.toReversed());
-  const report = createAnalytics(db).report(filters());
-  expect(report.tracks).toHaveLength(100);
+  const analytics = createAnalytics(db);
+  const dashboard = analytics.dashboard(filters());
+  const report = analytics.habits(filters());
+  expect(dashboard.tracks).toHaveLength(100);
   expect(report.insights.artist_depth[0].unique_tracks).toBe(120);
   expect(report.insights.artist_depth[0].top_track.name).toBe('Track 000');
   expect(report.insights).toEqual(
-    createAnalytics(reversed).report(filters()).insights,
+    createAnalytics(reversed).habits(filters()).insights,
   );
 });
 
@@ -297,7 +299,7 @@ test('name-only identity normalization retains Unicode equivalence without mergi
       artistName: 'Other artist',
     },
   ]);
-  const report = createAnalytics(db).report(filters());
+  const report = createAnalytics(db).habits(filters());
   expect(report.insights.totals.unique_tracks).toBe(
     report.summary.unique_tracks,
   );
@@ -316,7 +318,7 @@ test('pair identities combine both directions even when credited spelling varies
     event('2026-01-01T12:10:00Z', 'A', 'ALPHA'),
     event('2026-01-01T12:15:00Z', 'Z', ' Zeta'),
   ]);
-  const insights = createAnalytics(db).report(filters()).insights;
+  const insights = createAnalytics(db).habits(filters()).insights;
   expect(insights.connections).toHaveLength(1);
   expect(insights.connections[0].count).toBe(3);
 });
@@ -358,7 +360,7 @@ test('artist clocks retain zero and unknown measurements, normalize credits and 
     },
   ]);
   const analytics = createAnalytics(db);
-  const clocks = analytics.report(filters('content=all')).insights.patterns
+  const clocks = analytics.habits(filters('content=all')).insights.patterns
     .clocks;
   expect(clocks).toHaveLength(3);
   const alpha = clocks.find(
@@ -371,11 +373,11 @@ test('artist clocks retain zero and unknown measurements, normalize credits and 
     { baseline_count: 10, peak_lift: 1 },
   );
   expect(
-    analytics.report(filters('minimum_ms=30000')).insights.patterns.clocks,
+    analytics.habits(filters('minimum_ms=30000')).insights.patterns.clocks,
   ).toHaveLength(1);
   expect(
     analytics
-      .report(filters('timezone=Asia/Kathmandu'))
+      .habits(filters('timezone=Asia/Kathmandu'))
       .insights.patterns.clocks.find((c) => c.entity.key === 'alpha')
       ?.peak_hour,
   ).toBe(4);
@@ -398,7 +400,7 @@ test('shared-day attraction counts distinct local days with exact baseline and d
     }).flat(),
   );
   const analytics = createAnalytics(db);
-  const pair = analytics.report(filters()).insights.patterns.shared_days[0];
+  const pair = analytics.habits(filters()).insights.patterns.shared_days[0];
   expect(pair).toMatchObject({
     left: { key: 'alpha' },
     right: { key: 'beta' },
@@ -410,10 +412,10 @@ test('shared-day attraction counts distinct local days with exact baseline and d
     lift: 4,
   });
   expect(
-    analytics.report(filters('minimum_ms=30000')).insights.patterns.shared_days,
+    analytics.habits(filters('minimum_ms=30000')).insights.patterns.shared_days,
   ).toEqual([]);
   expect(
-    analytics.report(filters('range=custom&from=2026-01-01&to=2026-01-05'))
+    analytics.habits(filters('range=custom&from=2026-01-01&to=2026-01-05'))
       .insights.patterns.shared_days,
   ).toEqual([]);
   importHistory(db, 'extra-day', [
@@ -423,7 +425,7 @@ test('shared-day attraction counts distinct local days with exact baseline and d
     },
   ]);
   expect(
-    analytics.report(filters()).insights.patterns.shared_days[0],
+    analytics.habits(filters()).insights.patterns.shared_days[0],
   ).toMatchObject({ total_days: 21, lift: 4.2 });
 });
 
@@ -450,9 +452,9 @@ test('shared-day evidence changes at timezone midnight and never pairs music wit
   );
   const analytics = createAnalytics(db);
   expect(
-    analytics.report(filters('content=all')).insights.patterns.shared_days,
+    analytics.habits(filters('content=all')).insights.patterns.shared_days,
   ).toHaveLength(1);
-  const local = analytics.report(
+  const local = analytics.habits(
     filters('timezone=America/Argentina/Buenos_Aires'),
   ).insights.patterns.shared_days[0];
   expect(local).toMatchObject({
@@ -482,7 +484,7 @@ test('taste shifts use full artist proportions, cross year boundaries, and break
     ...month('2026-07', Array(20).fill('Alpha')),
   ]);
   const analytics = createAnalytics(db);
-  const shifts = analytics.report(filters()).insights.patterns.taste_shifts;
+  const shifts = analytics.habits(filters()).insights.patterns.taste_shifts;
   expect(shifts.map((s) => [s.from, s.to, s.distance])).toEqual([
     ['2025-12', '2026-01', 50],
     ['2026-01', '2026-02', 100],
@@ -496,7 +498,7 @@ test('taste shifts use full artist proportions, cross year boundaries, and break
   });
   expect(shifts[2]).toMatchObject({ rising: null, fading: null });
   expect(
-    analytics.report(filters('range=custom&from=2026-01-01&to=2026-01-31'))
+    analytics.habits(filters('range=custom&from=2026-01-01&to=2026-01-31'))
       .insights.patterns.taste_shifts,
   ).toEqual([]);
 });
@@ -515,13 +517,13 @@ test('boomerangs count overlapping ordered triples with normalized artists and l
   ]);
   const analytics = createAnalytics(db);
   expect(
-    analytics.report(filters()).insights.patterns.boomerangs,
+    analytics.habits(filters()).insights.patterns.boomerangs,
   ).toMatchObject([
     { home: { key: 'alpha' }, away: { key: 'beta' }, count: 3, days: 1 },
     { home: { key: 'beta' }, away: { key: 'alpha' }, count: 1, days: 1 },
   ]);
   expect(
-    analytics.report(filters('timezone=America/Argentina/Buenos_Aires'))
+    analytics.habits(filters('timezone=America/Argentina/Buenos_Aires'))
       .insights.patterns.boomerangs[0].days,
   ).toBe(2);
 });
@@ -564,14 +566,14 @@ test('boomerangs cannot cross excluded events, tied groups, long gaps, unknown c
   ]);
   const analytics = createAnalytics(db);
   expect(
-    analytics.report(filters('content=all')).insights.patterns.boomerangs,
+    analytics.habits(filters('content=all')).insights.patterns.boomerangs,
   ).toHaveLength(1);
   expect(
-    analytics.report(filters('minimum_ms=30000&content=all')).insights.patterns
+    analytics.habits(filters('minimum_ms=30000&content=all')).insights.patterns
       .boomerangs,
   ).toEqual([]);
   expect(
-    analytics.report(
+    analytics.habits(
       filters('range=custom&from=2026-01-02&to=2026-01-06&content=all'),
     ).insights.patterns.boomerangs,
   ).toEqual([]);
@@ -1227,4 +1229,230 @@ test('createPatternCollector.finish uses bounded topK without sorting ineligible
       (_, i) => `Artist-${String(i).padStart(2, '0')}`,
     ),
   );
+});
+
+test('createPatternCollector uses sharedMonths without building duplicate monthly maps and matches standalone output', () => {
+  const makeEntity = (key: string, name: string) => ({
+    key,
+    name,
+    artist: name,
+    uri: null,
+    content_type: 'music' as const,
+  });
+  const alpha = makeEntity('alpha', 'Alpha');
+  const beta = makeEntity('beta', 'Beta');
+
+  // Empty sharedMonths proves observe() does not build a duplicate internal monthly map
+  const emptyShared = new Map<
+    'music' | 'podcast' | 'audiobook' | 'unknown',
+    Map<string, Map<number, number>>
+  >();
+  const sharedEmptyCollector = createPatternCollector({
+    sharedMonths: emptyShared,
+  });
+  const standaloneCollector = createPatternCollector();
+  const populatedShared = new Map<
+    'music' | 'podcast' | 'audiobook' | 'unknown',
+    Map<string, Map<number, number>>
+  >();
+  const musicMonths = new Map<string, Map<number, number>>();
+  populatedShared.set('music', musicMonths);
+  const sharedCollector = createPatternCollector({
+    sharedMonths: populatedShared,
+  });
+
+  const recordShared = (month: string, id: number) => {
+    let counts = musicMonths.get(month);
+    if (!counts) {
+      counts = new Map<number, number>();
+      musicMonths.set(month, counts);
+    }
+    counts.set(id, (counts.get(id) ?? 0) + 1);
+  };
+
+  for (let i = 0; i < 25; i++) {
+    const day1 = `2026-01-${String((i % 20) + 1).padStart(2, '0')}`;
+    const day2 = `2026-02-${String((i % 20) + 1).padStart(2, '0')}`;
+    const h1 = i % 24;
+    const h2 = (i * 5) % 24;
+    const a1 = i < 20 ? alpha : beta;
+    const id1 = i < 20 ? 1 : 2;
+    const a2 = i < 5 ? alpha : beta;
+    const id2 = i < 5 ? 1 : 2;
+
+    standaloneCollector.observe('music', a1, day1, h1, id1);
+    sharedEmptyCollector.observe('music', a1, day1, h1, id1);
+    sharedCollector.observe('music', a1, day1, h1, id1);
+    recordShared('2026-01', id1);
+
+    standaloneCollector.observe('music', a2, day2, h2, id2);
+    sharedEmptyCollector.observe('music', a2, day2, h2, id2);
+    sharedCollector.observe('music', a2, day2, h2, id2);
+    recordShared('2026-02', id2);
+  }
+
+  expect(sharedEmptyCollector.finish().taste_shifts).toEqual([]);
+  expect(sharedCollector.finish()).toEqual(standaloneCollector.finish());
+});
+
+test('compact accumulators preserve exact ListeningInsights parity across spelling variants, non-monotonic DST boundaries, tied timestamps, and high-cardinality single-play artists', () => {
+  const rows: Observation[] = [];
+  let seq = 0;
+  const push = (
+    occurredAt: number,
+    artist: string,
+    title: string,
+    opts?: {
+      content_type?: Observation['content_type'];
+      uri?: string | null;
+      ms_played?: number | null;
+    },
+  ) => {
+    const id = `cmp-${seq++}`;
+    rows.push({
+      id,
+      source: 'extended',
+      content_type: opts?.content_type ?? 'music',
+      occurred_at: occurredAt,
+      timestamp_kind: 'end',
+      precision: 'second',
+      title,
+      artist,
+      album: 'Album',
+      uri: opts?.uri === undefined ? `spotify:track:${title}` : opts.uri,
+      ms_played: opts?.ms_played === undefined ? 60_000 : opts.ms_played,
+      track_duration_ms: 180_000,
+      skipped: 0,
+      reason_end: null,
+      match_key: '',
+      identity_key: '',
+      occurrence: 0,
+      raw_json: '',
+    });
+  };
+
+  // 1. Primary vs variant spellings across months, dayparts, connections, and boomerangs
+  // Month 2026-09: Alpha primary spelling 'alpha' in Evening, Beta primary 'Beta'
+  let t = Date.parse('2026-09-01T20:00:00Z');
+  for (let i = 0; i < 22; i++) {
+    push(t, i % 2 === 0 ? 'alpha' : 'Beta', `Sep-${i % 3}`);
+    t += 5 * 60_000;
+  }
+
+  // Month 2026-10: First occurrence of Alpha in October uses variant ' ALPHA '
+  // and first occurrence of Alpha in Morning uses ' ALPHA ' (before later 'Alpha').
+  // Also include a tied timestamp group that must break adjacency for connections/boomerangs.
+  t = Date.parse('2026-10-05T08:00:00Z'); // Monday Morning
+  push(t, ' ALPHA ', 'Oct-A1');
+  push(t + 4 * 60_000, 'Gamma', 'Oct-G1');
+  push(t + 8 * 60_000, ' ALPHA ', 'Oct-A2'); // Boomerang ALPHA -> Gamma -> ALPHA
+  // Tied timestamp pair: must NOT form connection or boomerang
+  const tieTs = Date.parse('2026-10-06T08:00:00Z');
+  push(tieTs, 'TieLeft', 'Tie-1');
+  push(tieTs, 'TieRight', 'Tie-2');
+  push(tieTs + 4 * 60_000, 'TieLeft', 'Tie-3');
+
+  // Later Monday Morning with a different variant 'Alpha' (must keep ' ALPHA ' for Morning)
+  t = Date.parse('2026-10-12T06:00:00Z');
+  for (let i = 0; i < 20; i++) {
+    push(t + i * 5 * 60_000, i % 3 === 0 ? 'Alpha' : 'Gamma', `Oct-${i % 4}`);
+  }
+
+  // 2. Non-monotonic DST month + day fallback (2026-11-01 00:10 -> 2026-10-31 23:10)
+  // Exercises inline days (4 -> 5 Set promotion with repeated day), depth active_months
+  // monotonic fallback, and pair day table overflow.
+  // Give DstArtist plays on 4 distinct days before DST fallback + 1 new day after = 5 days,
+  // and 10 total plays spanning hour 0 and hour 23 to test packedHours unpacking.
+  push(Date.parse('2026-10-20T00:10:00Z'), 'DstArtist', 'Dst-0');
+  push(Date.parse('2026-10-21T00:20:00Z'), 'DstArtist', 'Dst-1');
+  push(Date.parse('2026-10-22T23:10:00Z'), 'DstArtist', 'Dst-2');
+  push(Date.parse('2026-10-23T00:30:00Z'), 'DstArtist', 'Dst-3');
+  push(Date.parse('2026-10-23T00:35:00Z'), 'DstPartner', 'Dst-P1');
+  push(Date.parse('2026-10-23T00:40:00Z'), 'DstArtist', 'Dst-4');
+  // 2026-11-01 00:10 local (5th distinct day, 2nd month)
+  push(Date.parse('2026-11-01T04:10:00Z'), 'DstArtist', 'Dst-5');
+  push(Date.parse('2026-11-01T04:15:00Z'), 'DstPartner', 'Dst-P2');
+  push(Date.parse('2026-11-01T04:20:00Z'), 'DstArtist', 'Dst-6');
+  // Falls back to 2026-10-31 23:10 local (6th distinct day, steps back to month 2026-10)
+  push(Date.parse('2026-11-01T05:10:00Z'), 'DstArtist', 'Dst-7');
+  push(Date.parse('2026-11-01T05:15:00Z'), 'DstPartner', 'Dst-P3');
+  push(Date.parse('2026-11-01T05:20:00Z'), 'DstArtist', 'Dst-8');
+  // 10th play for DstArtist triggers packedHours -> 24-element hours array promotion
+  push(Date.parse('2026-11-02T00:15:00Z'), 'DstArtist', 'Dst-9');
+
+  // 3. High-cardinality single-play and low-count artists (1..4 plays, 5..9 plays)
+  let tailTs = Date.parse('2026-11-03T10:00:00Z');
+  for (let i = 0; i < 600; i++) {
+    tailTs += 35 * 60_000; // non-adjacent
+    const plays = i < 500 ? 1 : i < 560 ? 4 : i < 590 ? 5 : 9;
+    for (let p = 0; p < plays; p++) {
+      push(tailTs + p * 35 * 60_000, `TailArtist-${i}`, `TailTrack-${i}-${p}`);
+    }
+    tailTs += plays * 35 * 60_000;
+  }
+
+  rows.sort((a, b) => a.occurred_at - b.occurred_at);
+
+  const dstLocal = (timestamp: number) => {
+    const iso = new Date(timestamp).toISOString();
+    if (iso.startsWith('2026-11-01T04:')) return { day: '2026-11-01', hour: 0 };
+    if (iso.startsWith('2026-11-01T05:'))
+      return { day: '2026-10-31', hour: 23 };
+    return { day: iso.slice(0, 10), hour: Number(iso.slice(11, 13)) };
+  };
+
+  const insights = buildInsights(rows, rows, dstLocal);
+
+  // Month 2026-10 leader preserves first-seen spelling or winning artist cleanly
+  const octMonth = insights.months.find((m) => m.month === '2026-10');
+  expect(octMonth).toBeDefined();
+  // Morning daypart preserves ' ALPHA ' (first seen in Morning) over later 'Alpha'
+  const morningAlpha = insights.dayparts[1].artists.find(
+    (a) => a.entity.key === 'alpha',
+  );
+  expect(morningAlpha?.entity.name).toBe(' ALPHA ');
+  // Tied timestamp pair must NOT appear in connections or boomerangs
+  expect(
+    insights.connections.some(
+      (c) => c.left.key === 'tieleft' || c.right.key === 'tieright',
+    ),
+  ).toBe(false);
+  expect(
+    insights.patterns.boomerangs.some(
+      (b) => b.home.key === 'tieleft' || b.away.key === 'tieright',
+    ),
+  ).toBe(false);
+  // Connection & boomerang for (ALPHA, Gamma) preserve first-seen variant ' ALPHA '
+  const alphaGammaConn = insights.connections.find(
+    (c) => c.left.key === 'alpha' && c.right.key === 'gamma',
+  );
+  expect(alphaGammaConn?.left.name).toBe(' ALPHA ');
+  const alphaGammaBoom = insights.patterns.boomerangs.find(
+    (b) => b.home.key === 'alpha' && b.away.key === 'gamma',
+  );
+  expect(alphaGammaBoom?.home.name).toBe(' ALPHA ');
+  // DstArtist: 10 plays (hours unpacked accurately including hour 0 and 23), 2 active months
+  const dstClock = insights.patterns.clocks.find(
+    (c) => c.entity.key === 'dstartist',
+  );
+  expect(dstClock?.count).toBe(10);
+  expect(dstClock?.hours[0]).toBe(7);
+  expect(dstClock?.hours[23]).toBe(3);
+  expect(dstClock?.hours.reduce((s, n) => s + n, 0)).toBe(10);
+  const dstDepth = insights.artist_depth.find(
+    (d) => d.entity.key === 'dstartist',
+  );
+  expect(dstDepth).toMatchObject({
+    count: 10,
+    unique_tracks: 10,
+    active_months: 2,
+  });
+  // DstArtist <-> DstPartner connection spans 3 distinct days despite DST fallback
+  const dstConn = insights.connections.find(
+    (c) => c.left.key === 'dstartist' && c.right.key === 'dstpartner',
+  );
+  expect(dstConn?.days).toBe(3);
+  // Single-play and 4-play tail artists are excluded from artist_depth and clocks
+  expect(insights.artist_depth.every((d) => d.count >= 5)).toBe(true);
+  expect(insights.patterns.clocks.every((c) => c.count >= 10)).toBe(true);
 });

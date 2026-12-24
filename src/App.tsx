@@ -46,16 +46,20 @@ import type { SessionStatus } from './shared/auth';
 import type { HomeTimeline } from './shared/home-timeline';
 import type { ListeningStories } from './shared/listening-stories';
 import {
+  comparePeriodsKey,
   defaultSection,
+  destinationHasMixedFilterScopes,
   hasAnyFilter,
   isPlainLeftClick,
   isValidComparePeriods,
+  isValidMonthDay,
   locationSearch,
   navigation,
   parseInvalidCustomPeriod,
   readLocation,
   parseLocation,
   type ComparePeriods,
+  type ContextView,
   type Destination,
   type InvalidCustomPeriod,
   type Location,
@@ -111,6 +115,7 @@ const defaults = defaultFilters(
 );
 const PERIOD_KEYS = ['range', 'anchor', 'from', 'to'] as const;
 type Period = Pick<Filters, (typeof PERIOD_KEYS)[number]>;
+type SectionParamKey = 'artist' | 'compare' | 'contextView' | 'day';
 // A hydrating page keeps the server's default filters for its first render
 // and reads the link's filters after hydration.
 function initialFilters(hydrating: boolean): Filters {
@@ -182,6 +187,12 @@ function Workspace({
       ? location.artist
       : '',
   );
+  const [exploreContextView, setExploreContextView] = useState<ContextView>(
+    () =>
+      location.tab === 'explore' && location.section === 'context'
+        ? location.contextView
+        : 'details',
+  );
   const [monthSyncVersion, setMonthSyncVersion] = useState(0);
   const { tab, section, rankingKind, month } = location;
   const [localFilters, setFilters] = useState<Filters>(() =>
@@ -210,6 +221,19 @@ function Workspace({
       open ? 'sections' : current === 'sections' ? null : current,
     );
   }, []);
+  const syncExploreMemory = useCallback((next: Location) => {
+    if (next.tab !== 'explore') {
+      setExploreCompare(null);
+      setExploreArtist('');
+      setExploreContextView('details');
+    } else if (next.section === 'compare') {
+      setExploreCompare(next.compare);
+    } else if (next.section === 'journeys') {
+      setExploreArtist(next.artist);
+    } else if (next.section === 'context') {
+      setExploreContextView(next.contextView);
+    }
+  }, []);
   useEffect(() => {
     if (hydratedFromServer.current) {
       const was = localFiltersRef.current;
@@ -226,14 +250,7 @@ function Workspace({
     const restore = () => {
       const next = readLocation();
       setLocation(next);
-      if (next.tab !== 'explore') {
-        setExploreCompare(null);
-        setExploreArtist('');
-      } else if (next.section === 'compare') {
-        setExploreCompare(next.compare);
-      } else if (next.section === 'journeys') {
-        setExploreArtist(next.artist);
-      }
+      syncExploreMemory(next);
       setMonthSyncVersion((v) => v + 1);
       setInvalidUrlPeriod(parseInvalidCustomPeriod(window.location.search));
       setFilters((old) => {
@@ -245,7 +262,7 @@ function Workspace({
     };
     window.addEventListener('popstate', restore);
     return () => window.removeEventListener('popstate', restore);
-  }, []);
+  }, [syncExploreMemory]);
   const current = navigation.find((item) => item.id === tab) || navigation[0];
   const currentSection = current.sections.find((item) => item.id === section);
   useEffect(() => {
@@ -307,11 +324,10 @@ function Workspace({
     (!!filters.from && !!filters.to && filters.from <= filters.to);
   const needsReport = view.report !== 'none';
   const showFilters = hasAnyFilter(view.filters);
-  const reportQuery = query + '&insights=0';
   const report = useQuery({
-    queryKey: ['report', reportQuery],
+    queryKey: ['report', query],
     queryFn: ({ signal }) =>
-      api<DashboardReport>('/api/report?' + reportQuery, { signal }),
+      api<DashboardReport>('/api/report?' + query, { signal }),
     enabled: !!session.data?.authenticated && customValid && needsReport,
     retry: retryGateway,
     retryDelay: GATEWAY_RETRY_DELAY,
@@ -394,6 +410,13 @@ function Workspace({
             ...(next.artist === undefined && currentLoc.artist
               ? { artist: currentLoc.artist }
               : {}),
+            ...(next.contextView === undefined &&
+            currentLoc.contextView !== 'details'
+              ? { contextView: currentLoc.contextView }
+              : {}),
+            ...(next.day === undefined && currentLoc.day
+              ? { day: currentLoc.day }
+              : {}),
           }
         : next;
       const search = locationSearch({
@@ -404,19 +427,12 @@ function Workspace({
         history.pushState(null, '', search);
       const nextLoc = readLocation();
       setLocation(nextLoc);
-      if (nextLoc.tab !== 'explore') {
-        setExploreCompare(null);
-        setExploreArtist('');
-      } else if (nextLoc.section === 'compare') {
-        setExploreCompare(nextLoc.compare);
-      } else if (nextLoc.section === 'journeys') {
-        setExploreArtist(nextLoc.artist);
-      }
+      syncExploreMemory(nextLoc);
       setMonthSyncVersion((v) => v + 1);
       setOpenHeaderPanel(null);
       document.scrollingElement?.scrollTo?.({ top: 0, behavior: 'instant' });
     },
-    [],
+    [syncExploreMemory],
   );
   const openDestination = (id: Destination) => {
     const targetSection = defaultSection[id];
@@ -441,51 +457,106 @@ function Workspace({
     if (search !== window.location.search)
       history.replaceState(null, '', search);
   }, []);
-  const setJourneyArtist = useCallback((artistKey: string) => {
-    const normalized = artistKey.trim();
-    const currentLoc = readLocation();
-    if (currentLoc.tab !== 'explore' || currentLoc.section !== 'journeys')
-      return;
-    const search = locationSearch({
-      ...currentLoc,
-      artist: normalized,
-      filters: localFiltersRef.current,
-    });
-    if (search !== window.location.search)
-      history.replaceState(null, '', search);
-    setExploreArtist(normalized);
-    setLocation((was) =>
-      was.tab === 'explore' &&
-      was.section === 'journeys' &&
-      was.artist === normalized
-        ? was
-        : { ...was, artist: normalized },
-    );
-  }, []);
-  const setComparePeriods = useCallback((periods: ComparePeriods) => {
-    if (!isValidComparePeriods(periods)) return;
-    const currentLoc = readLocation();
-    if (currentLoc.tab !== 'explore' || currentLoc.section !== 'compare')
-      return;
-    const search = locationSearch({
-      ...currentLoc,
-      compare: periods,
-      filters: localFiltersRef.current,
-    });
-    if (search !== window.location.search)
-      history.replaceState(null, '', search);
-    setExploreCompare(periods);
-    setLocation((was) =>
-      was.tab === 'explore' &&
-      was.section === 'compare' &&
-      was.compare?.earlier_from === periods.earlier_from &&
-      was.compare?.earlier_to === periods.earlier_to &&
-      was.compare?.later_from === periods.later_from &&
-      was.compare?.later_to === periods.later_to
-        ? was
-        : { ...was, compare: periods },
-    );
-  }, []);
+  const updateSectionParam = useCallback(
+    <K extends SectionParamKey>({
+      tab: targetTab,
+      section: targetSection,
+      key,
+      value,
+      historyMode,
+      onMemorySync,
+      isEqual = Object.is,
+    }: {
+      tab: Destination;
+      section: string;
+      key: K;
+      value: Location[K];
+      historyMode: 'push' | 'replace';
+      onMemorySync?: (value: Location[K]) => void;
+      isEqual?: (current: Location[K], next: Location[K]) => boolean;
+    }) => {
+      const currentLoc = readLocation();
+      if (currentLoc.tab !== targetTab || currentLoc.section !== targetSection)
+        return;
+      const search = locationSearch({
+        ...currentLoc,
+        [key]: value,
+        filters: localFiltersRef.current,
+      });
+      if (search !== window.location.search) {
+        if (historyMode === 'push') {
+          history.pushState(null, '', search);
+        } else {
+          history.replaceState(null, '', search);
+        }
+      }
+      onMemorySync?.(value);
+      setLocation((was) =>
+        was.tab === targetTab &&
+        was.section === targetSection &&
+        isEqual(was[key], value)
+          ? was
+          : { ...was, [key]: value },
+      );
+    },
+    [],
+  );
+  const setJourneyArtist = useCallback(
+    (artistKey: string) => {
+      const normalized = artistKey.trim();
+      updateSectionParam({
+        tab: 'explore',
+        section: 'journeys',
+        key: 'artist',
+        value: normalized,
+        historyMode: 'replace',
+        onMemorySync: setExploreArtist,
+      });
+    },
+    [updateSectionParam],
+  );
+  const setComparePeriods = useCallback(
+    (periods: ComparePeriods) => {
+      if (!isValidComparePeriods(periods)) return;
+      updateSectionParam({
+        tab: 'explore',
+        section: 'compare',
+        key: 'compare',
+        value: periods,
+        historyMode: 'replace',
+        onMemorySync: setExploreCompare,
+        isEqual: (was, next) =>
+          comparePeriodsKey(was) === comparePeriodsKey(next),
+      });
+    },
+    [updateSectionParam],
+  );
+  const setContextView = useCallback(
+    (nextView: ContextView) => {
+      updateSectionParam({
+        tab: 'explore',
+        section: 'context',
+        key: 'contextView',
+        value: nextView,
+        historyMode: nextView === 'details' ? 'replace' : 'push',
+        onMemorySync: setExploreContextView,
+      });
+    },
+    [updateSectionParam],
+  );
+  const setOnThisDay = useCallback(
+    (nextDay: string | null) => {
+      const normalized = nextDay && isValidMonthDay(nextDay) ? nextDay : '';
+      updateSectionParam({
+        tab: 'moments',
+        section: 'on-this-day',
+        key: 'day',
+        value: normalized,
+        historyMode: normalized ? 'push' : 'replace',
+      });
+    },
+    [updateSectionParam],
+  );
   const readHomeMonth = useCallback(() => readLocation().month, []);
   const homeMonth =
     typeof window === 'undefined' ? month : readLocation().month;
@@ -723,12 +794,14 @@ function Workspace({
     section === 'top' &&
     !!reportReady &&
     !emptySelection;
-  const exploreScope = tab === 'explore' ? viewFilterScope(view) : null;
+  const activeScope = destinationHasMixedFilterScopes(current)
+    ? viewFilterScope(view)
+    : null;
   const hideCoverageBanner = archiveEmpty && emptySelection;
   const coverageBanner = c ? (
     <div className="coverage-banner">
       <span className="status-dot" />
-      <div>
+      <div className="coverage-banner-text">
         {c.last ? (
           <>
             Archive records span <strong>{c.first?.slice(0, 10)}</strong> to{' '}
@@ -751,16 +824,18 @@ function Workspace({
           </>
         )}
       </div>
-      {exploreScope && (
-        <span className="coverage-banner-scope">{exploreScope.label}</span>
-      )}
-      <Button variant="link" onClick={openImport}>
-        {c.last ? 'Manage data' : 'Import history'}
-      </Button>
+      <div className="coverage-banner-actions">
+        {activeScope && (
+          <span className="coverage-banner-scope">{activeScope.label}</span>
+        )}
+        <Button variant="link" onClick={openImport}>
+          {c.last ? 'Manage data' : 'Import history'}
+        </Button>
+      </div>
     </div>
-  ) : exploreScope && !view.coverageBanner ? (
+  ) : activeScope && !view.coverageBanner ? (
     <div className="coverage-banner coverage-banner-scope-only">
-      <span className="coverage-banner-scope">{exploreScope.label}</span>
+      <span className="coverage-banner-scope">{activeScope.label}</span>
     </div>
   ) : null;
   return (
@@ -787,6 +862,13 @@ function Workspace({
                   defaultSection[n.id] === 'compare' &&
                   exploreCompare
                     ? { compare: exploreCompare }
+                    : {}),
+                  ...(n.id === 'moments' &&
+                  tab === 'moments' &&
+                  defaultSection[n.id] === 'on-this-day' &&
+                  section === 'on-this-day' &&
+                  location.day
+                    ? { day: location.day }
                     : {}),
                   filters,
                 })}
@@ -854,6 +936,17 @@ function Workspace({
                   ...(tab === 'explore' && id === 'journeys' && exploreArtist
                     ? { artist: exploreArtist }
                     : {}),
+                  ...(tab === 'explore' &&
+                  id === 'context' &&
+                  exploreContextView !== 'details'
+                    ? { contextView: exploreContextView }
+                    : {}),
+                  ...(tab === 'moments' &&
+                  id === 'on-this-day' &&
+                  section === 'on-this-day' &&
+                  location.day
+                    ? { day: location.day }
+                    : {}),
                   filters,
                 })
               }
@@ -864,6 +957,18 @@ function Workspace({
                 }
                 if (tab === 'explore' && id === 'journeys' && exploreArtist) {
                   navigate({ tab, section: id, artist: exploreArtist });
+                  return;
+                }
+                if (
+                  tab === 'explore' &&
+                  id === 'context' &&
+                  exploreContextView !== 'details'
+                ) {
+                  navigate({
+                    tab,
+                    section: id,
+                    contextView: exploreContextView,
+                  });
                   return;
                 }
                 navigate({ tab, section: id });
@@ -1084,6 +1189,8 @@ function Workspace({
                     archive={archiveSpan}
                     timezone={filters.timezone}
                     archiveEmpty={archiveEmpty}
+                    day={location.day}
+                    onDayChange={setOnThisDay}
                     recovery={filterRecovery}
                   />
                 )}
@@ -1129,8 +1236,10 @@ function Workspace({
                     month={month}
                     artist={location.artist}
                     compare={location.compare}
+                    contextView={location.contextView}
                     onArtistChange={setJourneyArtist}
                     onCompareChange={setComparePeriods}
+                    onContextViewChange={setContextView}
                     archiveEmpty={archiveEmpty}
                     journeyLaunch={journeyLaunch}
                     onReturnFromJourney={(from) => {
@@ -1139,7 +1248,14 @@ function Workspace({
                     }}
                     recovery={filterRecovery}
                     onSection={(id, params) =>
-                      navigate({ tab: 'explore', section: id, ...params })
+                      navigate({
+                        tab: 'explore',
+                        section: id,
+                        ...(id === 'context' && exploreContextView !== 'details'
+                          ? { contextView: exploreContextView }
+                          : {}),
+                        ...params,
+                      })
                     }
                   />
                 )}

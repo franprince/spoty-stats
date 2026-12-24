@@ -19,6 +19,7 @@
     align-items: center;
     padding: var(--space-40) 7% var(--space-40) 4%;
     border-radius: var(--radius-panel);
+    color-scheme: dark;
     color: var(--orbit-cream);
     background: var(--orbit-ink);
     --text: var(--orbit-cream);

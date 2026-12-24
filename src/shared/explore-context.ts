@@ -46,6 +46,60 @@ export interface ContextStarts {
   artists: StartLists;
 }
 
+/** Plain-language headings for the six allowlisted context fields. */
+export const contextFieldLabels: Record<string, string> = {
+  platform: 'Devices',
+  shuffle: 'Shuffle',
+  offline: 'Offline listening',
+  reason_start: 'How plays started',
+  reason_end: 'How plays ended',
+  country: 'Connection country',
+};
+
+export function contextFieldLabel(field: string): string {
+  return contextFieldLabels[field] ?? field.replaceAll('_', ' ');
+}
+
+const commonReasonLabels: Record<string, string> = {
+  appload: 'App opened',
+  playbtn: 'Pressed play',
+  clickrow: 'Selected track',
+  remote: 'Remote device',
+  fwdbtn: 'Skipped forward',
+  backbtn: 'Skipped back',
+  endplay: 'Playback ended',
+  logout: 'Signed out',
+  'unexpected-exit-while-paused': 'App closed while paused',
+  'unexpected-exit': 'App closed unexpectedly',
+  trackerror: 'Track error',
+};
+
+const startReasonLabels: Record<string, string> = {
+  ...commonReasonLabels,
+  trackdone: 'Previous track finished',
+};
+
+const endReasonLabels: Record<string, string> = {
+  ...commonReasonLabels,
+  trackdone: 'Track finished',
+};
+
+/** Own keys only, so a token such as `constructor` is not read from the prototype. */
+function reasonLabel(labels: Record<string, string>, raw: string): string {
+  const token = raw.trim().toLowerCase();
+  return Object.hasOwn(labels, token) ? labels[token] : 'Other';
+}
+
+/** Translates a Spotify `reason_start` token into plain language; unknown tokens become Other. */
+export function formatStartReason(raw: string): string {
+  return reasonLabel(startReasonLabels, raw);
+}
+
+/** Translates a Spotify `reason_end` token into plain language; unknown tokens become Other. */
+export function formatEndReason(raw: string): string {
+  return reasonLabel(endReasonLabels, raw);
+}
+
 /** Device families in a fixed order, which is also their stacking order. */
 export const platformFamilies = [
   { key: 'android', name: 'Android' },
@@ -58,6 +112,14 @@ export const platformFamilies = [
   { key: 'other', name: 'Other' },
 ] as const;
 export type PlatformFamily = (typeof platformFamilies)[number]['key'];
+
+const platformFamilyNames: Record<PlatformFamily, string> = Object.fromEntries(
+  platformFamilies.map(({ key, name }) => [key, name]),
+) as Record<PlatformFamily, string>;
+
+export function platformFamilyName(family: PlatformFamily): string {
+  return platformFamilyNames[family];
+}
 
 /** A device family or connection country across the selection. */
 export interface ContextSeries {

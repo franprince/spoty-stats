@@ -2,10 +2,13 @@ import { Suspense, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { AnalyticsSkeleton, QueryFeedback } from '../QueryFeedback';
 import { api, number } from '../../api';
+import type { ContextView } from '../../navigation';
 import type { ContextField } from '../../shared/explore';
+import { contextFieldLabel } from '../../shared/explore-context';
 import { sentence } from './format';
 import { ErrorBoundary, type ActiveFilteredViewProps } from '../ui';
 import { lazyWithRetry } from '../../lib/lazy-recovery';
+import { EvidenceTable } from './context/EvidenceTable';
 import { ExtendedExportEmptyState } from './context/ExtendedExportEmptyState';
 import './context/context.css';
 
@@ -26,12 +29,11 @@ const PlacesDevices = lazyWithRetry(
 );
 
 type Context = { eligible: number; fields: Record<string, ContextField> };
-const views = [
+const views: ReadonlyArray<{ id: ContextView; label: string }> = [
   { id: 'details', label: 'Recorded details' },
   { id: 'starts', label: 'How plays started' },
   { id: 'places', label: 'Places and devices' },
-] as const;
-type View = (typeof views)[number]['id'];
+];
 
 export function ListeningContext({
   active,
@@ -39,8 +41,18 @@ export function ListeningContext({
   filters,
   archive,
   recovery,
-}: ActiveFilteredViewProps) {
-  const [view, setView] = useState<View>('details');
+  view: controlledView,
+  onViewChange,
+}: ActiveFilteredViewProps & {
+  view?: ContextView;
+  onViewChange?: (view: ContextView) => void;
+}) {
+  const [localView, setLocalView] = useState<ContextView>('details');
+  const view = controlledView ?? localView;
+  const selectView = (next: ContextView) => {
+    if (controlledView === undefined) setLocalView(next);
+    onViewChange?.(next);
+  };
   const context = useQuery({
     queryKey: ['explore-context', query],
     queryFn: () =>
@@ -78,7 +90,7 @@ export function ListeningContext({
               type="button"
               aria-pressed={view === item.id}
               className="ui-chip"
-              onClick={() => setView(item.id)}
+              onClick={() => selectView(item.id)}
             >
               {item.label}
             </button>
@@ -127,45 +139,62 @@ export function ListeningContext({
                 in this selection
               </div>
               <div className="context-grid">
-                {Object.entries(context.data.fields).map(([name, field]) => (
-                  <article key={name}>
-                    <span className="ui-kicker is-accent">RECORDED SIGNAL</span>
-                    <h3>{name.replaceAll('_', ' ')}</h3>
-                    <p>
-                      {sentence(field.supplied, 'event')} supplied this field ·{' '}
-                      {sentence(
-                        Math.max(0, context.data!.eligible - field.supplied),
-                        'event',
-                      )}{' '}
-                      unknown
-                    </p>
-                    {field.values.length ? (
-                      <ul>
-                        {field.values.map((item) => (
-                          <li key={item.name}>
-                            <div>
-                              <span>{item.name}</span>
-                              <strong>{number(item.count)}</strong>
-                            </div>
-                            <span
-                              className="ui-meter"
-                              role="img"
-                              aria-label={`${item.name}: ${number(item.count)} events`}
-                            >
+                {Object.entries(context.data.fields).map(([name, field]) => {
+                  const heading = contextFieldLabel(name);
+                  const rawCount =
+                    (field.raw?.length ?? 0) + (field.raw_more?.values ?? 0);
+                  return (
+                    <article key={name}>
+                      <span className="ui-kicker is-accent">
+                        RECORDED SIGNAL
+                      </span>
+                      <h3>{heading}</h3>
+                      <p>
+                        {sentence(field.supplied, 'event')} supplied this field
+                        ·{' '}
+                        {sentence(
+                          Math.max(0, context.data!.eligible - field.supplied),
+                          'event',
+                        )}{' '}
+                        unknown
+                      </p>
+                      {field.values.length ? (
+                        <ul>
+                          {field.values.map((item) => (
+                            <li key={item.name}>
+                              <div>
+                                <span>{item.name}</span>
+                                <strong>{number(item.count)}</strong>
+                              </div>
                               <span
-                                style={{
-                                  width: `${Math.max(3, (item.count / Math.max(1, field.supplied)) * 100)}%`,
-                                }}
-                              />
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-                    ) : (
-                      <p>No values supplied.</p>
-                    )}
-                  </article>
-                ))}
+                                className="ui-meter"
+                                role="img"
+                                aria-label={`${item.name}: ${number(item.count)} events`}
+                              >
+                                <span
+                                  style={{
+                                    width: `${Math.max(3, (item.count / Math.max(1, field.supplied)) * 100)}%`,
+                                  }}
+                                />
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p>No values supplied.</p>
+                      )}
+                      {field.raw && field.raw.length > 0 && (
+                        <EvidenceTable
+                          summary={`Show raw export values (${number(rawCount)})`}
+                          caption={`Raw ${heading.toLowerCase()} export values in this selection and how each is counted`}
+                          rows={field.raw}
+                          more={field.raw_more ?? { values: 0, events: 0 }}
+                          moreLabel="Grouped by the same rules"
+                        />
+                      )}
+                    </article>
+                  );
+                })}
               </div>
             </>
           ))}

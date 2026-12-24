@@ -9,11 +9,14 @@ import {
 } from 'react';
 import { QueryFeedback } from './QueryFeedback';
 import {
-  Button,
+  DisclosureOverrideBadge,
+  DisclosureResetFooter,
   EmptyArchiveState,
   EmptySelectionState,
   ErrorBoundary,
   filtersFromQuery,
+  formatDisclosureOverrides,
+  useHorizontalOverflow,
   type ActiveFilteredViewProps,
 } from './ui';
 import {
@@ -171,12 +174,11 @@ function StoryWorkspace({
       metric === 'hours' ? 'Measured listening hours' : 'Recorded events',
     );
   }
-  const finePrintOverrideCount = finePrintOverrides.length;
-  const finePrintOverrideSummary = finePrintOverrides.join(' · ');
+  const { count: finePrintOverrideCount, summary: finePrintOverrideSummary } =
+    formatDisclosureOverrides(finePrintOverrides);
   const resetFinePrint = () => {
     setMetric('share');
     setTurnId('');
-    finePrintSummaryRef.current?.focus();
   };
   const { attachRef, ...playback } = useStoryPlayback({
     count: months.length,
@@ -299,6 +301,8 @@ function StoryWorkspace({
       ? undefined
       : month?.genre_artists[selectedGenre]) ??
     [];
+  const { ref: genreShelfRef, more: genreShelfMore } =
+    useHorizontalOverflow<HTMLDivElement>(topGenres.length);
   return (
     <div
       ref={attachRef}
@@ -338,13 +342,9 @@ function StoryWorkspace({
         />
         <details className="story-fine-print">
           <summary ref={finePrintSummaryRef}>
-            <span className="story-fine-print-title-row">
+            <span className="ui-disclosure-title-row is-inline">
               <span>Measures & recording details</span>
-              {finePrintOverrideCount > 0 && (
-                <span className="story-fine-print-badge">
-                  {finePrintOverrideCount} changed
-                </span>
-              )}
+              <DisclosureOverrideBadge count={finePrintOverrideCount} />
             </span>
             {finePrintOverrideCount > 0 && (
               <span className="story-fine-print-overrides">
@@ -392,13 +392,11 @@ function StoryWorkspace({
               means first in the eligible archive, never first ever.
             </p>
           </details>
-          {finePrintOverrideCount > 0 && (
-            <div className="story-fine-print-footer">
-              <Button variant="quiet" size="compact" onClick={resetFinePrint}>
-                Reset to defaults
-              </Button>
-            </div>
-          )}
+          <DisclosureResetFooter
+            count={finePrintOverrideCount}
+            onReset={resetFinePrint}
+            summaryRef={finePrintSummaryRef}
+          />
         </details>
       </section>
       <Favorites query={query} />
@@ -415,7 +413,12 @@ function StoryWorkspace({
             {percent(month?.genre_coverage || 0)} tagged
           </span>
         </div>
-        <div className="genre-art-cards">
+        <div
+          ref={genreShelfRef}
+          className="genre-art-cards"
+          data-more-start={genreShelfMore.start ? '' : undefined}
+          data-more-end={genreShelfMore.end ? '' : undefined}
+        >
           {topGenres.map((genre) => {
             const contributors = month?.genre_artists[genre.key] || [];
             return (
@@ -619,8 +622,15 @@ const TurningPointCards = memo(function TurningPointCards({
   eraNameByMonth: Map<string, string>;
   onSelect: (item: TurningPoint) => void;
 }) {
+  const { ref: turningShelfRef, more: turningShelfMore } =
+    useHorizontalOverflow<HTMLDivElement>(visibleTurns.length);
   return (
-    <div className="turning-art-cards">
+    <div
+      ref={turningShelfRef}
+      className="turning-art-cards"
+      data-more-start={turningShelfMore.start ? '' : undefined}
+      data-more-end={turningShelfMore.end ? '' : undefined}
+    >
       {visibleTurns.map(({ item, rising }) => (
         <button
           key={item.id}

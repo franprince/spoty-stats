@@ -8,7 +8,12 @@ import {
 import { measured } from '../../src/components/explore/format';
 import { decimal } from '../../src/components/insights/format';
 import { favoriteWeekLabel } from '../../src/components/weekly-favorites';
-import { isLeapYear, isValidIsoDate, MONTHS } from '../../src/shared/calendar';
+import {
+  isInvertedDateRange,
+  isLeapYear,
+  isValidIsoDate,
+  MONTHS,
+} from '../../src/shared/calendar';
 import { createFormatterCache } from '../../src/shared/intl-cache';
 
 describe('shared calendar helpers', () => {
@@ -80,6 +85,15 @@ describe('shared calendar helpers', () => {
     expect(isValidIsoDate({})).toBe(false);
     expect(isValidIsoDate([])).toBe(false);
     expect(isValidIsoDate(true)).toBe(false);
+  });
+
+  it('detects inverted ISO date ranges while treating single-bound and equal dates as valid', () => {
+    expect(isInvertedDateRange('2025-06-15', '2025-05-01')).toBe(true);
+    expect(isInvertedDateRange('2025-05-01', '2025-06-15')).toBe(false);
+    expect(isInvertedDateRange('2025-05-01', '2025-05-01')).toBe(false);
+    expect(isInvertedDateRange('2025-06-15', '')).toBe(false);
+    expect(isInvertedDateRange('', '2025-05-01')).toBe(false);
+    expect(isInvertedDateRange('', '')).toBe(false);
   });
 });
 

@@ -11,7 +11,7 @@ import {
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { useState } from 'react';
-import type { Report } from '../../src/shared/types';
+import type { DashboardReport } from '../../src/shared/types';
 import { Explore } from '../../src/components/Explore';
 import { ArtworkLookup } from '../../src/components/explore/ArtworkLookup';
 import { DiscoveryJourneys } from '../../src/components/explore/DiscoveryJourneys';
@@ -34,7 +34,7 @@ const report = {
     minimum_ms: 0,
   },
   summary: { events: 1 },
-} as Report;
+} as DashboardReport;
 
 function ControlledExplore({ initial = 'compare' }: { initial?: string }) {
   const [section, setSection] = useState(initial);
@@ -945,10 +945,12 @@ it('buffers invalid Compare eras dates inline, keeps previous data mounted, and 
   expect(laterFrom).not.toHaveAttribute('aria-invalid');
   expect(laterThrough).not.toHaveAttribute('aria-invalid');
 
-  // Clicking Swap dates fixes the order, clears the alert, and queries the new valid range.
+  // Clicking Swap dates fixes the order, clears the alert, moves focus to Earlier From, and queries the new valid range.
   await user.click(swapButton);
   expect(earlierFrom).toHaveValue('2025-12-31');
   expect(earlierThrough).toHaveValue('2026-06-01');
+  expect(earlierFrom).toHaveFocus();
+  expect(laterFrom).not.toHaveFocus();
   expect(within(earlierFieldset).queryByRole('alert')).not.toBeInTheDocument();
   expect(earlierFrom).not.toHaveAttribute('aria-invalid');
   expect(earlierThrough).not.toHaveAttribute('aria-invalid');
@@ -964,6 +966,17 @@ it('buffers invalid Compare eras dates inline, keeps previous data mounted, and 
   expect(
     await screen.findByText('EARLIER · 2025-12-31 to 2026-06-01'),
   ).toBeInTheDocument();
+
+  // Inverting Later era and clicking its Swap dates focuses Later From (not Earlier From).
+  fireEvent.change(laterFrom, { target: { value: '2026-09-01' } });
+  const laterSwapButton = within(laterFieldset).getByRole('button', {
+    name: 'Swap dates',
+  });
+  await user.click(laterSwapButton);
+  expect(laterFrom).toHaveValue('2026-06-01');
+  expect(laterThrough).toHaveValue('2026-09-01');
+  expect(laterFrom).toHaveFocus();
+  expect(earlierFrom).not.toHaveFocus();
 });
 
 it('commits sequential cross-year edits automatically and keeps previous data while fetching or incomplete', async () => {

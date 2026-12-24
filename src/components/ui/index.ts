@@ -1,7 +1,14 @@
 export { Button, ButtonLink, IconButton } from './Button';
+export { DateSwapButton, type DateSwapButtonProps } from './DateSwapButton';
+export { focusRecoveryTarget, useFocusOnTransition } from './recovery-focus';
 export { Chip, Chips } from './Chip';
 export { Dialog } from './Dialog';
 export { dialogOpen, insideDialog } from './dialog-layer';
+export {
+  DisclosureOverrideBadge,
+  DisclosureResetFooter,
+} from './DisclosureOverrides';
+export { formatDisclosureOverrides } from './disclosure-overrides';
 export { InlineConfirm, type InlineConfirmProps } from './InlineConfirm';
 export { Checkbox, Field, Input, SearchField, Select, Textarea } from './Field';
 export { Kicker } from './Kicker';
@@ -38,4 +45,8 @@ export {
 } from './ErrorBoundary';
 export { Table } from './Table';
 export { Tabs, type TabItem } from './Tabs';
+export {
+  useHorizontalOverflow,
+  type HorizontalOverflow,
+} from './useHorizontalOverflow';
 export { useControllableOpen, usePopoverDismiss } from './usePopoverDismiss';

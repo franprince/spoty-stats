@@ -10,6 +10,7 @@ import {
   EntityDetailsDialog,
   type EntityDetailTarget,
 } from '../EntityDetailsDialog';
+import { useHorizontalOverflow } from '../ui';
 
 export function MonthStage({
   month,
@@ -41,6 +42,8 @@ export function MonthStage({
   );
   const lead = leaders[0];
   const albums = month?.albums || [];
+  const { ref: albumShelfRef, more: albumShelfMore } =
+    useHorizontalOverflow<HTMLDivElement>(albums.length);
   const monthIndexByMonth = useMemo(() => {
     const map = new Map<string, number>();
     months.forEach((item, index) => {
@@ -238,7 +241,12 @@ export function MonthStage({
             <h3>The records behind the month</h3>
             <span>{month?.month}</span>
           </div>
-          <div className="month-album-shelf">
+          <div
+            ref={albumShelfRef}
+            className="month-album-shelf"
+            data-more-start={albumShelfMore.start ? '' : undefined}
+            data-more-end={albumShelfMore.end ? '' : undefined}
+          >
             {albums.map((album) => (
               <button
                 key={album.key}

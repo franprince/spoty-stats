@@ -104,10 +104,11 @@ it('buffers custom dates in draft state, validates inline, swaps inverted dates,
   ).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();
 
-  // Swap dates fixes the order, clears the error, and enables Apply.
+  // Swap dates fixes the order, clears the error, moves focus to From, and enables Apply.
   await user.click(screen.getByRole('button', { name: 'Swap dates' }));
   expect(fromInput).toHaveValue('2025-01-01');
   expect(throughInput).toHaveValue('2026-06-01');
+  expect(fromInput).toHaveFocus();
   expect(
     screen.queryByText('Start date must be on or before end date.'),
   ).not.toBeInTheDocument();

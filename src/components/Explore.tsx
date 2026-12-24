@@ -1,12 +1,17 @@
 import { useEffect, useState } from 'react';
 import { AnalyticsSkeleton } from './QueryFeedback';
 import {
+  comparePeriodsKey,
   isValidComparePeriods,
   locationSearch,
   navigation,
-  parseComparePeriods,
+  readUrlCompare,
+  readUrlParam,
   viewQuery,
+  writeUrlCompare,
+  writeUrlParam,
   type ComparePeriods,
+  type ContextView,
   type Destination,
 } from '../navigation';
 import { SectionShell } from './SectionShell';
@@ -73,21 +78,6 @@ import './explore.css';
 
 const sections = navigation.find((n) => n.id === 'explore')!.sections;
 
-const readUrlArtist = () =>
-  typeof window === 'undefined'
-    ? ''
-    : (new URLSearchParams(window.location.search).get('artist') ?? '').trim();
-
-const readUrlCompare = () =>
-  typeof window === 'undefined'
-    ? null
-    : parseComparePeriods(new URLSearchParams(window.location.search));
-
-const compareKey = (periods: ComparePeriods | null | undefined) =>
-  periods
-    ? `${periods.earlier_from}|${periods.earlier_to}|${periods.later_from}|${periods.later_to}`
-    : '';
-
 export function Explore({
   archive,
   archiveSettled = false,
@@ -98,8 +88,10 @@ export function Explore({
   month,
   artist,
   compare,
+  contextView,
   onArtistChange,
   onCompareChange,
+  onContextViewChange,
   archiveEmpty,
   journeyLaunch,
   onReturnFromJourney,
@@ -112,8 +104,10 @@ export function Explore({
   month: string;
   artist?: string;
   compare?: ComparePeriods | null;
+  contextView?: ContextView;
   onArtistChange?: (artist: string) => void;
   onCompareChange?: (periods: ComparePeriods) => void;
+  onContextViewChange?: (view: ContextView) => void;
   archiveEmpty?: boolean;
   journeyLaunch?: {
     key: string;
@@ -135,14 +129,14 @@ export function Explore({
   if (month && month !== storyMonth) setStoryMonth(month);
   const [prevSection, setPrevSection] = useState(section);
   const [journeyKey, setJourneyKey] = useState(() =>
-    artist !== undefined ? artist : readUrlArtist(),
+    artist !== undefined ? artist : readUrlParam('artist', { trim: true }),
   );
   const [lastUrlArtist, setLastUrlArtist] = useState(artist ?? '');
   const [lastCompare, setLastCompare] = useState<ComparePeriods | null>(() => {
     const initial = compare !== undefined ? compare : readUrlCompare();
     return isValidComparePeriods(initial) ? initial : null;
   });
-  const urlCompareKey = compareKey(compare);
+  const urlCompareKey = comparePeriodsKey(compare);
   const [lastUrlCompareKey, setLastUrlCompareKey] = useState(urlCompareKey);
   if (
     section !== prevSection ||
@@ -199,7 +193,8 @@ export function Explore({
     )
       return;
     const syncFromUrl = () => {
-      if (artist === undefined) setJourneyKey(readUrlArtist());
+      if (artist === undefined)
+        setJourneyKey(readUrlParam('artist', { trim: true }));
       if (compare === undefined) {
         const fromUrl = readUrlCompare();
         setCompareSeed(fromUrl);
@@ -217,15 +212,7 @@ export function Explore({
       onArtistChange(normalized);
       return;
     }
-    if (typeof window === 'undefined') return;
-    const params = new URLSearchParams(window.location.search);
-    const current = (params.get('artist') ?? '').trim();
-    if (normalized === current) return;
-    if (normalized) params.set('artist', normalized);
-    else params.delete('artist');
-    const nextSearch = params.toString();
-    const nextUrl = nextSearch ? '?' + nextSearch : window.location.pathname;
-    window.history.replaceState(null, '', nextUrl);
+    writeUrlParam('artist', normalized, 'replace');
   };
   const handleCompareChange = (periods: ComparePeriods) => {
     if (!isValidComparePeriods(periods)) return;
@@ -235,34 +222,13 @@ export function Explore({
       return;
     }
     setCompareSeed(periods);
-    if (typeof window === 'undefined') return;
-    const params = new URLSearchParams(window.location.search);
-    params.set('earlier_from', periods.earlier_from);
-    params.set('earlier_to', periods.earlier_to);
-    params.set('later_from', periods.later_from);
-    params.set('later_to', periods.later_to);
-    const nextUrl = '?' + params.toString();
-    if (nextUrl !== window.location.search)
-      window.history.replaceState(null, '', nextUrl);
+    writeUrlCompare(periods, 'replace');
   };
   function openCompare(periods: ComparePeriods) {
     if (isValidComparePeriods(periods)) setLastCompare(periods);
     setCompareSeed(periods);
     onSection('compare', { compare: periods });
-    if (
-      typeof window !== 'undefined' &&
-      compare === undefined &&
-      isValidComparePeriods(periods)
-    ) {
-      const params = new URLSearchParams(window.location.search);
-      params.set('earlier_from', periods.earlier_from);
-      params.set('earlier_to', periods.earlier_to);
-      params.set('later_from', periods.later_from);
-      params.set('later_to', periods.later_to);
-      const nextUrl = '?' + params.toString();
-      if (nextUrl !== window.location.search)
-        window.history.pushState(null, '', nextUrl);
-    }
+    if (compare === undefined) writeUrlCompare(periods, 'push');
   }
   function openJourney(
     key: string,
@@ -275,15 +241,7 @@ export function Explore({
     setJourneyRequest((value) => value + 1);
     setJourneyReturn(from ?? null);
     onSection('journeys', { artist: normalized });
-    if (typeof window !== 'undefined' && artist === undefined) {
-      const params = new URLSearchParams(window.location.search);
-      if (normalized) params.set('artist', normalized);
-      else params.delete('artist');
-      const nextSearch = params.toString();
-      const nextUrl = nextSearch ? '?' + nextSearch : window.location.pathname;
-      if (nextUrl !== (window.location.search || window.location.pathname))
-        window.history.pushState(null, '', nextUrl);
-    }
+    if (artist === undefined) writeUrlParam('artist', normalized, 'push');
   }
 
   function selectSection(id: string) {
@@ -354,7 +312,7 @@ export function Explore({
               name="Compare eras"
               subject="this tool"
               active={section === 'compare'}
-              resetKey={`${queryOf('compare')}:${compareKey(activeCompare)}`}
+              resetKey={`${queryOf('compare')}:${comparePeriodsKey(activeCompare)}`}
               loadingLabel="Loading compare eras…"
             >
               <CompareEras
@@ -465,6 +423,8 @@ export function Explore({
               filters={filters}
               archive={archive}
               recovery={recovery}
+              view={contextView}
+              onViewChange={onContextViewChange}
             />
           </SectionShell>
         )}

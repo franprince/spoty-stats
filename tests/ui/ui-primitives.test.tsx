@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { createRef, StrictMode, useState } from 'react';
+import { createRef, StrictMode, useRef, useState } from 'react';
 import { Library } from 'lucide-react';
 import { afterEach, expect, it, vi } from 'vitest';
 import {
@@ -10,6 +10,7 @@ import {
   Checkbox,
   Chip,
   Chips,
+  DateSwapButton,
   Dialog,
   Empty,
   Field,
@@ -25,6 +26,7 @@ import {
   SearchField,
   Table,
   Tabs,
+  useFocusOnTransition,
 } from '../../src/components/ui';
 import { restoreDialog, stubDialog } from './fixtures/dialog';
 import { stubResizeObserver } from './fixtures/observer';
@@ -233,6 +235,32 @@ it('Field labels its control and announces an error', async () => {
   await user.type(screen.getByLabelText(/Archive password/), 'abc');
   expect(screen.getByLabelText(/Archive password/)).toHaveValue('abc');
   expect(screen.getByRole('alert')).toHaveTextContent('Wrong password.');
+});
+
+it('Field supports explicit htmlFor, errorId, and polite live errors without wrapping the control', () => {
+  const { container } = render(
+    <Field
+      label="Video title"
+      htmlFor="video-title"
+      error="Enter a video title."
+      errorId="video-title-error"
+      errorLive="polite"
+    >
+      <Input
+        id="video-title"
+        aria-invalid={true}
+        aria-describedby="video-title-error"
+      />
+    </Field>,
+  );
+  expect(container.querySelector('div.ui-field')).toBeInTheDocument();
+  const input = screen.getByLabelText('Video title');
+  expect(input).toHaveClass('ui-input');
+  expect(input).toHaveAccessibleDescription('Enter a video title.');
+  const errorEl = screen.getByText('Enter a video title.');
+  expect(errorEl).toHaveAttribute('id', 'video-title-error');
+  expect(errorEl).toHaveAttribute('aria-live', 'polite');
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 
 it('Checkbox ticks from its label', async () => {
@@ -774,4 +802,156 @@ it('Dialog handles close button, Escape, backdrop click, native close, and clean
   expect(onUnmountClose).not.toHaveBeenCalled();
 
   trigger.remove();
+});
+
+it('DateSwapButton moves focus to the start input on swap unmount, but not on direct edits or disabled/unmounted targets', async () => {
+  const user = userEvent.setup();
+
+  function SwapHarness({
+    disableTarget = false,
+    unmountTargetOnSwap = false,
+  }: {
+    disableTarget?: boolean;
+    unmountTargetOnSwap?: boolean;
+  }) {
+    const [from, setFrom] = useState('2026-06-01');
+    const [to, setTo] = useState('2025-01-01');
+    const [showTarget, setShowTarget] = useState(true);
+    const fromRef = useRef<HTMLInputElement>(null);
+    const inverted = Boolean(from && to && from > to);
+    return (
+      <div>
+        {showTarget && (
+          <label>
+            From
+            <input
+              ref={fromRef}
+              type="date"
+              value={from}
+              disabled={disableTarget}
+              onChange={(e) => setFrom(e.target.value)}
+            />
+          </label>
+        )}
+        <label>
+          Through
+          <input
+            type="date"
+            value={to}
+            onChange={(e) => setTo(e.target.value)}
+          />
+        </label>
+        {inverted && (
+          <DateSwapButton
+            focusTargetRef={fromRef}
+            onSwap={() => {
+              setFrom(to);
+              setTo(from);
+              if (unmountTargetOnSwap) setShowTarget(false);
+            }}
+          >
+            Swap dates
+          </DateSwapButton>
+        )}
+      </div>
+    );
+  }
+
+  // 1. Activating Swap dates moves focus to From when the button unmounts.
+  const first = render(
+    <StrictMode>
+      <SwapHarness />
+    </StrictMode>,
+  );
+  const fromInput = screen.getByLabelText('From');
+  const swapButton = screen.getByRole('button', { name: 'Swap dates' });
+  expect(swapButton).toHaveClass('ui-button', 'is-compact', 'ui-date-swap');
+  await user.click(swapButton);
+  expect(
+    screen.queryByRole('button', { name: 'Swap dates' }),
+  ).not.toBeInTheDocument();
+  expect(fromInput).toHaveFocus();
+  first.unmount();
+
+  // 2. Fixing the inverted range by typing into Through does not steal focus to From.
+  const second = render(<SwapHarness />);
+  const throughInput = screen.getByLabelText('Through');
+  await user.clear(throughInput);
+  await user.type(throughInput, '2026-12-01');
+  expect(
+    screen.queryByRole('button', { name: 'Swap dates' }),
+  ).not.toBeInTheDocument();
+  expect(throughInput).toHaveFocus();
+  second.unmount();
+
+  // 3. Disabled target input is not focused.
+  const third = render(<SwapHarness disableTarget />);
+  const disabledFrom = screen.getByLabelText('From');
+  await user.click(screen.getByRole('button', { name: 'Swap dates' }));
+  expect(disabledFrom).not.toHaveFocus();
+  third.unmount();
+
+  // 4. Unmounted target input does not throw or focus a detached node.
+  const fourth = render(<SwapHarness unmountTargetOnSwap />);
+  await user.click(screen.getByRole('button', { name: 'Swap dates' }));
+  expect(screen.queryByLabelText('From')).not.toBeInTheDocument();
+  fourth.unmount();
+});
+
+it('useFocusOnTransition focuses only on false-to-true transitions when target is enabled and mounted', async () => {
+  const user = userEvent.setup();
+
+  function TransitionHarness({
+    initialActive = false,
+    disableTarget = false,
+  }: {
+    initialActive?: boolean;
+    disableTarget?: boolean;
+  }) {
+    const [active, setActive] = useState(initialActive);
+    const targetRef = useRef<HTMLButtonElement>(null);
+    useFocusOnTransition(active, targetRef);
+    return (
+      <div>
+        <button ref={targetRef} type="button" disabled={disableTarget}>
+          Cancel
+        </button>
+        <button type="button" disabled={active} onClick={() => setActive(true)}>
+          Reset
+        </button>
+        <button type="button" onClick={() => setActive(false)}>
+          Edit
+        </button>
+      </div>
+    );
+  }
+
+  // Initial mount with active=true must not move focus.
+  const initialTrue = render(<TransitionHarness initialActive />);
+  expect(screen.getByRole('button', { name: 'Cancel' })).not.toHaveFocus();
+  initialTrue.unmount();
+
+  // false -> true focuses Cancel; true -> false leaves focus on Edit.
+  const flow = render(
+    <StrictMode>
+      <TransitionHarness />
+    </StrictMode>,
+  );
+  const cancelBtn = screen.getByRole('button', { name: 'Cancel' });
+  const resetBtn = screen.getByRole('button', { name: 'Reset' });
+  const editBtn = screen.getByRole('button', { name: 'Edit' });
+  expect(cancelBtn).not.toHaveFocus();
+
+  await user.click(resetBtn);
+  expect(cancelBtn).toHaveFocus();
+
+  await user.click(editBtn);
+  expect(editBtn).toHaveFocus();
+  flow.unmount();
+
+  // Disabled target is not focused on false -> true transition.
+  const disabledTarget = render(<TransitionHarness disableTarget />);
+  await user.click(screen.getByRole('button', { name: 'Reset' }));
+  expect(screen.getByRole('button', { name: 'Cancel' })).not.toHaveFocus();
+  disabledTarget.unmount();
 });

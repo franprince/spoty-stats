@@ -1225,3 +1225,49 @@ it('separates sleeve artwork stage from the title band on pressing and standard 
     standardChildren[1].querySelector('.disco-cover-name'),
   ).toHaveTextContent('Alpha');
 });
+
+it('recovers inverted chapter dates via the inline Swap button between From and Through', async () => {
+  const user = userEvent.setup();
+  stub({ stories: {} });
+  mount();
+  await screen.findByRole('heading', {
+    name: 'No listening events in this selection',
+  });
+  await user.click(screen.getByRole('button', { name: 'Add a chapter' }));
+
+  const name = screen.getByLabelText('Chapter name');
+  const from = screen.getByLabelText('From');
+  const through = screen.getByLabelText('Through');
+  const submit = screen.getByRole('button', { name: 'Add chapter' });
+
+  await user.type(name, 'Autumn in Porto');
+  await user.type(from, '2025-10-15');
+  await user.type(through, '2025-09-01');
+
+  expect(screen.getByRole('alert')).toHaveTextContent(
+    'Choose a start date on or before the end date.',
+  );
+  expect(submit).toBeDisabled();
+
+  const swapButton = screen.getByRole('button', { name: 'Swap' });
+  expect(
+    from.compareDocumentPosition(swapButton) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(
+    swapButton.compareDocumentPosition(through) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+
+  await user.click(swapButton);
+
+  expect(from).toHaveValue('2025-09-01');
+  expect(through).toHaveValue('2025-10-15');
+  expect(from).toHaveFocus();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: 'Swap' }),
+  ).not.toBeInTheDocument();
+  expect(from).not.toHaveAttribute('aria-invalid');
+  expect(through).not.toHaveAttribute('aria-invalid');
+  expect(submit).toBeEnabled();
+});

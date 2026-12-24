@@ -589,6 +589,13 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--space-12);
   }
+  .disco-form-dates.is-inverted {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: end;
+  }
+  .disco-form-swap {
+    flex: none;
+  }
   .disco-form-row {
     display: flex;
     flex-wrap: wrap;
@@ -664,6 +671,14 @@
     }
     .disco-share-bar {
       width: 34px;
+    }
+  }
+  @media (max-width: 480px) {
+    .disco-form-dates.is-inverted {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .disco-form-swap {
+      justify-self: start;
     }
   }
 }

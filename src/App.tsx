@@ -51,8 +51,12 @@ import {
   destinationHasMixedFilterScopes,
   hasAnyFilter,
   isPlainLeftClick,
+  isValidChapterRecordId,
   isValidComparePeriods,
+  isValidCoverageYear,
+  isValidIsoDate,
   isValidMonthDay,
+  isValidYearMonth,
   locationSearch,
   navigation,
   parseInvalidCustomPeriod,
@@ -63,6 +67,8 @@ import {
   type Destination,
   type InvalidCustomPeriod,
   type Location,
+  type SpokenKind,
+  type StoryMetric,
   viewFilterScope,
   viewQuery,
 } from './navigation';
@@ -115,7 +121,14 @@ const defaults = defaultFilters(
 );
 const PERIOD_KEYS = ['range', 'anchor', 'from', 'to'] as const;
 type Period = Pick<Filters, (typeof PERIOD_KEYS)[number]>;
-type SectionParamKey = 'artist' | 'compare' | 'contextView' | 'day';
+type SectionParamKey =
+  | 'artist'
+  | 'compare'
+  | 'contextView'
+  | 'day'
+  | 'spokenKind'
+  | 'storyMetric'
+  | 'chapter';
 // A hydrating page keeps the server's default filters for its first render
 // and reads the link's filters after hydration.
 function initialFilters(hydrating: boolean): Filters {
@@ -193,6 +206,11 @@ function Workspace({
         ? location.contextView
         : 'details',
   );
+  const [momentsDay, setMomentsDay] = useState<string>(() =>
+    location.tab === 'moments' && location.section === 'on-this-day'
+      ? location.day
+      : '',
+  );
   const [monthSyncVersion, setMonthSyncVersion] = useState(0);
   const { tab, section, rankingKind, month } = location;
   const [localFilters, setFilters] = useState<Filters>(() =>
@@ -232,6 +250,11 @@ function Workspace({
       setExploreArtist(next.artist);
     } else if (next.section === 'context') {
       setExploreContextView(next.contextView);
+    }
+    if (next.tab !== 'moments') {
+      setMomentsDay('');
+    } else if (next.section === 'on-this-day') {
+      setMomentsDay(next.day);
     }
   }, []);
   useEffect(() => {
@@ -417,6 +440,30 @@ function Workspace({
             ...(next.day === undefined && currentLoc.day
               ? { day: currentLoc.day }
               : {}),
+            ...(next.spokenKind === undefined &&
+            currentLoc.spokenKind !== 'podcast'
+              ? { spokenKind: currentLoc.spokenKind }
+              : {}),
+            ...(next.coverageYear === undefined &&
+            currentLoc.coverageYear !== null
+              ? { coverageYear: currentLoc.coverageYear }
+              : {}),
+            ...(next.coverageDay === undefined && currentLoc.coverageDay
+              ? { coverageDay: currentLoc.coverageDay }
+              : {}),
+            ...(next.month === undefined &&
+            next.tab === 'explore' &&
+            targetSection === 'stories' &&
+            currentLoc.month
+              ? { month: currentLoc.month }
+              : {}),
+            ...(next.storyMetric === undefined &&
+            currentLoc.storyMetric !== 'share'
+              ? { storyMetric: currentLoc.storyMetric }
+              : {}),
+            ...(next.chapter === undefined && currentLoc.chapter
+              ? { chapter: currentLoc.chapter }
+              : {}),
           }
         : next;
       const search = locationSearch({
@@ -443,6 +490,15 @@ function Workspace({
       exploreCompare
     ) {
       navigate({ tab: id, section: targetSection, compare: exploreCompare });
+      return;
+    }
+    if (
+      id === 'moments' &&
+      tab === 'moments' &&
+      targetSection === 'on-this-day' &&
+      momentsDay
+    ) {
+      navigate({ tab: id, section: targetSection, day: momentsDay });
       return;
     }
     navigate({ tab: id, section: targetSection });
@@ -538,7 +594,7 @@ function Workspace({
         section: 'context',
         key: 'contextView',
         value: nextView,
-        historyMode: nextView === 'details' ? 'replace' : 'push',
+        historyMode: 'push',
         onMemorySync: setExploreContextView,
       });
     },
@@ -552,7 +608,107 @@ function Workspace({
         section: 'on-this-day',
         key: 'day',
         value: normalized,
-        historyMode: normalized ? 'push' : 'replace',
+        historyMode: 'push',
+        onMemorySync: setMomentsDay,
+      });
+    },
+    [updateSectionParam],
+  );
+  const setSpokenKind = useCallback(
+    (nextKind: SpokenKind) => {
+      updateSectionParam({
+        tab: 'favorites',
+        section: 'spoken',
+        key: 'spokenKind',
+        value: nextKind,
+        historyMode: 'push',
+      });
+    },
+    [updateSectionParam],
+  );
+  const setCoverageYear = useCallback((nextYear: number | null) => {
+    const currentLoc = readLocation();
+    if (currentLoc.tab !== 'data' || currentLoc.section !== 'coverage') return;
+    const normalized = isValidCoverageYear(nextYear) ? nextYear : null;
+    const search = locationSearch({
+      ...currentLoc,
+      coverageYear: normalized,
+      coverageDay: '',
+      filters: localFiltersRef.current,
+    });
+    if (search !== window.location.search) {
+      history.pushState(null, '', search);
+    }
+    setLocation((was) =>
+      was.tab === 'data' &&
+      was.section === 'coverage' &&
+      was.coverageYear === normalized &&
+      was.coverageDay === ''
+        ? was
+        : { ...was, coverageYear: normalized, coverageDay: '' },
+    );
+  }, []);
+  const setCoverageDay = useCallback((nextDay: string) => {
+    const currentLoc = readLocation();
+    if (currentLoc.tab !== 'data' || currentLoc.section !== 'coverage') return;
+    const normalized = isValidIsoDate(nextDay) ? nextDay : '';
+    const nextYear = normalized
+      ? Number(normalized.slice(0, 4))
+      : currentLoc.coverageYear;
+    const search = locationSearch({
+      ...currentLoc,
+      coverageYear: nextYear,
+      coverageDay: normalized,
+      filters: localFiltersRef.current,
+    });
+    if (search !== window.location.search) {
+      history.pushState(null, '', search);
+    }
+    setLocation((was) =>
+      was.tab === 'data' &&
+      was.section === 'coverage' &&
+      was.coverageYear === nextYear &&
+      was.coverageDay === normalized
+        ? was
+        : { ...was, coverageYear: nextYear, coverageDay: normalized },
+    );
+  }, []);
+  const setStoryMonth = useCallback((nextMonth: string) => {
+    const currentLoc = readLocation();
+    if (currentLoc.tab !== 'explore' || currentLoc.section !== 'stories')
+      return;
+    const normalized = isValidYearMonth(nextMonth) ? nextMonth : '';
+    const search = locationSearch({
+      ...currentLoc,
+      month: normalized,
+      filters: localFiltersRef.current,
+    });
+    if (search !== window.location.search) {
+      history.replaceState(null, '', search);
+    }
+  }, []);
+  const setStoryMetric = useCallback(
+    (nextMetric: StoryMetric) => {
+      updateSectionParam({
+        tab: 'explore',
+        section: 'stories',
+        key: 'storyMetric',
+        value: nextMetric,
+        historyMode: 'push',
+      });
+    },
+    [updateSectionParam],
+  );
+  const setLifeChapter = useCallback(
+    (chapterId: string | null) => {
+      const normalized =
+        chapterId && isValidChapterRecordId(chapterId) ? chapterId : '';
+      updateSectionParam({
+        tab: 'explore',
+        section: 'chapters',
+        key: 'chapter',
+        value: normalized,
+        historyMode: 'push',
       });
     },
     [updateSectionParam],
@@ -866,9 +1022,8 @@ function Workspace({
                   ...(n.id === 'moments' &&
                   tab === 'moments' &&
                   defaultSection[n.id] === 'on-this-day' &&
-                  section === 'on-this-day' &&
-                  location.day
-                    ? { day: location.day }
+                  momentsDay
+                    ? { day: momentsDay }
                     : {}),
                   filters,
                 })}
@@ -941,11 +1096,8 @@ function Workspace({
                   exploreContextView !== 'details'
                     ? { contextView: exploreContextView }
                     : {}),
-                  ...(tab === 'moments' &&
-                  id === 'on-this-day' &&
-                  section === 'on-this-day' &&
-                  location.day
-                    ? { day: location.day }
+                  ...(tab === 'moments' && id === 'on-this-day' && momentsDay
+                    ? { day: momentsDay }
                     : {}),
                   filters,
                 })
@@ -969,6 +1121,10 @@ function Workspace({
                     section: id,
                     contextView: exploreContextView,
                   });
+                  return;
+                }
+                if (tab === 'moments' && id === 'on-this-day' && momentsDay) {
+                  navigate({ tab, section: id, day: momentsDay });
                   return;
                 }
                 navigate({ tab, section: id });
@@ -1209,6 +1365,7 @@ function Workspace({
                       }
                       section={section}
                       rankingKind={rankingKind}
+                      spokenKind={location.spokenKind}
                       recovery={filterRecovery}
                       onSection={(id) =>
                         navigate({ tab: 'favorites', section: id })
@@ -1223,6 +1380,7 @@ function Workspace({
                           history.replaceState(null, '', search);
                         setLocation(next);
                       }}
+                      onSpokenKindChange={setSpokenKind}
                     />
                   )}
                 {tab === 'explore' && customValid && (
@@ -1234,12 +1392,18 @@ function Workspace({
                     timezone={filters.timezone}
                     section={section}
                     month={month}
+                    monthSyncVersion={monthSyncVersion}
+                    storyMetric={location.storyMetric}
+                    chapter={location.chapter}
                     artist={location.artist}
                     compare={location.compare}
                     contextView={location.contextView}
                     onArtistChange={setJourneyArtist}
                     onCompareChange={setComparePeriods}
                     onContextViewChange={setContextView}
+                    onStoryMonthChange={setStoryMonth}
+                    onStoryMetricChange={setStoryMetric}
+                    onChapterChange={setLifeChapter}
                     archiveEmpty={archiveEmpty}
                     journeyLaunch={journeyLaunch}
                     onReturnFromJourney={(from) => {
@@ -1269,6 +1433,10 @@ function Workspace({
                     archive={archiveSpan}
                     archiveSettled={!freshness.isPending}
                     archiveEmpty={archiveEmpty}
+                    coverageYear={location.coverageYear}
+                    coverageDay={location.coverageDay}
+                    onCoverageYearChange={setCoverageYear}
+                    onCoverageDayChange={setCoverageDay}
                     recovery={filterRecovery}
                     onOpenImport={openImport}
                   />

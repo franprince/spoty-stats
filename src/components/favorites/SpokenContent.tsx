@@ -44,8 +44,6 @@ const words = {
   },
 } as const;
 const kinds: SpokenKind[] = ['podcast', 'audiobook'];
-// Leaving the section unmounts it; keep the chosen side for the return.
-let rememberedKind: SpokenKind = 'podcast';
 
 /** Measured listening time, or Unknown when no event carried a measurement. */
 const time = (ms: number, measuredEvents: number) =>
@@ -80,7 +78,12 @@ export function SpokenContent({
   filters,
   archive,
   recovery,
-}: FilteredViewProps) {
+  kind: controlledKind,
+  onKindChange,
+}: FilteredViewProps & {
+  kind?: SpokenKind;
+  onKindChange?: (kind: SpokenKind) => void;
+}) {
   // The endpoint ignores the Content filter, so it stays out of the query key.
   const params = new URLSearchParams(query);
   params.delete('content');
@@ -90,7 +93,12 @@ export function SpokenContent({
     queryKey: ['spoken', spokenQuery],
     queryFn: () => api<SpokenReport>('/api/spoken?' + spokenQuery),
   });
-  const [wanted, setWanted] = useState<SpokenKind>(rememberedKind);
+  const [localWanted, setLocalWanted] = useState<SpokenKind>('podcast');
+  const wanted = controlledKind ?? localWanted;
+  const selectKind = (next: SpokenKind) => {
+    if (controlledKind === undefined) setLocalWanted(next);
+    onKindChange?.(next);
+  };
   const data = spoken.data;
   const available = data ? kinds.filter((kind) => data[kind].events > 0) : [];
   const kind = available.includes(wanted) ? wanted : available[0];
@@ -180,10 +188,7 @@ export function SpokenContent({
                     key={item}
                     aria-pressed={kind === item}
                     className="ui-chip"
-                    onClick={() => {
-                      rememberedKind = item;
-                      setWanted(item);
-                    }}
+                    onClick={() => selectKind(item)}
                   >
                     {words[item].tab}
                   </button>

@@ -92,6 +92,10 @@ export function CoverageCalendar({
   archive,
   timezone,
   sources: archiveSources,
+  year: controlledYear,
+  selectedDay: controlledSelectedDay,
+  onYearChange,
+  onSelectDayChange,
 }: {
   active: boolean;
   report?: DashboardReport;
@@ -99,8 +103,14 @@ export function CoverageCalendar({
   timezone?: string;
   /** Sources from the archive's coverage, when the report is not loaded. */
   sources?: Coverage['sources'];
+  year?: number | null;
+  selectedDay?: string;
+  onYearChange?: (year: number | null) => void;
+  onSelectDayChange?: (day: string) => void;
 }) {
-  const [year, setYear] = useState<number | null>(null);
+  const isYearControlled = controlledYear !== undefined;
+  const [localYear, setLocalYear] = useState<number | null>(null);
+  const year = isYearControlled ? controlledYear : localYear;
   const {
     first,
     last,
@@ -115,7 +125,11 @@ export function CoverageCalendar({
     summaryFeedback,
     loaded,
   } = useCoverageYears({ report, archive, timezone }, active, year);
-  const [selectedDay, setSelectedDay] = useState('');
+  const isDayControlled = controlledSelectedDay !== undefined;
+  const [localSelectedDay, setLocalSelectedDay] = useState('');
+  const selectedDay = isDayControlled
+    ? controlledSelectedDay
+    : localSelectedDay;
   const [reels, setReels] = useState<Reels>('still');
   // The year the polite line announces: set by the keys and the tower, not
   // by the scrub, which its own value text already says.
@@ -228,9 +242,10 @@ export function CoverageCalendar({
   const handleSelectDay = useCallback(
     (day: string, dayIndex: number) => {
       setActiveIndex(dayIndex);
-      setSelectedDay(day);
+      if (!isDayControlled) setLocalSelectedDay(day);
+      onSelectDayChange?.(day);
     },
-    [setActiveIndex],
+    [isDayControlled, onSelectDayChange, setActiveIndex],
   );
 
   const load = (
@@ -243,8 +258,9 @@ export function CoverageCalendar({
         setReels(next > shown ? 'wind' : 'rewind');
         wind.current = setTimeout(() => setReels('still'), WIND_MS);
       }
-      setYear(next);
-      setSelectedDay('');
+      if (!isYearControlled) setLocalYear(next);
+      if (!isDayControlled) setLocalSelectedDay('');
+      onYearChange?.(next);
     }
     setTold(tell ? next : null);
     // On a phone the deck sits above the tower: bring it into view, for a

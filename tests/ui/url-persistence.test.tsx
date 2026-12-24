@@ -309,8 +309,224 @@ function createFetchMock() {
         ],
       });
     }
+    if (parsed.pathname === '/api/milestones') {
+      return Response.json({
+        first_day: '2022-01-01',
+        last_day: '2026-06-01',
+        content: parsed.searchParams.get('content') || 'music',
+        media: {},
+        milestones: [],
+      });
+    }
+    if (parsed.pathname === '/api/spoken') {
+      return Response.json({
+        period: { from: '2022-01-01', to: '2026-06-01' },
+        minimum_ms: 0,
+        podcast: {
+          kind: 'podcast',
+          events: 12,
+          measured_ms: 3600000,
+          measured_events: 12,
+          days: 4,
+          first_day: '2024-01-05',
+          last_day: '2024-02-10',
+          episodes: 3,
+          shows_total: 1,
+          shows: [
+            {
+              key: 'show-1',
+              name: 'Song Exploder',
+              events: 12,
+              measured_ms: 3600000,
+              measured_events: 12,
+              days: 4,
+              first_day: '2024-01-05',
+              last_day: '2024-02-10',
+              episodes: 3,
+            },
+          ],
+          months: [],
+          recent: [],
+        },
+        audiobook: {
+          kind: 'audiobook',
+          events: 6,
+          measured_ms: 7200000,
+          measured_events: 6,
+          days: 2,
+          first_day: '2024-03-01',
+          last_day: '2024-03-02',
+          episodes: 2,
+          shows_total: 1,
+          shows: [
+            {
+              key: 'book-1',
+              name: 'Dune',
+              events: 6,
+              measured_ms: 7200000,
+              measured_events: 6,
+              days: 2,
+              first_day: '2024-03-01',
+              last_day: '2024-03-02',
+              episodes: 2,
+            },
+          ],
+          months: [],
+          recent: [],
+        },
+      });
+    }
+    if (parsed.pathname === '/api/explore/coverage') {
+      const makeSummary = (yr: number) => ({
+        year: yr,
+        onTape: 365,
+        recorded: yr === 2024 ? 12 : 8,
+        records: yr === 2024 ? 40 : 20,
+        monthOnTape: Array(12).fill(30),
+        monthRecorded: Array(12).fill(1),
+        gapCount: 0,
+        longestGap: null,
+      });
+      const daysForYear = (yr: number) => [
+        {
+          day: `${yr}-03-15`,
+          total: yr === 2024 ? 14 : 6,
+          sources: { extended: yr === 2024 ? 14 : 6, standard: 0, recent: 0 },
+        },
+        {
+          day: `${yr}-04-20`,
+          total: 5,
+          sources: { extended: 5, standard: 0, recent: 0 },
+        },
+      ];
+      if (parsed.searchParams.get('compact') === '1') {
+        return Response.json({
+          first: '2024-01-01',
+          last: '2026-06-01',
+          year: 2026,
+          days: daysForYear(2026),
+          yearSummaries: [
+            makeSummary(2026),
+            makeSummary(2025),
+            makeSummary(2024),
+          ],
+        });
+      }
+      const reqYear = Number(parsed.searchParams.get('year') || 2026);
+      return Response.json({
+        first: '2024-01-01',
+        last: '2026-06-01',
+        year: reqYear,
+        days: daysForYear(reqYear),
+      });
+    }
+    if (
+      parsed.pathname === '/api/listening-stories' ||
+      parsed.pathname === '/api/listening-stories/eras'
+    ) {
+      const makeMonth = (m: string, artist: string) => ({
+        month: m,
+        events: 20,
+        measured_ms: 3600000,
+        measured_events: 20,
+        active_days: 10,
+        partial: false,
+        genre_coverage: 1,
+        leaders: [
+          {
+            key: `artist-${artist.toLowerCase()}`,
+            name: artist,
+            events: 20,
+            measured_ms: 3600000,
+            share: 1,
+          },
+        ],
+        artists: [
+          {
+            key: `artist-${artist.toLowerCase()}`,
+            name: artist,
+            events: 20,
+            measured_ms: 3600000,
+            share: 1,
+          },
+        ],
+        genres: [
+          {
+            key: 'rock',
+            name: 'Rock',
+            events: 20,
+            measured_ms: 3600000,
+            share: 1,
+          },
+        ],
+        albums: [],
+        songs: [],
+        genre_artists: {},
+      });
+      return Response.json({
+        revision: 'rev-1',
+        mapping_revision: 'map-1',
+        from: '2024-01-01',
+        to: '2024-03-31',
+        truncated: false,
+        rules: [],
+        media: {},
+        era_names: [],
+        turning_points: [],
+        genre_categories: [{ key: 'rock', name: 'Rock', total: 60 }],
+        artist_categories: [
+          { key: 'artist-radiohead', name: 'Radiohead', total: 60 },
+        ],
+        months: [
+          makeMonth('2024-01', 'Radiohead'),
+          makeMonth('2024-02', 'Bjork'),
+          makeMonth('2024-03', 'Portishead'),
+        ],
+      });
+    }
+    if (parsed.pathname === '/api/listening-stories/favorites') {
+      return Response.json({
+        kind: parsed.searchParams.get('kind') || 'artists',
+        metric: parsed.searchParams.get('metric') || 'events',
+        entities: [],
+        windows: [],
+        moments: [],
+        media: {},
+      });
+    }
     if (parsed.pathname === '/api/chapters') {
-      return Response.json({ chapters: [] });
+      return Response.json({
+        chapters: [
+          {
+            id: 'chap-alpha',
+            title: 'Winter in Berlin',
+            note: 'Cold mornings.',
+            from_day: '2024-01-01',
+            to_day: '2024-01-31',
+          },
+          {
+            id: 'chap-beta',
+            title: 'Spring in Lisbon',
+            note: 'Sunny afternoons.',
+            from_day: '2024-02-01',
+            to_day: '2024-03-31',
+          },
+        ],
+      });
+    }
+    if (parsed.pathname === '/api/chapter-summary') {
+      return Response.json({
+        summary: {
+          events: 20,
+          measured_ms: 3600000,
+          measured_events: 20,
+          active_days: 10,
+          unique_tracks: 5,
+          unique_artists: 2,
+          unique_albums: 2,
+        },
+        artists: [],
+      });
     }
     if (parsed.pathname === '/api/home-timeline') {
       return Response.json({ months: [] });
@@ -923,12 +1139,20 @@ it('persists Listening context sub-tab across reloads, push/replace history, pop
     '?tab=explore&section=context&view=starts',
   );
 
-  // Clicking Recorded details clears ?view= via replaceState.
-  replaceSpy.mockClear();
+  // Clicking Recorded details clears ?view= via pushState so Browser Back restores How plays started.
+  pushSpy.mockClear();
   await user.click(screen.getByRole('button', { name: 'Recorded details' }));
   await screen.findByText('40 extended-export events');
   expect(window.location.search).toBe('?tab=explore&section=context');
-  expect(replaceSpy).toHaveBeenCalled();
+  expect(pushSpy).toHaveBeenCalledTimes(1);
+
+  window.history.back();
+  await screen.findByRole('heading', {
+    name: 'Songs you choose vs. songs that just play',
+  });
+  expect(window.location.search).toBe(
+    '?tab=explore&section=context&view=starts',
+  );
 
   pushSpy.mockRestore();
   replaceSpy.mockRestore();
@@ -1043,11 +1267,17 @@ it('persists On this day date across All history switches, reloads, Back/Forward
     '?tab=moments&section=on-this-day&day=07-04',
   );
 
-  replaceSpy.mockClear();
+  pushSpy.mockClear();
   await user.click(screen.getByRole('button', { name: 'Today' }));
   await screen.findByText('November 18');
   expect(window.location.search).toBe('?tab=moments&section=on-this-day');
-  expect(replaceSpy).toHaveBeenCalled();
+  expect(pushSpy).toHaveBeenCalledTimes(1);
+
+  window.history.back();
+  await screen.findByText('July 4');
+  expect(window.location.search).toBe(
+    '?tab=moments&section=on-this-day&day=07-04',
+  );
 
   pushSpy.mockRestore();
   replaceSpy.mockRestore();
@@ -1062,4 +1292,291 @@ it('persists On this day date across All history switches, reloads, Back/Forward
   mountApp();
   await screen.findByText('November 18');
   expect(window.location.search).toBe('?tab=moments&section=on-this-day');
+});
+
+it('preserves picked On this day date across Moments section switches and SectionRail href', async () => {
+  const user = userEvent.setup();
+  createFetchMock();
+  window.history.replaceState(
+    null,
+    '',
+    '/?tab=moments&section=on-this-day&day=07-04',
+  );
+
+  mountApp();
+  await screen.findByText('July 4');
+
+  const momentsNav = screen.getByRole('navigation', {
+    name: 'Moments sections',
+  });
+  await user.click(
+    within(momentsNav).getByRole('link', { name: 'Milestones' }),
+  );
+  await waitFor(() =>
+    expect(window.location.search).toBe('?tab=moments&section=milestones'),
+  );
+
+  const onThisDayLink = within(momentsNav).getByRole('link', {
+    name: 'On this day',
+  });
+  expect(onThisDayLink).toHaveAttribute(
+    'href',
+    '?tab=moments&section=on-this-day&day=07-04',
+  );
+
+  await user.click(onThisDayLink);
+  await screen.findByText('July 4');
+  expect(window.location.search).toBe(
+    '?tab=moments&section=on-this-day&day=07-04',
+  );
+});
+
+it('persists Spoken content kind across reloads, Back navigation, and strips invalid kind on mount', async () => {
+  const user = userEvent.setup();
+  createFetchMock();
+
+  window.history.replaceState(
+    null,
+    '',
+    '/?tab=favorites&section=spoken&kind=audiobook',
+  );
+  const firstMount = mountApp();
+  await screen.findByText('Dune');
+  expect(window.location.search).toBe(
+    '?tab=favorites&section=spoken&kind=audiobook',
+  );
+  expect(screen.getByRole('button', { name: 'Audiobooks' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+
+  // Simulate reload on ?kind=audiobook.
+  firstMount.unmount();
+  const secondMount = mountApp();
+  await screen.findByText('Dune');
+  expect(window.location.search).toBe(
+    '?tab=favorites&section=spoken&kind=audiobook',
+  );
+
+  // Switching to Podcasts pushes history; Back restores Audiobooks.
+  const pushSpy = vi.spyOn(window.history, 'pushState');
+  await user.click(screen.getByRole('button', { name: 'Podcasts' }));
+  await screen.findByText('Song Exploder');
+  expect(window.location.search).toBe('?tab=favorites&section=spoken');
+  expect(pushSpy).toHaveBeenCalledTimes(1);
+
+  window.history.back();
+  await screen.findByText('Dune');
+  expect(window.location.search).toBe(
+    '?tab=favorites&section=spoken&kind=audiobook',
+  );
+  pushSpy.mockRestore();
+  secondMount.unmount();
+
+  // Invalid kind is stripped cleanly on mount.
+  window.history.replaceState(
+    null,
+    '',
+    '/?tab=favorites&section=spoken&kind=bogus',
+  );
+  mountApp();
+  await screen.findByText('Song Exploder');
+  expect(window.location.search).toBe('?tab=favorites&section=spoken');
+});
+
+it('persists Coverage calendar year and day across reloads, Back navigation, and strips invalid params on mount', async () => {
+  const user = userEvent.setup();
+  createFetchMock();
+
+  window.history.replaceState(
+    null,
+    '',
+    '/?tab=data&section=coverage&year=2024&day=2024-03-15',
+  );
+  const firstMount = mountApp();
+  await screen.findByRole('heading', {
+    name: 'In the deck: 2024, month by month',
+  });
+  expect(
+    await screen.findByRole('button', { name: '2024-03-15: 14 records' }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  expect(window.location.search).toBe(
+    '?tab=data&section=coverage&year=2024&day=2024-03-15',
+  );
+
+  // Simulate reload on ?year=2024&day=2024-03-15.
+  firstMount.unmount();
+  const secondMount = mountApp();
+  await screen.findByRole('heading', {
+    name: 'In the deck: 2024, month by month',
+  });
+  expect(
+    await screen.findByRole('button', { name: '2024-03-15: 14 records' }),
+  ).toHaveAttribute('aria-pressed', 'true');
+
+  // Selecting another day and switching years pushes history; Back restores prior state.
+  const pushSpy = vi.spyOn(window.history, 'pushState');
+  await user.click(
+    screen.getByRole('button', { name: '2024-04-20: 5 records' }),
+  );
+  await waitFor(() =>
+    expect(window.location.search).toBe(
+      '?tab=data&section=coverage&year=2024&day=2024-04-20',
+    ),
+  );
+  expect(pushSpy).toHaveBeenCalledTimes(1);
+
+  await user.click(screen.getByRole('button', { name: /2025/ }));
+  await screen.findByRole('heading', {
+    name: 'In the deck: 2025, month by month',
+  });
+  expect(window.location.search).toBe('?tab=data&section=coverage&year=2025');
+  expect(pushSpy).toHaveBeenCalledTimes(2);
+
+  window.history.back();
+  await screen.findByRole('heading', {
+    name: 'In the deck: 2024, month by month',
+  });
+  expect(window.location.search).toBe(
+    '?tab=data&section=coverage&year=2024&day=2024-04-20',
+  );
+  pushSpy.mockRestore();
+  secondMount.unmount();
+
+  // Invalid year and day are stripped cleanly on mount.
+  window.history.replaceState(
+    null,
+    '',
+    '/?tab=data&section=coverage&year=nope&day=2024-99-99',
+  );
+  mountApp();
+  await screen.findByRole('heading', {
+    name: 'In the deck: 2026, month by month',
+  });
+  expect(window.location.search).toBe('?tab=data&section=coverage');
+});
+
+it('persists Listening stories month (replaceState) and metric (pushState) across reloads, Back, and strips invalid params', async () => {
+  const user = userEvent.setup();
+  createFetchMock();
+
+  window.history.replaceState(
+    null,
+    '',
+    '/?tab=explore&section=stories&month=2024-02&metric=hours',
+  );
+  const firstMount = mountApp();
+  await screen.findByRole('heading', { name: 'Your soundtrack by month' });
+  const slider = screen.getByRole('slider', { name: 'Shared era timeline' });
+  await waitFor(() => expect(slider).toHaveValue('1'));
+  expect(screen.getByLabelText('Landscape measure')).toHaveValue('hours');
+  expect(window.location.search).toBe(
+    '?tab=explore&section=stories&month=2024-02&metric=hours',
+  );
+
+  // Scrubbing month uses replaceState; changing metric uses pushState.
+  const pushSpy = vi.spyOn(window.history, 'pushState');
+  const replaceSpy = vi.spyOn(window.history, 'replaceState');
+
+  await user.click(screen.getByRole('button', { name: 'Next step' }));
+  await waitFor(() =>
+    expect(window.location.search).toBe(
+      '?tab=explore&section=stories&month=2024-03&metric=hours',
+    ),
+  );
+  expect(replaceSpy).toHaveBeenCalled();
+  expect(pushSpy).not.toHaveBeenCalled();
+
+  await user.selectOptions(
+    screen.getByLabelText('Landscape measure'),
+    'events',
+  );
+  await waitFor(() =>
+    expect(window.location.search).toBe(
+      '?tab=explore&section=stories&month=2024-03&metric=events',
+    ),
+  );
+  expect(pushSpy).toHaveBeenCalledTimes(1);
+
+  // Reloading restores both month and metric.
+  pushSpy.mockRestore();
+  replaceSpy.mockRestore();
+  firstMount.unmount();
+
+  const secondMount = mountApp();
+  await screen.findByRole('heading', { name: 'Your soundtrack by month' });
+  await waitFor(() =>
+    expect(
+      screen.getByRole('slider', { name: 'Shared era timeline' }),
+    ).toHaveValue('2'),
+  );
+  expect(screen.getByLabelText('Landscape measure')).toHaveValue('events');
+
+  // Back restores hours on 2024-03.
+  window.history.back();
+  await waitFor(() =>
+    expect(screen.getByLabelText('Landscape measure')).toHaveValue('hours'),
+  );
+  expect(window.location.search).toBe(
+    '?tab=explore&section=stories&month=2024-03&metric=hours',
+  );
+  secondMount.unmount();
+
+  // Invalid month and metric are stripped on mount.
+  window.history.replaceState(
+    null,
+    '',
+    '/?tab=explore&section=stories&month=2024-13&metric=bogus',
+  );
+  mountApp();
+  await screen.findByRole('heading', { name: 'Your soundtrack by month' });
+  expect(window.location.search).toBe('?tab=explore&section=stories');
+});
+
+it('persists Life chapters selection across reloads, Back navigation, and strips invalid chapter on mount', async () => {
+  const user = userEvent.setup();
+  createFetchMock();
+
+  window.history.replaceState(
+    null,
+    '',
+    '/?tab=explore&section=chapters&chapter=chapter:chap-alpha',
+  );
+  const firstMount = mountApp();
+  await screen.findByRole('heading', { name: 'Winter in Berlin' });
+  expect(window.location.search).toBe(
+    '?tab=explore&section=chapters&chapter=chapter%3Achap-alpha',
+  );
+
+  // Pulling another record pushes history; Back restores Winter in Berlin.
+  const pushSpy = vi.spyOn(window.history, 'pushState');
+  await user.click(screen.getByRole('button', { name: /Spring in Lisbon/ }));
+  await screen.findByRole('heading', { name: 'Spring in Lisbon' });
+  expect(window.location.search).toBe(
+    '?tab=explore&section=chapters&chapter=chapter%3Achap-beta',
+  );
+  expect(pushSpy).toHaveBeenCalledTimes(1);
+
+  // Simulate reload on chapter:chap-beta.
+  pushSpy.mockRestore();
+  firstMount.unmount();
+  const secondMount = mountApp();
+  await screen.findByRole('heading', { name: 'Spring in Lisbon' });
+
+  window.history.back();
+  await screen.findByRole('heading', { name: 'Winter in Berlin' });
+  expect(window.location.search).toBe(
+    '?tab=explore&section=chapters&chapter=chapter%3Achap-alpha',
+  );
+  secondMount.unmount();
+
+  // Invalid chapter param is stripped on mount.
+  window.history.replaceState(
+    null,
+    '',
+    '/?tab=explore&section=chapters&chapter=bogus',
+  );
+  mountApp();
+  await screen.findByRole('heading', { name: 'Spring in Lisbon' });
+  expect(window.location.search).toBe('?tab=explore&section=chapters');
 });

@@ -945,6 +945,55 @@ it('persists Listening context sub-tab across reloads, push/replace history, pop
   expect(window.location.search).toBe('?tab=explore&section=context');
 });
 
+it('preserves chosen Listening context view and URL when switching to Habits and returning via Explore sections', async () => {
+  const user = userEvent.setup();
+  createFetchMock();
+  window.history.replaceState(null, '', '/?tab=explore&section=context');
+
+  mountApp();
+
+  await screen.findByText('40 extended-export events');
+  await user.click(screen.getByRole('button', { name: 'How plays started' }));
+  await screen.findByRole('heading', {
+    name: 'Songs you choose vs. songs that just play',
+  });
+  expect(window.location.search).toBe(
+    '?tab=explore&section=context&view=starts',
+  );
+
+  // Switch to another Explore section (Habits) via the Explore sections menu.
+  const exploreNav = screen.getByRole('navigation', {
+    name: 'Explore sections',
+  });
+  await user.click(within(exploreNav).getByRole('link', { name: 'Habits' }));
+  await waitFor(() =>
+    expect(window.location.search).toBe('?tab=explore&section=habits'),
+  );
+
+  // The Listening context menu link preserves the remembered view in its href.
+  const contextLink = within(exploreNav).getByRole('link', {
+    name: 'Listening context',
+  });
+  expect(contextLink).toHaveAttribute(
+    'href',
+    '?tab=explore&section=context&view=starts',
+  );
+
+  // Returning to Listening context via the menu restores How plays started and ?view=starts.
+  await user.click(contextLink);
+  await waitFor(() =>
+    expect(window.location.search).toBe(
+      '?tab=explore&section=context&view=starts',
+    ),
+  );
+  await screen.findByRole('heading', {
+    name: 'Songs you choose vs. songs that just play',
+  });
+  expect(
+    screen.getByRole('button', { name: 'How plays started' }),
+  ).toHaveAttribute('aria-pressed', 'true');
+});
+
 it('persists On this day date across All history switches, reloads, Back/Forward, and strips invalid day on mount', async () => {
   const user = userEvent.setup();
   createFetchMock();

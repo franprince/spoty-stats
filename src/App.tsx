@@ -186,6 +186,12 @@ function Workspace({
       ? location.artist
       : '',
   );
+  const [exploreContextView, setExploreContextView] = useState<ContextView>(
+    () =>
+      location.tab === 'explore' && location.section === 'context'
+        ? location.contextView
+        : 'details',
+  );
   const [monthSyncVersion, setMonthSyncVersion] = useState(0);
   const { tab, section, rankingKind, month } = location;
   const [localFilters, setFilters] = useState<Filters>(() =>
@@ -233,10 +239,13 @@ function Workspace({
       if (next.tab !== 'explore') {
         setExploreCompare(null);
         setExploreArtist('');
+        setExploreContextView('details');
       } else if (next.section === 'compare') {
         setExploreCompare(next.compare);
       } else if (next.section === 'journeys') {
         setExploreArtist(next.artist);
+      } else if (next.section === 'context') {
+        setExploreContextView(next.contextView);
       }
       setMonthSyncVersion((v) => v + 1);
       setInvalidUrlPeriod(parseInvalidCustomPeriod(window.location.search));
@@ -417,10 +426,13 @@ function Workspace({
       if (nextLoc.tab !== 'explore') {
         setExploreCompare(null);
         setExploreArtist('');
+        setExploreContextView('details');
       } else if (nextLoc.section === 'compare') {
         setExploreCompare(nextLoc.compare);
       } else if (nextLoc.section === 'journeys') {
         setExploreArtist(nextLoc.artist);
+      } else if (nextLoc.section === 'context') {
+        setExploreContextView(nextLoc.contextView);
       }
       setMonthSyncVersion((v) => v + 1);
       setOpenHeaderPanel(null);
@@ -509,6 +521,7 @@ function Workspace({
         history.pushState(null, '', search);
       }
     }
+    setExploreContextView(nextView);
     setLocation((was) =>
       was.tab === 'explore' &&
       was.section === 'context' &&
@@ -923,9 +936,8 @@ function Workspace({
                     : {}),
                   ...(tab === 'explore' &&
                   id === 'context' &&
-                  section === 'context' &&
-                  location.contextView !== 'details'
-                    ? { contextView: location.contextView }
+                  exploreContextView !== 'details'
+                    ? { contextView: exploreContextView }
                     : {}),
                   ...(tab === 'moments' &&
                   id === 'on-this-day' &&
@@ -943,6 +955,18 @@ function Workspace({
                 }
                 if (tab === 'explore' && id === 'journeys' && exploreArtist) {
                   navigate({ tab, section: id, artist: exploreArtist });
+                  return;
+                }
+                if (
+                  tab === 'explore' &&
+                  id === 'context' &&
+                  exploreContextView !== 'details'
+                ) {
+                  navigate({
+                    tab,
+                    section: id,
+                    contextView: exploreContextView,
+                  });
                   return;
                 }
                 navigate({ tab, section: id });
@@ -1222,7 +1246,14 @@ function Workspace({
                     }}
                     recovery={filterRecovery}
                     onSection={(id, params) =>
-                      navigate({ tab: 'explore', section: id, ...params })
+                      navigate({
+                        tab: 'explore',
+                        section: id,
+                        ...(id === 'context' && exploreContextView !== 'details'
+                          ? { contextView: exploreContextView }
+                          : {}),
+                        ...params,
+                      })
                     }
                   />
                 )}

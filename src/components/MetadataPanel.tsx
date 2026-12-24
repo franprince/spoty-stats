@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, number } from '../api';
 import { InlineError } from './ui';
@@ -15,6 +15,7 @@ interface Status {
     job_key: string;
     kind: string;
     entity_id: string;
+    display_name?: string | null;
     status: string;
     error: string | null;
     next_attempt: number;
@@ -49,8 +50,11 @@ export function MetadataPanel() {
     queryFn: () => api<Status>('/api/metadata'),
     refetchInterval: 15000,
   });
+  const limitHintId = useId();
+  const limitErrorId = useId();
   const limitValue = limit ?? String(data?.budget?.limit ?? 50);
   const parsedLimit = parseDailyLimit(limitValue);
+  const limitInvalid = parsedLimit === null;
   async function action(path: string, body: unknown) {
     setBusy(true);
     setMessage('');
@@ -165,11 +169,27 @@ export function MetadataPanel() {
               min="1"
               max="500"
               value={limitValue}
+              aria-invalid={limitInvalid || undefined}
+              aria-describedby={
+                limitInvalid ? `${limitHintId} ${limitErrorId}` : limitHintId
+              }
               onChange={(e) => setLimit(e.target.value)}
             />
           </label>
+          <p id={limitHintId} className="ui-muted metadata-budget-hint">
+            Whole numbers from 1 to 500.
+          </p>
+          {limitInvalid && (
+            <p
+              id={limitErrorId}
+              role="alert"
+              className="ui-notice is-error metadata-budget-error"
+            >
+              Enter a whole number from 1 to 500.
+            </p>
+          )}
           <button
-            disabled={busy || parsedLimit === null}
+            disabled={busy || limitInvalid}
             onClick={() => {
               if (parsedLimit === null) return;
               void action('/api/metadata/settings', {
@@ -195,24 +215,29 @@ export function MetadataPanel() {
           )}
           <details>
             <summary>Recent metadata jobs</summary>
-            <ul className="ui-results">
-              {data.recent?.map((j) => (
-                <li key={j.job_key}>
-                  <a
-                    href={`https://open.spotify.com/${j.kind}/${j.entity_id}`}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    {j.kind} {j.entity_id}
-                  </a>{' '}
-                  · {j.status}
-                  {j.error ? ' · ' + j.error : ''}
-                  {j.status === 'queued' && j.next_attempt > Date.now()
-                    ? ' · eligible ' + new Date(j.next_attempt).toLocaleString()
-                    : ''}
-                </li>
-              ))}
-            </ul>
+            {data.recent?.length ? (
+              <ul className="ui-results">
+                {data.recent.map((j) => (
+                  <li key={j.job_key}>
+                    <a
+                      href={`https://open.spotify.com/${j.kind}/${j.entity_id}`}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {j.display_name || `${j.kind} ${j.entity_id}`}
+                    </a>{' '}
+                    · {j.status}
+                    {j.error ? ' · ' + j.error : ''}
+                    {j.status === 'queued' && j.next_attempt > Date.now()
+                      ? ' · eligible ' +
+                        new Date(j.next_attempt).toLocaleString()
+                      : ''}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="ui-muted">No recent metadata jobs yet.</p>
+            )}
           </details>
         </>
       )}

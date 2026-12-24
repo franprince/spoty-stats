@@ -11,6 +11,10 @@
     font-weight: var(--weight-strong);
     line-height: var(--leading-control);
   }
+  .ui-field > label {
+    font-weight: inherit;
+    line-height: inherit;
+  }
   .ui-field-help,
   .ui-field-error {
     font-weight: var(--weight-regular);
@@ -53,6 +57,10 @@
   .ui-input:disabled {
     opacity: 0.5;
     cursor: not-allowed;
+  }
+  .ui-input[aria-invalid='true'],
+  .ui-input[aria-invalid='true']:hover:not(:disabled) {
+    border-color: var(--error-ink);
   }
   .ui-input:focus-visible {
     outline: 2px solid var(--accent);

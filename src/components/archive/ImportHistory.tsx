@@ -1,13 +1,14 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type { ImportPage } from './types';
 import { api, number } from '../../api';
-import { InlineError } from '../ui';
+import { InlineError, Pagination } from '../ui';
 
 const pageSize = 20;
 
 export function ImportHistory() {
   const [offset, setOffset] = useState(0);
+  const tableRef = useRef<HTMLDivElement>(null);
   // Under the 'archive' key so finished imports and Spotify syncs refresh it.
   const { data, isFetching, error, refetch } = useQuery({
     queryKey: ['archive', 'imports', offset],
@@ -29,7 +30,7 @@ export function ImportHistory() {
           retryDisabled={isFetching}
         />
       )}
-      <div className="ui-table-scroll is-stacked">
+      <div ref={tableRef} className="ui-table-scroll is-stacked">
         <table className="ui-table-stacked ui-table-stacked-list is-stacked">
           <thead>
             <tr>
@@ -56,24 +57,15 @@ export function ImportHistory() {
           </tbody>
         </table>
       </div>
-      {!!data && data.total > pageSize && (
-        <div className="ui-table-pagination">
-          <button
-            disabled={offset === 0}
-            onClick={() => setOffset(Math.max(0, offset - pageSize))}
-          >
-            Previous
-          </button>
-          <span>
-            {`${offset + 1}–${Math.min(offset + pageSize, data.total)} of ${number(data.total)}`}
-          </span>
-          <button
-            disabled={offset + pageSize >= data.total}
-            onClick={() => setOffset(offset + pageSize)}
-          >
-            Next
-          </button>
-        </div>
+      {!!data && (
+        <Pagination
+          ariaLabel="Import history pages"
+          offset={offset}
+          pageSize={pageSize}
+          total={data.total}
+          scrollTargetRef={tableRef}
+          onPageChange={setOffset}
+        />
       )}
     </section>
   );

@@ -170,7 +170,16 @@ it('selects the visible page only and retains explicit selections across pages/s
   expect(
     screen.getByRole('button', { name: 'Join selected groups (20)' }),
   ).toBeEnabled();
-  await user.click(screen.getByRole('button', { name: 'Next groups' }));
+  const nav = screen.getByRole('navigation', { name: 'Duplicate song pages' });
+  const cards = document.querySelector('.group-cards') as HTMLElement;
+  expect(
+    cards.compareDocumentPosition(nav) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  const scrollIntoView = vi.fn();
+  cards.scrollIntoView = scrollIntoView;
+  expect(screen.getByText('1–20 of 21')).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Next' }));
+  expect(scrollIntoView).toHaveBeenCalledWith({ block: 'start' });
   expect(
     await screen.findByRole('checkbox', {
       name: 'Song 20 · Pearl Jam · Lost Dogs',
@@ -367,7 +376,7 @@ it('keeps previous page visible while loading the next page and shows server tot
     screen.getByRole('button', { name: 'Joined groups (5)' }),
   ).toBeInTheDocument();
 
-  await user.click(screen.getByRole('button', { name: 'Next groups' }));
+  await user.click(screen.getByRole('button', { name: 'Next' }));
   // Previous page stays visible while page 1 is still loading.
   expect(
     screen.getByRole('checkbox', {
@@ -421,13 +430,13 @@ it('shows loading instead of the other list’s pager while switching modes', as
     }),
   );
   await mount();
-  expect(await screen.findByText('Page 1 of 3')).toBeInTheDocument();
+  expect(await screen.findByText('1–20 of 50')).toBeInTheDocument();
 
   await user.click(screen.getByRole('button', { name: 'Joined groups (1)' }));
   expect(screen.getByRole('status')).toHaveTextContent('Loading track groups…');
-  expect(screen.queryByText(/^Page \d+ of \d+$/)).not.toBeInTheDocument();
+  expect(screen.queryByText('1–20 of 50')).not.toBeInTheDocument();
   expect(
-    screen.queryByRole('button', { name: 'Next groups' }),
+    screen.queryByRole('navigation', { name: 'Duplicate song pages' }),
   ).not.toBeInTheDocument();
   expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
   expect(screen.queryByText('No joined groups yet.')).not.toBeInTheDocument();

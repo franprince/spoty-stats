@@ -1,11 +1,11 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { api, hours, number } from '../api';
 import { useDebouncedValue, useRetainedQuery } from '../retained-query';
 import type { TrackGroupReview, TrackGroupSet } from '../shared/types';
 import { Artwork, SpotifyLink } from './Artwork';
 import { sentence } from './explore/format';
-import { Button, Empty, InlineConfirm, SearchField } from './ui';
+import { Button, Empty, InlineConfirm, Pagination, SearchField } from './ui';
 import './catalog-controls.css';
 
 const PAGE_SIZE = 20;
@@ -15,6 +15,7 @@ export function TrackGrouping({ uri }: { uri?: string }) {
   const [mode, setMode] = useState<'suggestions' | 'groups'>('suggestions');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
+  const listRef = useRef<HTMLDivElement>(null);
   const [selection, setSelection] = useState<{
     revision: number;
     groups: TrackGroupSet[];
@@ -269,26 +270,7 @@ export function TrackGrouping({ uri }: { uri?: string }) {
                   : 'No joined groups yet.'}
               </p>
             ))}
-          {!switchingMode && filteredTotal > pageSize && (
-            <div className="ui-actions">
-              <button
-                disabled={currentPage === 0 || busy}
-                onClick={() => setPage(currentPage - 1)}
-              >
-                Previous groups
-              </button>
-              <span>
-                Page {currentPage + 1} of {Math.ceil(filteredTotal / pageSize)}
-              </span>
-              <button
-                disabled={(currentPage + 1) * pageSize >= filteredTotal || busy}
-                onClick={() => setPage(currentPage + 1)}
-              >
-                Next groups
-              </button>
-            </div>
-          )}
-          <div className="group-cards">
+          <div ref={listRef} className="group-cards">
             {shown.map((group) => (
               <article key={group.key} className="group-card">
                 <div className="group-card-heading">
@@ -380,6 +362,19 @@ export function TrackGrouping({ uri }: { uri?: string }) {
               </article>
             ))}
           </div>
+          {!switchingMode && (
+            <Pagination
+              ariaLabel="Duplicate song pages"
+              offset={currentPage * pageSize}
+              pageSize={pageSize}
+              total={filteredTotal}
+              disabled={busy}
+              scrollTargetRef={listRef}
+              onPageChange={(nextOffset) =>
+                setPage(Math.floor(nextOffset / pageSize))
+              }
+            />
+          )}
         </>
       )}
     </section>

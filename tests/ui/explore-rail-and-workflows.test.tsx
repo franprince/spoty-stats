@@ -1,10 +1,11 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { navigation } from '../../src/navigation';
 import { SectionRail } from '../../src/components/SectionRail';
 import { Habits } from '../../src/components/explore/Habits';
+import { TrackReturns } from '../../src/components/insights/TrackReturns';
 import { ListeningStories } from '../../src/components/ListeningStories';
 import type { HabitsReport } from '../../src/shared/types';
 import { listeningInsights } from './fixtures/insights';
@@ -136,6 +137,51 @@ it('exposes working one-click cross-links from Habits to Sessions and Rediscover
   await user.click(methodsSessionsLink);
   expect(onOpenSection).toHaveBeenCalledTimes(4);
   expect(onOpenSection).toHaveBeenLastCalledWith('sessions');
+
+  // Modifier clicks (meta or ctrl) leave navigation to the browser without calling onOpenSection.
+  const metaEvent = new MouseEvent('click', {
+    bubbles: true,
+    cancelable: true,
+    metaKey: true,
+  });
+  fireEvent(sessionsBarLink, metaEvent);
+  expect(metaEvent.defaultPrevented).toBe(false);
+  expect(onOpenSection).toHaveBeenCalledTimes(4);
+
+  const ctrlEvent = new MouseEvent('click', {
+    bubbles: true,
+    cancelable: true,
+    ctrlKey: true,
+  });
+  fireEvent(returnsLink, ctrlEvent);
+  expect(ctrlEvent.defaultPrevented).toBe(false);
+  expect(onOpenSection).toHaveBeenCalledTimes(4);
+});
+
+it('renders standalone TrackReturns with a fallback Rediscovery href and native link navigation', () => {
+  renderWithQuery(
+    <TrackReturns
+      repeat_runs={[]}
+      rediscoveries={[]}
+      timezone="UTC"
+      name={(entity) => entity.name}
+    />,
+  );
+
+  const rediscoveryLink = screen.getByRole('link', {
+    name: /Browse returning favorites in Rediscovery/,
+  });
+  expect(rediscoveryLink).toHaveAttribute(
+    'href',
+    '?tab=explore&section=rediscovery',
+  );
+
+  const clickEvent = new MouseEvent('click', {
+    bubbles: true,
+    cancelable: true,
+  });
+  fireEvent(rediscoveryLink, clickEvent);
+  expect(clickEvent.defaultPrevented).toBe(false);
 });
 
 it('keeps a saved name on the last era visible after a new month arrives and period changes, and renames without creating duplicates or chapters', async () => {

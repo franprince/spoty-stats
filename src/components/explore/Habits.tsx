@@ -2,10 +2,11 @@ import { Suspense, useState, type CSSProperties } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { DailyTrend, HabitsReport } from '../../shared/types';
 import { api, hours, number } from '../../api';
-import { isPlainLeftClick, locationSearch, navigation } from '../../navigation';
+import { navigation } from '../../navigation';
 import { recoveringFromGateway } from '../../lib/gateway-retry';
 import { habitsQuery } from './habits-query';
 import { counted } from '../../shared/labels';
+import { ExploreSectionLink, exploreSectionHref } from '../ExploreSectionLink';
 import { Insights } from '../Insights';
 import { QueryFeedback } from '../QueryFeedback';
 import {
@@ -76,19 +77,7 @@ export function Habits({
       </>
     );
   }
-  const sectionHref = (id: string) =>
-    hrefForSection
-      ? hrefForSection(id)
-      : locationSearch({
-          tab: 'explore',
-          section: id,
-          filters: filters ?? report.filters,
-        });
-  const openSection = (id: string) => (event: React.MouseEvent) => {
-    if (!onOpenSection || !isPlainLeftClick(event.nativeEvent)) return;
-    event.preventDefault();
-    onOpenSection(id);
-  };
+  const effectiveFilters = filters ?? report.filters;
   return (
     <>
       {feedback}
@@ -98,23 +87,27 @@ export function Habits({
         aria-label="Related workflows"
       >
         <span className="explore-related-label">Related workflows:</span>
-        <a
+        <ExploreSectionLink
+          section="sessions"
           className="explore-related-link"
-          href={sectionHref('sessions')}
-          onClick={openSection('sessions')}
+          filters={effectiveFilters}
+          hrefForSection={hrefForSection}
+          onOpenSection={onOpenSection}
         >
           Continuous sittings in Sessions →
-        </a>
+        </ExploreSectionLink>
         <span className="explore-related-sep" aria-hidden="true">
           ·
         </span>
-        <a
+        <ExploreSectionLink
+          section="rediscovery"
           className="explore-related-link"
-          href={sectionHref('rediscovery')}
-          onClick={openSection('rediscovery')}
+          filters={effectiveFilters}
+          hrefForSection={hrefForSection}
+          onOpenSection={onOpenSection}
         >
           Returning favorites in Rediscovery →
-        </a>
+        </ExploreSectionLink>
       </nav>
       <details
         className="overview-details ui-panel"
@@ -173,7 +166,9 @@ export function Habits({
         report={report}
         query={query}
         onOpenSection={onOpenSection}
-        hrefForSection={sectionHref}
+        hrefForSection={(id) =>
+          exploreSectionHref(id, effectiveFilters, hrefForSection)
+        }
       />
     </>
   );

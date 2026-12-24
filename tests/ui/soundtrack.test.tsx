@@ -1488,12 +1488,12 @@ it('shows inline override badge and summary text on More video options and reset
   expect(summary).toHaveTextContent(
     'Artists, length, theme, language, title, exclusions',
   );
-  expect(summary.querySelector('.soundtrack-more-badge')).toBeNull();
+  expect(summary.querySelector('.ui-disclosure-badge')).toBeNull();
   expect(within(summary as HTMLElement).queryByRole('button')).toBeNull();
 
   // Change a primary form field outside the disclosure; it must not trigger the badge.
   await user.selectOptions(screen.getByLabelText('Ranking window'), 'year');
-  expect(summary.querySelector('.soundtrack-more-badge')).toBeNull();
+  expect(summary.querySelector('.ui-disclosure-badge')).toBeNull();
 
   // Expand More video options; Reset to defaults is hidden when no overrides are active.
   await user.click(screen.getByText('More video options'));
@@ -1512,7 +1512,7 @@ it('shows inline override badge and summary text on More video options and reset
 
   // Collapse and inspect badge + summary.
   await user.click(screen.getByText('More video options'));
-  expect(summary.querySelector('.soundtrack-more-badge')).toHaveTextContent(
+  expect(summary.querySelector('.ui-disclosure-badge')).toHaveTextContent(
     '3 changed',
   );
   expect(summary).toHaveTextContent('Top 5 · 30s · 2 genres excluded');
@@ -1524,7 +1524,7 @@ it('shows inline override badge and summary text on More video options and reset
   await user.click(screen.getByText('More video options'));
   await user.selectOptions(screen.getByLabelText('Video theme'), 'Night Drive');
   await user.selectOptions(screen.getByLabelText('Video language'), 'Español');
-  expect(summary.querySelector('.soundtrack-more-badge')).toHaveTextContent(
+  expect(summary.querySelector('.ui-disclosure-badge')).toHaveTextContent(
     '5 changed',
   );
   expect(summary).toHaveTextContent(
@@ -1537,7 +1537,7 @@ it('shows inline override badge and summary text on More video options and reset
   const artists = screen.getByRole('combobox', { name: 'Exclude artists' });
   await user.type(artists, 'Vera');
   await user.click(screen.getByRole('button', { name: 'Vera Molina' }));
-  expect(summary.querySelector('.soundtrack-more-badge')).toHaveTextContent(
+  expect(summary.querySelector('.ui-disclosure-badge')).toHaveTextContent(
     '7 changed',
   );
   expect(summary).toHaveTextContent(
@@ -1557,7 +1557,7 @@ it('shows inline override badge and summary text on More video options and reset
   await user.keyboard('{Enter}');
   expect(summary).toHaveFocus();
   expect(details.open).toBe(true);
-  expect(summary.querySelector('.soundtrack-more-badge')).toBeNull();
+  expect(summary.querySelector('.ui-disclosure-badge')).toBeNull();
   expect(summary).toHaveTextContent(
     'Artists, length, theme, language, title, exclusions',
   );

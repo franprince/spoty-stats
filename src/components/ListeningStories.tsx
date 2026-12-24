@@ -9,11 +9,13 @@ import {
 } from 'react';
 import { QueryFeedback } from './QueryFeedback';
 import {
-  Button,
+  DisclosureOverrideBadge,
+  DisclosureResetFooter,
   EmptyArchiveState,
   EmptySelectionState,
   ErrorBoundary,
   filtersFromQuery,
+  formatDisclosureOverrides,
   type ActiveFilteredViewProps,
 } from './ui';
 import {
@@ -165,12 +167,11 @@ function StoryWorkspace({
       metric === 'hours' ? 'Measured listening hours' : 'Recorded events',
     );
   }
-  const finePrintOverrideCount = finePrintOverrides.length;
-  const finePrintOverrideSummary = finePrintOverrides.join(' · ');
+  const { count: finePrintOverrideCount, summary: finePrintOverrideSummary } =
+    formatDisclosureOverrides(finePrintOverrides);
   const resetFinePrint = () => {
     setMetric('share');
     setTurnId('');
-    finePrintSummaryRef.current?.focus();
   };
   const { attachRef, ...playback } = useStoryPlayback({
     count: months.length,
@@ -308,13 +309,9 @@ function StoryWorkspace({
         />
         <details className="story-fine-print">
           <summary ref={finePrintSummaryRef}>
-            <span className="story-fine-print-title-row">
+            <span className="ui-disclosure-title-row is-inline">
               <span>Measures & recording details</span>
-              {finePrintOverrideCount > 0 && (
-                <span className="story-fine-print-badge">
-                  {finePrintOverrideCount} changed
-                </span>
-              )}
+              <DisclosureOverrideBadge count={finePrintOverrideCount} />
             </span>
             {finePrintOverrideCount > 0 && (
               <span className="story-fine-print-overrides">
@@ -362,13 +359,11 @@ function StoryWorkspace({
               means first in the eligible archive, never first ever.
             </p>
           </details>
-          {finePrintOverrideCount > 0 && (
-            <div className="story-fine-print-footer">
-              <Button variant="quiet" size="compact" onClick={resetFinePrint}>
-                Reset to defaults
-              </Button>
-            </div>
-          )}
+          <DisclosureResetFooter
+            count={finePrintOverrideCount}
+            onReset={resetFinePrint}
+            summaryRef={finePrintSummaryRef}
+          />
         </details>
       </section>
       <Favorites query={query} />

@@ -24,7 +24,14 @@ import {
 } from '../shared/soundtrack';
 import { counted } from '../shared/labels';
 import { SoundtrackExclusions } from './SoundtrackExclusions';
-import { Button, ErrorBoundary, InlineError } from './ui';
+import {
+  Button,
+  DisclosureOverrideBadge,
+  DisclosureResetFooter,
+  ErrorBoundary,
+  formatDisclosureOverrides,
+  InlineError,
+} from './ui';
 import { lazyWithRetry } from '../lib/lazy-recovery';
 import './favorites/soundtrack.css';
 
@@ -202,8 +209,8 @@ export function SoundtrackStudio({
       `${counted(settings.exclude_artists.length, 'artist')} excluded`,
     );
   }
-  const moreOverrideCount = moreOverrides.length;
-  const moreOverrideSummary = moreOverrides.join(' · ');
+  const { count: moreOverrideCount, summary: moreOverrideSummary } =
+    formatDisclosureOverrides(moreOverrides);
   const resetMoreOptions = () => {
     setSettings((old) => ({
       ...old,
@@ -217,7 +224,6 @@ export function SoundtrackStudio({
     }));
     setSecondsDraft('45');
     setTouched((old) => ({ ...old, seconds: undefined, title: undefined }));
-    moreSummaryRef.current?.focus();
   };
   const genreChoices = useMemo(
     () =>
@@ -480,15 +486,11 @@ export function SoundtrackStudio({
             >
               <summary ref={moreSummaryRef} className="soundtrack-more-summary">
                 <span className="soundtrack-more-heading">
-                  <span className="soundtrack-more-title-row">
+                  <span className="ui-disclosure-title-row">
                     <span className="soundtrack-more-title">
                       More video options
                     </span>
-                    {moreOverrideCount > 0 && (
-                      <span className="soundtrack-more-badge">
-                        {moreOverrideCount} changed
-                      </span>
-                    )}
+                    <DisclosureOverrideBadge count={moreOverrideCount} />
                   </span>
                   <span
                     className={`soundtrack-more-subtitle${moreOverrideCount > 0 ? ' is-active' : ''}`}
@@ -654,17 +656,11 @@ export function SoundtrackStudio({
                   All windows stay within your selected dates. Merged artist
                   names count together.
                 </p>
-                {moreOverrideCount > 0 && (
-                  <div className="soundtrack-more-footer">
-                    <Button
-                      variant="quiet"
-                      size="compact"
-                      onClick={resetMoreOptions}
-                    >
-                      Reset to defaults
-                    </Button>
-                  </div>
-                )}
+                <DisclosureResetFooter
+                  count={moreOverrideCount}
+                  onReset={resetMoreOptions}
+                  summaryRef={moreSummaryRef}
+                />
               </div>
             </details>
           </form>

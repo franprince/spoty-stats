@@ -18,6 +18,29 @@
     gap: var(--space-16);
     margin: var(--space-20) 0;
   }
+  .soundtrack-date-range {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-16);
+  }
+  .soundtrack-date-range.is-inverted {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: start;
+  }
+  .soundtrack-date-swap {
+    flex: none;
+    margin-top: calc(var(--fs-meta) * var(--leading-body) + var(--space-8));
+    min-height: var(--target-min);
+    padding: var(--space-4) var(--space-12);
+    border-color: color-mix(in srgb, var(--warning-ink) 35%, transparent);
+    background: var(--warning-bg);
+    color: var(--warning-ink);
+  }
+  .soundtrack-date-swap:hover:not(:disabled) {
+    border-color: var(--warning-ink);
+    background: color-mix(in srgb, var(--warning-bg) 80%, var(--warning-ink));
+  }
   .soundtrack-fields > label,
   .soundtrack-field {
     display: flex;
@@ -62,27 +85,10 @@
     gap: var(--space-2);
     min-width: 0;
   }
-  .soundtrack-more-title-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-8);
-  }
   .soundtrack-more-title {
     color: var(--text);
     font-size: var(--fs-body);
     font-weight: var(--weight-strong);
-  }
-  .soundtrack-more-badge {
-    display: inline-flex;
-    align-items: center;
-    padding: var(--space-2) var(--space-8);
-    border-radius: var(--radius-pill);
-    background: var(--accent-soft);
-    color: var(--accent);
-    font-size: var(--fs-meta);
-    font-weight: var(--weight-strong);
-    line-height: var(--leading-control);
   }
   .soundtrack-more-subtitle {
     color: var(--muted);
@@ -101,13 +107,6 @@
   }
   .soundtrack-more-body {
     padding: 0 var(--space-16) var(--space-16);
-    border-top: 1px solid var(--line);
-  }
-  .soundtrack-more-footer {
-    display: flex;
-    justify-content: flex-end;
-    margin-top: var(--space-12);
-    padding-top: var(--space-12);
     border-top: 1px solid var(--line);
   }
   .soundtrack-exclusions {
@@ -202,8 +201,14 @@
     }
   }
   @media (max-width: 480px) {
-    .soundtrack-fields {
+    .soundtrack-fields,
+    .soundtrack-date-range,
+    .soundtrack-date-range.is-inverted {
       grid-template-columns: 1fr;
+    }
+    .soundtrack-date-swap {
+      margin-top: 0;
+      justify-self: start;
     }
   }
 }

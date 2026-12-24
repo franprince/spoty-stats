@@ -1488,12 +1488,12 @@ it('shows inline override badge and summary text on More video options and reset
   expect(summary).toHaveTextContent(
     'Artists, length, theme, language, title, exclusions',
   );
-  expect(summary.querySelector('.soundtrack-more-badge')).toBeNull();
+  expect(summary.querySelector('.ui-disclosure-badge')).toBeNull();
   expect(within(summary as HTMLElement).queryByRole('button')).toBeNull();
 
   // Change a primary form field outside the disclosure; it must not trigger the badge.
   await user.selectOptions(screen.getByLabelText('Ranking window'), 'year');
-  expect(summary.querySelector('.soundtrack-more-badge')).toBeNull();
+  expect(summary.querySelector('.ui-disclosure-badge')).toBeNull();
 
   // Expand More video options; Reset to defaults is hidden when no overrides are active.
   await user.click(screen.getByText('More video options'));
@@ -1512,7 +1512,7 @@ it('shows inline override badge and summary text on More video options and reset
 
   // Collapse and inspect badge + summary.
   await user.click(screen.getByText('More video options'));
-  expect(summary.querySelector('.soundtrack-more-badge')).toHaveTextContent(
+  expect(summary.querySelector('.ui-disclosure-badge')).toHaveTextContent(
     '3 changed',
   );
   expect(summary).toHaveTextContent('Top 5 · 30s · 2 genres excluded');
@@ -1524,7 +1524,7 @@ it('shows inline override badge and summary text on More video options and reset
   await user.click(screen.getByText('More video options'));
   await user.selectOptions(screen.getByLabelText('Video theme'), 'Night Drive');
   await user.selectOptions(screen.getByLabelText('Video language'), 'Español');
-  expect(summary.querySelector('.soundtrack-more-badge')).toHaveTextContent(
+  expect(summary.querySelector('.ui-disclosure-badge')).toHaveTextContent(
     '5 changed',
   );
   expect(summary).toHaveTextContent(
@@ -1537,7 +1537,7 @@ it('shows inline override badge and summary text on More video options and reset
   const artists = screen.getByRole('combobox', { name: 'Exclude artists' });
   await user.type(artists, 'Vera');
   await user.click(screen.getByRole('button', { name: 'Vera Molina' }));
-  expect(summary.querySelector('.soundtrack-more-badge')).toHaveTextContent(
+  expect(summary.querySelector('.ui-disclosure-badge')).toHaveTextContent(
     '7 changed',
   );
   expect(summary).toHaveTextContent(
@@ -1557,7 +1557,7 @@ it('shows inline override badge and summary text on More video options and reset
   await user.keyboard('{Enter}');
   expect(summary).toHaveFocus();
   expect(details.open).toBe(true);
-  expect(summary.querySelector('.soundtrack-more-badge')).toBeNull();
+  expect(summary.querySelector('.ui-disclosure-badge')).toBeNull();
   expect(summary).toHaveTextContent(
     'Artists, length, theme, language, title, exclusions',
   );
@@ -1572,4 +1572,68 @@ it('shows inline override badge and summary text on More video options and reset
     'My changing soundtrack',
   );
   expect(screen.getByLabelText('Ranking window')).toHaveValue('year');
+});
+
+it('shows an inline Swap button for in-bounds inverted dates and hides it when dates fall outside archive bounds', async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (url.startsWith('/api/soundtrack?')) return json(bounds);
+      return json({ jobs: [] });
+    }),
+  );
+  await mount();
+  const start = await screen.findByLabelText('Video starts');
+  const end = screen.getByLabelText('Video ends');
+
+  await user.click(screen.getByLabelText(/Full history/));
+
+  // Out-of-archive start date after bounds.to must not display Swap.
+  await user.clear(start);
+  await user.type(start, '2030-01-01');
+  await user.clear(end);
+  await user.type(end, '2024-01-01');
+  expect(
+    screen.queryByRole('button', { name: 'Swap' }),
+  ).not.toBeInTheDocument();
+
+  // Out-of-archive end date before bounds.from must not display Swap.
+  await user.clear(start);
+  await user.type(start, '2024-01-01');
+  await user.clear(end);
+  await user.type(end, '2010-01-01');
+  expect(
+    screen.queryByRole('button', { name: 'Swap' }),
+  ).not.toBeInTheDocument();
+
+  // Both dates within archive bounds and inverted -> Swap appears between fields.
+  await user.clear(end);
+  await user.type(end, '2022-01-01');
+  await user.tab();
+  expect(end).toHaveAttribute('aria-invalid', 'true');
+  expect(end).toHaveAccessibleDescription(
+    'End date must be on or after the start date.',
+  );
+
+  const swapButton = screen.getByRole('button', { name: 'Swap' });
+  expect(
+    start.compareDocumentPosition(swapButton) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(
+    swapButton.compareDocumentPosition(end) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+
+  await user.click(swapButton);
+
+  expect(start).toHaveValue('2022-01-01');
+  expect(end).toHaveValue('2024-01-01');
+  expect(end).not.toHaveAttribute('aria-invalid');
+  expect(
+    screen.queryByText('End date must be on or after the start date.'),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: 'Swap' }),
+  ).not.toBeInTheDocument();
 });

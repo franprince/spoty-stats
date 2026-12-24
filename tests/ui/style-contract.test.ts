@@ -1663,3 +1663,13 @@ it('keeps the section rail at a fixed width and stacks scope cues on a second li
   expect(scope['margin-left']).toBeUndefined();
   expect(scope['flex-shrink']).toBeUndefined();
 });
+
+it('sets dark color-scheme on the always-dark home hero deck', () => {
+  const colorScheme = sheet('src/components/home/deck.css').declarations.find(
+    (d) =>
+      d.at.includes('@layer sections') &&
+      d.selector === '.home-deck-top' &&
+      d.name === 'color-scheme',
+  )?.value;
+  expect(colorScheme).toBe('dark');
+});

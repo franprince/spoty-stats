@@ -728,7 +728,7 @@ function Workspace({
   const coverageBanner = c ? (
     <div className="coverage-banner">
       <span className="status-dot" />
-      <div>
+      <div className="coverage-banner-text">
         {c.last ? (
           <>
             Archive records span <strong>{c.first?.slice(0, 10)}</strong> to{' '}
@@ -751,12 +751,14 @@ function Workspace({
           </>
         )}
       </div>
-      {activeScope && (
-        <span className="coverage-banner-scope">{activeScope.label}</span>
-      )}
-      <Button variant="link" onClick={openImport}>
-        {c.last ? 'Manage data' : 'Import history'}
-      </Button>
+      <div className="coverage-banner-actions">
+        {activeScope && (
+          <span className="coverage-banner-scope">{activeScope.label}</span>
+        )}
+        <Button variant="link" onClick={openImport}>
+          {c.last ? 'Manage data' : 'Import history'}
+        </Button>
+      </div>
     </div>
   ) : activeScope && !view.coverageBanner ? (
     <div className="coverage-banner coverage-banner-scope-only">

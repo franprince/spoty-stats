@@ -172,7 +172,7 @@ export function Explore({
   if (journeyLaunch && journeyLaunch.nonce !== handledLaunchNonce) {
     setHandledLaunchNonce(journeyLaunch.nonce);
     setJourneyContent(undefined);
-    setJourneyKey(journeyLaunch.key);
+    setJourneyKey(artist !== undefined ? artist : journeyLaunch.key);
     setJourneyRequest((value) => value + 1);
     setJourneyReturn(
       journeyLaunch.from.tab === 'explore' &&

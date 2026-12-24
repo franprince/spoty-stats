@@ -145,7 +145,7 @@ function createFetchMock() {
         items: [
           {
             rank: 1,
-            key: `${kind}-match`,
+            key: kind === 'artists' ? 'artist-radiohead' : `${kind}-match`,
             name: search ? `Matched ${search}` : 'Radiohead',
             artist: 'Radiohead',
             uri: null,
@@ -251,6 +251,9 @@ function createFetchMock() {
     }
     if (parsed.pathname === '/api/chapters') {
       return Response.json({ chapters: [] });
+    }
+    if (parsed.pathname === '/api/home-timeline') {
+      return Response.json({ months: [] });
     }
     return Response.json({});
   });
@@ -557,4 +560,53 @@ it('preserves edited Compare eras dates and active Discovery journeys artist acr
   expect(
     screen.getByText(/Earlier era start date must be on or before/),
   ).toBeInTheDocument();
+});
+
+it('keeps URL-selected artist when remounting Explore via Back after launching a journey from Favorites', async () => {
+  const user = userEvent.setup();
+  createFetchMock();
+  window.history.replaceState(
+    null,
+    '',
+    '/?tab=favorites&section=top&kind=artists',
+  );
+
+  mountApp();
+
+  // Open artist A (Radiohead) from Favorites -> Top lists -> Entity details -> Discovery journey.
+  await user.click(
+    (await screen.findAllByRole('button', { name: 'Radiohead' }))[0],
+  );
+  await screen.findByRole('dialog');
+  await user.click(
+    await screen.findByRole('button', { name: 'Discovery journey' }),
+  );
+  await screen.findByRole('heading', { name: 'Radiohead' });
+  expect(window.location.search).toBe(
+    '?tab=explore&section=journeys&artist=artist-radiohead',
+  );
+  expect(screen.getByLabelText('Artist')).toHaveValue('artist-radiohead');
+
+  // Choose artist B (Bjork) in Discovery journeys.
+  await user.selectOptions(screen.getByLabelText('Artist'), 'artist-bjork');
+  await screen.findByRole('heading', { name: 'Bjork' });
+  expect(window.location.search).toBe(
+    '?tab=explore&section=journeys&artist=artist-bjork',
+  );
+  expect(screen.getByLabelText('Artist')).toHaveValue('artist-bjork');
+
+  // Navigate to Home (unmounts Explore) and return with browser Back.
+  const mainNav = screen.getByRole('navigation', { name: 'Main navigation' });
+  await user.click(within(mainNav).getByRole('button', { name: 'Home' }));
+  await waitFor(() =>
+    expect(screen.queryByLabelText('Artist')).not.toBeInTheDocument(),
+  );
+
+  window.history.back();
+
+  await screen.findByRole('heading', { name: 'Bjork' });
+  expect(window.location.search).toBe(
+    '?tab=explore&section=journeys&artist=artist-bjork',
+  );
+  expect(screen.getByLabelText('Artist')).toHaveValue('artist-bjork');
 });

@@ -1232,9 +1232,7 @@ it('keeps stories and selections through a failed refresh and extends the defaul
   });
   const { client } = view;
   await screen.findByRole('heading', { name: /Your soundtrack/ });
-  await user.click(
-    screen.getByText('Date range, measures & recording details'),
-  );
+  await user.click(screen.getByText('Measures & recording details'));
   await user.selectOptions(screen.getByLabelText('Landscape measure'), 'hours');
   await user.click(timeline().getByRole('button', { name: 'Next step' }));
   response = pending();
@@ -1266,15 +1264,14 @@ it('keeps stories and selections through a failed refresh and extends the defaul
     );
   });
   await waitFor(() =>
-    expect(screen.getByLabelText('Through month')).toHaveValue('3'),
+    expect(
+      screen.getByRole('slider', { name: 'Shared era timeline' }),
+    ).toHaveAttribute('max', '3'),
   );
   expect(screen.getByLabelText('Landscape measure')).toHaveValue('hours');
   expect(
     screen.getByRole('slider', { name: 'Shared era timeline' }),
   ).toHaveValue('1');
-  expect(
-    screen.getByRole('slider', { name: 'Shared era timeline' }),
-  ).toHaveAttribute('max', '3');
   response = pending();
   view.rerender(<ListeningStories active query={query + '&range=28d'} />);
   expect(
@@ -2063,65 +2060,40 @@ it('preserves EmptyArchiveState when archiveEmpty is true on Stories', async () 
   ).toBeNull();
 });
 
-it('shows inline override badge and summary text on Date range, measures & recording details and resets to defaults', async () => {
+it('shows inline override badge and summary text on Measures & recording details without secondary month selectors and resets to defaults', async () => {
   const user = userEvent.setup();
   mount();
   await screen.findByRole('heading', { name: /Your soundtrack/ });
 
   const details = document.querySelector('details.story-fine-print')!;
   const summary = details.querySelector(':scope > summary')! as HTMLElement;
-  expect(summary).toHaveTextContent('Date range, measures & recording details');
+  expect(summary).toHaveTextContent('Measures & recording details');
   expect(summary.querySelector('.story-fine-print-badge')).toBeNull();
   expect(summary.querySelector('.story-fine-print-overrides')).toBeNull();
   expect(within(summary).queryByRole('button')).toBeNull();
 
-  // Expand with no overrides: Reset to defaults is not rendered.
-  await user.click(
-    screen.getByText('Date range, measures & recording details'),
-  );
+  // Expand with no overrides: Reset to defaults is not rendered, and no secondary month selectors exist.
+  await user.click(screen.getByText('Measures & recording details'));
+  expect(screen.queryByLabelText('From month')).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('Through month')).not.toBeInTheDocument();
   expect(
     screen.queryByRole('button', { name: 'Reset to defaults' }),
   ).not.toBeInTheDocument();
 
-  // Narrow From month and switch Landscape measure.
-  await user.selectOptions(screen.getByLabelText('From month'), '1');
+  // Switch Landscape measure.
   await user.selectOptions(screen.getByLabelText('Landscape measure'), 'hours');
 
   // Collapse and check badge + summary line.
-  await user.click(
-    screen.getByText('Date range, measures & recording details'),
-  );
+  await user.click(screen.getByText('Measures & recording details'));
   expect(summary.querySelector('.story-fine-print-badge')).toHaveTextContent(
-    '2 changed',
+    '1 changed',
   );
   expect(
     summary.querySelector('.story-fine-print-overrides'),
-  ).toHaveTextContent('From 2025-02 · Measured listening hours');
+  ).toHaveTextContent('Measured listening hours');
 
-  // Re-open, narrow Through month as well, then restore From month to default boundary.
-  await user.click(
-    screen.getByText('Date range, measures & recording details'),
-  );
-  await user.selectOptions(screen.getByLabelText('Through month'), '1');
-  expect(summary.querySelector('.story-fine-print-badge')).toHaveTextContent(
-    '3 changed',
-  );
-  expect(
-    summary.querySelector('.story-fine-print-overrides'),
-  ).toHaveTextContent(
-    'From 2025-02 · Through 2025-02 · Measured listening hours',
-  );
-
-  await user.selectOptions(screen.getByLabelText('From month'), '0');
-  expect(summary.querySelector('.story-fine-print-badge')).toHaveTextContent(
-    '2 changed',
-  );
-  expect(
-    summary.querySelector('.story-fine-print-overrides'),
-  ).toHaveTextContent('Through 2025-02 · Measured listening hours');
-
-  // Reset to defaults via keyboard restores full bounds and share measure,
-  // moves focus to the summary, keeps the panel open, and clears badge and summary.
+  // Re-open and reset to defaults via keyboard.
+  await user.click(screen.getByText('Measures & recording details'));
   const resetButton = screen.getByRole('button', { name: 'Reset to defaults' });
   resetButton.focus();
   expect(resetButton).toHaveFocus();
@@ -2133,8 +2105,6 @@ it('shows inline override badge and summary text on Date range, measures & recor
   expect(
     screen.queryByRole('button', { name: 'Reset to defaults' }),
   ).not.toBeInTheDocument();
-  expect(screen.getByLabelText('From month')).toHaveValue('0');
-  expect(screen.getByLabelText('Through month')).toHaveValue('2');
   expect(screen.getByLabelText('Landscape measure')).toHaveValue('share');
 });
 

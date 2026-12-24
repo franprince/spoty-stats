@@ -60,6 +60,7 @@ import {
   type Destination,
   type InvalidCustomPeriod,
   type Location,
+  viewFilterScope,
   viewQuery,
 } from './navigation';
 
@@ -723,8 +724,9 @@ function Workspace({
     section === 'top' &&
     !!reportReady &&
     !emptySelection;
+  const exploreScope = tab === 'explore' ? viewFilterScope(view) : null;
   const hideCoverageBanner = archiveEmpty && emptySelection;
-  const coverageBanner = c && (
+  const coverageBanner = c ? (
     <div className="coverage-banner">
       <span className="status-dot" />
       <div>
@@ -750,11 +752,18 @@ function Workspace({
           </>
         )}
       </div>
+      {exploreScope && (
+        <span className="coverage-banner-scope">{exploreScope.label}</span>
+      )}
       <Button variant="link" onClick={openImport}>
         {c.last ? 'Manage data' : 'Import history'}
       </Button>
     </div>
-  );
+  ) : exploreScope && !view.coverageBanner ? (
+    <div className="coverage-banner coverage-banner-scope-only">
+      <span className="coverage-banner-scope">{exploreScope.label}</span>
+    </div>
+  ) : null;
   return (
     <EntityDetailsProvider
       query={query}

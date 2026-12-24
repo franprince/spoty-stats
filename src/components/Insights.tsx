@@ -1,4 +1,6 @@
+import type { MouseEvent } from 'react';
 import type { HabitsReport } from '../shared/types';
+import { isPlainLeftClick, locationSearch } from '../navigation';
 import { useInsightEntityDetails } from './useInsightEntityDetails';
 import { PatternLab } from './PatternLab';
 import { InsightMetrics } from './insights/InsightMetrics';
@@ -13,15 +15,32 @@ import './insights/insights.css';
 export function Insights({
   report,
   query,
+  onOpenSection,
+  hrefForSection,
 }: {
   report: Pick<HabitsReport, 'insights' | 'filters'>;
   query: string;
+  onOpenSection?: (id: string) => void;
+  hrefForSection?: (id: string) => string;
 }) {
   const { insights: data } = report;
   const { name, dialog } = useInsightEntityDetails(
     query,
     report.filters.timezone,
   );
+  const sectionHref = (id: string) =>
+    hrefForSection
+      ? hrefForSection(id)
+      : locationSearch({
+          tab: 'explore',
+          section: id,
+          filters: report.filters,
+        });
+  const openSection = (id: string) => (event: MouseEvent) => {
+    if (!onOpenSection || !isPlainLeftClick(event.nativeEvent)) return;
+    event.preventDefault();
+    onOpenSection(id);
+  };
 
   return (
     <>
@@ -63,6 +82,10 @@ export function Insights({
           rediscoveries={data.rediscoveries}
           timezone={report.filters.timezone}
           name={name}
+          rediscoveryHref={sectionHref('rediscovery')}
+          onOpenRediscovery={
+            onOpenSection ? () => onOpenSection('rediscovery') : undefined
+          }
         />
       </section>
 
@@ -88,10 +111,18 @@ export function Insights({
         </p>
         <p>
           Events are grouped by source timestamp. These patterns do not
-          reconstruct continuous listening sessions. Runs and pairings require
-          both events inside the selection; returns use the complete earlier
-          archive. Missing records can affect every pattern. Longest runs and
-          returns show up to eight results; artist depth shows up to twelve.
+          reconstruct continuous listening sessions{' '}
+          <a
+            className="insights-inline-link"
+            href={sectionHref('sessions')}
+            onClick={openSection('sessions')}
+          >
+            (view continuous sittings in Sessions →)
+          </a>
+          . Runs and pairings require both events inside the selection; returns
+          use the complete earlier archive. Missing records can affect every
+          pattern. Longest runs and returns show up to eight results; artist
+          depth shows up to twelve.
         </p>
       </details>
       {dialog}

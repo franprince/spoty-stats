@@ -761,3 +761,62 @@ it('preserves Compare eras periods when re-clicking Explore or Compare eras, and
   expect(screen.getAllByLabelText('From')[0]).toHaveValue('2024-03-01');
   expect(screen.getAllByLabelText('From')[1]).toHaveValue('2026-02-01');
 });
+
+it('preserves two custom Compare eras periods when repeatedly clicking Explore in Main navigation', async () => {
+  const user = userEvent.setup();
+  createFetchMock();
+  window.history.replaceState(null, '', '/?tab=explore&section=compare');
+
+  mountApp();
+
+  await screen.findByText('Artists that changed most');
+  const fromInputs = screen.getAllByLabelText('From');
+  const throughInputs = screen.getAllByLabelText('Through');
+  fireEvent.change(fromInputs[0], { target: { value: '2023-02-01' } });
+  fireEvent.change(throughInputs[0], { target: { value: '2023-08-31' } });
+  fireEvent.change(fromInputs[1], { target: { value: '2025-03-01' } });
+  fireEvent.change(throughInputs[1], { target: { value: '2025-11-30' } });
+
+  const expectedCompareSearch =
+    '?tab=explore&section=compare&earlier_from=2023-02-01&earlier_to=2023-08-31&later_from=2025-03-01&later_to=2025-11-30';
+  await waitFor(() =>
+    expect(window.location.search).toBe(expectedCompareSearch),
+  );
+
+  const mainNav = screen.getByRole('navigation', { name: 'Main navigation' });
+  const exploreLink = within(mainNav).getByRole('link', { name: 'Explore' });
+  expect(exploreLink).toHaveAttribute('href', expectedCompareSearch);
+
+  const pushSpy = vi.spyOn(window.history, 'pushState');
+
+  // Clicking Explore repeatedly while on Compare eras preserves both custom periods without pushing history.
+  for (let i = 0; i < 2; i += 1) {
+    await user.click(exploreLink);
+    expect(window.location.search).toBe(expectedCompareSearch);
+    expect(screen.getAllByLabelText('From')[0]).toHaveValue('2023-02-01');
+    expect(screen.getAllByLabelText('Through')[0]).toHaveValue('2023-08-31');
+    expect(screen.getAllByLabelText('From')[1]).toHaveValue('2025-03-01');
+    expect(screen.getAllByLabelText('Through')[1]).toHaveValue('2025-11-30');
+  }
+  expect(pushSpy).not.toHaveBeenCalled();
+  pushSpy.mockRestore();
+
+  // Switching to another Explore section and clicking Explore returns to Compare eras with both custom periods intact.
+  const exploreNav = screen.getByRole('navigation', {
+    name: 'Explore sections',
+  });
+  await user.click(
+    within(exploreNav).getByRole('link', { name: 'Life chapters' }),
+  );
+  await waitFor(() =>
+    expect(window.location.search).toBe('?tab=explore&section=chapters'),
+  );
+  await user.click(exploreLink);
+  await waitFor(() =>
+    expect(window.location.search).toBe(expectedCompareSearch),
+  );
+  expect(screen.getAllByLabelText('From')[0]).toHaveValue('2023-02-01');
+  expect(screen.getAllByLabelText('Through')[0]).toHaveValue('2023-08-31');
+  expect(screen.getAllByLabelText('From')[1]).toHaveValue('2025-03-01');
+  expect(screen.getAllByLabelText('Through')[1]).toHaveValue('2025-11-30');
+});

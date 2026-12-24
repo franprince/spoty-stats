@@ -1,7 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api';
-type EraNameAction = { kind: 'save'; name: string } | { kind: 'delete' };
+
+type EraNameAction =
+  | { kind: 'save'; name: string; input: string }
+  | { kind: 'delete'; input: string };
 
 export function EraName({
   month,
@@ -11,7 +14,22 @@ export function EraName({
   initial: string;
 }) {
   const [name, setName] = useState(initial);
+  const [dirty, setDirty] = useState(false);
+  const [prevInitial, setPrevInitial] = useState(initial);
+  const nameRef = useRef(name);
   const client = useQueryClient();
+
+  useEffect(() => {
+    nameRef.current = name;
+  }, [name]);
+
+  if (initial !== prevInitial) {
+    setPrevInitial(initial);
+    if (!dirty) {
+      setName(initial);
+    }
+  }
+
   const trimmedName = name.trim();
   const hasInitial = initial.trim().length > 0;
   const isRemoving = hasInitial && !trimmedName;
@@ -28,9 +46,13 @@ export function EraName({
       });
       return action.kind;
     },
-    onSuccess: (kind) => {
-      if (kind === 'delete') {
-        setName((current) => (current.trim() ? current : ''));
+    onSuccess: (kind, action) => {
+      if (nameRef.current === action.input) {
+        setDirty(false);
+        if (kind === 'delete') {
+          nameRef.current = '';
+          setName('');
+        }
       }
       return Promise.all([
         client.invalidateQueries({ queryKey: ['listening-stories'] }),
@@ -47,8 +69,8 @@ export function EraName({
         if (save.isPending || !canSubmit) return;
         save.mutate(
           trimmedName
-            ? { kind: 'save', name: trimmedName }
-            : { kind: 'delete' },
+            ? { kind: 'save', name: trimmedName, input: name }
+            : { kind: 'delete', input: name },
         );
       }}
     >
@@ -60,7 +82,10 @@ export function EraName({
           placeholder="Optional personal title"
           onChange={(event) => {
             if (save.isSuccess || save.isError) save.reset();
-            setName(event.target.value);
+            const next = event.target.value;
+            nameRef.current = next;
+            setDirty(true);
+            setName(next);
           }}
         />
       </label>

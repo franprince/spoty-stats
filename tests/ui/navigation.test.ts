@@ -524,3 +524,47 @@ it('parses and serializes Top lists search, artist journeys, and validated Compa
     }),
   ).toBe('?tab=explore&section=habits');
 });
+
+it('preserves two custom Compare eras periods across bare and repeated Explore navigation', () => {
+  const customCompare = {
+    earlier_from: '2023-02-01',
+    earlier_to: '2023-08-31',
+    later_from: '2025-03-01',
+    later_to: '2025-11-30',
+  };
+
+  // Bare ?tab=explore links with Compare eras dates resolve to Compare eras without dropping either period.
+  const bareExplore = parseLocation(
+    '?tab=explore&earlier_from=2023-02-01&earlier_to=2023-08-31&later_from=2025-03-01&later_to=2025-11-30',
+  );
+  expect(bareExplore).toMatchObject({
+    tab: 'explore',
+    section: 'compare',
+    compare: customCompare,
+  });
+
+  // Navigating to Explore via defaultSection.explore repeatedly preserves both custom periods.
+  const firstSearch = locationSearch({
+    tab: 'explore',
+    section: defaultSection.explore,
+    compare: bareExplore.compare,
+  });
+  expect(firstSearch).toBe(
+    '?tab=explore&section=compare&earlier_from=2023-02-01&earlier_to=2023-08-31&later_from=2025-03-01&later_to=2025-11-30',
+  );
+
+  const reparsed = parseLocation(firstSearch);
+  expect(reparsed).toMatchObject({
+    tab: 'explore',
+    section: 'compare',
+    compare: customCompare,
+  });
+
+  const repeatedSearch = locationSearch({
+    tab: 'explore',
+    section: defaultSection.explore,
+    compare: reparsed.compare,
+  });
+  expect(repeatedSearch).toBe(firstSearch);
+  expect(parseLocation(repeatedSearch).compare).toEqual(customCompare);
+});

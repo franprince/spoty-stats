@@ -26,11 +26,16 @@ import { counted } from '../shared/labels';
 import { SoundtrackExclusions } from './SoundtrackExclusions';
 import {
   Button,
+  ButtonLink,
+  Checkbox,
   DisclosureOverrideBadge,
   DisclosureResetFooter,
   ErrorBoundary,
+  Field,
   formatDisclosureOverrides,
   InlineError,
+  Input,
+  Select,
 } from './ui';
 import { lazyWithRetry } from '../lib/lazy-recovery';
 import './favorites/soundtrack.css';
@@ -260,6 +265,14 @@ export function SoundtrackStudio({
     }
   }, [hasCollapsedError]);
   const rendering = currentJob?.status === 'rendering' && !status.error;
+  const previewReady = Boolean(preview && same && !stale && !expired);
+  const downloadReady = currentJob?.status === 'done' && !status.error;
+  const exportDisabled = pending || rendering || !previewReady;
+  const previewButtonVariant = previewReady ? 'secondary' : 'primary';
+  const exportButtonVariant =
+    !exportDisabled && !downloadReady ? 'primary' : 'secondary';
+  const downloadLinkVariant =
+    previewReady && downloadReady ? 'primary' : 'secondary';
   function update<K extends keyof typeof settings>(
     key: K,
     value: (typeof settings)[K],
@@ -358,25 +371,27 @@ export function SoundtrackStudio({
               requestPreview();
             }}
           >
-            <label className="soundtrack-full">
-              <input
-                type="checkbox"
-                checked={settings.period === 'full'}
-                onChange={(event) =>
-                  setSettings((old) => ({
-                    ...old,
-                    period: event.target.checked ? 'full' : 'custom',
-                    from: options.from,
-                    to: options.to,
-                  }))
-                }
-              />{' '}
-              Full history — first to latest recorded song
-            </label>
+            <Checkbox
+              label="Full history — first to latest recorded song"
+              checked={settings.period === 'full'}
+              onChange={(event) =>
+                setSettings((old) => ({
+                  ...old,
+                  period: event.target.checked ? 'full' : 'custom',
+                  from: options.from,
+                  to: options.to,
+                }))
+              }
+            />
             <div className="soundtrack-fields">
-              <div className="soundtrack-field">
-                <label htmlFor={fromInputId}>Video starts</label>
-                <input
+              <Field
+                label="Video starts"
+                htmlFor={fromInputId}
+                error={fromShown}
+                errorId={fromErrorId}
+                errorLive="polite"
+              >
+                <Input
                   ref={fromInputRef}
                   id={fromInputId}
                   type="date"
@@ -391,19 +406,15 @@ export function SoundtrackStudio({
                   onChange={(event) => update('from', event.target.value)}
                   onBlur={() => touch('from')}
                 />
-                {fromShown && (
-                  <span
-                    id={fromErrorId}
-                    className="ui-field-error"
-                    aria-live="polite"
-                  >
-                    {fromShown}
-                  </span>
-                )}
-              </div>
-              <div className="soundtrack-field">
-                <label htmlFor={toInputId}>Video ends</label>
-                <input
+              </Field>
+              <Field
+                label="Video ends"
+                htmlFor={toInputId}
+                error={toShown}
+                errorId={toErrorId}
+                errorLive="polite"
+              >
+                <Input
                   ref={toInputRef}
                   id={toInputId}
                   type="date"
@@ -418,19 +429,9 @@ export function SoundtrackStudio({
                   onChange={(event) => update('to', event.target.value)}
                   onBlur={() => touch('to')}
                 />
-                {toShown && (
-                  <span
-                    id={toErrorId}
-                    className="ui-field-error"
-                    aria-live="polite"
-                  >
-                    {toShown}
-                  </span>
-                )}
-              </div>
-              <label>
-                Ranking window
-                <select
+              </Field>
+              <Field label="Ranking window">
+                <Select
                   value={settings.mode}
                   onChange={(event) =>
                     update(
@@ -444,11 +445,10 @@ export function SoundtrackStudio({
                       {label}
                     </option>
                   ))}
-                </select>
-              </label>
-              <label>
-                Rank artists by
-                <select
+                </Select>
+              </Field>
+              <Field label="Rank artists by">
+                <Select
                   value={settings.metric}
                   onChange={(event) =>
                     update(
@@ -459,15 +459,19 @@ export function SoundtrackStudio({
                 >
                   <option value="hours">Listening hours</option>
                   <option value="events">Listening events</option>
-                </select>
-              </label>
+                </Select>
+              </Field>
             </div>
             <p className="ui-muted">
               Available: {bounds.data.from} to {bounds.data.to} · {timezone}.
               Dates include the whole selected day.
             </p>
             <div className="soundtrack-actions">
-              <Button type="submit" variant="primary" disabled={pending}>
+              <Button
+                type="submit"
+                variant={previewButtonVariant}
+                disabled={pending}
+              >
                 {previewButtonLabel}
               </Button>
             </div>
@@ -508,9 +512,8 @@ export function SoundtrackStudio({
               </summary>
               <div className="soundtrack-more-body">
                 <div className="soundtrack-fields">
-                  <label>
-                    Artists shown
-                    <select
+                  <Field label="Artists shown">
+                    <Select
                       value={settings.top}
                       onChange={(event) =>
                         update(
@@ -526,13 +529,16 @@ export function SoundtrackStudio({
                           Top {n}
                         </option>
                       ))}
-                    </select>
-                  </label>
-                  <div className="soundtrack-field">
-                    <label htmlFor={secondsInputId}>
-                      Video length (seconds)
-                    </label>
-                    <input
+                    </Select>
+                  </Field>
+                  <Field
+                    label="Video length (seconds)"
+                    htmlFor={secondsInputId}
+                    error={secondsShown}
+                    errorId={secondsErrorId}
+                    errorLive="polite"
+                  >
+                    <Input
                       ref={secondsInputRef}
                       id={secondsInputId}
                       type="number"
@@ -549,19 +555,9 @@ export function SoundtrackStudio({
                       onBlur={() => touch('seconds')}
                       required
                     />
-                    {secondsShown && (
-                      <span
-                        id={secondsErrorId}
-                        className="ui-field-error"
-                        aria-live="polite"
-                      >
-                        {secondsShown}
-                      </span>
-                    )}
-                  </div>
-                  <label>
-                    Video theme
-                    <select
+                  </Field>
+                  <Field label="Video theme">
+                    <Select
                       value={settings.theme}
                       onChange={(event) =>
                         update(
@@ -577,11 +573,10 @@ export function SoundtrackStudio({
                           </option>
                         ),
                       )}
-                    </select>
-                  </label>
-                  <label>
-                    Video language
-                    <select
+                    </Select>
+                  </Field>
+                  <Field label="Video language">
+                    <Select
                       value={settings.language}
                       onChange={(event) => {
                         const language = event.target
@@ -603,11 +598,16 @@ export function SoundtrackStudio({
                           </option>
                         ),
                       )}
-                    </select>
-                  </label>
-                  <div className="soundtrack-field">
-                    <label htmlFor={titleInputId}>Video title</label>
-                    <input
+                    </Select>
+                  </Field>
+                  <Field
+                    label="Video title"
+                    htmlFor={titleInputId}
+                    error={titleShown}
+                    errorId={titleErrorId}
+                    errorLive="polite"
+                  >
+                    <Input
                       ref={titleInputRef}
                       id={titleInputId}
                       aria-invalid={titleShown ? true : undefined}
@@ -618,16 +618,7 @@ export function SoundtrackStudio({
                       onBlur={() => touch('title')}
                       required
                     />
-                    {titleShown && (
-                      <span
-                        id={titleErrorId}
-                        className="ui-field-error"
-                        aria-live="polite"
-                      >
-                        {titleShown}
-                      </span>
-                    )}
-                  </div>
+                  </Field>
                   {showMore && (
                     <>
                       <SoundtrackExclusions
@@ -688,11 +679,10 @@ export function SoundtrackStudio({
                     history before exporting.
                   </p>
                 )}
-                <button
+                <Button
                   type="button"
-                  disabled={
-                    pending || rendering || !same || Boolean(stale || expired)
-                  }
+                  variant={exportButtonVariant}
+                  disabled={exportDisabled}
                   onClick={() =>
                     void action(async () =>
                       setJob(
@@ -705,20 +695,15 @@ export function SoundtrackStudio({
                   }
                 >
                   Export MP4
-                </button>
+                </Button>
               </>
             ) : (
               <div className="soundtrack-placeholder">
                 <p>
-                  Choose your period and create a preview to watch the race.
+                  Choose your period and click Create video preview to watch the
+                  race.
                 </p>
-                <Button
-                  type="button"
-                  disabled={pending}
-                  onClick={requestPreview}
-                >
-                  Create preview
-                </Button>
+                <p className="ui-muted">1080 × 1920 · 30 fps · silent MP4</p>
               </div>
             )}
             {currentJob?.status === 'rendering' && (
@@ -729,8 +714,9 @@ export function SoundtrackStudio({
                   value={currentJob.progress}
                   aria-label="Video rendering progress"
                 />
-                <button
+                <Button
                   type="button"
+                  variant="destructive"
                   disabled={pending}
                   onClick={() =>
                     void action(async () => {
@@ -747,18 +733,18 @@ export function SoundtrackStudio({
                   }
                 >
                   Cancel video export
-                </button>
+                </Button>
               </div>
             )}
-            {currentJob?.status === 'done' && !status.error && (
+            {downloadReady && (
               <p>
-                <a
-                  className="ui-button"
+                <ButtonLink
+                  variant={downloadLinkVariant}
                   href={'/api/soundtrack/jobs/' + currentJob.id + '/download'}
                   download
                 >
                   Download MP4
-                </a>
+                </ButtonLink>
                 <br />
                 <small>
                   This rendered video is available for one hour. It keeps the

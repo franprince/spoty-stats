@@ -1262,6 +1262,7 @@ it('recovers inverted chapter dates via the inline Swap button between From and 
 
   expect(from).toHaveValue('2025-09-01');
   expect(through).toHaveValue('2025-10-15');
+  expect(from).toHaveFocus();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   expect(
     screen.queryByRole('button', { name: 'Swap' }),

@@ -1,23 +1,6 @@
 import type { MouseEvent, ReactNode } from 'react';
-import {
-  isPlainLeftClick,
-  locationSearch,
-  type UrlFilters,
-} from '../navigation';
-
-// eslint-disable-next-line react-refresh/only-export-components -- shared Explore section href helper
-export function exploreSectionHref(
-  section: string,
-  filters?: Partial<UrlFilters>,
-  hrefForSection?: (id: string) => string,
-): string {
-  if (hrefForSection) return hrefForSection(section);
-  return locationSearch({
-    tab: 'explore',
-    section,
-    filters,
-  });
-}
+import { isPlainLeftClick, type UrlFilters } from '../navigation';
+import { exploreSectionHref } from './explore-section-link';
 
 export function ExploreSectionLink({
   section,

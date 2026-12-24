@@ -1,8 +1,12 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { navigation } from '../../src/navigation';
+import * as ExploreSectionLinkModule from '../../src/components/ExploreSectionLink';
+import { exploreSectionHref } from '../../src/components/explore-section-link';
 import { SectionRail } from '../../src/components/SectionRail';
 import { Habits } from '../../src/components/explore/Habits';
 import { TrackReturns } from '../../src/components/insights/TrackReturns';
@@ -182,6 +186,23 @@ it('renders standalone TrackReturns with a fallback Rediscovery href and native 
   });
   fireEvent(rediscoveryLink, clickEvent);
   expect(clickEvent.defaultPrevented).toBe(false);
+});
+
+it('keeps ExploreSectionLink.tsx free of react-refresh lint suppressions and non-component exports', () => {
+  const source = readFileSync(
+    join(__dirname, '../../src/components/ExploreSectionLink.tsx'),
+    'utf8',
+  );
+  expect(source).not.toMatch(/eslint-disable[^\n]*react-refresh/);
+  expect(Object.keys(ExploreSectionLinkModule)).toEqual(['ExploreSectionLink']);
+  expect(exploreSectionHref('sessions')).toBe('?tab=explore&section=sessions');
+  expect(
+    exploreSectionHref(
+      'rediscovery',
+      { range: '12m' },
+      (id) => `/custom/${id}`,
+    ),
+  ).toBe('/custom/rediscovery');
 });
 
 it('keeps a saved name on the last era visible after a new month arrives and period changes, and renames without creating duplicates or chapters', async () => {

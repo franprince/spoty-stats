@@ -1,5 +1,6 @@
 import type { HabitsReport } from '../shared/types';
-import { ExploreSectionLink, exploreSectionHref } from './ExploreSectionLink';
+import { ExploreSectionLink } from './ExploreSectionLink';
+import { exploreSectionHref } from './explore-section-link';
 import { useInsightEntityDetails } from './useInsightEntityDetails';
 import { PatternLab } from './PatternLab';
 import { InsightMetrics } from './insights/InsightMetrics';

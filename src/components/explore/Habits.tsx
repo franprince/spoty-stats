@@ -6,7 +6,8 @@ import { navigation } from '../../navigation';
 import { recoveringFromGateway } from '../../lib/gateway-retry';
 import { habitsQuery } from './habits-query';
 import { counted } from '../../shared/labels';
-import { ExploreSectionLink, exploreSectionHref } from '../ExploreSectionLink';
+import { ExploreSectionLink } from '../ExploreSectionLink';
+import { exploreSectionHref } from '../explore-section-link';
 import { Insights } from '../Insights';
 import { QueryFeedback } from '../QueryFeedback';
 import {

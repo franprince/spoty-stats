@@ -1,5 +1,6 @@
 import type { ListeningInsights } from '../../shared/insights';
 import { createFormatterCache } from '../../shared/intl-cache';
+import { isPlainLeftClick, locationSearch } from '../../navigation';
 import { number } from '../../api';
 import type { EntityName } from './types';
 
@@ -17,9 +18,13 @@ export function TrackReturns({
   rediscoveries,
   timezone,
   name,
+  rediscoveryHref,
+  onOpenRediscovery,
 }: Pick<ListeningInsights, 'repeat_runs' | 'rediscoveries'> & {
   timezone: string;
   name: EntityName;
+  rediscoveryHref?: string;
+  onOpenRediscovery?: () => void;
 }) {
   const localTime = (value: string) =>
     localTimeFormat.get(timezone).format(new Date(value));
@@ -86,7 +91,22 @@ export function TrackReturns({
         )}
         <p className="ui-muted">
           A gap in records is not proof you stopped listening. Dates use your
-          selected timezone; gap lengths use elapsed 24-hour days.
+          selected timezone; gap lengths use elapsed 24-hour days.{' '}
+          <a
+            className="insights-inline-link"
+            href={
+              rediscoveryHref ??
+              locationSearch({ tab: 'explore', section: 'rediscovery' })
+            }
+            onClick={(event) => {
+              if (!onOpenRediscovery || !isPlainLeftClick(event.nativeEvent))
+                return;
+              event.preventDefault();
+              onOpenRediscovery();
+            }}
+          >
+            Browse returning favorites in Rediscovery →
+          </a>
         </p>
       </section>
     </div>

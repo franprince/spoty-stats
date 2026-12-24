@@ -1626,3 +1626,26 @@ it('paints paper accents with --object-paper-accent at WCAG AA contrast', () => 
     contrastRatio(accentRgb, paperRgb, stampOpacity),
   ).toBeGreaterThanOrEqual(4.5);
 });
+
+const MIGRATED_ARCHIVE_PANELS = [
+  'src/components/ExportControls.tsx',
+  'src/components/ImportControls.tsx',
+  'src/components/MetadataPanel.tsx',
+  'src/components/PasskeyPanel.tsx',
+  'src/components/TrackGrouping.tsx',
+  'src/components/archive/ArchiveCoverage.tsx',
+  'src/components/archive/ExclusionsPanel.tsx',
+  'src/components/archive/ScheduledBackups.tsx',
+  'src/components/archive/SpotifyConnection.tsx',
+];
+
+it('uses shared Button and Select primitives instead of raw controls in migrated archive panels', () => {
+  const offenders = MIGRATED_ARCHIVE_PANELS.flatMap((path) => {
+    const source = read(path);
+    return [...source.matchAll(/<(button|select)(?=[\s/>])/g)].map((match) => {
+      const line = source.slice(0, match.index).split('\n').length;
+      return `${path}:${line} <${match[1]}>`;
+    });
+  });
+  expect(offenders).toEqual([]);
+});

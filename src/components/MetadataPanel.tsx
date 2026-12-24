@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, number } from '../api';
-import { InlineError } from './ui';
+import { Button, Field, InlineError, Input } from './ui';
 
 interface Status {
   enabled: boolean;
@@ -139,15 +139,17 @@ export function MetadataPanel() {
             </p>
           )}
           <div className="ui-actions">
-            <button
+            <Button
+              variant="primary"
               disabled={busy || !data.connected}
               onClick={() =>
                 void action('/api/metadata/backlog', { limit: 100 })
               }
             >
               Queue next 100 tracks
-            </button>
-            <button
+            </Button>
+            <Button
+              variant="secondary"
               disabled={busy || (!data.enabled && !data.connected)}
               onClick={() =>
                 void action('/api/metadata/settings', {
@@ -156,19 +158,22 @@ export function MetadataPanel() {
               }
             >
               {data.enabled ? 'Pause completion' : 'Resume completion'}
-            </button>
+            </Button>
           </div>
-          <label className="metadata-budget">
-            Daily catalog request limit
-            <input
+          <Field
+            label="Daily catalog request limit"
+            className="metadata-budget"
+          >
+            <Input
               type="number"
               min="1"
               max="500"
               value={limitValue}
               onChange={(e) => setLimit(e.target.value)}
             />
-          </label>
-          <button
+          </Field>
+          <Button
+            variant="secondary"
             disabled={busy || parsedLimit === null}
             onClick={() => {
               if (parsedLimit === null) return;
@@ -179,7 +184,7 @@ export function MetadataPanel() {
             }}
           >
             Save request limit
-          </button>
+          </Button>
           <p className="ui-muted">
             This is your application budget, not Spotify’s quota. Retries and
             related artist requests count too. Quota exhaustion pauses requests

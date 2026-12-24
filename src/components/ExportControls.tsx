@@ -6,6 +6,7 @@ import {
   type PreparedExport,
 } from '../shared/archive-export';
 import { counted, formatExportSource } from '../shared/labels';
+import { Button, Checkbox, Field, Input, Select } from './ui';
 
 export function ExportControls({ embedded = false }: { embedded?: boolean }) {
   const [source, setSource] = useState<ArchiveExportSource>('recent');
@@ -182,9 +183,8 @@ export function ExportControls({ embedded = false }: { embedded?: boolean }) {
         }}
       >
         <div className="export-filters">
-          <label>
-            Export source
-            <select
+          <Field label="Export source">
+            <Select
               value={source}
               disabled={!!busy}
               onChange={(event) =>
@@ -198,40 +198,35 @@ export function ExportControls({ embedded = false }: { embedded?: boolean }) {
                   </option>
                 ),
               )}
-            </select>
-          </label>
-          <label>
-            From date (UTC)
-            <input
+            </Select>
+          </Field>
+          <Field label="From date (UTC)">
+            <Input
               type="date"
               value={from}
               disabled={!!busy}
               title="Inclusive UTC start date; leave empty for no limit"
               onChange={(event) => setFrom(event.target.value)}
             />
-          </label>
-          <label>
-            To date (UTC)
-            <input
+          </Field>
+          <Field label="To date (UTC)">
+            <Input
               type="date"
               value={to}
               disabled={!!busy}
               title="Inclusive UTC end date; leave empty for no limit"
               onChange={(event) => setTo(event.target.value)}
             />
-          </label>
+          </Field>
         </div>
         <div className="archive-export-footer">
           <div className="archive-export-options">
-            <label>
-              <input
-                type="checkbox"
-                checked={incremental}
-                disabled={!!busy}
-                onChange={(event) => setIncremental(event.target.checked)}
-              />{' '}
-              New observations since confirmed export
-            </label>
+            <Checkbox
+              checked={incremental}
+              disabled={!!busy}
+              onChange={(event) => setIncremental(event.target.checked)}
+              label="New observations since confirmed export"
+            />
             <details className="archive-export-help">
               <summary>How selective exports work</summary>
               <p>{partialExportNotice}</p>
@@ -248,13 +243,9 @@ export function ExportControls({ embedded = false }: { embedded?: boolean }) {
               </p>
             </details>
           </div>
-          <button
-            type="submit"
-            className="ui-button is-primary"
-            disabled={!!busy}
-          >
+          <Button type="submit" variant="primary" disabled={!!busy}>
             Export selection
-          </button>
+          </Button>
         </div>
       </form>
       {busy && <p role="status">{busy}</p>}
@@ -287,30 +278,29 @@ export function ExportControls({ embedded = false }: { embedded?: boolean }) {
             export for these filters.
           </p>
           <div className="ui-actions">
-            <button
-              type="button"
-              className="ui-button is-primary"
+            <Button
+              variant="primary"
               disabled={!!busy || !downloaded || confirmed}
               onClick={() => void confirm()}
             >
               I saved this export
-            </button>
+            </Button>
             {/* Always offered: the browser can't tell whether the file was
                 really saved (a cancelled Save dialog looks like success). */}
-            <button
-              type="button"
+            <Button
+              variant="secondary"
               disabled={!!busy}
               onClick={() => void retryDownload()}
             >
               Download again
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
+              variant="secondary"
               disabled={!!busy}
               onClick={() => void cancel()}
             >
               {confirmed ? 'Done' : 'Cancel'}
-            </button>
+            </Button>
           </div>
           {confirmed && (
             <p role="status">

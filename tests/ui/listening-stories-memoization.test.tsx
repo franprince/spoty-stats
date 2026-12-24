@@ -1,5 +1,11 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { ListeningStories } from '../../src/components/ListeningStories';
@@ -25,6 +31,7 @@ const {
   originsQuerySpy,
   valueOfSpy,
   countryLabelSpy,
+  useEntityDetailsSpy,
 } = vi.hoisted(() => ({
   useShownSpy: vi.fn(),
   useQueryClientSpy: vi.fn(),
@@ -32,6 +39,7 @@ const {
   originsQuerySpy: vi.fn(),
   valueOfSpy: vi.fn(),
   countryLabelSpy: vi.fn(),
+  useEntityDetailsSpy: vi.fn(),
 }));
 
 vi.mock('../../src/components/use-shown', async (importOriginal) => {
@@ -120,6 +128,23 @@ vi.mock('../../src/shared/countries', async (importOriginal) => {
   };
 });
 
+vi.mock(
+  '../../src/components/entity-details-context',
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import('../../src/components/entity-details-context')
+      >();
+    return {
+      ...actual,
+      useEntityDetails: () => {
+        useEntityDetailsSpy();
+        return actual.useEntityDetails();
+      },
+    };
+  },
+);
+
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -129,6 +154,7 @@ afterEach(() => {
   originsQuerySpy.mockClear();
   valueOfSpy.mockClear();
   countryLabelSpy.mockClear();
+  useEntityDetailsSpy.mockClear();
 });
 
 const value = (
@@ -1024,4 +1050,279 @@ it('defers LandscapeTable rendering until its details disclosure opens and unmou
   await user.click(within(details).getByRole('button', { name: '2025-02' }));
   expect(onSeek).toHaveBeenCalledTimes(2);
   expect(onSeek).toHaveBeenLastCalledWith(0);
+});
+
+it('skips static chart, legend, moments, and open EntityDetailsDialog re-renders with zero inline Date.parse or toLocaleString calls on expanded Favorites ticks', async () => {
+  const user = userEvent.setup();
+  const expandedFavorites: FavoriteTimelinePart = {
+    kind: 'artist',
+    metric: 'events',
+    entities: [
+      ['artist-a', 'Artist Alpha', '2025-01-01'],
+      ['artist-b', 'Artist Beta', '2025-01-01'],
+      ['artist-c', 'Artist Gamma', '2025-01-01'],
+      ['artist-d', 'Artist Delta', '2025-01-01'],
+    ],
+    windows: [
+      {
+        to: '2025-01-28',
+        events: 1200,
+        measured_events: 1200,
+        measured_ms: 7200000,
+        active_days: 14,
+        supported: true,
+        ranks: [
+          [2, 500, 3000000, 12],
+          [3, 400, 2400000, 10],
+          [0, 300, 1800000, 8],
+        ],
+      },
+      {
+        to: '2025-02-04',
+        events: 1100,
+        measured_events: 1100,
+        measured_ms: 6600000,
+        active_days: 13,
+        supported: true,
+        ranks: [
+          [0, 700, 4200000, 12],
+          [1, 400, 2400000, 9],
+        ],
+      },
+      {
+        to: '2025-02-11',
+        events: 1050,
+        measured_events: 1050,
+        measured_ms: 6300000,
+        active_days: 12,
+        supported: true,
+        ranks: [
+          [1, 650, 3900000, 11],
+          [0, 400, 2400000, 8],
+        ],
+      },
+      {
+        to: '2025-02-18',
+        events: 1300,
+        measured_events: 1300,
+        measured_ms: 7800000,
+        active_days: 15,
+        supported: true,
+        ranks: [
+          [0, 800, 4800000, 13],
+          [1, 500, 3000000, 10],
+        ],
+      },
+      {
+        to: '2025-02-25',
+        events: 1400,
+        measured_events: 1400,
+        measured_ms: 8400000,
+        active_days: 16,
+        supported: true,
+        ranks: [
+          [1, 900, 5400000, 14],
+          [0, 500, 3000000, 9],
+        ],
+      },
+    ],
+    moments: [
+      {
+        id: 'moment-1',
+        day: '2025-02-11',
+        type: 'new number one',
+        keys: ['artist-b'],
+        previous_leaders: ['artist-a'],
+        evidence: 'Artist Beta moved to #1.',
+        follow_up: 'Remained in the top two.',
+      },
+      {
+        id: 'moment-2',
+        day: '2025-02-18',
+        type: 'comeback favorite',
+        keys: ['artist-a'],
+        previous_leaders: ['artist-b'],
+        evidence: 'Artist Alpha reclaimed #1.',
+        follow_up: 'Alternated lead with Artist Beta.',
+      },
+    ],
+    media: {},
+  };
+
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/listening-stories/favorites')) {
+        return new Response(JSON.stringify(expandedFavorites));
+      }
+      return new Promise<Response>(() => {});
+    }),
+  );
+
+  const view = renderWithQuery(
+    <Favorites query="timezone=America%2FNew_York&content=music" />,
+    { defaultOptions: { queries: { retry: false, gcTime: 0 } } },
+  );
+
+  const slider = await screen.findByRole('slider', {
+    name: 'Favorite timeline',
+  });
+  const controls = within(slider.closest('.story-controls')! as HTMLElement);
+
+  // Open analysis and nested moments disclosures.
+  const analysisToggle = screen.getByText(
+    'Explore rank history, numbers & listening evidence',
+  );
+  await user.click(analysisToggle);
+  const analysisDetails = analysisToggle.closest('details')!;
+  const momentsToggle = within(analysisDetails).getByText(
+    'Supported favorite moments (2)',
+  );
+  await user.click(momentsToggle);
+
+  // Click moment-1 to seek to index 2 (2025-02-11), where stageRows only contains artist-a & artist-b.
+  const findIndexSpy = vi.spyOn(Array.prototype, 'findIndex');
+  await user.click(
+    within(analysisDetails).getByRole('button', {
+      name: '2025-02-11 · new number one',
+    }),
+  );
+  expect(slider).toHaveValue('2');
+  // Moment click uses windowIndexByDay Map instead of scanning all 5 timeline windows.
+  for (const ctx of findIndexSpy.mock.contexts) {
+    expect((ctx as unknown[]).length).toBeLessThan(5);
+  }
+  findIndexSpy.mockRestore();
+
+  // Open EntityDetailsDialog for Artist Beta.
+  await user.click(
+    within(analysisDetails).getByRole('button', { name: 'Artist Beta' }),
+  );
+  await waitFor(() => {
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  // Reset spies and observe static subtrees before advancing playback ticks.
+  identityColorSpy.mockClear();
+  useEntityDetailsSpy.mockClear();
+  const dateParseSpy = vi.spyOn(Date, 'parse');
+  const numberLocaleSpy = vi.spyOn(Number.prototype, 'toLocaleString');
+  const dateLocaleSpy = vi.spyOn(Date.prototype, 'toLocaleDateString');
+  const urlSearchParamsGetSpy = vi.spyOn(URLSearchParams.prototype, 'get');
+  const momentsFindSpy = vi.spyOn(Array.prototype, 'find');
+  const momentsFilterSpy = vi.spyOn(Array.prototype, 'filter');
+
+  const staticMutations: MutationRecord[] = [];
+  const observer = new MutationObserver((records) => {
+    staticMutations.push(...records);
+  });
+  const legendEl = analysisDetails.querySelector('.story-legend')!;
+  const momentsEl = analysisDetails.querySelector('.story-moments')!;
+  observer.observe(legendEl, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    characterData: true,
+  });
+  observer.observe(momentsEl, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    characterData: true,
+  });
+
+  // Advance two playback ticks (index 2 -> 3 -> 4) while expanded with EntityDetailsDialog open.
+  const nextButton = controls.getByRole('button', { name: 'Next step' });
+  fireEvent.click(nextButton);
+  expect(slider).toHaveValue('3');
+  expect(
+    analysisDetails.querySelector('.story-cursor')?.getAttribute('x1'),
+  ).toBe('540');
+
+  fireEvent.click(nextButton);
+  expect(slider).toHaveValue('4');
+  expect(
+    analysisDetails.querySelector('.story-cursor')?.getAttribute('x1'),
+  ).toBe('720');
+
+  observer.disconnect();
+
+  // Static featured artists (artist-c, artist-d) are only in chart layers & legend, not in stageRows for windows 1..4.
+  const coloredKeys = identityColorSpy.mock.calls.map(([key]) => key);
+  expect(coloredKeys).not.toContain('artist-c');
+  expect(coloredKeys).not.toContain('artist-d');
+
+  // Legend, moments list, and open EntityDetailsDialog skipped re-renders.
+  expect(staticMutations).toHaveLength(0);
+  expect(useEntityDetailsSpy).not.toHaveBeenCalled();
+
+  // Zero inline Date.parse, toLocaleString, toLocaleDateString, URLSearchParams.get, or linear moment scans.
+  expect(dateParseSpy).not.toHaveBeenCalled();
+  expect(numberLocaleSpy).not.toHaveBeenCalled();
+  expect(dateLocaleSpy).not.toHaveBeenCalled();
+  expect(urlSearchParamsGetSpy).not.toHaveBeenCalled();
+  const scannedMoments = (contexts: unknown[]) =>
+    contexts.some(
+      (ctx) =>
+        Array.isArray(ctx) &&
+        ctx.some(
+          (item) =>
+            typeof item === 'object' &&
+            item !== null &&
+            'id' in item &&
+            (item as { id?: unknown }).id === 'moment-1',
+        ),
+    );
+  expect(scannedMoments(momentsFindSpy.mock.contexts)).toBe(false);
+  expect(scannedMoments(momentsFilterSpy.mock.contexts)).toBe(false);
+
+  view.unmount();
+});
+
+it('centers the Favorites cursor on a single-window timeline and handles windows with no moments', async () => {
+  const user = userEvent.setup();
+  const singleWindowFavorites: FavoriteTimelinePart = {
+    kind: 'artist',
+    metric: 'hours',
+    entities: [['artist-a', 'Artist Alpha', '2025-01-01']],
+    windows: [
+      {
+        to: '2025-01-28',
+        events: 1500,
+        measured_events: 1500,
+        measured_ms: 9000000,
+        active_days: 10,
+        supported: true,
+        ranks: [[0, 1500, 9000000, 10]],
+      },
+    ],
+    moments: [],
+    media: {},
+  };
+
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response(JSON.stringify(singleWindowFavorites))),
+  );
+
+  const view = renderWithQuery(<Favorites query="timezone=UTC" />, {
+    defaultOptions: { queries: { retry: false, gcTime: 0 } },
+  });
+
+  const analysisToggle = await screen.findByText(
+    'Explore rank history, numbers & listening evidence',
+  );
+  expect(document.querySelector('.favorites-spotlight')).toBeNull();
+
+  await user.click(analysisToggle);
+  const analysisDetails = analysisToggle.closest('details')!;
+  expect(
+    analysisDetails.querySelector('.story-cursor')?.getAttribute('x1'),
+  ).toBe('360');
+  expect(analysisDetails).toHaveTextContent(
+    '1,500 events over 10 recorded days.',
+  );
+
+  view.unmount();
 });

@@ -436,12 +436,14 @@ it('syncs Favorites ranking tabs with URL and React state without clearing ranki
   await user.type(searchInput, 'radiohead');
   expect(searchInput).toHaveValue('radiohead');
 
-  // Switch ranking category to artists: URL updates, search stays intact.
+  // Switch ranking category to artists: URL updates, search stays intact and persisted in URL.
   await user.click(
     screen.getByRole('button', { name: 'artists', exact: true }),
   );
-  expect(window.location.search).toBe(
-    '?tab=favorites&section=top&kind=artists',
+  await waitFor(() =>
+    expect(window.location.search).toBe(
+      '?tab=favorites&section=top&kind=artists&search=radiohead',
+    ),
   );
   expect(
     screen.getByRole('heading', { name: 'Your most recorded artists' }),
@@ -450,7 +452,7 @@ it('syncs Favorites ranking tabs with URL and React state without clearing ranki
     'radiohead',
   );
 
-  // Navigate to Weekly favorites with a filter change, then press Back to restore both kind and filter.
+  // Navigate to Weekly favorites with a filter change, then press Back to restore kind, search, and filter.
   await user.click(
     await screen.findByRole('link', { name: /Weekly favorites/ }),
   );
@@ -464,12 +466,15 @@ it('syncs Favorites ranking tabs with URL and React state without clearing ranki
   await act(async () => history.back());
   await waitFor(() =>
     expect(window.location.search).toBe(
-      '?tab=favorites&section=top&kind=artists',
+      '?tab=favorites&section=top&kind=artists&search=radiohead',
     ),
   );
   expect(
     await screen.findByRole('heading', { name: 'Your most recorded artists' }),
   ).toBeInTheDocument();
+  expect(screen.getByLabelText('Search these rankings')).toHaveValue(
+    'radiohead',
+  );
   expect(
     screen.getByRole('button', { name: /^Period and filters/ }),
   ).toHaveTextContent('All history');

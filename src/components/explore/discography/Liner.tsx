@@ -34,12 +34,8 @@ export type ChapterReport = {
   refetch: () => unknown;
 };
 
-export type ComparePeriods = {
-  earlier_from: string;
-  earlier_to: string;
-  later_from: string;
-  later_to: string;
-};
+import type { ComparePeriods } from '../../../shared/explore';
+export type { ComparePeriods };
 
 const joinNames = (names: string[]) =>
   names.length < 2

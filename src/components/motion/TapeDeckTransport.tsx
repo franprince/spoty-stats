@@ -116,7 +116,7 @@ export function TapeYearScrub({
     0,
     items.findIndex((item) => item.year === year),
   );
-  const oldestFirst = [...items].reverse();
+  const oldestFirst = items.toReversed();
   return (
     <span className="kit-deck-scrub">
       <label className="kit-deck-scrub-label" htmlFor={id}>

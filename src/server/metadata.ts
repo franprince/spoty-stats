@@ -400,7 +400,12 @@ export function createMetadata(
   function resolveJobDisplayName(
     job: Pick<Job, 'kind' | 'entity_id'>,
   ): string | null {
-    const cached = getCatalog(db, job.kind, job.entity_id);
+    let cached: CatalogItem | null = null;
+    try {
+      cached = getCatalog(db, job.kind, job.entity_id);
+    } catch {
+      cached = null;
+    }
     if (cached) {
       const shown = displayCatalog(cached);
       const label = formatEntityLabel(job.kind, shown.name, shown.artist);

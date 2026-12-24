@@ -710,3 +710,72 @@ test('status().recent resolves display_name from catalog, falls back to observat
     true,
   );
 });
+
+test('status().recent treats invalid catalog rows as unavailable and falls back to observations or null', () => {
+  const d = db();
+  const invalidTrackWithObs = '9'.repeat(22);
+  const invalidTrackNoObs = 'e'.repeat(22);
+  const invalidAlbumMalformed = 'f'.repeat(22);
+
+  importHistory(d, 'history.json', [
+    {
+      ...history,
+      ts: '2026-01-01T12:00:00Z',
+      master_metadata_track_name: 'Karma Police',
+      master_metadata_album_artist_name: 'Radiohead',
+      spotify_track_uri: 'spotify:track:' + invalidTrackWithObs,
+    },
+  ]);
+
+  // Insert catalog rows that fail catalog validation (missing required fields) or JSON parsing.
+  const insertCatalog = d.query(
+    'INSERT INTO catalog (kind, id, data_json, has_image) VALUES (?, ?, ?, ?)',
+  );
+  insertCatalog.run(
+    'track',
+    invalidTrackWithObs,
+    JSON.stringify({ id: invalidTrackWithObs, name: 'Partial Row', image }),
+    1,
+  );
+  insertCatalog.run(
+    'track',
+    invalidTrackNoObs,
+    JSON.stringify({ id: invalidTrackNoObs, name: 'Partial Row No History' }),
+    0,
+  );
+  insertCatalog.run('album', invalidAlbumMalformed, '{not-valid-json', 0);
+
+  const insertJob = d.query(
+    `INSERT INTO metadata_jobs(job_key, kind, entity_id, provider, status, priority, attempts, next_attempt, lease_until, error, updated_at)
+     VALUES (?, ?, ?, 'spotify-api', 'queued', 10, 0, 0, 0, NULL, ?)`,
+  );
+  insertJob.run(
+    `spotify-api:track:${invalidTrackWithObs}`,
+    'track',
+    invalidTrackWithObs,
+    '2026-01-02T00:03:00Z',
+  );
+  insertJob.run(
+    `spotify-api:track:${invalidTrackNoObs}`,
+    'track',
+    invalidTrackNoObs,
+    '2026-01-02T00:02:00Z',
+  );
+  insertJob.run(
+    `spotify-api:album:${invalidAlbumMalformed}`,
+    'album',
+    invalidAlbumMalformed,
+    '2026-01-02T00:01:00Z',
+  );
+
+  const metadata = createMetadata(
+    d,
+    createSpotify(d, { redirectUri: 'http://localhost/callback' }),
+  );
+  const recent = metadata.status().recent;
+  expect(recent.map((j) => [j.kind, j.entity_id, j.display_name])).toEqual([
+    ['track', invalidTrackWithObs, 'Karma Police by Radiohead'],
+    ['track', invalidTrackNoObs, null],
+    ['album', invalidAlbumMalformed, null],
+  ]);
+});

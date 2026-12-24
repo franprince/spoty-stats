@@ -298,16 +298,27 @@
     max-width: none;
     margin: 0;
   }
+  .explore-artist-picks {
+    display: grid;
+    gap: var(--space-8);
+    min-width: 0;
+  }
+  .explore-artist-picks-label {
+    color: var(--muted);
+    font-size: var(--fs-meta);
+    font-weight: var(--weight-strong);
+  }
   .explore-artist-strip {
     display: flex;
+    flex-wrap: wrap;
     gap: var(--space-8);
     max-width: 100%;
-    overflow-x: auto;
+    overflow-x: visible;
     padding-block: 2px var(--space-8);
   }
   .explore-artist-strip > button {
     flex: 0 0 auto;
-    max-width: 165px;
+    max-width: min(100%, 260px);
     justify-content: start;
     padding: var(--space-6) var(--space-12) var(--space-6) var(--space-6);
     border-radius: var(--radius-pill);
@@ -480,6 +491,21 @@
     }
     .explore-journey-portrait {
       flex-basis: auto;
+    }
+    .explore-artist-strip {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      scroll-snap-type: x proximity;
+      padding-inline-end: var(--space-32);
+      mask-image: linear-gradient(
+        to left,
+        transparent,
+        var(--text) var(--space-32)
+      );
+    }
+    .explore-artist-strip > button {
+      scroll-snap-align: start;
+      max-width: min(78vw, 240px);
     }
   }
   .journey-scrubber {

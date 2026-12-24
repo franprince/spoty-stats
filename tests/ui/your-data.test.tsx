@@ -1,8 +1,11 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
+import { SectionRail } from '../../src/components/SectionRail';
 import { YourData } from '../../src/components/YourData';
+import { navigation } from '../../src/navigation';
+import { defaultCoverage, mountApp } from './fixtures/app-harness';
 import { report } from './fixtures/report';
 import { renderWithQuery } from './fixtures/query-harness';
 
@@ -27,6 +30,8 @@ const archivePayload = {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  localStorage.clear();
+  history.replaceState(null, '', '/');
 });
 const mount = (section: string) => {
   vi.stubGlobal(
@@ -274,4 +279,102 @@ it('shows loading and retry feedback when /api/archive is pending or fails on Co
   expect(
     screen.queryByText("Couldn't load archive coverage."),
   ).not.toBeInTheDocument();
+});
+
+it('renders Your data rail groups Manage & settings and Inspect archive in order with Coverage calendar scope cue', () => {
+  const data = navigation.find((item) => item.id === 'data')!;
+  renderWithQuery(
+    <SectionRail destination={data} section="import" onSelect={vi.fn()} />,
+  );
+
+  const rail = screen.getByRole('navigation', { name: 'Your data sections' });
+  expect(rail).toHaveAttribute('data-grouped', 'true');
+
+  const groups = Array.from(rail.querySelectorAll('.app-rail-group')).map(
+    (group) => ({
+      label: group.querySelector('.app-rail-group-label')?.textContent ?? '',
+      items: within(group as HTMLElement)
+        .getAllByRole('link')
+        .map((link) => link.getAttribute('aria-label') ?? link.textContent),
+    }),
+  );
+  expect(groups).toEqual([
+    {
+      label: 'Manage & settings',
+      items: [
+        'Import & backup',
+        'Library',
+        'Connections & artwork',
+        'Access & security',
+      ],
+    },
+    {
+      label: 'Inspect archive',
+      items: ['Activity', 'Coverage calendar'],
+    },
+  ]);
+
+  const coverageLink = within(rail).getByRole('link', {
+    name: 'Coverage calendar',
+  });
+  expect(coverageLink).toHaveAccessibleDescription('Full archive');
+  expect(coverageLink.querySelector('.app-section-scope')).toHaveTextContent(
+    'Full archive',
+  );
+
+  for (const name of [
+    'Import & backup',
+    'Library',
+    'Connections & artwork',
+    'Access & security',
+    'Activity',
+  ]) {
+    const link = within(rail).getByRole('link', { name });
+    expect(link).not.toHaveAttribute('aria-describedby');
+    expect(link.querySelector('.app-section-scope')).toBeNull();
+  }
+});
+
+it('keeps PeriodControl and coverageBanner hidden while stepping across all four Manage & settings sections', async () => {
+  const user = userEvent.setup();
+  mountApp({
+    path: '/?tab=data&section=import',
+    responder: (url) => {
+      if (url === '/api/archive')
+        return {
+          ...archivePayload,
+          coverage: defaultCoverage,
+          catalog: { entities: [] },
+        };
+      if (url.startsWith('/api/imports')) return { total: 0, imports: [] };
+      if (url.startsWith('/api/backups'))
+        return { enabled: false, backups: [] };
+      if (url.startsWith('/api/exclusions')) return { exclusions: [] };
+      if (url.startsWith('/api/track-groups')) return { groups: [] };
+      if (url.startsWith('/api/passkeys')) return { passkeys: [] };
+      if (url.startsWith('/api/public-page')) return { enabled: false };
+      return {};
+    },
+  });
+
+  await screen.findByRole('heading', { name: 'Add your listening history' });
+  const rail = screen.getByRole('navigation', { name: 'Your data sections' });
+
+  const adminSections: [string, string][] = [
+    ['Import & backup', 'Add your listening history'],
+    ['Library', 'Library management'],
+    ['Connections & artwork', 'Connections & artwork'],
+    ['Access & security', 'Public page'],
+  ];
+
+  for (const [linkName, headingName] of adminSections) {
+    await user.click(within(rail).getByRole('link', { name: linkName }));
+    expect(
+      await screen.findByRole('heading', { name: headingName }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /^(Period and )?Filters:/i }),
+    ).toBeNull();
+    expect(document.querySelector('.coverage-banner')).toBeNull();
+  }
 });

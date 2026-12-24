@@ -1,7 +1,7 @@
 import { identityColor } from '../motion/identityColor';
 import { calendarJourney } from '../motion/journey';
 import { QueryFeedback } from '../QueryFeedback';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { ArrowRight, CalendarHeart, ChevronLeft, Search } from 'lucide-react';
 import { number } from '../../api';
 import { navigation, writeUrlParam } from '../../navigation';
@@ -44,6 +44,7 @@ export function DiscoveryJourneys({
 }) {
   const details = useEntityDetails();
   const openEntity = details?.openEntityDetails;
+  const picksLabelId = useId();
   const [journeySearch, setJourneySearch] = useState('');
   const debouncedSearch = useDebouncedValue(journeySearch.trim());
   const [searchForKey, setSearchForKey] = useState(debouncedSearch);
@@ -148,23 +149,34 @@ export function DiscoveryJourneys({
         aria-busy={journeys.isPlaceholderData}
       >
         {!!journeys.data?.choices.length && (
-          <div className="explore-artist-strip" aria-label="Artist choices">
-            {journeys.data.choices.slice(0, 6).map((item) => (
-              <button
-                className={journey?.key === item.key ? 'selected' : ''}
-                key={item.key}
-                onClick={() => selectArtist(item.key)}
-                aria-pressed={journey?.key === item.key}
-              >
-                <Artwork
-                  item={item.catalog}
-                  name={item.name}
-                  artistKey={item.key}
-                  linked={false}
-                />
-                <span>{item.name}</span>
-              </button>
-            ))}
+          <div className="explore-artist-picks">
+            <span className="explore-artist-picks-label" id={picksLabelId}>
+              {debouncedSearch ? 'Top matches' : 'Quick picks'}
+            </span>
+            <div
+              className="explore-artist-strip"
+              role="group"
+              aria-labelledby={picksLabelId}
+            >
+              {journeys.data.choices.slice(0, 6).map((item) => (
+                <button
+                  type="button"
+                  className={journey?.key === item.key ? 'selected' : ''}
+                  key={item.key}
+                  onClick={() => selectArtist(item.key)}
+                  aria-pressed={journey?.key === item.key}
+                  title={item.name}
+                >
+                  <Artwork
+                    item={item.catalog}
+                    name={item.name}
+                    artistKey={item.key}
+                    linked={false}
+                  />
+                  <span>{item.name}</span>
+                </button>
+              ))}
+            </div>
           </div>
         )}
         {isEmpty &&

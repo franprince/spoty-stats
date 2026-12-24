@@ -5,7 +5,7 @@ import { useDebouncedValue, useRetainedQuery } from '../retained-query';
 import type { TrackGroupReview, TrackGroupSet } from '../shared/types';
 import { Artwork, SpotifyLink } from './Artwork';
 import { sentence } from './explore/format';
-import { Button, Empty, InlineConfirm, SearchField } from './ui';
+import { Button, Empty, InlineConfirm, Pagination, SearchField } from './ui';
 import './catalog-controls.css';
 
 const PAGE_SIZE = 20;
@@ -270,23 +270,16 @@ export function TrackGrouping({ uri }: { uri?: string }) {
               </p>
             ))}
           {!switchingMode && filteredTotal > pageSize && (
-            <div className="ui-actions">
-              <button
-                disabled={currentPage === 0 || busy}
-                onClick={() => setPage(currentPage - 1)}
-              >
-                Previous groups
-              </button>
-              <span>
-                Page {currentPage + 1} of {Math.ceil(filteredTotal / pageSize)}
-              </span>
-              <button
-                disabled={(currentPage + 1) * pageSize >= filteredTotal || busy}
-                onClick={() => setPage(currentPage + 1)}
-              >
-                Next groups
-              </button>
-            </div>
+            <Pagination
+              ariaLabel="Duplicate song pages"
+              offset={currentPage * pageSize}
+              pageSize={pageSize}
+              total={filteredTotal}
+              disabled={busy}
+              onPageChange={(nextOffset) =>
+                setPage(Math.floor(nextOffset / pageSize))
+              }
+            />
           )}
           <div className="group-cards">
             {shown.map((group) => (

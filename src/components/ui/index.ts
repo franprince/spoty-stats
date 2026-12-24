@@ -7,6 +7,7 @@ export { Checkbox, Field, Input, SearchField, Select, Textarea } from './Field';
 export { Kicker } from './Kicker';
 export { Metric } from './Metric';
 export { PageHeading } from './PageHeading';
+export { Pagination, type PaginationProps } from './Pagination';
 export { Card, Panel, PanelHeading } from './Panel';
 export { EmptyArchiveState } from './EmptyArchiveState';
 export {

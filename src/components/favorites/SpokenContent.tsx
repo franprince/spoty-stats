@@ -13,7 +13,9 @@ import type {
 } from '../../shared/spoken';
 import { QueryFeedback } from '../QueryFeedback';
 import {
+  Button,
   EmptySelectionState,
+  Pagination,
   filtersFromQuery,
   type FilteredViewProps,
 } from '../ui';
@@ -322,15 +324,24 @@ function Side({ side, query }: { side: SpokenSide; query: string }) {
             );
           })}
         </ol>
-        {shown < side.shows.length && (
-          <button
-            type="button"
-            className="spoken-more"
-            onClick={() => setShown(shown + SHOW_STEP)}
-          >
-            Show {Math.min(SHOW_STEP, side.shows.length - shown)} more{' '}
-            {noun.show}s
-          </button>
+        {side.shows.length > SHOW_STEP && (
+          <div className="spoken-disclosure">
+            <span className="spoken-disclosure-count">
+              Showing {number(Math.min(shown, side.shows.length))} of{' '}
+              {number(side.shows.length)} {noun.show}s
+            </span>
+            {shown < side.shows.length && (
+              <Button onClick={() => setShown(shown + SHOW_STEP)}>
+                Show {Math.min(SHOW_STEP, side.shows.length - shown)} more{' '}
+                {noun.show}s
+              </Button>
+            )}
+            {shown > SHOW_STEP && (
+              <Button onClick={() => setShown(SHOW_STEP)}>
+                Show the top {SHOW_STEP} {noun.show}s
+              </Button>
+            )}
+          </div>
         )}
       </section>
 
@@ -443,6 +454,7 @@ function Episodes({
 }) {
   const noun = words[kind];
   const [offset, setOffset] = useState(0);
+  const regionRef = useRef<HTMLDivElement>(null);
   const [lastQuery, setLastQuery] = useState(query);
   if (query !== lastQuery) {
     setLastQuery(query);
@@ -467,6 +479,7 @@ function Episodes({
   }
   return (
     <div
+      ref={regionRef}
       id={id}
       className="spoken-episodes"
       role="region"
@@ -505,24 +518,14 @@ function Episodes({
               </li>
             ))}
           </ul>
-          {(data.total > EPISODE_PAGE || offset > 0) && (
-            <div className="spoken-pager">
-              <button
-                type="button"
-                disabled={offset === 0}
-                onClick={() => setOffset(Math.max(0, offset - EPISODE_PAGE))}
-              >
-                Previous {noun.episode}s
-              </button>
-              <button
-                type="button"
-                disabled={offset + EPISODE_PAGE >= data.total}
-                onClick={() => setOffset(offset + EPISODE_PAGE)}
-              >
-                Next {noun.episode}s
-              </button>
-            </div>
-          )}
+          <Pagination
+            ariaLabel={kind === 'podcast' ? 'Episode pages' : 'Chapter pages'}
+            offset={offset}
+            pageSize={EPISODE_PAGE}
+            total={data.total}
+            scrollTargetRef={regionRef}
+            onPageChange={setOffset}
+          />
         </>
       )}
     </div>

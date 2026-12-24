@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { AnalyticsSkeleton } from './QueryFeedback';
 import {
   isValidComparePeriods,
+  locationSearch,
   navigation,
   parseComparePeriods,
   viewQuery,
@@ -344,6 +345,14 @@ export function Explore({
               filters={filters}
               archive={archive}
               recovery={recovery}
+              onOpenSection={selectSection}
+              hrefForSection={(id) =>
+                locationSearch({
+                  tab: 'explore',
+                  section: id,
+                  filters,
+                })
+              }
             />
           </SectionShell>
         )}

@@ -9,6 +9,7 @@ import './inline-confirm.css';
 import './field.css';
 import './chip.css';
 import './table.css';
+import './pagination.css';
 import './state.css';
 import './empty-archive.css';
 import './metric.css';

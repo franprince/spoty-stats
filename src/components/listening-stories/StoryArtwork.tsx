@@ -10,19 +10,28 @@ export function StoryArtwork({
   name,
   identity,
   className = '',
+  compact = false,
 }: {
   media?: StoryMedia;
   image?: string | null;
   name: string;
   identity?: string;
   className?: string;
+  compact?: boolean;
 }) {
   const source = image === undefined ? media?.image : image;
   const art = useImageFallback(source);
   const responsive = source && !art.bare ? responsiveImage(source) : {};
+  const rootClassName = [
+    'story-artwork',
+    compact && 'story-artwork-compact',
+    className,
+  ]
+    .filter(Boolean)
+    .join(' ');
   return (
     <span
-      className={`story-artwork ${className}`}
+      className={rootClassName}
       style={{ backgroundColor: identityColor(identity || name) }}
     >
       {source && !art.failed ? (
@@ -41,8 +50,10 @@ export function StoryArtwork({
           role="img"
           aria-label={`No saved artwork for ${name}`}
         >
-          <Disc3 aria-hidden="true" />
-          <span>{name.slice(0, 2).toUpperCase()}</span>
+          {!compact && <Disc3 aria-hidden="true" />}
+          <span className="story-artwork-initials">
+            {name.slice(0, 2).toUpperCase()}
+          </span>
         </span>
       )}
     </span>

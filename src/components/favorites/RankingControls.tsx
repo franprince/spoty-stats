@@ -1,6 +1,6 @@
+import type { RefObject } from 'react';
 import { rankingSearchLimit } from '../../shared/rankings';
-import { number } from '../../api';
-import { SearchField } from '../ui';
+import { Pagination, SearchField } from '../ui';
 import { pageSize } from './ranking-query';
 
 export function RankingSearchField({
@@ -29,33 +29,21 @@ export function RankingPagination({
   offset,
   total,
   onPageChange,
+  scrollTargetRef,
 }: {
   offset: number;
   total: number | null;
   onPageChange: (next: number) => void;
+  scrollTargetRef?: RefObject<HTMLElement | null>;
 }) {
-  if (total !== null && total <= pageSize) return null;
   return (
-    <nav className="ui-table-pagination" aria-label="Ranking pages">
-      <button
-        disabled={offset === 0}
-        onClick={() => onPageChange(Math.max(0, offset - pageSize))}
-      >
-        Previous
-      </button>
-      <span>
-        {`${number(offset + 1)}–${number(
-          total === null
-            ? offset + pageSize
-            : Math.min(offset + pageSize, total),
-        )}` + (total === null ? '' : ` of ${number(total)}`)}
-      </span>
-      <button
-        disabled={total !== null && offset + pageSize >= total}
-        onClick={() => onPageChange(offset + pageSize)}
-      >
-        Next
-      </button>
-    </nav>
+    <Pagination
+      ariaLabel="Ranking pages"
+      offset={offset}
+      pageSize={pageSize}
+      total={total}
+      onPageChange={onPageChange}
+      scrollTargetRef={scrollTargetRef}
+    />
   );
 }

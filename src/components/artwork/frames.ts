@@ -111,6 +111,7 @@ export function useArtistFrame(artistKey: string) {
   } | null>(null);
   if (edit && edit.key !== key) setEdit(null);
   const editing = !readOnly && edit?.key === key;
+  const pendingReset = editing && edit?.frame === null;
   const frame = editing ? (edit.frame ?? base(finish)) : saved;
   const update = (patch: Partial<ArtistFrame>) => {
     if (!readOnly) setEdit({ key, frame: { ...frame, ...patch } });
@@ -147,6 +148,7 @@ export function useArtistFrame(artistKey: string) {
   return {
     frame,
     editing,
+    pendingReset,
     update,
     save,
     ready: !readOnly && !own.isLoading && !defaults.isLoading,

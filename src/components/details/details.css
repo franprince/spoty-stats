@@ -175,6 +175,9 @@
     scroll-margin-top: var(--space-16);
     animation: details-rise var(--motion-base) var(--ease-out) both;
   }
+  .details-dialog:has(.ui-dialog-header) .details-deck-top {
+    scroll-margin-top: var(--space-56);
+  }
   /* The picture fills its column, square, glowing in the colour beneath. */
   .details-art .artwork {
     display: flex;
@@ -688,6 +691,9 @@
      the docked tabs and their scroll target clear its full height. */
   @media (max-width: 750px), (pointer: coarse) {
     .details-dialog:has(.ui-dialog-header) .details-tabs-anchor {
+      scroll-margin-top: calc(var(--space-56) + var(--space-8));
+    }
+    .details-dialog:has(.ui-dialog-header) .details-deck-top {
       scroll-margin-top: calc(var(--space-56) + var(--space-8));
     }
     .details-dialog:has(.ui-dialog-header) .details-tabs {

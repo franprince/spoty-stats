@@ -1383,15 +1383,59 @@ it('gives the embedded frame editor and hero decks tokenized scroll margins with
   );
   expect(homeDeckTopMargin?.value).toBe('var(--space-16)');
 
-  const detailsDeckTopMargin = sheet(
-    'src/components/details/details.css',
-  ).declarations.find(
+  const detailsDecls = sheet('src/components/details/details.css').declarations;
+  const detailsDeckTopMargin = detailsDecls.find(
     (d) =>
       d.selector === '.details-deck-top' &&
       d.name === 'scroll-margin-top' &&
       !d.at.some((rule) => rule.startsWith('@media')),
   );
   expect(detailsDeckTopMargin?.value).toBe('var(--space-16)');
+
+  const detailsAnchorHeaderMargin = detailsDecls.find(
+    (d) =>
+      list
+        .comma(d.selector)
+        .includes(
+          '.details-dialog:has(.ui-dialog-header) .details-tabs-anchor',
+        ) &&
+      d.name === 'scroll-margin-top' &&
+      !d.at.some((rule) => rule.startsWith('@media')),
+  );
+  const detailsDeckHeaderMargin = detailsDecls.find(
+    (d) =>
+      list
+        .comma(d.selector)
+        .includes('.details-dialog:has(.ui-dialog-header) .details-deck-top') &&
+      d.name === 'scroll-margin-top' &&
+      !d.at.some((rule) => rule.startsWith('@media')),
+  );
+  expect(detailsAnchorHeaderMargin?.value).toBe('var(--space-56)');
+  expect(detailsDeckHeaderMargin?.value).toBe(detailsAnchorHeaderMargin?.value);
+
+  const touchMedia = '@media (max-width: 750px), (pointer: coarse)';
+  const detailsAnchorTouchMargin = detailsDecls.find(
+    (d) =>
+      list
+        .comma(d.selector)
+        .includes(
+          '.details-dialog:has(.ui-dialog-header) .details-tabs-anchor',
+        ) &&
+      d.name === 'scroll-margin-top' &&
+      d.at.includes(touchMedia),
+  );
+  const detailsDeckTouchMargin = detailsDecls.find(
+    (d) =>
+      list
+        .comma(d.selector)
+        .includes('.details-dialog:has(.ui-dialog-header) .details-deck-top') &&
+      d.name === 'scroll-margin-top' &&
+      d.at.includes(touchMedia),
+  );
+  expect(detailsAnchorTouchMargin?.value).toBe(
+    'calc(var(--space-56) + var(--space-8))',
+  );
+  expect(detailsDeckTouchMargin?.value).toBe(detailsAnchorTouchMargin?.value);
 
   const mobileBottom = (
     declarations: ReturnType<typeof sheet>['declarations'],

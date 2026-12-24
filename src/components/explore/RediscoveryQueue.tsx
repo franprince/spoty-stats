@@ -1,5 +1,6 @@
 import { QueryFeedback } from '../QueryFeedback';
 import {
+  useCallback,
   useRef,
   useState,
   type CSSProperties,
@@ -8,9 +9,13 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight, Download, RotateCcw } from 'lucide-react';
 import { api, number } from '../../api';
+import { navigation, viewQuery } from '../../navigation';
 import type { RediscoveryItem } from '../../shared/explore';
 import { SpotifyLink } from '../Artwork';
-import { useEntityDetails } from '../entity-details-context';
+import {
+  EntityDetailsDialog,
+  type EntityDetailTarget,
+} from '../EntityDetailsDialog';
 import { Frame } from '../home/Frame';
 import { identityColor } from '../motion/identityColor';
 import { MomentReplay } from '../motion/MomentReplay';
@@ -21,6 +26,9 @@ import './crate.css';
 
 /** Sleeves standing behind the front one. */
 const BEHIND = 3;
+const rediscoveryFilters = navigation
+  .find((item) => item.id === 'explore')!
+  .sections.find((item) => item.id === 'rediscovery')!.view.filters;
 
 function downloadUris(items: RediscoveryItem[]) {
   const uris = [
@@ -79,8 +87,21 @@ export function RediscoveryQueue({
   query: string;
   onArtistJourney: (key: string) => void;
 }) {
-  const details = useEntityDetails();
-  const openEntity = details?.openEntityDetails;
+  const [detail, setDetail] = useState<EntityDetailTarget | null>(null);
+  const closeDetail = useCallback(() => setDetail(null), []);
+  const handleOpenJourney = useCallback(
+    (artistKey: string) => {
+      setDetail(null);
+      onArtistJourney(artistKey);
+    },
+    [onArtistJourney],
+  );
+  const detailParams = new URLSearchParams(
+    viewQuery(query, rediscoveryFilters),
+  );
+  detailParams.set('content', 'music');
+  const detailQuery = detailParams.toString();
+  const timezone = detailParams.get('timezone') || 'UTC';
   const rediscovery = useQuery({
     queryKey: ['explore-rediscovery', query],
     queryFn: () =>
@@ -219,43 +240,37 @@ export function RediscoveryQueue({
                       FORMER FAVORITE · {pad(at + 1)}
                     </span>
                     <h3>
-                      {openEntity ? (
-                        <button
-                          type="button"
-                          className="ui-button is-text"
-                          onClick={() =>
-                            openEntity({
-                              kind: 'track',
-                              item: {
-                                key: item.key,
-                                name: item.title,
-                                artist: item.artist,
-                                uri: item.uri,
-                                catalog: item.catalog,
-                              },
-                            })
-                          }
-                        >
-                          {item.title}
-                        </button>
-                      ) : (
-                        item.title
-                      )}
+                      <button
+                        type="button"
+                        className="ui-button is-text"
+                        onClick={() =>
+                          setDetail({
+                            kind: 'track',
+                            item: {
+                              key: item.key,
+                              name: item.title,
+                              artist: item.artist,
+                              uri: item.uri,
+                              catalog: item.catalog,
+                            },
+                          })
+                        }
+                      >
+                        {item.title}
+                      </button>
                     </h3>
                     <div className="crate-artist-actions">
                       <button
                         type="button"
                         className="ui-button is-text"
                         onClick={() =>
-                          openEntity
-                            ? openEntity({
-                                kind: 'artist',
-                                item: {
-                                  key: item.artist_key,
-                                  name: item.artist,
-                                },
-                              })
-                            : onArtistJourney(item.artist_key)
+                          setDetail({
+                            kind: 'artist',
+                            item: {
+                              key: item.artist_key,
+                              name: item.artist,
+                            },
+                          })
                         }
                       >
                         {item.artist}
@@ -324,6 +339,13 @@ export function RediscoveryQueue({
           </>
         )}
       </section>
+      <EntityDetailsDialog
+        detail={detail}
+        query={detailQuery}
+        timezone={timezone}
+        onClose={closeDetail}
+        onOpenJourney={handleOpenJourney}
+      />
     </>
   );
 }

@@ -205,6 +205,118 @@ it('opens track and artist details, separates the Spotify link, and keeps counts
   URL.createObjectURL = original;
 });
 
+it('opens track and artist details with full-history music scope even when the provider has a 28-day period', async () => {
+  const user = userEvent.setup();
+  const onJourney = vi.fn();
+  const entityRequests: URLSearchParams[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string) => {
+      if (input.startsWith('/api/entity')) {
+        const params = new URL(input, 'http://local').searchParams;
+        entityRequests.push(params);
+        if (params.get('range') && params.get('range') !== 'all') {
+          return new Response(
+            JSON.stringify({
+              error: 'No events for this entity in the selected period.',
+            }),
+            { status: 404 },
+          );
+        }
+        const kind = params.get('kind');
+        return new Response(
+          JSON.stringify(
+            kind === 'track'
+              ? {
+                  kind: 'track',
+                  key: 'track-1',
+                  name: 'Song 1',
+                  artist: 'Artist 1',
+                  catalog: null,
+                  events: 11,
+                  measured_ms: 120000,
+                  measured_events: 1,
+                  first: '2025-01-01T00:00:00Z',
+                  last: '2025-01-01T00:00:00Z',
+                  tracks: [],
+                  albums: [],
+                }
+              : {
+                  kind: 'artist',
+                  key: 'artist-1',
+                  name: 'Artist 1',
+                  catalog: null,
+                  events: 11,
+                  measured_ms: 120000,
+                  measured_events: 1,
+                  first: '2025-01-01T00:00:00Z',
+                  last: '2025-01-01T00:00:00Z',
+                  tracks: [],
+                  albums: [],
+                },
+          ),
+        );
+      }
+      return new Response(
+        JSON.stringify({ anchor: '2026-09-12', items: [item(1)] }),
+      );
+    }),
+  );
+  renderWithQuery(
+    <EntityDetailsProvider
+      query="range=28d&content=podcast&minimum_ms=30000&timezone=UTC"
+      timezone="UTC"
+      onOpenJourney={onJourney}
+    >
+      <RediscoveryQueue
+        active
+        query="timezone=UTC"
+        onArtistJourney={onJourney}
+      />
+    </EntityDetailsProvider>,
+  );
+  await screen.findByRole('group', { name: 'The crate' });
+
+  await user.click(within(front()).getByRole('button', { name: 'Song 1' }));
+  const trackDialog = await screen.findByRole('dialog', { name: 'Song 1' });
+  expect(
+    await within(trackDialog).findByText('counted listens'),
+  ).toBeInTheDocument();
+  expect(within(trackDialog).getByText('All history')).toBeInTheDocument();
+  expect(within(trackDialog).queryByRole('alert')).toBeNull();
+  expect(entityRequests).toHaveLength(1);
+  expect(entityRequests[0].get('kind')).toBe('track');
+  expect(entityRequests[0].get('key')).toBe('track-1');
+  expect(entityRequests[0].get('range')).toBeNull();
+  expect(entityRequests[0].get('content')).toBe('music');
+  expect(entityRequests[0].get('minimum_ms')).toBeNull();
+  expect(entityRequests[0].get('timezone')).toBe('UTC');
+
+  await user.click(
+    within(trackDialog).getByRole('button', { name: 'Close details' }),
+  );
+
+  await user.click(within(front()).getByRole('button', { name: 'Artist 1' }));
+  const artistDialog = await screen.findByRole('dialog', { name: 'Artist 1' });
+  expect(
+    await within(artistDialog).findByText('counted listens'),
+  ).toBeInTheDocument();
+  expect(within(artistDialog).getByText('All history')).toBeInTheDocument();
+  expect(within(artistDialog).queryByRole('alert')).toBeNull();
+  expect(entityRequests).toHaveLength(2);
+  expect(entityRequests[1].get('kind')).toBe('artist');
+  expect(entityRequests[1].get('key')).toBe('artist-1');
+  expect(entityRequests[1].get('range')).toBeNull();
+  expect(entityRequests[1].get('content')).toBe('music');
+  expect(entityRequests[1].get('minimum_ms')).toBeNull();
+  expect(entityRequests[1].get('timezone')).toBe('UTC');
+
+  await user.click(
+    within(artistDialog).getByRole('button', { name: 'Discovery journey' }),
+  );
+  expect(onJourney).toHaveBeenCalledWith('artist-1');
+});
+
 it('keeps its message for an empty crate', async () => {
   mount([]);
   expect(

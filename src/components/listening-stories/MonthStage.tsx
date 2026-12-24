@@ -7,6 +7,7 @@ import type {
 import { StoryArtwork } from './StoryArtwork';
 import { identityColor } from '../motion/identityColor';
 import { EntityDetailsDialog } from '../EntityDetailsDialog';
+import { useHorizontalOverflow } from '../ui';
 
 export function MonthStage({
   month,
@@ -34,6 +35,8 @@ export function MonthStage({
   ).slice(0, 6);
   const lead = leaders[0];
   const albums = month?.albums || [];
+  const { ref: albumShelfRef, more: albumShelfMore } =
+    useHorizontalOverflow<HTMLDivElement>(albums.length);
   const monthIndex = months.findIndex((item) => item.month === month?.month);
   const pool = [
     ...new Map(
@@ -202,7 +205,12 @@ export function MonthStage({
             <h3>The records behind the month</h3>
             <span>{month?.month}</span>
           </div>
-          <div className="month-album-shelf">
+          <div
+            ref={albumShelfRef}
+            className="month-album-shelf"
+            data-more-start={albumShelfMore.start ? '' : undefined}
+            data-more-end={albumShelfMore.end ? '' : undefined}
+          >
             {albums.map((album) => (
               <button
                 key={album.key}

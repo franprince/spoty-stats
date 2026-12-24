@@ -1,6 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, expect, it, vi } from 'vitest';
-import { act, waitFor, screen, within } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  waitFor,
+  screen,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import type { QueryClient } from '@tanstack/react-query';
@@ -14,7 +20,7 @@ import type {
   StoryMonth,
 } from '../../src/shared/listening-stories';
 import type { FavoriteTimelinePart } from '../../src/shared/listening-stories-favorites';
-import { stubObserver } from './fixtures/observer';
+import { stubObserver, stubResizeObserver } from './fixtures/observer';
 import { renderWithQuery } from './fixtures/query-harness';
 vi.mock('../../src/components/EntityDetails', () => ({
   EntityDetails: ({
@@ -2204,4 +2210,109 @@ it('opens artist EntityDetails when clicking or activating a Genre landscape art
   await user.keyboard('{Enter}');
   const dialog = await screen.findByRole('dialog');
   expect(dialog).toHaveTextContent('artist: Artist A (artist-a)');
+});
+
+it('tracks horizontal overflow attributes on genre, turning, and month album shelves', async () => {
+  const ro = stubResizeObserver();
+  const storyWithShelves: StoryData = {
+    ...data,
+    months: [
+      {
+        ...data.months[0],
+        genres: [value('Rock', 0.6), value('Jazz', 0.4)],
+        albums: [
+          { key: 'alb-1', name: 'Album 1', artist: 'Artist A', events: 20 },
+          { key: 'alb-2', name: 'Album 2', artist: 'Artist B', events: 15 },
+        ],
+      },
+      ...data.months.slice(1),
+    ],
+    turning_points: [
+      {
+        id: 'tp-1',
+        month: '2025-01',
+        onset_from: '2024-12',
+        onset_to: '2025-01',
+        distance: 0.8,
+        kind: 'abrupt',
+        before: [value('B', 0.8)],
+        after: [value('A', 0.8)],
+        contributors: [
+          { key: 'A', name: 'A', before: 0.1, after: 0.5, change: 0.4 },
+        ],
+        genre_before: [value('Jazz', 0.8)],
+        genre_after: [value('Rock', 0.8)],
+        genre_distance: 0.6,
+        interpretation: 'Observed shift toward Artist A.',
+        checkpoints: [],
+        persistence: 'sustained shift',
+        sustained_through: '2025-03',
+      },
+    ],
+  };
+
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (url.startsWith(favoritesUrl)) return favoritesAnswer(url);
+      if (url.startsWith(originsUrl))
+        return new Response(JSON.stringify(originsData));
+      return new Response(JSON.stringify(storyWithShelves));
+    }),
+  );
+
+  renderWithQuery(
+    <ListeningStories active query="timezone=UTC&content=music" />,
+  );
+  await screen.findByRole('heading', { name: /Your soundtrack/ });
+
+  for (const selector of [
+    '.genre-art-cards',
+    '.turning-art-cards',
+    '.month-album-shelf',
+  ]) {
+    const shelf = document.querySelector<HTMLDivElement>(selector)!;
+    expect(shelf).toBeInTheDocument();
+
+    const measure = (
+      scrollLeft: number,
+      clientWidth: number,
+      scrollWidth: number,
+    ) => {
+      Object.defineProperties(shelf, {
+        scrollLeft: { configurable: true, value: scrollLeft },
+        clientWidth: { configurable: true, value: clientWidth },
+        scrollWidth: { configurable: true, value: scrollWidth },
+      });
+      ro.trigger();
+    };
+
+    // Fits within viewport: neither fade attribute is set.
+    measure(0, 500, 500);
+    expect(shelf).not.toHaveAttribute('data-more-start');
+    expect(shelf).not.toHaveAttribute('data-more-end');
+
+    // Overflowing past trailing edge: only data-more-end is set.
+    measure(0, 320, 640);
+    expect(shelf).not.toHaveAttribute('data-more-start');
+    expect(shelf).toHaveAttribute('data-more-end');
+
+    // Scrolled mid-way: both start and end fade attributes are set.
+    Object.defineProperty(shelf, 'scrollLeft', {
+      configurable: true,
+      value: 120,
+    });
+    fireEvent.scroll(shelf);
+    expect(shelf).toHaveAttribute('data-more-start');
+    expect(shelf).toHaveAttribute('data-more-end');
+
+    // Scrolled to end: only data-more-start is set.
+    Object.defineProperty(shelf, 'scrollLeft', {
+      configurable: true,
+      value: 320,
+    });
+    fireEvent.scroll(shelf);
+    expect(shelf).toHaveAttribute('data-more-start');
+    expect(shelf).not.toHaveAttribute('data-more-end');
+  }
 });

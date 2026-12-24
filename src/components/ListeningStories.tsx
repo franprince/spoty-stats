@@ -16,6 +16,7 @@ import {
   ErrorBoundary,
   filtersFromQuery,
   formatDisclosureOverrides,
+  useHorizontalOverflow,
   type ActiveFilteredViewProps,
 } from './ui';
 import {
@@ -269,6 +270,10 @@ function StoryWorkspace({
       ? undefined
       : month?.genre_artists[selectedGenre]) ??
     [];
+  const { ref: genreShelfRef, more: genreShelfMore } =
+    useHorizontalOverflow<HTMLDivElement>(topGenres.length);
+  const { ref: turningShelfRef, more: turningShelfMore } =
+    useHorizontalOverflow<HTMLDivElement>(visibleTurns.length);
   return (
     <div
       ref={attachRef}
@@ -380,7 +385,12 @@ function StoryWorkspace({
             {percent(month?.genre_coverage || 0)} tagged
           </span>
         </div>
-        <div className="genre-art-cards">
+        <div
+          ref={genreShelfRef}
+          className="genre-art-cards"
+          data-more-start={genreShelfMore.start ? '' : undefined}
+          data-more-end={genreShelfMore.end ? '' : undefined}
+        >
           {topGenres.map((genre) => {
             const contributors = month?.genre_artists[genre.key] || [];
             return (
@@ -483,7 +493,12 @@ function StoryWorkspace({
           </div>
           <span>Turning points & what followed</span>
         </div>
-        <div className="turning-art-cards">
+        <div
+          ref={turningShelfRef}
+          className="turning-art-cards"
+          data-more-start={turningShelfMore.start ? '' : undefined}
+          data-more-end={turningShelfMore.end ? '' : undefined}
+        >
           {visibleTurns.map(({ item, rising }) => (
             <button
               key={item.id}

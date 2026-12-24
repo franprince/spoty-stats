@@ -6,7 +6,7 @@ import { pct, shortMonthName, tileLabel } from './format';
 import type { TimelineNames } from './names-types';
 
 const byMonth = (months: HomeMonth[]) =>
-  [...months].sort((a, b) => a.month.localeCompare(b.month));
+  months.toSorted((a, b) => a.month.localeCompare(b.month));
 /** The month's leader, when it had listening and one is known. */
 const leaderOf = (m: HomeMonth) => (m.events > 0 ? m.leaders[0] : undefined);
 

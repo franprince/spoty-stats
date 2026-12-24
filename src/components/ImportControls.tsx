@@ -276,7 +276,7 @@ export function ImportControls({
     const controller = begin();
     if (!controller) return;
     const { signal } = controller;
-    const files = [...selection].sort(
+    const files = selection.toSorted(
       (a, b) =>
         Number(!a.name.startsWith('Streaming_History')) -
         Number(!b.name.startsWith('Streaming_History')),

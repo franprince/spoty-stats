@@ -443,7 +443,7 @@ export function createTrackGroups(
         if (
           !group ||
           JSON.stringify(group.members.map((m) => m.key).sort()) !==
-            JSON.stringify([...value.members].sort())
+            JSON.stringify(value.members.toSorted())
         )
           throw new Error(
             'This suggestion changed. Refresh and review it again.',

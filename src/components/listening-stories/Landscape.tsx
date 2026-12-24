@@ -97,10 +97,8 @@ const LandscapeBands = memo(function LandscapeBands({
             ) : (
               <path
                 key={part}
-                d={`M ${segment.map((i) => `${x(i)},${y(stacks[i][band][1])}`).join(' L ')} L ${[
-                  ...segment,
-                ]
-                  .reverse()
+                d={`M ${segment.map((i) => `${x(i)},${y(stacks[i][band][1])}`).join(' L ')} L ${segment
+                  .toReversed()
                   .map((i) => `${x(i)},${y(stacks[i][band][0])}`)
                   .join(' L ')} Z`}
               />

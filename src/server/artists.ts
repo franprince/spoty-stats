@@ -541,7 +541,7 @@ export function createArtists(db: Database, options: ArtistsOptions = {}) {
       saveGroup(db, {
         key,
         name: input.name.trim(),
-        members: (members as string[]).slice().sort(),
+        members: (members as string[]).toSorted(),
         updated_at: new Date().toISOString(),
       });
       bumpRevision(db);

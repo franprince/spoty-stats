@@ -117,8 +117,8 @@ export function planUnlocks(
 ): { queue: Milestone[]; seed: string[] } {
   if (seen === null) return { queue: [], seed: reached.map((item) => item.id) };
   const fresh = reached.filter((item) => !seen.has(item.id));
-  const newest = [...fresh]
-    .sort((a, b) => b.day.localeCompare(a.day))
+  const newest = fresh
+    .toSorted((a, b) => b.day.localeCompare(a.day))
     .slice(0, QUEUE_MAX);
   const queued = new Set(newest);
   return {

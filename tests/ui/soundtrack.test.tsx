@@ -1469,3 +1469,112 @@ it('gates collapsed exclusion pickers and avoids re-lowercasing or resorting dur
     screen.getByRole('button', { name: 'Stop excluding rock' }),
   ).toBeInTheDocument();
 });
+
+it('shows inline override badge and summary text on More video options and resets secondary options to defaults', async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/soundtrack?')) return json(bounds);
+      if (url === '/api/soundtrack/jobs' && !init?.method)
+        return json({ jobs: [] });
+      return json({
+        id: 'preview',
+        expires_at: '2099-01-01',
+        data: { options: JSON.parse(init!.body as string), revision: 2 },
+      });
+    }),
+  );
+  const { container } = await mount();
+  await screen.findByLabelText('Video starts');
+
+  const summary = container.querySelector('summary.soundtrack-more-summary')!;
+  expect(summary).toHaveTextContent('More video options');
+  expect(summary).toHaveTextContent(
+    'Artists, length, theme, language, title, exclusions',
+  );
+  expect(summary.querySelector('.soundtrack-more-badge')).toBeNull();
+  expect(within(summary as HTMLElement).queryByRole('button')).toBeNull();
+
+  // Change a primary form field outside the disclosure; it must not trigger the badge.
+  await user.selectOptions(screen.getByLabelText('Ranking window'), 'year');
+  expect(summary.querySelector('.soundtrack-more-badge')).toBeNull();
+
+  // Expand More video options; Reset to defaults is hidden when no overrides are active.
+  await user.click(screen.getByText('More video options'));
+  expect(
+    screen.queryByRole('button', { name: 'Reset to defaults' }),
+  ).not.toBeInTheDocument();
+
+  // Apply overrides: Top 5, 30s, and 2 excluded genres.
+  await user.selectOptions(screen.getByLabelText('Artists shown'), '5');
+  const duration = screen.getByLabelText('Video length (seconds)');
+  await user.clear(duration);
+  await user.type(duration, '30');
+  const genres = screen.getByRole('combobox', { name: 'Exclude genres' });
+  await user.type(genres, 'jazz{Enter}');
+  await user.type(genres, 'tango{Enter}');
+
+  // Collapse and inspect badge + summary.
+  await user.click(screen.getByText('More video options'));
+  expect(summary.querySelector('.soundtrack-more-badge')).toHaveTextContent(
+    '3 changed',
+  );
+  expect(summary).toHaveTextContent('Top 5 · 30s · 2 genres excluded');
+  expect(summary).not.toHaveTextContent(
+    'Artists, length, theme, language, title, exclusions',
+  );
+
+  // Re-open and test theme, language (auto-title should not double-count), custom title, and artist exclusion.
+  await user.click(screen.getByText('More video options'));
+  await user.selectOptions(screen.getByLabelText('Video theme'), 'Night Drive');
+  await user.selectOptions(screen.getByLabelText('Video language'), 'Español');
+  expect(summary.querySelector('.soundtrack-more-badge')).toHaveTextContent(
+    '5 changed',
+  );
+  expect(summary).toHaveTextContent(
+    'Top 5 · 30s · Night Drive · Español · 2 genres excluded',
+  );
+
+  const title = screen.getByLabelText('Video title');
+  await user.clear(title);
+  await user.type(title, 'Summer mix');
+  const artists = screen.getByRole('combobox', { name: 'Exclude artists' });
+  await user.type(artists, 'Vera');
+  await user.click(screen.getByRole('button', { name: 'Vera Molina' }));
+  expect(summary.querySelector('.soundtrack-more-badge')).toHaveTextContent(
+    '7 changed',
+  );
+  expect(summary).toHaveTextContent(
+    'Top 5 · 30s · Night Drive · Español · Custom title · 2 genres excluded · 1 artist excluded',
+  );
+
+  // Reset to defaults via keyboard restores all 7 secondary fields, clears badge,
+  // moves focus to the summary, keeps the panel open, and preserves primary fields.
+  const details = container.querySelector(
+    'details.soundtrack-more',
+  ) as HTMLDetailsElement;
+  const resetButton = screen.getByRole('button', { name: 'Reset to defaults' });
+  act(() => {
+    resetButton.focus();
+  });
+  expect(resetButton).toHaveFocus();
+  await user.keyboard('{Enter}');
+  expect(summary).toHaveFocus();
+  expect(details.open).toBe(true);
+  expect(summary.querySelector('.soundtrack-more-badge')).toBeNull();
+  expect(summary).toHaveTextContent(
+    'Artists, length, theme, language, title, exclusions',
+  );
+  expect(
+    screen.queryByRole('button', { name: 'Reset to defaults' }),
+  ).not.toBeInTheDocument();
+  expect(screen.getByLabelText('Artists shown')).toHaveValue('7');
+  expect(screen.getByLabelText('Video length (seconds)')).toHaveValue(45);
+  expect(screen.getByLabelText('Video theme')).toHaveValue('mixtape');
+  expect(screen.getByLabelText('Video language')).toHaveValue('en');
+  expect(screen.getByLabelText('Video title')).toHaveValue(
+    'My changing soundtrack',
+  );
+  expect(screen.getByLabelText('Ranking window')).toHaveValue('year');
+});

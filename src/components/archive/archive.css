@@ -122,6 +122,31 @@
   .export-filters > label > select {
     padding: var(--space-8) var(--space-40) var(--space-8) var(--space-12);
   }
+  .export-filters > label > input[aria-invalid='true'] {
+    border-color: var(--warning-ink);
+    box-shadow: 0 0 0 2px
+      color-mix(in srgb, var(--warning-ink) 25%, transparent);
+  }
+  .archive-export-swap {
+    flex: none;
+    align-self: flex-end;
+    min-height: var(--target-min);
+    padding: var(--space-4) var(--space-12);
+    border-color: color-mix(in srgb, var(--warning-ink) 35%, transparent);
+    background: var(--warning-bg);
+    color: var(--warning-ink);
+  }
+  .archive-export-swap:hover:not(:disabled) {
+    border-color: var(--warning-ink);
+    background: color-mix(in srgb, var(--warning-bg) 80%, var(--warning-ink));
+  }
+  .archive-export-date-error {
+    margin: 0 0 var(--space-8);
+    color: var(--warning-ink);
+    font-size: var(--fs-meta);
+    font-weight: var(--weight-strong);
+    line-height: var(--leading-control);
+  }
   .archive-disclosure > summary {
     color: var(--text);
     font-family: var(--font-display);

@@ -8,6 +8,7 @@ import type {
 } from '../../shared/public-page';
 import type { ShareCardData } from '../../shared/share-card';
 import { buildCopy } from './build';
+import type { RenderedShareCard } from './card';
 import { servePublicPage } from './serve';
 import { createPublicStore, type Copy, type Setting } from './store';
 
@@ -37,7 +38,8 @@ export async function createPublicPage(
     analytics: Pick<ReturnType<typeof createAnalyticsService>, 'handle'>;
     rendering?: {
       template: (initial: PublicHomeBootstrap, head?: string) => string;
-      card?: (data: ShareCardData) => Promise<Uint8Array>;
+      card?: (data: ShareCardData) => Promise<Uint8Array | RenderedShareCard>;
+      cardFingerprint?: string;
       build: string;
     };
     origin: string;
@@ -68,6 +70,7 @@ export async function createPublicPage(
         analytics: options.analytics,
         template: rendering!.template,
         card: rendering!.card,
+        cardFingerprint: rendering!.cardFingerprint,
         previous: copy,
         origin: options.origin,
         build: rendering!.build,

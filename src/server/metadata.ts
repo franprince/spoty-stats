@@ -29,7 +29,6 @@ interface Job {
 interface MetadataResult {
   job: Job;
   catalog: CatalogItem | null;
-  embed_url: string | null;
 }
 interface MetadataCoverage {
   tracks: number;
@@ -316,10 +315,6 @@ export function createMetadata(
         return {
           job,
           catalog: item ? displayCatalog(item) : null,
-          embed_url:
-            job.provider === 'spotify-oembed' && job.status === 'done'
-              ? `https://open.spotify.com/embed/${job.kind}/${job.entity_id}`
-              : null,
         };
       });
     worker = task.catch(() => {});
@@ -399,7 +394,6 @@ export function createMetadata(
       pause_reason: pauseReason('spotify-api'),
       cooldown_until: spotify.status().cooldown_until,
       budget: budget('spotify-api'),
-      oembed_budget: budget('spotify-oembed'),
       jobs: db
         .query(
           'SELECT status,COUNT(*) AS count FROM metadata_jobs GROUP BY status',

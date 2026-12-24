@@ -1,11 +1,25 @@
-import { expect, test } from 'bun:test';
+import { afterEach, expect, test } from 'bun:test';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { pageTemplate, publicBuild } from '../../src/server/home-page';
+import {
+  parseShareCardWorkerOutput,
+  shareCardFingerprint,
+  shareCardId,
+} from '../../src/server/public-page/card';
 import {
   shareDescription,
   shareHead,
   shareTitle,
 } from '../../src/server/public-page/meta';
 import { shareCardData, type ShareCardData } from '../../src/shared/share-card';
+
+const directories: string[] = [];
+afterEach(() => {
+  for (const directory of directories.splice(0))
+    rmSync(directory, { recursive: true, force: true });
+});
 
 const data: ShareCardData = {
   hours: 12345,
@@ -139,4 +153,87 @@ test('card data takes rounded hours, the first year and five leaders with the pi
       media,
     }),
   ).toMatchObject({ hours: null, since: null });
+});
+
+test('shareCardId is a deterministic 32-hex hash of canonical card content and design fingerprint', () => {
+  const base = shareCardId(data, 'bundle-v1');
+  expect(base).toMatch(/^[a-f0-9]{32}$/);
+  // Property insertion order does not change the identifier.
+  const reordered: ShareCardData = {
+    leaders: data.leaders.map((leader) => ({
+      image: leader.image,
+      name: leader.name,
+    })),
+    since: data.since,
+    months: data.months,
+    events: data.events,
+    hours: data.hours,
+  };
+  expect(shareCardId(reordered, 'bundle-v1')).toBe(base);
+  // Every content field and the design fingerprint affect the identifier.
+  expect(
+    shareCardId({ ...data, hours: data.hours! + 1 }, 'bundle-v1'),
+  ).not.toBe(base);
+  expect(
+    shareCardId({ ...data, events: data.events + 1 }, 'bundle-v1'),
+  ).not.toBe(base);
+  expect(
+    shareCardId({ ...data, months: data.months + 1 }, 'bundle-v1'),
+  ).not.toBe(base);
+  expect(shareCardId({ ...data, since: '2016' }, 'bundle-v1')).not.toBe(base);
+  expect(
+    shareCardId(
+      {
+        ...data,
+        leaders: [
+          { name: 'One', image: 'https://i.scdn.co/image/one' },
+          ...data.leaders.slice(1),
+        ],
+      },
+      'bundle-v1',
+    ),
+  ).not.toBe(base);
+  expect(shareCardId(data, 'bundle-v2')).not.toBe(base);
+});
+
+test('shareCardFingerprint hashes packaged bundle assets while ignoring index.html timestamps and sourcemaps', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'spotystats-card-fp-'));
+  directories.push(dir);
+  expect(await shareCardFingerprint(dir)).toBeUndefined();
+
+  writeFileSync(join(dir, 'index.html'), '<script>lastModified:1</script>');
+  writeFileSync(join(dir, 'bundle.js'), 'console.log("card-v1");');
+  writeFileSync(join(dir, 'bundle.js.map'), '{"version":3}');
+  mkdirSync(join(dir, 'public'));
+  writeFileSync(join(dir, 'public/favicon.svg'), '<svg/>');
+
+  const first = await shareCardFingerprint(dir);
+  expect(first).toMatch(/^[a-f0-9]{32}$/);
+  expect(await shareCardFingerprint(dir)).toBe(first);
+
+  // Remotion rewrites index.html static file timestamps and sourcemaps on rebuilds; neither changes the design.
+  writeFileSync(join(dir, 'index.html'), '<script>lastModified:999</script>');
+  writeFileSync(join(dir, 'bundle.js.map'), '{"version":3,"sources":[]}');
+  writeFileSync(join(dir, 'public/favicon.svg'), '<svg id="changed"/>');
+  expect(await shareCardFingerprint(dir)).toBe(first);
+
+  // Modifying packaged bundle code or font assets produces a new fingerprint.
+  writeFileSync(join(dir, 'bundle.js'), 'console.log("card-v2");');
+  const second = await shareCardFingerprint(dir);
+  expect(second).toMatch(/^[a-f0-9]{32}$/);
+  expect(second).not.toBe(first);
+});
+
+test('parseShareCardWorkerOutput reads the worker degraded status and defaults safely', () => {
+  expect(parseShareCardWorkerOutput('{"degraded":false}\n')).toEqual({
+    degraded: false,
+  });
+  expect(parseShareCardWorkerOutput('{"degraded":true}\n')).toEqual({
+    degraded: true,
+  });
+  expect(
+    parseShareCardWorkerOutput('noise line\n{"degraded":false}\ntrailing'),
+  ).toEqual({ degraded: false });
+  expect(parseShareCardWorkerOutput('')).toEqual({ degraded: true });
+  expect(parseShareCardWorkerOutput('not-json')).toEqual({ degraded: true });
 });

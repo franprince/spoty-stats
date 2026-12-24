@@ -3,6 +3,7 @@ import type { Preferences } from './preferences';
 
 export const shareCardWidth = 1200;
 export const shareCardHeight = 630;
+export const shareCardImageFallbackMarker = 'share-card:image-fallback';
 
 export interface ShareCardLeader {
   name: string;

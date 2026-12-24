@@ -8,8 +8,9 @@
     container: details / inline-size;
   }
 
-  /* Drilled in: a header bar with the Back pill and breadcrumb trail carries
-     the same round close button, in the same corner. */
+  /* Sticky header bar: shows the entity title at stack depth 1, or the Back
+     pill and breadcrumb trail when drilled in, carrying the round close button
+     in the top-right corner. */
   .details-dialog .ui-dialog-header {
     top: calc(-1 * var(--space-12));
     padding: var(--space-12) var(--space-12) var(--space-8) 0;
@@ -25,6 +26,15 @@
     gap: var(--space-12);
     min-width: 0;
     flex-wrap: nowrap;
+  }
+  .details-header-title {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--muted);
+    font-size: var(--fs-meta);
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .details-back {
     display: inline-flex;

@@ -2,6 +2,11 @@ export { Button, ButtonLink, IconButton } from './Button';
 export { Chip, Chips } from './Chip';
 export { Dialog } from './Dialog';
 export { dialogOpen, insideDialog } from './dialog-layer';
+export {
+  DisclosureOverrideBadge,
+  DisclosureResetFooter,
+  formatDisclosureOverrides,
+} from './DisclosureOverrides';
 export { InlineConfirm, type InlineConfirmProps } from './InlineConfirm';
 export { Checkbox, Field, Input, SearchField, Select, Textarea } from './Field';
 export { Kicker } from './Kicker';

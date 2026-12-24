@@ -182,13 +182,18 @@ const query = 'timezone=UTC&range=all&content=music&minimum_ms=0';
 function ControlledExplore({ initial }: { initial: string }) {
   const [section, setSection] = useState(initial);
   return (
-    <Explore
-      archive={{ first_day: '2026-09-01', last_day: '2026-09-28' }}
-      query={query}
-      section={section}
-      month=""
-      onSection={setSection}
-    />
+    <>
+      <button type="button" onClick={() => setSection('sessions')}>
+        Sessions
+      </button>
+      <Explore
+        archive={{ first_day: '2026-09-01', last_day: '2026-09-28' }}
+        query={query}
+        section={section}
+        month=""
+        onSection={setSection}
+      />
+    </>
   );
 }
 function mount(

@@ -12,15 +12,12 @@ import {
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { useState } from 'react';
-import { House, Library } from 'lucide-react';
 import { renderWithQuery } from './fixtures/query-harness';
 import {
   PeriodControl,
   periodSummary,
 } from '../../src/components/filters/PeriodControl';
-import { SectionTabs } from '../../src/components/SectionTabs';
 import { Dialog } from '../../src/components/ui';
-import { SectionTabsSlot } from '../../src/components/section-tabs-slot';
 import { Frame } from '../../src/components/home/Frame';
 import { Home } from '../../src/components/home/Home';
 import { leadRun } from '../../src/components/home/lead-run';
@@ -290,65 +287,6 @@ it('leaves the period panel open when Escape or a tap belongs to a dialog above 
   await user.keyboard('{Escape}');
   expect(toggle).toHaveAttribute('aria-expanded', 'false');
   expect(toggle).toHaveFocus();
-});
-
-it('draws section tabs as a slim row, in the shell slot when there is one', async () => {
-  const user = userEvent.setup();
-  const onSelect = vi.fn();
-  const sections = [
-    {
-      id: 'top',
-      label: 'Top lists',
-      hint: 'Search every ranking',
-      icon: Library,
-    },
-    {
-      id: 'weekly',
-      label: 'Weekly favorites',
-      hint: 'One card per week',
-      icon: House,
-    },
-  ];
-  const tabs = (
-    <SectionTabs
-      label="Favorites sections"
-      sections={sections}
-      current="top"
-      onSelect={onSelect}
-    />
-  );
-  const alone = render(<div data-testid="page">{tabs}</div>);
-  const nav = screen.getByRole('navigation', { name: 'Favorites sections' });
-  expect(screen.getByTestId('page')).toContainElement(nav);
-  expect(
-    within(nav)
-      .getAllByRole('button')
-      .map((button) => button.textContent),
-  ).toEqual(['Top lists', 'Weekly favorites']);
-  expect(
-    within(nav).getByRole('button', { name: 'Top lists' }),
-  ).toHaveAttribute('aria-current', 'page');
-  expect(
-    within(nav).getByRole('button', { name: 'Weekly favorites' }),
-  ).not.toHaveAttribute('aria-current');
-  await user.click(
-    within(nav).getByRole('button', { name: 'Weekly favorites' }),
-  );
-  expect(onSelect).toHaveBeenCalledWith('weekly');
-  alone.unmount();
-
-  const slot = document.createElement('div');
-  document.body.append(slot);
-  render(
-    <SectionTabsSlot value={slot}>
-      <div data-testid="page">{tabs}</div>
-    </SectionTabsSlot>,
-  );
-  expect(slot).toContainElement(
-    screen.getByRole('navigation', { name: 'Favorites sections' }),
-  );
-  expect(screen.getByTestId('page')).toBeEmptyDOMElement();
-  slot.remove();
 });
 
 it('counts consecutive months at the top and stops at a recording gap', () => {

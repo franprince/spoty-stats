@@ -12,6 +12,11 @@ import {
   parseObservation,
 } from '../../src/server/importer';
 import {
+  fingerprintImport,
+  hash,
+  stable,
+} from '../../src/server/importer/values';
+import {
   calendar,
   createAnalytics,
   getCoverage,
@@ -1685,5 +1690,117 @@ describe('statistics semantics', () => {
       normalizeSpy.mockRestore();
       toLowerCaseSpy.mockRestore();
     }
+  });
+
+  test('fingerprintImport matches legacy hash(source + stable.sort.join) across edge cases', () => {
+    const legacyFingerprint = (source: string, rows: unknown[]) =>
+      hash(source + '\n' + rows.map(stable).sort().join('\n'));
+
+    // Empty and single-row inputs (preserves source + '\n' prefix)
+    expect(fingerprintImport('extended', [])).toBe(
+      legacyFingerprint('extended', []),
+    );
+    expect(fingerprintImport('standard', [std()])).toBe(
+      legacyFingerprint('standard', [std()]),
+    );
+
+    // Reordered rows and reordered object keys produce identical digests
+    const rowA = ext('2026-01-01T12:00:00Z', 180000, 'Alpha', 'Artist A');
+    const rowB = ext('2026-01-01T12:05:00Z', 240000, 'Beta', 'Artist B');
+    const rowAReorderedKeys = Object.fromEntries(
+      Object.entries(rowA).reverse(),
+    );
+    const rowBReorderedKeys = Object.fromEntries(
+      Object.entries(rowB).reverse(),
+    );
+    const expectedOrderless = legacyFingerprint('extended', [rowA, rowB]);
+    expect(fingerprintImport('extended', [rowA, rowB])).toBe(expectedOrderless);
+    expect(
+      fingerprintImport('extended', [rowBReorderedKeys, rowAReorderedKeys]),
+    ).toBe(expectedOrderless);
+
+    // Nested recent records with multiple distinct object shapes
+    const recentRows = [
+      {
+        played_at: '2026-01-01T12:00:00.000Z',
+        context: { type: 'playlist', uri: 'spotify:playlist:1' },
+        track: {
+          uri: 'spotify:track:1',
+          name: 'First',
+          duration_ms: 210000,
+          album: { name: 'Album 1', release_date: '2025-01-01' },
+          artists: [
+            { name: 'Artist 1', id: 'a1' },
+            { name: 'Artist 2', id: 'a2' },
+          ],
+        },
+      },
+      {
+        track: {
+          artists: [{ id: 'a3', name: 'Artist 3' }],
+          album: { release_date: '2025-02-01', name: 'Album 2' },
+          duration_ms: 195000,
+          name: 'Second',
+          uri: 'spotify:track:2',
+        },
+        context: null,
+        played_at: '2026-01-01T12:04:00.000Z',
+      },
+    ];
+    expect(fingerprintImport('recent', recentRows)).toBe(
+      legacyFingerprint('recent', recentRows),
+    );
+
+    // Arrays, primitives, empty objects, undefined values, and non-ASCII/Unicode keys & values
+    const edgeRows: unknown[] = [
+      null,
+      true,
+      false,
+      0,
+      -42.5,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      '',
+      'Caf\u00e9 \ud83c\udfb5',
+      undefined,
+      {},
+      [],
+      [1, null, undefined, 'x', [], {}],
+      [undefined, undefined],
+      { a: undefined, b: null, c: [1, undefined, { z: 1, a: 2 }] },
+      {
+        '\u00e9': 'accented',
+        'z\u0301': 'combining',
+        '\ud83c\udfb5': 'emoji-key',
+        'a"b\\c\n': 'escaped-key',
+        Z: 1,
+        a: 2,
+      },
+    ];
+    expect(fingerprintImport('extended', edgeRows)).toBe(
+      legacyFingerprint('extended', edgeRows),
+    );
+
+    // More than 16 distinct shapes to exercise bounded cache eviction
+    const manyShapes = Array.from({ length: 24 }, (_, i) => ({
+      [`k_${i}`]: i,
+      shared: `row-${i}`,
+      nested: { [`n_${i}`]: i % 2 === 0 ? null : i },
+    }));
+    expect(fingerprintImport('extended', manyShapes)).toBe(
+      legacyFingerprint('extended', manyShapes),
+    );
+
+    // importHistory stores the identical legacy digest in imports.id
+    const db = database();
+    importHistory(db, 'canonical.json', [rowA, rowB]);
+    const stored = db.query<{ id: string }, []>('SELECT id FROM imports').get();
+    expect(stored?.id).toBe(expectedOrderless);
+    expect(
+      importHistory(db, 'reordered-keys.json', [
+        rowBReorderedKeys,
+        rowAReorderedKeys,
+      ]).already_imported,
+    ).toBe(true);
   });
 });

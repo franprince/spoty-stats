@@ -541,19 +541,10 @@ it('updates Landscape charts, monthly tables, and MonthStage scale when date ran
     .querySelector('.month-rank-track span') as HTMLElement;
   expect(artistABarBefore.style.width).toBe('50%');
 
-  // Narrow date range to 2025-02..2025-03: maxShare becomes 0.4, so ArtistA bar rescales to 100%.
-  await user.click(
-    screen.getByText('Date range, measures & recording details'),
-  );
-  await user.selectOptions(screen.getByLabelText('From month'), '1');
-  const artistABarAfter = within(
-    screen.getByRole('group', { name: 'Monthly artist ranking' }),
-  )
-    .getByRole('button', { name: /ArtistA/ })
-    .querySelector('.month-rank-track span') as HTMLElement;
-  expect(artistABarAfter.style.width).toBe('100%');
+  // Open Measures & recording details and switch measure to events.
+  await user.click(screen.getByText('Measures & recording details'));
   await user.click(within(genreSection).getByText(/^Monthly values/));
-  expect(within(genreSection).getAllByRole('row')).toHaveLength(3); // header + 2 months
+  expect(within(genreSection).getAllByRole('row')).toHaveLength(4); // header + 3 months
 
   // Change measure to events and verify both Landscape tables update.
   await user.click(screen.getByText('Musical eras'));
@@ -730,11 +721,9 @@ it('gates PeriodRanking on genresOpen and skips genre ranking sorts while collap
     .map((li) => li.textContent);
   expect(itemsMar).toEqual(['Jazz80%', 'Rock20%']);
 
-  // Unrelated state updates (toggling Date range details) do not re-run PeriodRanking sort.
+  // Unrelated state updates (toggling Measures details) do not re-run PeriodRanking sort.
   valueOfSpy.mockClear();
-  await user.click(
-    screen.getByText('Date range, measures & recording details'),
-  );
+  await user.click(screen.getByText('Measures & recording details'));
   expect(valueOfSpy).not.toHaveBeenCalled();
 
   view.unmount();

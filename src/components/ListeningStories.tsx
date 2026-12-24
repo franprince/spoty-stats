@@ -124,34 +124,6 @@ export function ListeningStories({
   );
 }
 
-const MonthSelect = memo(function MonthSelect({
-  label,
-  value,
-  months,
-  onChange,
-}: {
-  label: string;
-  value: number;
-  months: StoryMonth[];
-  onChange: (value: number) => void;
-}) {
-  return (
-    <label>
-      {label}
-      <select
-        value={value}
-        onChange={(event) => onChange(Number(event.target.value))}
-      >
-        {months.map((item, index) => (
-          <option key={item.month} value={index}>
-            {item.month}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-});
-
 function buildLandscapePoints(
   months: StoryMonth[],
   kind: 'artists' | 'genres',
@@ -179,8 +151,6 @@ function StoryWorkspace({
   const [selectedArtist, setSelectedArtist] = useState('');
   const [selectedGenre, setSelectedGenre] = useState('');
   const [turnId, setTurnId] = useState('');
-  const [fromMonth, setFromMonth] = useState('');
-  const [throughMonth, setThroughMonth] = useState('');
   const [erasOpen, setErasOpen] = useState(false);
   const [genresOpen, setGenresOpen] = useState(false);
   // Origins mounts on first open and then stays mounted, so collapsing the
@@ -188,30 +158,8 @@ function StoryWorkspace({
   const [worldSeen, setWorldSeen] = useState(false);
   const [worldOpen, setWorldOpen] = useState(false);
   const finePrintSummaryRef = useRef<HTMLElement>(null);
-  const from = Math.max(
-    0,
-    data.months.findIndex((month) => month.month === fromMonth),
-  );
-  const to = Math.max(
-    from,
-    throughMonth
-      ? Math.max(
-          0,
-          data.months.findIndex((month) => month.month === throughMonth),
-        )
-      : data.months.length - 1,
-  );
-  const months = useMemo(
-    () => data.months.slice(from, to + 1),
-    [data.months, from, to],
-  );
+  const months = data.months;
   const finePrintOverrides: string[] = [];
-  if (from > 0 && data.months[from]) {
-    finePrintOverrides.push(`From ${data.months[from].month}`);
-  }
-  if (to < data.months.length - 1 && data.months[to]) {
-    finePrintOverrides.push(`Through ${data.months[to].month}`);
-  }
   if (metric !== 'share') {
     finePrintOverrides.push(
       metric === 'hours' ? 'Measured listening hours' : 'Recorded events',
@@ -220,15 +168,13 @@ function StoryWorkspace({
   const finePrintOverrideCount = finePrintOverrides.length;
   const finePrintOverrideSummary = finePrintOverrides.join(' · ');
   const resetFinePrint = () => {
-    setFromMonth('');
-    setThroughMonth('');
     setMetric('share');
     setTurnId('');
     finePrintSummaryRef.current?.focus();
   };
   const { attachRef, ...playback } = useStoryPlayback({
     count: months.length,
-    datasetKey: `${query}:${fromMonth}:${throughMonth}:${months[0]?.month}:${metric}`,
+    datasetKey: `${query}:${months[0]?.month}:${metric}`,
     preservePositionOnResize: true,
     durationMs: Math.max(18000, months.length * 650),
   });
@@ -298,24 +244,6 @@ function StoryWorkspace({
     }
     return map;
   }, [data.era_names]);
-  const handleFromMonthChange = useCallback(
-    (value: number) => {
-      const nextMonth = data.months[value].month;
-      setFromMonth(nextMonth);
-      if (value > to) setThroughMonth(nextMonth);
-      setTurnId('');
-    },
-    [data.months, to],
-  );
-  const handleThroughMonthChange = useCallback(
-    (value: number) => {
-      const nextMonth = data.months[value].month;
-      setThroughMonth(nextMonth);
-      if (value < from) setFromMonth(nextMonth);
-      setTurnId('');
-    },
-    [data.months, from],
-  );
   // One request carries every month of the selected genre, so playback and
   // month changes read it at once; while another genre loads, the previous
   // chips hold the row's place.
@@ -381,7 +309,7 @@ function StoryWorkspace({
         <details className="story-fine-print">
           <summary ref={finePrintSummaryRef}>
             <span className="story-fine-print-title-row">
-              <span>Date range, measures & recording details</span>
+              <span>Measures & recording details</span>
               {finePrintOverrideCount > 0 && (
                 <span className="story-fine-print-badge">
                   {finePrintOverrideCount} changed
@@ -395,18 +323,6 @@ function StoryWorkspace({
             )}
           </summary>
           <div className="story-fields">
-            <MonthSelect
-              label="From month"
-              value={from}
-              months={data.months}
-              onChange={handleFromMonthChange}
-            />
-            <MonthSelect
-              label="Through month"
-              value={to}
-              months={data.months}
-              onChange={handleThroughMonthChange}
-            />
             <label>
               Landscape measure
               <select

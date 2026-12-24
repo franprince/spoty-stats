@@ -101,7 +101,37 @@ type ViewPolicy = {
    * still wants the import onboarding on an empty archive asks for it here.
    */
   emptyArchiveOnboarding?: boolean;
+  /** True when the view ignores the header Period filter in favor of its own date pickers. */
+  ownDates?: boolean;
 };
+
+export type ViewFilterScope = {
+  kind: 'period' | 'own-dates' | 'full-archive';
+  label: string;
+  railLabel: string | null;
+};
+
+export function viewFilterScope(view: ViewPolicy): ViewFilterScope {
+  if (view.filters.period) {
+    return {
+      kind: 'period',
+      label: 'Follows header period',
+      railLabel: null,
+    };
+  }
+  if (view.ownDates) {
+    return {
+      kind: 'own-dates',
+      label: 'Own dates',
+      railLabel: 'Own dates',
+    };
+  }
+  return {
+    kind: 'full-archive',
+    label: 'Full archive',
+    railLabel: 'Full archive',
+  };
+}
 const independent: ViewPolicy = {
   filters: allFilters,
   report: 'none',
@@ -147,6 +177,7 @@ const views = {
   // Compare eras uses its own date pickers and follows Content, Count, Timezone.
   compare: {
     ...exploreTool,
+    ownDates: true,
     filters: { period: false, content: true, count: true, timezone: true },
   },
   // Rediscovery reads the full music archive in the selected timezone.
@@ -172,6 +203,7 @@ type Section = {
   label: string;
   hint: string;
   icon: LucideIcon;
+  group?: string;
 };
 
 export const navigation: {
@@ -180,6 +212,7 @@ export const navigation: {
   icon: LucideIcon;
   description: string;
   view: ViewPolicy;
+  defaultSection?: string;
   sections: Section[];
 }[] = [
   {
@@ -263,55 +296,15 @@ export const navigation: {
     label: 'Explore',
     icon: Compass,
     description: 'Deeper questions about your listening history.',
+    defaultSection: 'compare',
     sections: [
-      {
-        id: 'compare',
-        view: views.compare,
-        label: 'Compare eras',
-        hint: 'See what changed',
-        icon: Layers,
-      },
-      {
-        id: 'habits',
-        view: views.exploreTool,
-        label: 'Habits',
-        hint: 'Rhythms and patterns',
-        icon: Sparkles,
-      },
       {
         id: 'chapters',
         view: views.exploreTool,
         label: 'Life chapters',
         hint: 'Name your moments',
         icon: StickyNote,
-      },
-      {
-        id: 'rediscovery',
-        view: views.rediscovery,
-        label: 'Rediscovery',
-        hint: 'Return to old favorites',
-        icon: RotateCcw,
-      },
-      {
-        id: 'journeys',
-        view: views.journeys,
-        label: 'Discovery journeys',
-        hint: 'Follow an artist',
-        icon: Route,
-      },
-      {
-        id: 'context',
-        view: views.exploreTool,
-        label: 'Listening context',
-        hint: 'Read the details',
-        icon: Compass,
-      },
-      {
-        id: 'sessions',
-        view: views.exploreTool,
-        label: 'Sessions',
-        hint: 'Sittings and album runs',
-        icon: Headphones,
+        group: 'Timeline & eras',
       },
       {
         id: 'stories',
@@ -319,6 +312,55 @@ export const navigation: {
         label: 'Stories',
         hint: 'Watch it unfold',
         icon: Clapperboard,
+        group: 'Timeline & eras',
+      },
+      {
+        id: 'compare',
+        view: views.compare,
+        label: 'Compare eras',
+        hint: 'See what changed',
+        icon: Layers,
+        group: 'Timeline & eras',
+      },
+      {
+        id: 'habits',
+        view: views.exploreTool,
+        label: 'Habits',
+        hint: 'Rhythms and patterns',
+        icon: Sparkles,
+        group: 'Habits & sessions',
+      },
+      {
+        id: 'sessions',
+        view: views.exploreTool,
+        label: 'Sessions',
+        hint: 'Sittings and album runs',
+        icon: Headphones,
+        group: 'Habits & sessions',
+      },
+      {
+        id: 'context',
+        view: views.exploreTool,
+        label: 'Listening context',
+        hint: 'Read the details',
+        icon: Compass,
+        group: 'Habits & sessions',
+      },
+      {
+        id: 'rediscovery',
+        view: views.rediscovery,
+        label: 'Rediscovery',
+        hint: 'Return to old favorites',
+        icon: RotateCcw,
+        group: 'Rediscovery & artists',
+      },
+      {
+        id: 'journeys',
+        view: views.journeys,
+        label: 'Discovery journeys',
+        hint: 'Follow an artist',
+        icon: Route,
+        group: 'Rediscovery & artists',
       },
     ],
   },
@@ -375,9 +417,12 @@ export const navigation: {
   },
 ];
 
-/** The first registered section is the destination's landing page. */
+/** A destination's landing page: its explicit defaultSection, or its first registered section. */
 export const defaultSection = Object.fromEntries(
-  navigation.map((item) => [item.id, item.sections[0]?.id ?? '']),
+  navigation.map((item) => [
+    item.id,
+    item.defaultSection ?? item.sections[0]?.id ?? '',
+  ]),
 ) as Record<Destination, string>;
 const legacy: Record<string, [Destination, string]> = {
   overview: ['home', ''],

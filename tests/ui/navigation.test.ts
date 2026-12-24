@@ -6,13 +6,20 @@ import {
   locationSearch,
   navigation,
   parseLocation,
+  viewFilterScope,
 } from '../../src/navigation';
 
 it('registers loading, filtering and report requirements for every view', () => {
   const sections = navigation.flatMap((n) => n.sections);
   const byId = (id: string) => sections.find((s) => s.id === id)!.view;
-  for (const dest of navigation)
-    expect(defaultSection[dest.id]).toBe(dest.sections[0]?.id ?? '');
+  for (const dest of navigation) {
+    const expected = dest.defaultSection ?? dest.sections[0]?.id ?? '';
+    expect(defaultSection[dest.id]).toBe(expected);
+    if (expected) {
+      expect(dest.sections.some((s) => s.id === expected)).toBe(true);
+    }
+  }
+  expect(defaultSection.explore).toBe('compare');
   expect(
     sections.filter((s) => s.view.report === 'dashboard').map((s) => s.id),
   ).toEqual(['top']);
@@ -33,13 +40,13 @@ it('registers loading, filtering and report requirements for every view', () => 
     'video',
     'weekly',
     'spoken',
+    'chapters',
     'compare',
     'habits',
-    'chapters',
+    'sessions',
+    'context',
     'rediscovery',
     'journeys',
-    'context',
-    'sessions',
     'coverage',
   ]);
   for (const id of [
@@ -116,13 +123,13 @@ it('registers loading, filtering and report requirements for every view', () => 
     'video',
     'weekly',
     'spoken',
+    'chapters',
     'compare',
     'habits',
-    'chapters',
+    'sessions',
+    'context',
     'rediscovery',
     'journeys',
-    'context',
-    'sessions',
     'coverage',
   ]);
   for (const id of ['video', 'spoken', 'coverage'])
@@ -221,20 +228,48 @@ it('has five destinations in order', () => {
   ]);
 });
 
-it('lists Compare eras first in Explore, where Explore opens', () => {
+it('groups Explore sections by intent with filter scope labels matching FilterCapabilities', () => {
   const explore = navigation.find((n) => n.id === 'explore')!;
-  expect(explore.sections.map((item) => item.id)).toEqual([
-    'compare',
-    'habits',
-    'chapters',
-    'rediscovery',
-    'journeys',
-    'context',
-    'sessions',
-    'stories',
+  expect(explore.sections.map((item) => [item.group, item.id])).toEqual([
+    ['Timeline & eras', 'chapters'],
+    ['Timeline & eras', 'stories'],
+    ['Timeline & eras', 'compare'],
+    ['Habits & sessions', 'habits'],
+    ['Habits & sessions', 'sessions'],
+    ['Habits & sessions', 'context'],
+    ['Rediscovery & artists', 'rediscovery'],
+    ['Rediscovery & artists', 'journeys'],
   ]);
-  // The first tab is the one a bare Explore link opens.
-  expect(parseLocation('?tab=explore').section).toBe(explore.sections[0].id);
+  // Bare or invalid Explore links open Compare eras explicitly, independent of rail group order.
+  expect(defaultSection.explore).toBe('compare');
+  expect(parseLocation('?tab=explore').section).toBe('compare');
+  expect(parseLocation('?tab=explore&section=bogus').section).toBe('compare');
+
+  const scopeById = Object.fromEntries(
+    explore.sections.map((item) => [item.id, viewFilterScope(item.view)]),
+  );
+  expect(scopeById.compare).toEqual({
+    kind: 'own-dates',
+    label: 'Own dates',
+    railLabel: 'Own dates',
+  });
+  expect(scopeById.rediscovery).toEqual({
+    kind: 'full-archive',
+    label: 'Full archive',
+    railLabel: 'Full archive',
+  });
+  expect(scopeById.journeys).toEqual({
+    kind: 'full-archive',
+    label: 'Full archive',
+    railLabel: 'Full archive',
+  });
+  for (const id of ['chapters', 'stories', 'habits', 'sessions', 'context']) {
+    expect(scopeById[id]).toEqual({
+      kind: 'period',
+      label: 'Follows header period',
+      railLabel: null,
+    });
+  }
 });
 
 it('parses and validates global filters and Activity search with safe fallbacks', () => {
@@ -495,4 +530,48 @@ it('parses and serializes Top lists search, artist journeys, and validated Compa
       compare: validCompare,
     }),
   ).toBe('?tab=explore&section=habits');
+});
+
+it('preserves two custom Compare eras periods across bare and repeated Explore navigation', () => {
+  const customCompare = {
+    earlier_from: '2023-02-01',
+    earlier_to: '2023-08-31',
+    later_from: '2025-03-01',
+    later_to: '2025-11-30',
+  };
+
+  // Bare ?tab=explore links with Compare eras dates resolve to Compare eras without dropping either period.
+  const bareExplore = parseLocation(
+    '?tab=explore&earlier_from=2023-02-01&earlier_to=2023-08-31&later_from=2025-03-01&later_to=2025-11-30',
+  );
+  expect(bareExplore).toMatchObject({
+    tab: 'explore',
+    section: 'compare',
+    compare: customCompare,
+  });
+
+  // Navigating to Explore via defaultSection.explore repeatedly preserves both custom periods.
+  const firstSearch = locationSearch({
+    tab: 'explore',
+    section: defaultSection.explore,
+    compare: bareExplore.compare,
+  });
+  expect(firstSearch).toBe(
+    '?tab=explore&section=compare&earlier_from=2023-02-01&earlier_to=2023-08-31&later_from=2025-03-01&later_to=2025-11-30',
+  );
+
+  const reparsed = parseLocation(firstSearch);
+  expect(reparsed).toMatchObject({
+    tab: 'explore',
+    section: 'compare',
+    compare: customCompare,
+  });
+
+  const repeatedSearch = locationSearch({
+    tab: 'explore',
+    section: defaultSection.explore,
+    compare: reparsed.compare,
+  });
+  expect(repeatedSearch).toBe(firstSearch);
+  expect(parseLocation(repeatedSearch).compare).toEqual(customCompare);
 });

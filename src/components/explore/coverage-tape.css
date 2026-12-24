@@ -115,16 +115,28 @@
     background: transparent;
   }
   .cov-photo > [data-state='1'] {
-    background: color-mix(in srgb, var(--accent) 30%, var(--object-paper));
+    background: color-mix(
+      in srgb,
+      var(--object-paper-accent) 30%,
+      var(--object-paper)
+    );
   }
   .cov-photo > [data-state='2'] {
-    background: color-mix(in srgb, var(--accent) 52%, var(--object-paper));
+    background: color-mix(
+      in srgb,
+      var(--object-paper-accent) 52%,
+      var(--object-paper)
+    );
   }
   .cov-photo > [data-state='3'] {
-    background: color-mix(in srgb, var(--accent) 76%, var(--object-paper));
+    background: color-mix(
+      in srgb,
+      var(--object-paper-accent) 76%,
+      var(--object-paper)
+    );
   }
   .cov-photo > [data-state='4'] {
-    background: var(--accent);
+    background: var(--object-paper-accent);
   }
 
   /* Under the deck: the year in figures with the legend, the picked day, and

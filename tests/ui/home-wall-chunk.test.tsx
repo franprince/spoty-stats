@@ -28,7 +28,7 @@ it('renders Home as before when the wall cannot be loaded', async () => {
       query="range=12m&timezone=UTC"
       timezone="UTC"
       onPlayStory={vi.fn()}
-      onAllHistory={vi.fn()}
+      recovery={{ onAllHistory: vi.fn() }}
     />,
   );
   await screen.findByRole('heading', { name: 'Now playing · Last 12 months' });

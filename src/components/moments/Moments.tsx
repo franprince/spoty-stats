@@ -17,8 +17,6 @@ export function Moments({
   archive,
   timezone,
   archiveEmpty,
-  onOpenImport,
-  onAllHistory,
   recovery,
   onSection,
 }: PanelProps & {
@@ -26,16 +24,12 @@ export function Moments({
   onSection: (id: string) => void;
 }) {
   const current = sections.find((item) => item.id === section) ?? sections[0];
-  const openImport = onOpenImport ?? recovery?.onOpenData;
-  const allHistory = onAllHistory ?? recovery?.onAllHistory;
   const props = {
     query,
     filters,
     archive,
     timezone,
     archiveEmpty,
-    onOpenImport: openImport,
-    onAllHistory: allHistory,
     recovery,
   };
   // The day On this day showed when it asked for All history, carried over
@@ -52,6 +46,7 @@ export function Moments({
     setCarry(carry && carry.from === seen ? { ...carry, to: query } : null);
   }
   const carried = carry?.to === query ? carry : null;
+  const allHistory = recovery?.onAllHistory;
   const toAllHistory =
     allHistory &&
     ((day: string | null) => {

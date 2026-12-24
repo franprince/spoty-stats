@@ -17,7 +17,6 @@ import {
 import { api, number } from '../../api';
 import type { RediscoveryItem } from '../../shared/explore';
 import { useEntityDetails } from '../entity-details-context';
-import type { EntityDetailTarget } from '../EntityDetailsDialog';
 import { Frame } from '../home/Frame';
 import { identityColor } from '../motion/identityColor';
 import { MomentReplay } from '../motion/MomentReplay';
@@ -81,15 +80,13 @@ export function RediscoveryQueue({
   active,
   query,
   onArtistJourney,
-  onOpenEntity,
 }: {
   active: boolean;
   query: string;
   onArtistJourney: (key: string) => void;
-  onOpenEntity?: (target: EntityDetailTarget) => void;
 }) {
   const details = useEntityDetails();
-  const openEntity = onOpenEntity ?? details?.openEntityDetails;
+  const openEntity = details?.openEntityDetails;
   const rediscovery = useQuery({
     queryKey: ['explore-rediscovery', query],
     queryFn: () =>

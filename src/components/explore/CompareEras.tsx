@@ -10,7 +10,6 @@ import { ArtistThumbnail } from '../artwork/ArtistArt';
 import { Button } from '../ui';
 import { ArrowLeftRight } from 'lucide-react';
 import { useEntityDetails } from '../entity-details-context';
-import type { EntityDetailTarget } from '../EntityDetailsDialog';
 import { identityColor } from '../motion/identityColor';
 import { MomentReplay } from '../motion/MomentReplay';
 import { Turntable } from '../motion/Turntable';
@@ -89,7 +88,6 @@ export function CompareEras({
   seed,
   onPeriodsChange,
   onArtistJourney,
-  onOpenEntity,
 }: {
   active: boolean;
   archive?: RecordedSpan;
@@ -98,10 +96,9 @@ export function CompareEras({
   seed?: ComparePeriods;
   onPeriodsChange?: (periods: ComparePeriods) => void;
   onArtistJourney: (key: string) => void;
-  onOpenEntity?: (target: EntityDetailTarget) => void;
 }) {
   const details = useEntityDetails();
-  const openEntity = onOpenEntity ?? details?.openEntityDetails;
+  const openEntity = details?.openEntityDetails;
   const lastBound = archive?.last_day ?? null;
   const archiveYear = yearOf(lastBound);
   const last = date(lastBound);

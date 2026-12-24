@@ -63,11 +63,10 @@ export function OnThisDay({
   archive,
   timezone,
   archiveEmpty,
-  onOpenImport,
   onAllHistory,
   recovery,
   carried,
-}: Omit<PanelProps, 'onAllHistory'> & {
+}: PanelProps & {
   /** Switches to All history, keeping the shown day (null for today). */
   onAllHistory?: (day: string | null) => void;
   /** Set when this panel opens from that switch, with the day to keep. */
@@ -317,7 +316,7 @@ export function OnThisDay({
           variant="compact"
           title="Your archive is empty"
           description="Import your Spotify listening history to revisit what you played on this date in earlier years."
-          onImport={onOpenImport}
+          onImport={recovery?.onOpenData}
         />
       ) : (
         <>
@@ -335,7 +334,6 @@ export function OnThisDay({
                   onAllHistory: onAllHistory
                     ? () => onAllHistory(monthDay)
                     : undefined,
-                  onOpenData: onOpenImport ?? recovery?.onOpenData,
                 }}
               />
             ) : (

@@ -82,8 +82,6 @@ export function Milestones({
   archive,
   timezone,
   archiveEmpty,
-  onOpenImport,
-  onAllHistory,
   recovery,
 }: PanelProps) {
   const headingId = useId();
@@ -210,7 +208,7 @@ export function Milestones({
           variant="compact"
           title="Your archive is empty"
           description="Import your Spotify listening history to track listen milestones, hours reached, and artist anniversaries."
-          onImport={onOpenImport}
+          onImport={recovery?.onOpenData}
         />
       ) : (
         <>
@@ -222,11 +220,7 @@ export function Milestones({
                 capabilities={milestonesCapabilities}
                 archive={archive}
                 headingLevel={3}
-                recovery={{
-                  ...recovery,
-                  onAllHistory: onAllHistory ?? recovery?.onAllHistory,
-                  onOpenData: onOpenImport ?? recovery?.onOpenData,
-                }}
+                recovery={recovery}
               />
             ) : (
               <>
@@ -284,11 +278,11 @@ export function Milestones({
                       Coming up and Next count your whole history. Choose All
                       history to see them.
                     </p>
-                    {!wholeHistory && onAllHistory && (
+                    {!wholeHistory && recovery?.onAllHistory && (
                       <Button
                         size="large"
                         className="moments-all-history-btn"
-                        onClick={onAllHistory}
+                        onClick={recovery.onAllHistory}
                       >
                         Switch to All history
                       </Button>

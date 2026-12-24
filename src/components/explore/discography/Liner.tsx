@@ -3,7 +3,6 @@ import { number } from '../../../api';
 import type { ChapterSummary } from '../../../shared/types';
 import { Artwork } from '../../Artwork';
 import { useEntityDetails } from '../../entity-details-context';
-import type { EntityDetailTarget } from '../../EntityDetailsDialog';
 import { QueryFeedback } from '../../QueryFeedback';
 import { Equalizer } from '../../motion/Equalizer';
 import { InlineConfirm } from '../../ui';
@@ -77,7 +76,6 @@ export function Liner({
   onSave,
   onDelete,
   onCompare,
-  onOpenEntity,
 }: {
   record: PressedRecord;
   color: string;
@@ -103,10 +101,9 @@ export function Liner({
   onSave: (draft: ChapterDraft) => void;
   onDelete: (id: string) => void | Promise<void>;
   onCompare: (periods: ComparePeriods) => void;
-  onOpenEntity?: (target: EntityDetailTarget) => void;
 }) {
   const details = useEntityDetails();
-  const openEntity = onOpenEntity ?? details?.openEntityDetails;
+  const openEntity = details?.openEntityDetails;
   const titleId = useId();
   const [chosen, setChosen] = useState(0);
   // A side picked by hand stays, even while the needle plays another.

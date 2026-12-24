@@ -74,12 +74,10 @@ export function ListeningStories({
   archive,
   initialMonth,
   archiveEmpty,
-  onOpenImport,
   recovery,
 }: ActiveFilteredViewProps & {
   initialMonth?: string;
   archiveEmpty?: boolean;
-  onOpenImport?: () => void;
 }) {
   const result = useQuery({
     queryKey: ['listening-stories', query],
@@ -87,21 +85,16 @@ export function ListeningStories({
     enabled: active,
   });
   if (!active) return null;
-  const openImport = onOpenImport ?? recovery?.onOpenData;
   if (archiveEmpty && !result.data?.months.length) {
     return (
       <EmptyArchiveState
         variant="compact"
         title="Your archive is empty"
         description="Import your Spotify listening history to watch your monthly soundtrack, genre landscape, and turning points unfold."
-        onImport={openImport}
+        onImport={recovery?.onOpenData}
       />
     );
   }
-  const selectionRecovery =
-    onOpenImport && !recovery?.onOpenData
-      ? { ...recovery, onOpenData: onOpenImport }
-      : recovery;
   return (
     <>
       <QueryFeedback
@@ -116,7 +109,7 @@ export function ListeningStories({
             capabilities={storiesCapabilities}
             archive={archive}
             resolvedPeriod={{ from: result.data.from, to: result.data.to }}
-            recovery={selectionRecovery}
+            recovery={recovery}
           />
         ) : (
           <StoryWorkspace

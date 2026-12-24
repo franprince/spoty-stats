@@ -2,6 +2,7 @@ import '@testing-library/jest-dom/vitest';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
+import { EntityDetailsProvider } from '../../src/components/entity-details-context';
 import { RediscoveryQueue } from '../../src/components/explore/RediscoveryQueue';
 import type { RediscoveryItem } from '../../src/shared/explore';
 import { renderWithQuery } from './fixtures/query-harness';
@@ -21,24 +22,38 @@ const item = (n: number, extra: Partial<RediscoveryItem> = {}) =>
   }) satisfies RediscoveryItem;
 const ITEMS = [1, 2, 3, 4].map((n) => item(n));
 
-function mount(
-  items: RediscoveryItem[] = ITEMS,
-  onJourney = vi.fn(),
-  onOpenEntity?: ReturnType<typeof vi.fn>,
-) {
+function mount(items: RediscoveryItem[] = ITEMS, onJourney = vi.fn()) {
   vi.stubGlobal(
     'fetch',
-    vi.fn(
-      async () => new Response(JSON.stringify({ anchor: '2026-09-12', items })),
-    ),
+    vi.fn(async (input: string) => {
+      if (input.startsWith('/api/entity')) {
+        return new Response(
+          JSON.stringify({
+            kind: 'artist',
+            key: 'artist-1',
+            name: 'Artist 1',
+            catalog: null,
+            events: 11,
+            measured_ms: 120000,
+            measured_events: 1,
+            first: '2025-01-01T00:00:00Z',
+            last: '2025-01-01T00:00:00Z',
+            tracks: [],
+            albums: [],
+          }),
+        );
+      }
+      return new Response(JSON.stringify({ anchor: '2026-09-12', items }));
+    }),
   );
   renderWithQuery(
-    <RediscoveryQueue
-      active
-      query="timezone=UTC"
-      onArtistJourney={onJourney}
-      onOpenEntity={onOpenEntity}
-    />,
+    <EntityDetailsProvider query="timezone=UTC" timezone="UTC">
+      <RediscoveryQueue
+        active
+        query="timezone=UTC"
+        onArtistJourney={onJourney}
+      />
+    </EntityDetailsProvider>,
   );
   return onJourney;
 }
@@ -98,22 +113,17 @@ it('picking from the crate list brings a record to the front', async () => {
 
 it('keeps the Spotify link, artist details, journey, counts, lookup and URI download', async () => {
   const user = userEvent.setup();
-  const onOpenEntity = vi.fn();
-  const onJourney = mount(
-    [
-      item(1),
-      item(2, {
-        uri: null,
-        catalog: {
-          kind: 'track',
-          id: 'B'.repeat(22),
-          image: 'https://i.scdn.co/image/cover',
-        },
-      }),
-    ],
-    vi.fn(),
-    onOpenEntity,
-  );
+  const onJourney = mount([
+    item(1),
+    item(2, {
+      uri: null,
+      catalog: {
+        kind: 'track',
+        id: 'B'.repeat(22),
+        image: 'https://i.scdn.co/image/cover',
+      },
+    }),
+  ]);
   await screen.findByRole('group', { name: 'The crate' });
   expect(within(front()).getByRole('link', { name: /Song 1/ })).toHaveAttribute(
     'href',
@@ -126,14 +136,14 @@ it('keeps the Spotify link, artist details, journey, counts, lookup and URI down
     within(front()).getByRole('button', { name: 'Find cover' }),
   ).toBeInTheDocument();
   await user.click(within(front()).getByRole('button', { name: 'Artist 1' }));
-  expect(onOpenEntity).toHaveBeenCalledWith({
-    kind: 'artist',
-    item: {
-      key: 'artist-1',
-      name: 'Artist 1',
-    },
-  });
+  const dialog = await screen.findByRole('dialog', { name: 'Artist 1' });
+  expect(
+    within(dialog).getByRole('heading', { level: 2, name: 'Artist 1' }),
+  ).toBeInTheDocument();
   expect(onJourney).not.toHaveBeenCalled();
+  await user.click(
+    within(dialog).getByRole('button', { name: 'Close details' }),
+  );
   await user.click(
     within(front()).getByRole('button', { name: 'Discovery journey' }),
   );

@@ -1,7 +1,6 @@
 import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import type { WeeklyFavorite } from '../shared/types';
 import { useEntityDetails } from './entity-details-context';
-import type { EntityDetailTarget } from './EntityDetailsDialog';
 import { Flaps } from './motion/Flaps';
 import { MomentReplay } from './motion/MomentReplay';
 import { identityColor } from './motion/identityColor';
@@ -25,13 +24,11 @@ export function WeeklyFavorites({
   weeks,
   timezone,
   focusHeading = false,
-  onOpenEntity,
 }: {
   weeks: WeeklyFavorite[];
   timezone: string;
   /** Focus the heading on arrival, as when opened from Top lists. */
   focusHeading?: boolean;
-  onOpenEntity?: (target: EntityDetailTarget) => void;
 }) {
   if (!weeks.length) return null;
   return (
@@ -39,7 +36,6 @@ export function WeeklyFavorites({
       weeks={weeks}
       timezone={timezone}
       focusHeading={focusHeading}
-      onOpenEntity={onOpenEntity}
     />
   );
 }
@@ -48,15 +44,13 @@ function WeeksAtNumberOne({
   weeks,
   timezone,
   focusHeading,
-  onOpenEntity,
 }: {
   weeks: WeeklyFavorite[];
   timezone: string;
   focusHeading: boolean;
-  onOpenEntity?: (target: EntityDetailTarget) => void;
 }) {
   const details = useEntityDetails();
-  const openEntity = onOpenEntity ?? details?.openEntityDetails;
+  const openEntity = details?.openEntityDetails;
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (focusHeading) heading.current?.focus();

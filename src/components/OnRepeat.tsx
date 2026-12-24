@@ -4,7 +4,6 @@ import type { OnRepeatRanking, OnRepeatResponse } from '../shared/types';
 import { number } from '../api';
 import { Button } from './ui';
 import { useEntityDetails } from './entity-details-context';
-import type { EntityDetailTarget } from './EntityDetailsDialog';
 import { cover, listens } from './favorites/countdown-copy';
 import { Frame } from './home/Frame';
 import { identityColor } from './motion/identityColor';
@@ -29,13 +28,7 @@ export type OnRepeatData = Pick<
   'filters' | 'period' | 'tracks' | 'artists' | 'albums'
 >;
 
-export function OnRepeat({
-  report,
-  onOpenEntity,
-}: {
-  report: OnRepeatData;
-  onOpenEntity?: (target: EntityDetailTarget) => void;
-}) {
+export function OnRepeat({ report }: { report: OnRepeatData }) {
   const [layout, setLayout] = useState<'cards' | 'trio'>('cards');
   const collections: Collection[] = [
     {
@@ -69,11 +62,7 @@ export function OnRepeat({
           : 'All recorded history';
   return (
     <div className="on-repeat-page">
-      <RepeatTapes
-        report={report}
-        period={period}
-        onOpenEntity={onOpenEntity}
-      />
+      <RepeatTapes report={report} period={period} />
       <section aria-labelledby="repeat-cards-heading">
         <div className="ui-panel-heading is-section">
           <div>
@@ -133,14 +122,12 @@ export function OnRepeat({
 function RepeatTapes({
   report,
   period,
-  onOpenEntity,
 }: {
   report: OnRepeatData;
   period: string;
-  onOpenEntity?: (target: EntityDetailTarget) => void;
 }) {
   const details = useEntityDetails();
-  const openEntity = onOpenEntity ?? details?.openEntityDetails;
+  const openEntity = details?.openEntityDetails;
   const songs = report.tracks.slice(0, RACK);
   const [picked, setPicked] = useState(0);
   const root = useRef<HTMLElement>(null);

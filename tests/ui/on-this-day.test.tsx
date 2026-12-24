@@ -1380,6 +1380,90 @@ it('re-enables today query and updates anchor date and year when analytics-revis
   });
 });
 
+it('prioritizes carried anchor date over stale previous-year cached All-history today data while today query is disabled', async () => {
+  reduceMotion();
+  const user = userEvent.setup();
+  const scoped = 'range=12m&content=music&timezone=UTC';
+  const all = 'range=all&content=music&timezone=UTC';
+  const calls: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      calls.push(url);
+      if (!url.startsWith('/api/on-this-day'))
+        return homeReply(url, { onThisDay: panel() });
+      const day = new URL(url, 'http://local').searchParams.get('day');
+      return response(
+        panel({
+          day: day ?? '2027-01-01',
+          today: !day,
+          first_day: '2024-01-01',
+          years: [year(2025, { day: '2025-11-19' })],
+        }),
+      );
+    }),
+  );
+  function Harness() {
+    const [query, setQuery] = useState(scoped);
+    return (
+      <Moments
+        section="on-this-day"
+        query={query}
+        timezone="UTC"
+        recovery={{ onAllHistory: () => setQuery(all) }}
+        onSection={vi.fn()}
+      />
+    );
+  }
+  const client = createQueryClient();
+  // Revision already reflects the new year, while All-history today still holds
+  // stale cached data from the previous year.
+  client.setQueryData(['analytics-revision', 'UTC'], {
+    revision: 1,
+    catalog_revision: 0,
+    version: 'analytics-load-v7',
+    instance: 'server-a',
+    day: '2027-01-01',
+  });
+  client.setQueryData(
+    ['on-this-day', all],
+    panel({
+      day: '2026-12-31',
+      today: true,
+      first_day: '2024-01-01',
+      years: [year(2025, { day: '2025-12-31' })],
+    }),
+  );
+  renderWithQuery(<Harness />, client);
+
+  let region = await onThisDay();
+  await within(region).findByText('January 1');
+  await user.click(
+    within(region).getByRole('button', { name: 'Choose date, January 1' }),
+  );
+  await user.selectOptions(within(region).getByLabelText('Month'), '11');
+  await user.selectOptions(within(region).getByLabelText('Day'), '19');
+  await user.click(
+    within(region).getByRole('button', { name: 'Jump to date' }),
+  );
+  expect(await within(region).findByText('November 19')).toBeInTheDocument();
+  const beforeSwitch = panelCalls(calls).length;
+  await user.click(
+    within(region).getByRole('button', { name: 'Switch to All history' }),
+  );
+
+  region = await onThisDay();
+  const list = await within(region).findByRole('list', {
+    name: 'Every November 19 since 2024',
+  });
+  expect(panelCalls(calls).slice(beforeSwitch)).toEqual([
+    '/api/on-this-day?' + all + '&day=2027-11-19',
+  ]);
+  expect(within(list).getAllByRole('listitem')[1]).toHaveTextContent(
+    '2025 Wednesday, 2 years ago',
+  );
+});
+
 it('preserves EmptyArchiveState when archiveEmpty is true on On this day', async () => {
   vi.stubGlobal(
     'fetch',

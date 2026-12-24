@@ -143,7 +143,9 @@ export function OnThisDay({
     queryFn: load(query),
     enabled: needsToday,
   });
-  const todayDay = today.data?.day ?? carriedTodayDay;
+  const todayDay = needsToday
+    ? (today.data?.day ?? carriedTodayDay)
+    : carriedTodayDay;
   const monthDay =
     picked && todayDay && picked !== todayDay.slice(5) ? picked : null;
   const params =

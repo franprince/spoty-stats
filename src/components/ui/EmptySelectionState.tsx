@@ -5,7 +5,9 @@ import type { Filters } from '../../shared/types';
 import type { RecordedSpan } from '../filters/period-years';
 import { Button } from './Button';
 import { cx } from './classes';
+import { recoverWithHeadingFocus } from './empty-recovery';
 import {
+  EMPTY_SELECTION_ACTION_LABELS,
   diagnoseEmptySelection,
   type EmptySelectionRecoveryActionId,
 } from './empty-selection-diagnostics';
@@ -17,6 +19,17 @@ export interface FilterRecoveryActions {
   onShowAllMusic?: () => void;
   onResetFilters?: () => void;
   onOpenData?: () => void;
+}
+
+export interface FilteredViewProps {
+  query: string;
+  filters?: Filters;
+  archive?: RecordedSpan;
+  recovery?: FilterRecoveryActions;
+}
+
+export interface ActiveFilteredViewProps extends FilteredViewProps {
+  active: boolean;
 }
 
 export interface EmptySelectionStateProps {
@@ -38,14 +51,6 @@ export interface EmptySelectionStateProps {
   className?: string;
   recovery?: FilterRecoveryActions;
 }
-
-const ACTION_LABELS: Record<EmptySelectionRecoveryActionId, string> = {
-  'all-history': 'Switch to All history',
-  'anchor-latest': 'End on latest recorded day',
-  'clear-minimum-ms': 'Show every event',
-  'show-all-music': 'Show all music',
-  'reset-filters': 'Reset filters',
-};
 
 /**
  * Shared empty-selection panel for populated archives: diagnoses which enabled
@@ -89,7 +94,7 @@ export function EmptySelectionState({
   const actions = diagnostics.recommendedActions
     .map((id) => ({
       id,
-      label: ACTION_LABELS[id],
+      label: EMPTY_SELECTION_ACTION_LABELS[id],
       onClick: handlers[id],
     }))
     .filter(
@@ -104,15 +109,8 @@ export function EmptySelectionState({
 
   // The panel goes away once a recovery works, so hand focus to the view's
   // heading before the button that held it unmounts.
-  const recover = (action: () => void) => () => {
-    const view = root.current?.closest('main') ?? null;
-    const heading = view?.querySelector<HTMLElement>('h1');
-    action();
-    if (heading) {
-      if (!heading.hasAttribute('tabindex')) heading.tabIndex = -1;
-      heading.focus({ preventScroll: true });
-    }
-  };
+  const recover = (action: () => void) => () =>
+    recoverWithHeadingFocus(root.current, action);
 
   const onOpenData = recovery?.onOpenData;
   const showOpenData = !readOnly && !!onOpenData;

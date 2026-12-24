@@ -2061,3 +2061,129 @@ it('preserves EmptyArchiveState when archiveEmpty is true on Stories', async () 
     }),
   ).toBeNull();
 });
+
+it('shows inline override badge and summary text on Date range, measures & recording details and resets to defaults', async () => {
+  const user = userEvent.setup();
+  mount();
+  await screen.findByRole('heading', { name: /Your soundtrack/ });
+
+  const details = document.querySelector('details.story-fine-print')!;
+  const summary = details.querySelector(':scope > summary')! as HTMLElement;
+  expect(summary).toHaveTextContent('Date range, measures & recording details');
+  expect(summary.querySelector('.story-fine-print-badge')).toBeNull();
+  expect(summary.querySelector('.story-fine-print-overrides')).toBeNull();
+  expect(within(summary).queryByRole('button')).toBeNull();
+
+  // Expand with no overrides: Reset to defaults is not rendered.
+  await user.click(
+    screen.getByText('Date range, measures & recording details'),
+  );
+  expect(
+    screen.queryByRole('button', { name: 'Reset to defaults' }),
+  ).not.toBeInTheDocument();
+
+  // Narrow From month and switch Landscape measure.
+  await user.selectOptions(screen.getByLabelText('From month'), '1');
+  await user.selectOptions(screen.getByLabelText('Landscape measure'), 'hours');
+
+  // Collapse and check badge + summary line.
+  await user.click(
+    screen.getByText('Date range, measures & recording details'),
+  );
+  expect(summary.querySelector('.story-fine-print-badge')).toHaveTextContent(
+    '2 changed',
+  );
+  expect(
+    summary.querySelector('.story-fine-print-overrides'),
+  ).toHaveTextContent('From 2025-02 · Measured listening hours');
+
+  // Re-open, narrow Through month as well, then restore From month to default boundary.
+  await user.click(
+    screen.getByText('Date range, measures & recording details'),
+  );
+  await user.selectOptions(screen.getByLabelText('Through month'), '1');
+  expect(summary.querySelector('.story-fine-print-badge')).toHaveTextContent(
+    '3 changed',
+  );
+  expect(
+    summary.querySelector('.story-fine-print-overrides'),
+  ).toHaveTextContent(
+    'From 2025-02 · Through 2025-02 · Measured listening hours',
+  );
+
+  await user.selectOptions(screen.getByLabelText('From month'), '0');
+  expect(summary.querySelector('.story-fine-print-badge')).toHaveTextContent(
+    '2 changed',
+  );
+  expect(
+    summary.querySelector('.story-fine-print-overrides'),
+  ).toHaveTextContent('Through 2025-02 · Measured listening hours');
+
+  // Reset to defaults via keyboard restores full bounds and share measure,
+  // moves focus to the summary, keeps the panel open, and clears badge and summary.
+  const resetButton = screen.getByRole('button', { name: 'Reset to defaults' });
+  resetButton.focus();
+  expect(resetButton).toHaveFocus();
+  await user.keyboard('{Enter}');
+  expect(summary).toHaveFocus();
+  expect((details as HTMLDetailsElement).open).toBe(true);
+  expect(summary.querySelector('.story-fine-print-badge')).toBeNull();
+  expect(summary.querySelector('.story-fine-print-overrides')).toBeNull();
+  expect(
+    screen.queryByRole('button', { name: 'Reset to defaults' }),
+  ).not.toBeInTheDocument();
+  expect(screen.getByLabelText('From month')).toHaveValue('0');
+  expect(screen.getByLabelText('Through month')).toHaveValue('2');
+  expect(screen.getByLabelText('Landscape measure')).toHaveValue('share');
+});
+
+it('uses SearchField with focus-returning inline clear for Public artist search in Origins', async () => {
+  const user = userEvent.setup();
+  mount(async (url) => {
+    if (url.startsWith(originsUrl)) {
+      return new Response(JSON.stringify(originsData));
+    }
+    if (url.startsWith('/api/artist-origins/artists')) {
+      return new Response(
+        JSON.stringify({
+          total: 1,
+          archive_total: 1,
+          artists: [{ key: 'A', name: 'A', count: 100, ms: 3600000, rank: 1 }],
+        }),
+      );
+    }
+    return new Response(JSON.stringify(data));
+  });
+
+  await screen.findByRole('heading', { name: /Your soundtrack/ });
+  await user.click(screen.getByText('Your music around the world'));
+  await user.click(
+    await screen.findByText('Add or correct sourced artist geography'),
+  );
+  const artistBox = screen.getByRole('combobox', { name: /Archive artist/ });
+  await user.click(artistBox);
+  await user.click(await screen.findByRole('option', { name: /^A · / }));
+
+  const searchInput = screen.getByRole('textbox', {
+    name: 'Public artist search',
+  });
+  const lookupBtn = screen.getByRole('button', { name: 'Search MusicBrainz' });
+
+  // Selected artist name 'A' is 1 char -> Search MusicBrainz stays disabled until >= 2 chars.
+  expect(searchInput).toHaveValue('A');
+  expect(lookupBtn).toBeDisabled();
+
+  await user.type(searchInput, 'rtist A');
+  expect(searchInput).toHaveValue('Artist A');
+  expect(lookupBtn).toBeEnabled();
+
+  const inlineClear = searchInput
+    .closest('.ui-search')!
+    .querySelector('button.ui-search-clear') as HTMLButtonElement;
+  expect(inlineClear).toHaveAccessibleName('Clear search');
+  await user.click(inlineClear);
+
+  expect(searchInput).toHaveValue('');
+  expect(searchInput).toHaveFocus();
+  expect(lookupBtn).toBeDisabled();
+});

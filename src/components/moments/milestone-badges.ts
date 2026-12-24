@@ -38,7 +38,7 @@ export function yearBadges(
     const key = mediaKey(item);
     return key && media[key]?.image ? 1 : 0;
   };
-  const ranked = [...items].sort(
+  const ranked = items.toSorted(
     (a, b) =>
       unlockRank(b) - unlockRank(a) ||
       pictured(b) - pictured(a) ||

@@ -4,7 +4,6 @@ import { ChevronDown, Podcast } from 'lucide-react';
 import { api, formatMeasuredDuration, number } from '../../api';
 import { navigation } from '../../navigation';
 import { useRetainedQuery } from '../../retained-query';
-import type { Filters } from '../../shared/types';
 import type {
   SpokenEpisodes,
   SpokenKind,
@@ -12,12 +11,11 @@ import type {
   SpokenShow,
   SpokenSide,
 } from '../../shared/spoken';
-import type { RecordedSpan } from '../filters/period-years';
 import { QueryFeedback } from '../QueryFeedback';
 import {
   EmptySelectionState,
   filtersFromQuery,
-  type FilterRecoveryActions,
+  type FilteredViewProps,
 } from '../ui';
 import { sentence } from '../explore/format';
 import { identityColor } from '../motion/identityColor';
@@ -80,12 +78,7 @@ export function SpokenContent({
   filters,
   archive,
   recovery,
-}: {
-  query: string;
-  filters?: Filters;
-  archive?: RecordedSpan;
-  recovery?: FilterRecoveryActions;
-}) {
+}: FilteredViewProps) {
   // The endpoint ignores the Content filter, so it stays out of the query key.
   const params = new URLSearchParams(query);
   params.delete('content');
@@ -222,7 +215,7 @@ function Side({ side, query }: { side: SpokenSide; query: string }) {
   // Newest month first; the bar scale is the busiest month in the selection.
   // Each tape's bar is its share of the longest show's measured time.
   const longest = Math.max(1, ...side.shows.map((show) => show.measured_ms));
-  const months = [...side.months].reverse();
+  const months = side.months.toReversed();
   const peak = Math.max(1, ...months.map((month) => month.measured_ms));
   const visibleMonths = allMonths ? months : months.slice(0, MONTH_STEP);
   return (

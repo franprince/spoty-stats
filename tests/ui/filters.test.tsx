@@ -3,16 +3,16 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import { QueryClientProvider } from '@tanstack/react-query';
-import App from '../../src/App';
 import { PeriodControl } from '../../src/components/filters/PeriodControl';
 import { PeriodPicker } from '../../src/components/filters/PeriodPicker';
 import {
   MoreFilters,
   changedFilterCount,
+  hasActiveFilters,
 } from '../../src/components/filters/MoreFilters';
 import type { Filters } from '../../src/shared/types';
-import { createQueryClient } from './fixtures/app-harness';
+import { defaultCoverage, mountApp } from './fixtures/app-harness';
+import { singleYearCoverage } from './fixtures/explore';
 import { emptyTimeline } from './fixtures/home-timeline';
 import { report } from './fixtures/report';
 
@@ -287,43 +287,21 @@ it('clears abandoned custom date drafts when PeriodControl is dismissed and reop
 
 it('suppresses the page-level URL recovery notice while the period popover is open', async () => {
   const user = userEvent.setup();
-  history.replaceState(
-    null,
-    '',
-    '/?tab=home&range=custom&from=2026-06-01&to=2025-01-01',
-  );
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(
-      async (url: string) =>
-        new Response(
-          JSON.stringify(
-            url === '/api/session'
-              ? { authenticated: true }
-              : url.startsWith('/api/analytics/revision')
-                ? {
-                    revision: 1,
-                    catalog_revision: 0,
-                    instance: 'test',
-                    version: 'test',
-                    day: '2026-11-18',
-                    first_day: '2015-03-03',
-                    last_day: '2026-11-17',
-                  }
-                : url.startsWith('/api/home-timeline')
-                  ? emptyTimeline
-                  : report,
-          ),
-        ),
-    ),
-  );
-
-  const client = createQueryClient();
-  render(
-    <QueryClientProvider client={client}>
-      <App />
-    </QueryClientProvider>,
-  );
+  mountApp({
+    path: '/?tab=home&range=custom&from=2026-06-01&to=2025-01-01',
+    session: { authenticated: true },
+    revision: {
+      revision: 1,
+      catalog_revision: 0,
+      instance: 'test',
+      version: 'test',
+      day: '2026-11-18',
+      first_day: '2015-03-03',
+      last_day: '2026-11-17',
+    },
+    responder: (url) =>
+      url.startsWith('/api/home-timeline') ? emptyTimeline : report,
+  });
 
   const banner = await screen.findByRole('alert');
   expect(banner).toHaveClass('period-recovery-notice');
@@ -448,4 +426,441 @@ it('counts and renders only enabled filter dimensions', async () => {
   expect(screen.getByLabelText('Content')).toBeInTheDocument();
   expect(screen.getByLabelText('Count')).toBeInTheDocument();
   expect(screen.getByLabelText('Timezone')).toBeInTheDocument();
+});
+
+it('detects active filters only for enabled capabilities', () => {
+  expect(hasActiveFilters(base, 'UTC')).toBe(false);
+  expect(hasActiveFilters({ ...base, range: '6m' }, 'UTC')).toBe(true);
+  expect(
+    hasActiveFilters(
+      { ...base, range: 'custom', from: '2025-01-01', to: '2025-12-31' },
+      'UTC',
+    ),
+  ).toBe(true);
+  expect(
+    hasActiveFilters({ ...base, range: '6m', anchor: 'today' }, 'UTC'),
+  ).toBe(true);
+  expect(hasActiveFilters({ ...base, content: 'all' }, 'UTC')).toBe(true);
+  expect(hasActiveFilters({ ...base, minimum_ms: 30000 }, 'UTC')).toBe(true);
+  expect(hasActiveFilters({ ...base, timezone: 'Asia/Tokyo' }, 'UTC')).toBe(
+    true,
+  );
+
+  // Disabled dimensions do not mark the view as having active filters.
+  const timezoneOnly = {
+    period: false,
+    content: false,
+    count: false,
+    timezone: true,
+  };
+  expect(
+    hasActiveFilters(
+      { ...base, range: '6m', content: 'podcast', minimum_ms: 30000 },
+      'UTC',
+      timezoneOnly,
+    ),
+  ).toBe(false);
+  expect(
+    hasActiveFilters({ ...base, timezone: 'Asia/Tokyo' }, 'UTC', timezoneOnly),
+  ).toBe(true);
+
+  const contentOnly = {
+    period: false,
+    content: true,
+    count: false,
+    timezone: false,
+  };
+  expect(
+    hasActiveFilters(
+      { ...base, range: '6m', timezone: 'Asia/Tokyo', minimum_ms: 30000 },
+      'UTC',
+      contentOnly,
+    ),
+  ).toBe(false);
+  expect(
+    hasActiveFilters({ ...base, content: 'podcast' }, 'UTC', contentOnly),
+  ).toBe(true);
+});
+
+it('shows Reset filters inside the popover only when active, closes, restores focus, and discards custom drafts', async () => {
+  const user = userEvent.setup();
+  const onReset = vi.fn();
+  const archive = {
+    day: '2026-12-18',
+    first_day: '2024-01-01',
+    last_day: '2026-12-17',
+  };
+  const { rerender } = render(
+    <PeriodControl
+      filters={base}
+      defaultTimezone="UTC"
+      update={vi.fn()}
+      onReset={onReset}
+      archive={archive}
+    />,
+  );
+
+  const toggle = screen.getByRole('button', { name: /Period and filters/ });
+  await user.click(toggle);
+  expect(
+    screen.queryByRole('button', { name: 'Reset filters' }),
+  ).not.toBeInTheDocument();
+
+  // Rerender with an active secondary filter; Reset filters appears.
+  rerender(
+    <PeriodControl
+      filters={{ ...base, content: 'all' }}
+      defaultTimezone="UTC"
+      update={vi.fn()}
+      onReset={onReset}
+      archive={archive}
+    />,
+  );
+  const resetBtn = screen.getByRole('button', { name: 'Reset filters' });
+  expect(resetBtn).toBeVisible();
+
+  // Start an uncommitted custom date draft, then click Reset filters.
+  await user.click(screen.getByRole('button', { name: 'Custom dates' }));
+  expect(screen.getByLabelText('From')).toBeInTheDocument();
+
+  await user.click(resetBtn);
+  expect(onReset).toHaveBeenCalledTimes(1);
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  expect(toggle).toHaveFocus();
+
+  // Reopening shows the uncommitted custom date draft was discarded.
+  await user.click(toggle);
+  expect(screen.queryByLabelText('From')).not.toBeInTheDocument();
+});
+
+it('shows Reset filters on partial-capability views without period controls when an enabled filter is non-default', async () => {
+  const user = userEvent.setup();
+  const onReset = vi.fn();
+  const timezoneOnly = {
+    period: false,
+    content: false,
+    count: false,
+    timezone: true,
+  };
+  const { rerender } = render(
+    <PeriodControl
+      filters={{ ...base, range: '6m', content: 'podcast' }}
+      defaultTimezone="UTC"
+      update={vi.fn()}
+      onReset={onReset}
+      capabilities={timezoneOnly}
+    />,
+  );
+
+  const toggle = screen.getByRole('button', { name: /^Filters:/ });
+  await user.click(toggle);
+  expect(
+    screen.queryByRole('button', { name: 'Reset filters' }),
+  ).not.toBeInTheDocument();
+
+  rerender(
+    <PeriodControl
+      filters={{ ...base, timezone: 'Asia/Tokyo' }}
+      defaultTimezone="UTC"
+      update={vi.fn()}
+      onReset={onReset}
+      capabilities={timezoneOnly}
+    />,
+  );
+  const resetBtn = screen.getByRole('button', { name: 'Reset filters' });
+  expect(resetBtn).toBeVisible();
+  await user.click(resetBtn);
+  expect(onReset).toHaveBeenCalledTimes(1);
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  expect(toggle).toHaveFocus();
+});
+
+it('resets active filters including timezone from the header popover, persists timezone, updates URL, and restores focus', async () => {
+  const user = userEvent.setup();
+  const defaultTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const overrideTimezone =
+    defaultTimezone === 'Asia/Tokyo' ? 'Europe/London' : 'Asia/Tokyo';
+  localStorage.setItem(
+    'archive-filters',
+    JSON.stringify({ timezone: overrideTimezone }),
+  );
+  let serverTimezone = overrideTimezone;
+  const savedPreferences: Array<Record<string, unknown>> = [];
+  const fetchSpy = vi.fn(async (input: string, init?: RequestInit) => {
+    if (input === '/api/session') {
+      return new Response(
+        JSON.stringify({
+          authenticated: true,
+          password_required: false,
+          preferences: {
+            timezone: serverTimezone,
+            theme: 'system',
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+    if (input === '/api/preferences' && init?.method === 'PATCH') {
+      const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+      savedPreferences.push(body);
+      if (typeof body.timezone === 'string') serverTimezone = body.timezone;
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    if (input.startsWith('/api/analytics/revision')) {
+      return new Response(
+        JSON.stringify({
+          revision: 1,
+          catalog_revision: 0,
+          instance: 'test',
+          version: 'test',
+          day: '2026-11-18',
+          first_day: '2015-03-03',
+          last_day: '2026-11-17',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+    const payload = input.startsWith('/api/home-timeline')
+      ? emptyTimeline
+      : report;
+    return new Response(JSON.stringify(payload), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  });
+  vi.stubGlobal('fetch', fetchSpy);
+
+  mountApp({
+    path: '/?tab=favorites&section=top&range=6m&content=all&minimum_ms=30000',
+  });
+
+  const toggle = await screen.findByRole('button', {
+    name: /^Period and filters:/,
+  });
+  expect(toggle).toHaveTextContent('6 months · All content');
+  expect(toggle).toHaveTextContent('+2');
+
+  await user.click(toggle);
+  const resetBtn = screen.getByRole('button', { name: 'Reset filters' });
+  expect(resetBtn).toBeVisible();
+
+  await user.click(resetBtn);
+
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  expect(toggle).toHaveFocus();
+  expect(toggle).toHaveTextContent('All history · Music');
+  expect(toggle).not.toHaveTextContent('+');
+  expect(window.location.search).toBe('?tab=favorites&section=top&kind=tracks');
+  expect(JSON.parse(localStorage.getItem('archive-filters') || '{}')).toEqual({
+    timezone: defaultTimezone,
+  });
+  expect(savedPreferences).toContainEqual({ timezone: defaultTimezone });
+});
+
+it('resets only enabled dimensions on Coverage, preserving period and content in the URL and when returning to Favorites', async () => {
+  const user = userEvent.setup();
+  const defaultTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const overrideTimezone =
+    defaultTimezone === 'Asia/Tokyo' ? 'Europe/London' : 'Asia/Tokyo';
+  localStorage.setItem(
+    'archive-filters',
+    JSON.stringify({ timezone: overrideTimezone }),
+  );
+  let serverTimezone = overrideTimezone;
+  const savedPreferences: Array<Record<string, unknown>> = [];
+  const fetchSpy = vi.fn(async (input: string, init?: RequestInit) => {
+    if (input === '/api/session') {
+      return new Response(
+        JSON.stringify({
+          authenticated: true,
+          password_required: false,
+          preferences: {
+            timezone: serverTimezone,
+            theme: 'system',
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+    if (input === '/api/preferences' && init?.method === 'PATCH') {
+      const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+      savedPreferences.push(body);
+      if (typeof body.timezone === 'string') serverTimezone = body.timezone;
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    if (input.startsWith('/api/analytics/revision')) {
+      return new Response(
+        JSON.stringify({
+          revision: 1,
+          catalog_revision: 0,
+          instance: 'test',
+          version: 'test',
+          day: '2026-11-18',
+          first_day: '2015-03-03',
+          last_day: '2026-11-17',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+    if (input === '/api/archive') {
+      return new Response(JSON.stringify({ coverage: defaultCoverage }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    if (input.startsWith('/api/explore/coverage')) {
+      return new Response(JSON.stringify(singleYearCoverage()), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    if (input.startsWith('/api/rankings')) {
+      const kind = new URLSearchParams(input.split('?')[1]).get('kind');
+      return new Response(
+        JSON.stringify({ kind, total: 0, offset: 0, limit: 50, items: [] }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+    const payload = input.startsWith('/api/home-timeline')
+      ? emptyTimeline
+      : report;
+    return new Response(JSON.stringify(payload), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  });
+  vi.stubGlobal('fetch', fetchSpy);
+
+  mountApp({
+    path: '/?tab=data&section=coverage&range=6m&anchor=today&content=podcast&minimum_ms=30000',
+  });
+
+  const coverageToggle = await screen.findByRole('button', {
+    name: /^Filters:/,
+  });
+  expect(coverageToggle).toHaveTextContent(overrideTimezone);
+
+  await user.click(coverageToggle);
+  const resetBtn = screen.getByRole('button', { name: 'Reset filters' });
+  expect(resetBtn).toBeVisible();
+
+  await user.click(resetBtn);
+
+  expect(coverageToggle).toHaveAttribute('aria-expanded', 'false');
+  expect(coverageToggle).toHaveFocus();
+  expect(coverageToggle).toHaveTextContent(defaultTimezone);
+  expect(JSON.parse(localStorage.getItem('archive-filters') || '{}')).toEqual({
+    timezone: defaultTimezone,
+  });
+  expect(savedPreferences).toContainEqual({ timezone: defaultTimezone });
+  expect(window.location.search).toBe(
+    '?tab=data&section=coverage&range=6m&anchor=today&content=podcast&minimum_ms=30000',
+  );
+
+  // Returning to Favorites keeps the hidden period, content, and count filters intact.
+  await user.click(screen.getByRole('link', { name: 'Favorites' }));
+  const favoritesToggle = await screen.findByRole('button', {
+    name: /^Period and filters:/,
+  });
+  expect(window.location.search).toBe(
+    '?tab=favorites&section=top&range=6m&anchor=today&content=podcast&minimum_ms=30000',
+  );
+  expect(favoritesToggle).toHaveTextContent('6 months · Podcasts');
+  expect(favoritesToggle).toHaveTextContent('+2');
+});
+
+it('preserves invalid URL period recovery state when resetting timezone on a period-free view', async () => {
+  const user = userEvent.setup();
+  const defaultTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const overrideTimezone =
+    defaultTimezone === 'Asia/Tokyo' ? 'Europe/London' : 'Asia/Tokyo';
+  localStorage.setItem(
+    'archive-filters',
+    JSON.stringify({ timezone: overrideTimezone }),
+  );
+  let serverTimezone = overrideTimezone;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string, init?: RequestInit) => {
+      if (input === '/api/session') {
+        return new Response(
+          JSON.stringify({
+            authenticated: true,
+            password_required: false,
+            preferences: { timezone: serverTimezone, theme: 'system' },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (input === '/api/preferences' && init?.method === 'PATCH') {
+        const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+        if (typeof body.timezone === 'string') serverTimezone = body.timezone;
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (input.startsWith('/api/analytics/revision')) {
+        return new Response(
+          JSON.stringify({
+            revision: 1,
+            catalog_revision: 0,
+            instance: 'test',
+            version: 'test',
+            day: '2026-11-18',
+            first_day: '2015-03-03',
+            last_day: '2026-11-17',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (input === '/api/archive') {
+        return new Response(JSON.stringify({ coverage: defaultCoverage }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (input.startsWith('/api/explore/coverage')) {
+        return new Response(JSON.stringify(singleYearCoverage()), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (input.startsWith('/api/rankings')) {
+        const kind = new URLSearchParams(input.split('?')[1]).get('kind');
+        return new Response(
+          JSON.stringify({ kind, total: 0, offset: 0, limit: 50, items: [] }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(JSON.stringify(report), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }),
+  );
+
+  mountApp({
+    path: '/?tab=data&section=coverage&range=custom&from=2026-06-01&to=2025-01-01',
+  });
+
+  const coverageToggle = await screen.findByRole('button', {
+    name: /^Filters:/,
+  });
+  await user.click(coverageToggle);
+  await user.click(screen.getByRole('button', { name: 'Reset filters' }));
+
+  // Returning to Favorites still surfaces the invalid custom date recovery notice.
+  await user.click(screen.getByRole('link', { name: 'Favorites' }));
+  const notice = await screen.findByRole('alert');
+  expect(notice).toHaveClass('period-recovery-notice');
+  expect(notice).toHaveTextContent(
+    'Custom dates are out of order (2026-06-01 – 2025-01-01).',
+  );
 });

@@ -49,7 +49,7 @@ export interface EntityDetailItem {
   name: string;
   artist?: string;
   uri?: string | null;
-  catalog?: CatalogItem | null;
+  catalog?: CatalogListItem | null;
   album_artwork?: AlbumArtwork | null;
 }
 export interface Ranking {
@@ -70,7 +70,7 @@ export interface Ranking {
   estimated_ms?: number;
   estimated_events?: number;
   first_observed: string;
-  catalog?: CatalogItem | null;
+  catalog?: CatalogListItem | null;
 }
 export type CatalogKind = 'track' | 'artist' | 'album';
 export type CatalogSource =
@@ -83,6 +83,16 @@ export interface CatalogField {
   source: CatalogSource;
   fetched_at: string | null;
   status: 'supplied' | 'absent' | 'stale';
+}
+export interface CatalogListItem {
+  kind: CatalogKind;
+  id: string;
+  name: string;
+  image: string | null;
+  overrides?: { image?: string | null };
+  fetched_at?: string;
+  recovered_at?: string;
+  duration_ms?: number | null;
 }
 export interface CatalogItem {
   kind: CatalogKind;
@@ -104,8 +114,20 @@ export interface CatalogItem {
   fields?: Record<string, CatalogField>;
   overrides?: { image?: string | null };
 }
+export type SlimCatalogItem = CatalogListItem;
+export type OnRepeatRanking = Ranking & {
+  artist_key?: string;
+};
+export interface OnRepeatResponse {
+  filters: Filters;
+  period: { from: string | null; to: string | null };
+  empty: boolean;
+  tracks: OnRepeatRanking[];
+  artists: OnRepeatRanking[];
+  albums: OnRepeatRanking[];
+}
 export interface ActivityHistoryItem extends Observation {
-  catalog: CatalogItem | null;
+  catalog: CatalogListItem | null;
   activity_listen_ms: number | null;
   activity_time_source: 'measured' | 'estimated' | 'track-duration' | 'unknown';
 }
@@ -200,7 +222,6 @@ export interface WeeklyFavorite {
   tied_tracks: number;
   daily: { date: string; count: number; in_period: boolean }[];
   image?: string | null;
-  image_kind?: 'album' | 'artist' | null;
   spotify_url?: string | null;
 }
 export interface WeeklyFavoritesResponse {
@@ -209,7 +230,7 @@ export interface WeeklyFavoritesResponse {
 export interface ChapterSummaryArtist {
   key: string;
   name: string;
-  catalog?: CatalogItem | null;
+  catalog?: CatalogListItem | null;
 }
 export interface ChapterSummary {
   summary: {
@@ -249,6 +270,7 @@ export interface DailyTrend {
 export interface Report extends DashboardReport {
   daily: DailyPoint[];
   hours: HourlyPoint[];
+  weekly: WeeklyFavorite[];
   insights: import('./insights').ListeningInsights;
 }
 export interface DashboardReport {
@@ -261,5 +283,5 @@ export interface DashboardReport {
   albums: Ranking[];
   daily?: DailyPoint[];
   hours?: HourlyPoint[];
-  weekly: WeeklyFavorite[];
+  weekly?: WeeklyFavorite[];
 }

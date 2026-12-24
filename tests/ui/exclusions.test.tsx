@@ -268,14 +268,40 @@ it('reviews searchable exclusions and retries failed removal without losing the 
   expect(invalidate).not.toHaveBeenCalled();
   fail = false;
   await user.click(button);
-  expect(await screen.findByText('1 excluded entries')).toBeInTheDocument();
-  expect(
-    screen.getByText('No exclusions match your search.'),
-  ).toBeInTheDocument();
+  expect(await screen.findByText('1 excluded entry')).toBeInTheDocument();
+  const emptyHeading = screen.getByRole('heading', {
+    name: 'No exclusions match your search.',
+  });
+  expect(emptyHeading).toBeInTheDocument();
+  expect(screen.queryByRole('table')).not.toBeInTheDocument();
   expect(invalidate).toHaveBeenCalledOnce();
   expect(screen.getByRole('status')).toHaveTextContent(
     'Other matching exclusions still apply',
   );
+
+  // Clicking the empty-state Clear search recovery button restores the full list.
+  const emptySection = emptyHeading.closest('section')!;
+  const clearRecovery = emptySection.querySelector(
+    'button',
+  ) as HTMLButtonElement;
+  expect(clearRecovery).toHaveTextContent('Clear search');
+  await user.click(clearRecovery);
+  const searchInput = screen.getByRole('textbox', {
+    name: 'Search exclusions',
+  });
+  expect(searchInput).toHaveValue('');
+  expect(screen.getByRole('table')).toBeInTheDocument();
+  expect(screen.getByText('Accidental song')).toBeInTheDocument();
+
+  // Typing a query reveals the inline clear button, which clears and restores focus.
+  await user.type(searchInput, 'accidental');
+  const inlineClear = document.querySelector(
+    'button.ui-search-clear',
+  ) as HTMLButtonElement;
+  expect(inlineClear).toBeVisible();
+  await user.click(inlineClear);
+  expect(searchInput).toHaveValue('');
+  expect(searchInput).toHaveFocus();
 });
 
 it('shows empty and retry states for the exclusion list', async () => {

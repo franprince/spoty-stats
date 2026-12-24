@@ -20,8 +20,6 @@ export function backupFileName(at: Date, revision: number) {
   return `music-stats-backup-${stamp}-rev${revision}.json.gz`;
 }
 
-export { removeFileIfExists as removeFile } from '../fs';
-
 export interface BackupFile {
   name: string;
   bytes: number;

@@ -33,6 +33,12 @@ interface Options {
   maxJobs?: number;
   retentionMs?: number;
   timeoutMs?: number;
+  writeFile?: (
+    path: string,
+    data: string,
+    options: { mode: number },
+  ) => Promise<void>;
+  rename?: (oldPath: string, newPath: string) => Promise<void>;
 }
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const publicJob = (job: SavedJob): ImportJob => {
@@ -57,8 +63,11 @@ export async function createImportJobs(
   const maxQueue = options.maxQueue ?? 4;
   const maxJobs = options.maxJobs ?? 20;
   const retention = options.retentionMs ?? 24 * 3600000;
+  const writeSnapshot = options.writeFile ?? writeFile;
+  const renameSnapshot = options.rename ?? rename;
   const jobs = new Map<string, SavedJob>();
   const writes = new Map<string, Promise<void>>();
+  const pendingWrites = new Map<string, string>();
   // Reserve whole uploads before streaming; retain their actual size until deletion.
   const spoolReservations = new Map<string, number>();
   const retiring = new Set<string>();
@@ -78,13 +87,28 @@ export async function createImportJobs(
     if (suffix === '.upload') spoolReservations.delete(id);
   }
   function persist(job: SavedJob) {
-    const encoded = JSON.stringify(job);
-    const next = (writes.get(job.id) ?? Promise.resolve()).then(async () => {
-      await writeFile(file(job.id, '.tmp'), encoded, { mode: 0o600 });
-      await rename(file(job.id, '.tmp'), file(job.id, '.json'));
+    const id = job.id;
+    pendingWrites.set(id, JSON.stringify(job));
+    const activeWrite = writes.get(id);
+    if (activeWrite) return activeWrite;
+    const drain = Promise.resolve().then(async () => {
+      try {
+        while (true) {
+          const encoded = pendingWrites.get(id);
+          if (encoded === undefined) break;
+          pendingWrites.delete(id);
+          await writeSnapshot(file(id, '.tmp'), encoded, { mode: 0o600 });
+          await renameSnapshot(file(id, '.tmp'), file(id, '.json'));
+        }
+      } finally {
+        if (writes.get(id) === drain) {
+          writes.delete(id);
+          pendingWrites.delete(id);
+        }
+      }
     });
-    writes.set(job.id, next);
-    return next;
+    writes.set(id, drain);
+    return drain;
   }
   async function prune() {
     for (const job of jobs.values()) {
@@ -99,6 +123,7 @@ export async function createImportJobs(
         await remove(job.id, '.tmp');
         jobs.delete(job.id);
         writes.delete(job.id);
+        pendingWrites.delete(job.id);
         retiring.delete(job.id);
       }
     }
@@ -295,6 +320,7 @@ export async function createImportJobs(
         await remove(oldest.id, '.json');
         jobs.delete(oldest.id);
         writes.delete(oldest.id);
+        pendingWrites.delete(oldest.id);
       }
     }
     if (queuedCount() >= maxQueue || jobs.size >= maxJobs)

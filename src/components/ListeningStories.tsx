@@ -9,11 +9,12 @@ import {
 } from 'react';
 import { QueryFeedback } from './QueryFeedback';
 import {
+  Button,
   EmptyArchiveState,
   EmptySelectionState,
   ErrorBoundary,
   filtersFromQuery,
-  type FilterRecoveryActions,
+  type ActiveFilteredViewProps,
 } from './ui';
 import {
   keepPreviousData,
@@ -24,8 +25,6 @@ import { api } from '../api';
 import { navigation } from '../navigation';
 import { lazyWithRetry } from '../lib/lazy-recovery';
 import { counted } from '../shared/labels';
-import type { Filters } from '../shared/types';
-import type { RecordedSpan } from './filters/period-years';
 import type {
   ListeningStories as StoryData,
   ListeningStoriesGenreArtists,
@@ -77,15 +76,10 @@ export function ListeningStories({
   archiveEmpty,
   onOpenImport,
   recovery,
-}: {
-  query: string;
-  active: boolean;
-  filters?: Filters;
-  archive?: RecordedSpan;
+}: ActiveFilteredViewProps & {
   initialMonth?: string;
   archiveEmpty?: boolean;
   onOpenImport?: () => void;
-  recovery?: FilterRecoveryActions;
 }) {
   const result = useQuery({
     queryKey: ['listening-stories', query],
@@ -199,6 +193,7 @@ function StoryWorkspace({
   // panel keeps its metric, selected country and half-filled correction form.
   const [worldSeen, setWorldSeen] = useState(false);
   const [worldOpen, setWorldOpen] = useState(false);
+  const finePrintSummaryRef = useRef<HTMLElement>(null);
   const from = Math.max(
     0,
     data.months.findIndex((month) => month.month === fromMonth),
@@ -216,6 +211,27 @@ function StoryWorkspace({
     () => data.months.slice(from, to + 1),
     [data.months, from, to],
   );
+  const finePrintOverrides: string[] = [];
+  if (from > 0 && data.months[from]) {
+    finePrintOverrides.push(`From ${data.months[from].month}`);
+  }
+  if (to < data.months.length - 1 && data.months[to]) {
+    finePrintOverrides.push(`Through ${data.months[to].month}`);
+  }
+  if (metric !== 'share') {
+    finePrintOverrides.push(
+      metric === 'hours' ? 'Measured listening hours' : 'Recorded events',
+    );
+  }
+  const finePrintOverrideCount = finePrintOverrides.length;
+  const finePrintOverrideSummary = finePrintOverrides.join(' · ');
+  const resetFinePrint = () => {
+    setFromMonth('');
+    setThroughMonth('');
+    setMetric('share');
+    setTurnId('');
+    finePrintSummaryRef.current?.focus();
+  };
   const { attachRef, ...playback } = useStoryPlayback({
     count: months.length,
     datasetKey: `${query}:${fromMonth}:${throughMonth}:${months[0]?.month}:${metric}`,
@@ -276,8 +292,8 @@ function StoryWorkspace({
       .filter((item) => visibleMonths.has(item.month))
       .map((item) => ({
         item,
-        rising: [...item.contributors]
-          .sort((a, b) => b.change - a.change)
+        rising: item.contributors
+          .toSorted((a, b) => b.change - a.change)
           .find((value) => value.change > 0 && value.key !== 'other'),
       }));
   }, [data.turning_points, months]);
@@ -367,7 +383,21 @@ function StoryWorkspace({
           query={query}
         />
         <details className="story-fine-print">
-          <summary>Date range, measures & recording details</summary>
+          <summary ref={finePrintSummaryRef}>
+            <span className="story-fine-print-title-row">
+              <span>Date range, measures & recording details</span>
+              {finePrintOverrideCount > 0 && (
+                <span className="story-fine-print-badge">
+                  {finePrintOverrideCount} changed
+                </span>
+              )}
+            </span>
+            {finePrintOverrideCount > 0 && (
+              <span className="story-fine-print-overrides">
+                {finePrintOverrideSummary}
+              </span>
+            )}
+          </summary>
           <div className="story-fields">
             <MonthSelect
               label="From month"
@@ -420,6 +450,13 @@ function StoryWorkspace({
               means first in the eligible archive, never first ever.
             </p>
           </details>
+          {finePrintOverrideCount > 0 && (
+            <div className="story-fine-print-footer">
+              <Button variant="quiet" size="compact" onClick={resetFinePrint}>
+                Reset to defaults
+              </Button>
+            </div>
+          )}
         </details>
       </section>
       <Favorites query={query} />
@@ -653,7 +690,7 @@ const PeriodRanking = memo(function PeriodRanking({
   onSelect: (key: string) => void;
 }) {
   const sorted = useMemo(
-    () => [...values].sort((a, b) => valueOf(b, metric) - valueOf(a, metric)),
+    () => values.toSorted((a, b) => valueOf(b, metric) - valueOf(a, metric)),
     [values, metric],
   );
   return (

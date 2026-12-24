@@ -12,14 +12,14 @@ import {
 } from '../../shared/metadata-rankings';
 import { hours, number } from '../../api';
 import { locationSearch, type FilterCapabilities } from '../../navigation';
-import type { RecordedSpan } from '../filters/period-years';
 import { QueryFeedback } from '../QueryFeedback';
 import {
-  Button,
   Empty,
+  EmptySearchState,
   EmptySelectionState,
   diagnoseEmptySelection,
-  type FilterRecoveryActions,
+  hasNarrowedFilters,
+  type FilteredViewProps,
 } from '../ui';
 import { TimeListened } from './TimeListened';
 import { useRankingQuery } from './ranking-query';
@@ -101,12 +101,9 @@ export function MetadataRankings({
   filters,
   archive,
   recovery,
-}: {
+}: FilteredViewProps & {
   kind: MetadataRankingKind;
-  query: string;
   filters: Filters;
-  archive?: RecordedSpan;
-  recovery?: FilterRecoveryActions;
 }) {
   const words = wording[kind];
   const { search, term, offset, onSearchChange, rankings, tableRef, go } =
@@ -134,19 +131,15 @@ export function MetadataRankings({
     });
   const coverage = shown?.coverage;
   const isEmpty = Boolean(shown && shown.total === 0 && !stale);
-  const emptyDiagnostics = isEmpty
-    ? diagnoseEmptySelection({
+  const hasNarrowedSelection =
+    isEmpty &&
+    hasNarrowedFilters(
+      diagnoseEmptySelection({
         filters,
         capabilities: metadataFilterCapabilities,
         archive,
-      })
-    : null;
-  const hasNarrowedFilters = Boolean(
-    emptyDiagnostics &&
-    (emptyDiagnostics.periodNarrowed ||
-      emptyDiagnostics.anchorToday ||
-      emptyDiagnostics.countNarrowed),
-  );
+      }),
+    );
   const columns = 6;
   return (
     <>
@@ -219,30 +212,44 @@ export function MetadataRankings({
         </div>
       )}
       {coverage && coverage.known_events === 0 ? (
-        <div className="ui-empty-note metadata-empty">
-          {coverage.music_events === 0 ? (
-            <p>No counted music listens in this selection.</p>
-          ) : (
-            <>
-              <p>
-                No {words.one} to show yet: none of the{' '}
-                {number(coverage.music_events)} counted music listens in this
-                selection has {words.known}.
-              </p>
-              <p>
-                {words.many[0].toUpperCase() + words.many.slice(1)} come from{' '}
-                {words.source} in your saved catalog, never from guesses. Fill
-                it in under{' '}
-                <a
-                  href={locationSearch({ tab: 'data', section: 'connections' })}
-                >
-                  Your data → Connections &amp; artwork
-                </a>
-                . Your other rankings and statistics do not need it.
-              </p>
-            </>
-          )}
-        </div>
+        coverage.music_events === 0 && hasNarrowedSelection ? (
+          <EmptySelectionState
+            variant="inset"
+            filters={filters}
+            capabilities={metadataFilterCapabilities}
+            archive={archive}
+            title={`No ${words.many} for this selection`}
+            recovery={recovery}
+          />
+        ) : (
+          <div className="ui-empty-note metadata-empty">
+            {coverage.music_events === 0 ? (
+              <p>No counted music listens in this selection.</p>
+            ) : (
+              <>
+                <p>
+                  No {words.one} to show yet: none of the{' '}
+                  {number(coverage.music_events)} counted music listens in this
+                  selection has {words.known}.
+                </p>
+                <p>
+                  {words.many[0].toUpperCase() + words.many.slice(1)} come from{' '}
+                  {words.source} in your saved catalog, never from guesses. Fill
+                  it in under{' '}
+                  <a
+                    href={locationSearch({
+                      tab: 'data',
+                      section: 'connections',
+                    })}
+                  >
+                    Your data → Connections &amp; artwork
+                  </a>
+                  . Your other rankings and statistics do not need it.
+                </p>
+              </>
+            )}
+          </div>
+        )
       ) : (
         shown && (
           <>
@@ -258,11 +265,11 @@ export function MetadataRankings({
             </p>
             {(shown.total > 0 || stale) && (
               <div
-                className="ui-table-scroll ranking-table"
+                className="ui-table-scroll ranking-table is-stacked"
                 ref={tableRef}
                 aria-busy={stale}
               >
-                <table>
+                <table className="ui-table-stacked metadata-table is-stacked">
                   <thead>
                     <tr>
                       <th>Rank</th>
@@ -283,7 +290,7 @@ export function MetadataRankings({
                             <td className="ui-table-rank">
                               {String(item.rank).padStart(2, '0')}
                             </td>
-                            <td>
+                            <td className="metadata-name">
                               <button
                                 className="ui-button is-text metadata-toggle"
                                 aria-expanded={isOpen}
@@ -300,16 +307,26 @@ export function MetadataRankings({
                                 {item.name}
                               </button>
                             </td>
-                            <td>{listens(item.count)}</td>
-                            <td>{percent(item.share)}</td>
-                            <td>
+                            <td
+                              className="metadata-metric"
+                              data-label="Listens"
+                            >
+                              {listens(item.count)}
+                            </td>
+                            <td className="metadata-metric" data-label="Share">
+                              {percent(item.share)}
+                            </td>
+                            <td
+                              className="metadata-metric"
+                              data-label={words.members}
+                            >
                               {number(
                                 'artists' in item
                                   ? item.artist_count
                                   : item.album_count,
                               )}
                             </td>
-                            <td>
+                            <td className="metadata-time">
                               <TimeListened
                                 item={item}
                                 unit="listens"
@@ -367,42 +384,18 @@ export function MetadataRankings({
             )}
             {isEmpty &&
               (term ? (
-                <Empty
-                  className="is-inset"
+                <EmptySearchState
+                  variant="inset"
+                  filters={filters}
+                  capabilities={metadataFilterCapabilities}
+                  archive={archive}
                   title={`No ${words.many} match “${term}”`}
-                  action={
-                    <div className="ui-empty-selection-actions">
-                      <Button
-                        variant="primary"
-                        onClick={() => onSearchChange('')}
-                      >
-                        Clear search
-                      </Button>
-                      {emptyDiagnostics?.periodNarrowed &&
-                        recovery?.onAllHistory && (
-                          <Button
-                            variant="secondary"
-                            onClick={recovery.onAllHistory}
-                          >
-                            Switch to All history
-                          </Button>
-                        )}
-                      {hasNarrowedFilters && recovery?.onResetFilters && (
-                        <Button
-                          variant="secondary"
-                          onClick={recovery.onResetFilters}
-                        >
-                          Reset filters
-                        </Button>
-                      )}
-                    </div>
-                  }
-                >
-                  {hasNarrowedFilters
-                    ? `No ${words.many} match your search in the current filter selection. Clear the search or broaden your filters.`
-                    : `No ${words.many} match your search. Try a different ${words.one} or clear the search.`}
-                </Empty>
-              ) : hasNarrowedFilters ? (
+                  narrowedDescription={`No ${words.many} match your search in the current filter selection. Clear the search or broaden your filters.`}
+                  defaultDescription={`No ${words.many} match your search. Try a different ${words.one} or clear the search.`}
+                  onClearSearch={() => onSearchChange('')}
+                  recovery={recovery}
+                />
+              ) : hasNarrowedSelection ? (
                 <EmptySelectionState
                   variant="inset"
                   filters={filters}

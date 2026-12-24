@@ -307,7 +307,7 @@ it.each([
       screen.queryByText('Calculating your listening statistics…'),
     ).not.toBeInTheDocument();
     await user.click(
-      screen.getByRole('button', { name: 'Favorites', exact: true }),
+      screen.getByRole('link', { name: 'Favorites', exact: true }),
     );
     await waitFor(() =>
       expect(calls.some((url) => url.startsWith('/api/report'))).toBe(true),
@@ -339,10 +339,8 @@ it('loads Explore Habits from /api/explore/habits without a second /api/report a
   expect(new URL(calls[0], 'http://local').searchParams.get('insights')).toBe(
     '0',
   );
-  await user.click(
-    screen.getByRole('button', { name: 'Explore', exact: true }),
-  );
-  await user.click(await screen.findByRole('button', { name: /Habits/ }));
+  await user.click(screen.getByRole('link', { name: 'Explore', exact: true }));
+  await user.click(await screen.findByRole('link', { name: /Habits/ }));
   await screen.findByRole('heading', { name: 'Insights loaded' });
   const reports = calls.filter((url) => url.startsWith('/api/report'));
   const habits = calls.filter((url) => url.startsWith('/api/explore/habits'));
@@ -350,7 +348,7 @@ it('loads Explore Habits from /api/explore/habits without a second /api/report a
   expect(reports).toHaveLength(1);
   expect(habits).toHaveLength(1);
   await user.click(
-    screen.getByRole('button', { name: 'Favorites', exact: true }),
+    screen.getByRole('link', { name: 'Favorites', exact: true }),
   );
   await screen.findByRole('heading', { name: '10 recorded events' });
   expect(calls.filter((url) => url.startsWith('/api/report'))).toHaveLength(1);

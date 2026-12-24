@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import { Archive } from '../../src/components/Archive';
+import { YourData } from '../../src/components/YourData';
 import { ScheduledBackups } from '../../src/components/archive/ScheduledBackups';
 import { listenToApi } from '../../src/api';
 import {
@@ -232,7 +232,14 @@ it('lives in Your data → Import & backup only', async () => {
   );
   vi.stubGlobal('fetch', fetcher);
   const mountSection = (section: 'import' | 'library') =>
-    renderWithQuery(<Archive section={section} />);
+    renderWithQuery(
+      <YourData
+        section={section}
+        query=""
+        timezone="UTC"
+        onSection={() => {}}
+      />,
+    );
   mountSection('import');
   expect(
     await screen.findByRole('heading', { name: 'Scheduled backups' }),

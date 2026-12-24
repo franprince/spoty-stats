@@ -303,9 +303,9 @@ it('opens Habits through app navigation and refreshes when the main filters chan
   vi.stubGlobal('fetch', fetcher);
   renderWithQuery(<App />);
   await user.click(
-    await screen.findByRole('button', { name: 'Explore', exact: true }),
+    await screen.findByRole('link', { name: 'Explore', exact: true }),
   );
-  await user.click(await screen.findByRole('button', { name: /^Habits/ }));
+  await user.click(await screen.findByRole('link', { name: /^Habits/ }));
   expect(
     await screen.findByRole('heading', {
       name: 'Your changing soundtrack',

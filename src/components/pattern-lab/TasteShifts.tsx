@@ -31,7 +31,7 @@ export function TasteShifts({
   );
   const shift =
     shifts.find((s) => s.to === shiftKey) ??
-    [...shifts].sort((a, b) => b.distance - a.distance)[0];
+    shifts.toSorted((a, b) => b.distance - a.distance)[0];
 
   return (
     <section className="ui-panel pattern-panel">

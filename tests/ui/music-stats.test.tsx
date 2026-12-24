@@ -63,7 +63,7 @@ it('opens on Home with five destinations and no report request', async () => {
   const nav = screen.getByRole('navigation', { name: 'Main navigation' });
   expect(
     within(nav)
-      .getAllByRole('button')
+      .getAllByRole('link')
       .map((b) => b.textContent),
   ).toEqual(['Home', 'Moments', 'Favorites', 'Explore', 'Your data']);
   expect(
@@ -87,7 +87,7 @@ it('canonicalizes legacy links and restores sections through history', async () 
     '?tab=favorites&section=top&kind=artists',
   );
   await user.click(
-    await screen.findByRole('button', { name: /Weekly favorites/ }),
+    await screen.findByRole('link', { name: /Weekly favorites/ }),
   );
   expect(window.location.search).toBe('?tab=favorites&section=weekly');
   await act(async () => history.back());
@@ -95,7 +95,7 @@ it('canonicalizes legacy links and restores sections through history', async () 
     expect(
       within(
         screen.getByRole('navigation', { name: 'Favorites sections' }),
-      ).getByRole('button', { name: /Top lists/ }),
+      ).getByRole('link', { name: /Top lists/ }),
     ).toHaveAttribute('aria-current', 'page'),
   );
   expect(document.title).toBe('Music Stats — Favorites · Top lists');
@@ -182,17 +182,15 @@ it('keeps Explore tools usable while the dashboard report is still loading', asy
     ),
   );
   mount();
-  await user.click(
-    await screen.findByRole('button', { name: /^Life chapters/ }),
-  );
+  await user.click(await screen.findByRole('link', { name: /^Life chapters/ }));
   // The shelf waits for the archive; a chapter of your own does not.
   await user.click(
     await screen.findByRole('button', { name: 'Add a chapter' }),
   );
   await user.clear(await screen.findByLabelText('Chapter name'));
   await user.type(await screen.findByLabelText('Chapter name'), 'A new city');
-  await user.click(screen.getByRole('button', { name: /^Stories/ }));
-  await user.click(screen.getByRole('button', { name: /^Life chapters/ }));
+  await user.click(screen.getByRole('link', { name: /^Stories/ }));
+  await user.click(screen.getByRole('link', { name: /^Life chapters/ }));
   expect(screen.getByLabelText('Chapter name')).toHaveValue('A new city');
 });
 
@@ -335,7 +333,7 @@ it('syncs global filters to URL via replaceState, preserves them across navigati
   await user.click(
     within(
       screen.getByRole('navigation', { name: 'Main navigation' }),
-    ).getByRole('button', { name: 'Favorites' }),
+    ).getByRole('link', { name: 'Favorites' }),
   );
   await screen.findByRole('heading', { level: 1, name: 'Top lists' });
   expect(window.location.search).toBe(
@@ -438,12 +436,14 @@ it('syncs Favorites ranking tabs with URL and React state without clearing ranki
   await user.type(searchInput, 'radiohead');
   expect(searchInput).toHaveValue('radiohead');
 
-  // Switch ranking category to artists: URL updates, search stays intact.
+  // Switch ranking category to artists: URL updates, search stays intact and persisted in URL.
   await user.click(
     screen.getByRole('button', { name: 'artists', exact: true }),
   );
-  expect(window.location.search).toBe(
-    '?tab=favorites&section=top&kind=artists',
+  await waitFor(() =>
+    expect(window.location.search).toBe(
+      '?tab=favorites&section=top&kind=artists&search=radiohead',
+    ),
   );
   expect(
     screen.getByRole('heading', { name: 'Your most recorded artists' }),
@@ -452,9 +452,9 @@ it('syncs Favorites ranking tabs with URL and React state without clearing ranki
     'radiohead',
   );
 
-  // Navigate to Weekly favorites with a filter change, then press Back to restore both kind and filter.
+  // Navigate to Weekly favorites with a filter change, then press Back to restore kind, search, and filter.
   await user.click(
-    await screen.findByRole('button', { name: /Weekly favorites/ }),
+    await screen.findByRole('link', { name: /Weekly favorites/ }),
   );
   expect(window.location.search).toBe('?tab=favorites&section=weekly');
   await user.click(screen.getByRole('button', { name: /^Period and filters/ }));
@@ -466,12 +466,15 @@ it('syncs Favorites ranking tabs with URL and React state without clearing ranki
   await act(async () => history.back());
   await waitFor(() =>
     expect(window.location.search).toBe(
-      '?tab=favorites&section=top&kind=artists',
+      '?tab=favorites&section=top&kind=artists&search=radiohead',
     ),
   );
   expect(
     await screen.findByRole('heading', { name: 'Your most recorded artists' }),
   ).toBeInTheDocument();
+  expect(screen.getByLabelText('Search these rankings')).toHaveValue(
+    'radiohead',
+  );
   expect(
     screen.getByRole('button', { name: /^Period and filters/ }),
   ).toHaveTextContent('All history');

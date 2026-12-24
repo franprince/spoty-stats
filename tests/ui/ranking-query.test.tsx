@@ -255,7 +255,7 @@ it('resets offset to 0 on kind switch and never retains placeholder data from th
   await waitFor(() => expect(readState().loadedLabel).toBe('artists:0'));
 });
 
-it('resets pagination and search when query changes without unmounting', async () => {
+it('resets pagination while preserving search when query changes without unmounting', async () => {
   const user = userEvent.setup();
   const fetcher = vi.fn(async (input: string) => {
     const url = new URL(input, 'http://local');
@@ -277,17 +277,23 @@ it('resets pagination and search when query changes without unmounting', async (
   );
 
   await waitFor(() => expect(readState().loadedLabel).toBe('all:0:'));
-  await user.click(screen.getByRole('button', { name: 'Next' }));
-  await waitFor(() => expect(readState().offset).toBe(pageSize));
   await user.type(screen.getByLabelText('Search rankings'), 'rock');
   await waitFor(() => expect(readState().term).toBe('rock'));
+  await user.click(screen.getByRole('button', { name: 'Next' }));
+  await waitFor(() => expect(readState().offset).toBe(pageSize));
+  expect(new URLSearchParams(window.location.search).get('search')).toBe(
+    'rock',
+  );
 
   rerender(<Harness kind="tracks" query="timezone=UTC&range=28d" />);
 
   expect(readState().offset).toBe(0);
-  expect(readState().search).toBe('');
-  expect(readState().term).toBe('');
-  await waitFor(() => expect(readState().loadedLabel).toBe('28d:0:'));
+  expect(readState().search).toBe('rock');
+  expect(readState().term).toBe('rock');
+  expect(new URLSearchParams(window.location.search).get('search')).toBe(
+    'rock',
+  );
+  await waitFor(() => expect(readState().loadedLabel).toBe('28d:0:rock'));
 });
 
 it('scrolls the table ref to start when paging with go()', async () => {
@@ -353,7 +359,8 @@ it('renders RankingPagination for nullable totals, multi-page totals, and hides 
   expect(onPageChange).toHaveBeenLastCalledWith(50);
 });
 
-it('renders RankingSearchField with accessible markup, maxLength, and onChange', () => {
+it('renders RankingSearchField with accessible markup, maxLength, and onChange', async () => {
+  const user = userEvent.setup();
   const onChange = vi.fn();
   const { container } = render(
     <RankingSearchField
@@ -363,15 +370,25 @@ it('renders RankingSearchField with accessible markup, maxLength, and onChange',
       onChange={onChange}
     />,
   );
-  const label = container.querySelector('label.ui-search');
+  const wrapper = container.querySelector('div.ui-search');
+  expect(wrapper).toBeInTheDocument();
+  const label = wrapper?.querySelector('label');
   expect(label).toBeInTheDocument();
   expect(container.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
   const input = screen.getByLabelText('Search genres');
+  expect(label).toHaveAttribute('for', input.id);
+  expect(label?.querySelector('button')).toBeNull();
   expect(input).toHaveAttribute('maxlength', String(rankingSearchLimit));
   expect(input).toHaveAttribute('placeholder', 'Genre name');
   expect(input).toHaveValue('rock');
   fireEvent.change(input, { target: { value: 'jazz' } });
   expect(onChange).toHaveBeenCalledWith('jazz');
+
+  const clearBtn = screen.getByRole('button', { name: 'Clear search' });
+  expect(clearBtn).toHaveClass('ui-search-clear');
+  await user.click(clearBtn);
+  expect(onChange).toHaveBeenLastCalledWith('');
+  expect(input).toHaveFocus();
 });
 
 it('skips fetching when shouldFetch returns false and fetches when offset or term enables it', async () => {
@@ -413,4 +430,71 @@ it('skips fetching when shouldFetch returns false and fetches when offset or ter
   expect(readState().term).toBe('');
   expect(readState().offset).toBe(0);
   expect(fetcher).toHaveBeenCalledTimes(1);
+});
+
+it('initializes search from the URL, syncs debounced edits with replaceState, and reacts to popstate', async () => {
+  vi.useFakeTimers();
+  window.history.replaceState(
+    null,
+    '',
+    '/?tab=favorites&section=top&kind=tracks&search=radiohead',
+  );
+  const replaceSpy = vi.spyOn(window.history, 'replaceState');
+  const fetcher = vi.fn(async (input: string) => {
+    const url = new URL(input, 'http://local');
+    return Response.json({
+      kind: url.searchParams.get('kind') as RankingKind,
+      total: 130,
+      offset: Number(url.searchParams.get('offset')),
+      label: `${url.searchParams.get('search') ?? ''}:${url.searchParams.get('offset')}`,
+    });
+  });
+  vi.stubGlobal('fetch', fetcher);
+
+  renderWithQuery(<Harness kind="tracks" />);
+
+  expect(screen.getByLabelText('Search rankings')).toHaveValue('radiohead');
+  expect(readState().term).toBe('radiohead');
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(readState().loadedLabel).toBe('radiohead:0');
+  expect(requests(fetcher)[0].get('search')).toBe('radiohead');
+
+  // Debounced edit updates ?search= via replaceState.
+  replaceSpy.mockClear();
+  fireEvent.change(screen.getByLabelText('Search rankings'), {
+    target: { value: 'portishead' },
+  });
+  expect(replaceSpy).not.toHaveBeenCalled();
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(searchDelayMs);
+  });
+  expect(window.location.search).toBe(
+    '?tab=favorites&section=top&kind=tracks&search=portishead',
+  );
+  expect(replaceSpy).toHaveBeenCalledTimes(1);
+
+  // Move to page 2, then simulate browser Back via popstate.
+  fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(readState().offset).toBe(pageSize);
+
+  window.history.replaceState(
+    null,
+    '',
+    '/?tab=favorites&section=top&kind=tracks&search=bjork',
+  );
+  await act(async () => {
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(screen.getByLabelText('Search rankings')).toHaveValue('bjork');
+  expect(readState().term).toBe('bjork');
+  expect(readState().offset).toBe(0);
+  expect(readState().loadedLabel).toBe('bjork:0');
+
+  replaceSpy.mockRestore();
 });

@@ -5,6 +5,7 @@ import { useDebouncedValue, useRetainedQuery } from '../retained-query';
 import type { TrackGroupReview, TrackGroupSet } from '../shared/types';
 import { Artwork, SpotifyLink } from './Artwork';
 import { sentence } from './explore/format';
+import { Button, Empty, InlineConfirm, SearchField } from './ui';
 import './catalog-controls.css';
 
 const PAGE_SIZE = 20;
@@ -180,17 +181,15 @@ export function TrackGrouping({ uri }: { uri?: string }) {
               Refresh groups
             </button>
           </div>
-          <label className="group-search">
-            Find a song, artist or album
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                setPage(0);
-              }}
-            />
-          </label>
+          <SearchField
+            className="group-search"
+            label="Find a song, artist or album"
+            value={search}
+            onChange={(value) => {
+              setSearch(value);
+              setPage(0);
+            }}
+          />
           {(query.isPending || switchingMode) && (
             <p role="status">Loading track groups…</p>
           )}
@@ -245,15 +244,31 @@ export function TrackGrouping({ uri }: { uri?: string }) {
             </div>
           )}
           {busy && <p role="status">Updating track groups…</p>}
-          {data && !query.isPlaceholderData && !filteredTotal && (
-            <p>
-              {debouncedSearch
-                ? 'No groups match your search.'
-                : mode === 'suggestions'
+          {data &&
+            !query.isPlaceholderData &&
+            !filteredTotal &&
+            (debouncedSearch ? (
+              <Empty
+                title="No groups match your search."
+                action={
+                  <Button
+                    variant="primary"
+                    onClick={() => {
+                      setSearch('');
+                      setPage(0);
+                    }}
+                  >
+                    Clear search
+                  </Button>
+                }
+              />
+            ) : (
+              <p>
+                {mode === 'suggestions'
                   ? 'No matching duplicates to review.'
                   : 'No joined groups yet.'}
-            </p>
-          )}
+              </p>
+            ))}
           {!switchingMode && filteredTotal > pageSize && (
             <div className="ui-actions">
               <button
@@ -333,26 +348,34 @@ export function TrackGrouping({ uri }: { uri?: string }) {
                         <code>{member.uri?.replace('spotify:track:', '')}</code>
                         <SpotifyLink uri={member.uri} name={member.name} />
                         {mode === 'groups' && group.members.length > 2 && (
-                          <button
+                          <InlineConfirm
+                            triggerLabel="Separate this track"
+                            prompt={`Separate ${member.name} from this group?`}
+                            description="This Spotify ID will be counted as its own track again. The remaining tracks stay grouped."
+                            confirmLabel="Separate track"
+                            pendingLabel="Separating…"
                             disabled={busy}
-                            onClick={() =>
-                              void change('DELETE', group, member.key)
+                            resetKey={`${data?.revision ?? ''}:${mode}`}
+                            onConfirm={() =>
+                              change('DELETE', group, member.key)
                             }
-                          >
-                            Separate this track
-                          </button>
+                          />
                         )}
                       </div>
                     </li>
                   ))}
                 </ul>
                 {mode === 'groups' && (
-                  <button
+                  <InlineConfirm
+                    triggerLabel="Undo this group"
+                    prompt={`Undo the ${group.name} group?`}
+                    description="Its tracks will be separated and counted individually again."
+                    confirmLabel="Confirm undo"
+                    pendingLabel="Undoing…"
                     disabled={busy}
-                    onClick={() => void change('DELETE', group)}
-                  >
-                    Undo this group
-                  </button>
+                    resetKey={`${data?.revision ?? ''}:${mode}`}
+                    onConfirm={() => change('DELETE', group)}
+                  />
                 )}
               </article>
             ))}

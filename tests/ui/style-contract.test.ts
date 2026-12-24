@@ -251,6 +251,7 @@ it('defines object colours once and tiers for both themes in the token source', 
     '--object-tape-groove: #4c3527;',
     '--object-paper: #f1ece2;',
     '--object-paper-ink: #17151a;',
+    '--object-paper-accent: #b4370d;',
     '--object-meter: #f7c178;',
     '--object-meter-ink: #3a2414;',
     '--tier-bronze: #9a5a2a;',
@@ -279,6 +280,7 @@ it('defines object colours once and tiers for both themes in the token source', 
     '--object-tape-groove:',
     '--object-paper:',
     '--object-paper-ink:',
+    '--object-paper-accent:',
     '--object-meter:',
     '--object-meter-ink:',
   ])
@@ -1322,6 +1324,39 @@ it('keeps destructive triggers at the size of the buttons they replaced', () => 
     expect(danger[name], name).toBe(sibling[name]);
 });
 
+it('clamps discography sleeve titles to two lines with descender-safe line height inside a flex stack', () => {
+  const disco = 'src/components/explore/discography/discography.css';
+  const decl = (selector: string) =>
+    Object.fromEntries(
+      sheet(disco)
+        .declarations.filter((d) => d.selector === selector)
+        .map((d) => [d.name, d.value]),
+    );
+  const cover = decl('.disco-cover');
+  expect(cover.display).toBe('flex');
+  expect(cover['flex-direction']).toBe('column');
+
+  const stage = decl('.disco-cover-stage');
+  expect(stage.position).toBe('relative');
+  expect(stage['min-height']).toBe('0');
+  expect(stage.overflow).toBe('hidden');
+
+  const band = decl('.disco-cover-band');
+  expect(band.position).toBe('relative');
+  expect(band['min-height']).toBe('30%');
+  expect(band.overflow).toBe('hidden');
+
+  const name = decl('.disco-cover-name');
+  expect(name.display).toBe('-webkit-box');
+  expect(name.overflow).toBe('hidden');
+  expect(name['-webkit-box-orient']).toBe('vertical');
+  expect(name['-webkit-line-clamp']).toBe('2');
+  expect(name['font-family']).toBe('var(--font-display)');
+  expect(name['font-size']).toBe('max(13px, var(--fs, 12cqi))');
+  expect(Number(name['line-height'])).toBeGreaterThanOrEqual(1.15);
+  expect(Number(name['line-height'])).toBeLessThanOrEqual(1.3);
+});
+
 it('gives the frame editor tokenized top and mobile bottom-bar scroll margins', () => {
   const declarations = sheet(
     'src/components/artwork/frame-editor.css',
@@ -1431,4 +1466,83 @@ it('preserves inverted contrast on hovered pressed chips', () => {
   expect(pressedRuleDecls['border-color']).toBe('var(--text)');
   expect(pressedRuleDecls.background).toBe('var(--text)');
   expect(pressedRuleDecls.color).toBe('var(--bg)');
+});
+
+function parseHexRgb(hex: string): [number, number, number] {
+  const m = hex.trim().match(/^#([0-9a-f]{6})$/i);
+  if (!m) throw new Error(`Expected 6-digit hex colour, got ${hex}`);
+  const value = parseInt(m[1], 16);
+  return [(value >> 16) & 255, (value >> 8) & 255, value & 255];
+}
+
+function relativeLuminance([r, g, b]: [number, number, number]): number {
+  const channel = (c: number) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+}
+
+function contrastRatio(
+  fg: [number, number, number],
+  bg: [number, number, number],
+  alpha = 1,
+): number {
+  const blended: [number, number, number] = [
+    fg[0] * alpha + bg[0] * (1 - alpha),
+    fg[1] * alpha + bg[1] * (1 - alpha),
+    fg[2] * alpha + bg[2] * (1 - alpha),
+  ];
+  const l1 = relativeLuminance(blended);
+  const l2 = relativeLuminance(bg);
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+}
+
+it('paints paper accents with --object-paper-accent at WCAG AA contrast', () => {
+  const tokens = read('src/styles/tokens.css');
+  const root = block(tokens, /\n\s*:root \{([^}]*)\}/);
+  const paperHex = root.match(/--object-paper:\s*(#[0-9a-f]{6});/i)?.[1];
+  const accentHex = root.match(
+    /--object-paper-accent:\s*(#[0-9a-f]{6});/i,
+  )?.[1];
+  expect(paperHex).toBe('#f1ece2');
+  expect(accentHex).toBe('#b4370d');
+
+  const stampDecls = Object.fromEntries(
+    sheet('src/components/explore/discography/discography.css')
+      .declarations.filter((d) => d.selector === '.disco-cover-stamp')
+      .map((d) => [d.name, d.value]),
+  );
+  expect(stampDecls.border).toContain('var(--object-paper-accent)');
+  expect(stampDecls.color).toBe('var(--object-paper-accent)');
+  const stampOpacity = Number(stampDecls.opacity);
+  expect(stampOpacity).toBe(0.92);
+
+  const spineDecls = Object.fromEntries(
+    sheet('src/components/motion/shelf.css')
+      .declarations.filter(
+        (d) => d.selector === '.kit-shelf-spine[data-pressing]::after',
+      )
+      .map((d) => [d.name, d.value]),
+  );
+  expect(spineDecls.background).toBe('var(--object-paper-accent)');
+
+  const coverageDecls = sheet(
+    'src/components/explore/coverage-tape.css',
+  ).declarations;
+  for (const state of ['1', '2', '3', '4']) {
+    const bg = coverageDecls.find(
+      (d) =>
+        d.selector === `.cov-photo > [data-state='${state}']` &&
+        d.name === 'background',
+    )?.value;
+    expect(bg, `data-state='${state}'`).toContain('var(--object-paper-accent)');
+  }
+
+  const paperRgb = parseHexRgb(paperHex!);
+  const accentRgb = parseHexRgb(accentHex!);
+  expect(contrastRatio(accentRgb, paperRgb)).toBeGreaterThanOrEqual(4.5);
+  expect(
+    contrastRatio(accentRgb, paperRgb, stampOpacity),
+  ).toBeGreaterThanOrEqual(4.5);
 });

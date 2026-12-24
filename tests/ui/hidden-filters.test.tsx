@@ -8,6 +8,7 @@ import {
   mountApp as renderApp,
   spokenSide,
 } from './fixtures/app-harness';
+import { exploreCompare, singleYearCoverage } from './fixtures/explore';
 import { report } from './fixtures/report';
 
 afterEach(() => {
@@ -29,51 +30,8 @@ function respond(url: string): unknown {
     return { anchor: '2026-06-15', items: [] };
   if (url.startsWith('/api/explore/journeys'))
     return { choices: [], journey: null };
-  if (url.startsWith('/api/explore/coverage'))
-    return {
-      first: '2026-01-01',
-      last: '2026-06-15',
-      year: 2026,
-      days: [{ day: '2026-06-15', total: 2, sources: { extended: 2 } }],
-      yearSummaries: [
-        {
-          year: 2026,
-          onTape: 166,
-          recorded: 1,
-          records: 2,
-          monthOnTape: [31, 28, 31, 30, 31, 15, 0, 0, 0, 0, 0, 0],
-          monthRecorded: [0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0],
-          gapCount: 1,
-          longestGap: { from: '2026-01-02', to: '2026-06-14', days: 164 },
-        },
-      ],
-    };
-  if (url.startsWith('/api/explore/compare'))
-    return {
-      earlier: {
-        from: '2025-01-01',
-        to: '2025-12-31',
-        events: 4,
-        measured_ms: 120000,
-        measured_events: 4,
-        active_days: 2,
-      },
-      later: {
-        from: '2026-01-01',
-        to: '2026-06-15',
-        events: 6,
-        measured_ms: 180000,
-        measured_events: 6,
-        active_days: 3,
-      },
-      relationship: {
-        earlier_artists: 1,
-        later_artists: 1,
-        shared_artists: 1,
-        new_artists: 0,
-      },
-      leaders: [],
-    };
+  if (url.startsWith('/api/explore/coverage')) return singleYearCoverage();
+  if (url.startsWith('/api/explore/compare')) return exploreCompare();
   if (url.startsWith('/api/spoken'))
     return {
       period: { from: null, to: null },
@@ -150,8 +108,8 @@ it('keeps draft custom dates and malformed custom URLs from stranding views or l
   expect(toggle).toHaveTextContent('All history · Podcasts');
 
   // Rediscovery hides period, content and count: none of them is sent.
-  await user.click(screen.getByRole('button', { name: 'Explore' }));
-  await user.click(screen.getByRole('button', { name: 'Rediscovery' }));
+  await user.click(screen.getByRole('link', { name: 'Explore' }));
+  await user.click(screen.getByRole('link', { name: 'Rediscovery' }));
   expect(
     await screen.findByRole('heading', { level: 1, name: 'Rediscovery' }),
   ).toBeInTheDocument();
@@ -162,7 +120,7 @@ it('keeps draft custom dates and malformed custom URLs from stranding views or l
   expect([...rediscovery.keys()]).toEqual(['timezone']);
 
   // Compare eras follows content and count, but never the header's period.
-  await user.click(screen.getByRole('button', { name: 'Compare eras' }));
+  await user.click(screen.getByRole('link', { name: 'Compare eras' }));
   const compare = await paramsOf(calls, '/api/explore/compare');
   for (const key of ['range', 'from', 'to', 'anchor'])
     expect(compare.has(key)).toBe(false);
@@ -170,7 +128,7 @@ it('keeps draft custom dates and malformed custom URLs from stranding views or l
   expect(compare.get('minimum_ms')).toBe('30000');
 
   // Discovery journeys follows content only.
-  await user.click(screen.getByRole('button', { name: 'Discovery journeys' }));
+  await user.click(screen.getByRole('link', { name: 'Discovery journeys' }));
   const journeys = await paramsOf(calls, '/api/explore/journeys');
   for (const key of ['range', 'from', 'to', 'anchor', 'minimum_ms'])
     expect(journeys.has(key)).toBe(false);
@@ -229,7 +187,7 @@ it('remembers the spoken kind when returning from Top lists', async () => {
   await user.click(
     within(switcher).getByRole('button', { name: 'Audiobooks' }),
   );
-  await user.click(screen.getByRole('button', { name: 'Top lists' }));
+  await user.click(screen.getByRole('link', { name: 'Top lists' }));
   expect(
     await screen.findByRole('heading', { level: 1, name: 'Top lists' }),
   ).toBeInTheDocument();
@@ -238,9 +196,7 @@ it('remembers the spoken kind when returning from Top lists', async () => {
       screen.queryByRole('group', { name: 'Spoken content type' }),
     ).not.toBeInTheDocument(),
   );
-  await user.click(
-    screen.getByRole('button', { name: 'Podcasts & audiobooks' }),
-  );
+  await user.click(screen.getByRole('link', { name: 'Podcasts & audiobooks' }));
   const back = await screen.findByRole('group', {
     name: 'Spoken content type',
   });

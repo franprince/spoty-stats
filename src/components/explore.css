@@ -294,19 +294,9 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--space-12);
   }
-  .explore-search-label > span {
-    position: relative;
-    display: flex;
-    align-items: center;
-  }
-  .explore-search-label svg {
-    position: absolute;
-    left: 12px;
-    color: var(--muted);
-    pointer-events: none;
-  }
-  .explore-search-label > span > input {
-    padding-left: var(--space-40);
+  .explore-journey-controls > .ui-search {
+    max-width: none;
+    margin: 0;
   }
   .explore-artist-strip {
     display: flex;

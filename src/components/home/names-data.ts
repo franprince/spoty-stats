@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { parseChapters } from '../../shared/chapters';
 import type { LifeChapter } from '../../shared/explore';
 import type { EraName } from '../../shared/listening-stories';
 import { api } from '../../api';
@@ -10,37 +11,22 @@ const LABEL_CHAPTERS = 2;
 /** Chapters named beside one year before "+N more". */
 export const YEAR_CHAPTERS = 6;
 
-const isDay = (value: unknown): value is string =>
-  typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
-
 /** Read `/api/chapters`, oldest first. Anything malformed is left out. */
 export function homeChapters(body: unknown): HomeChapter[] {
-  const list = (body as { chapters?: unknown } | null | undefined)?.chapters;
-  if (!Array.isArray(list)) return [];
-  return (list as Partial<LifeChapter>[])
-    .filter(
-      (item) =>
-        !!item &&
-        typeof item.id === 'string' &&
-        typeof item.title === 'string' &&
-        !!item.title.trim() &&
-        isDay(item.from_day) &&
-        isDay(item.to_day) &&
-        item.from_day <= item.to_day,
-    )
-    .map((item) => ({
-      id: item.id!,
-      title: item.title!.trim(),
-      from_day: item.from_day!,
-      to_day: item.to_day!,
-    }))
+  return parseChapters(body)
     .sort(
       (a, b) =>
         a.from_day.localeCompare(b.from_day) ||
         a.to_day.localeCompare(b.to_day) ||
         a.id.localeCompare(b.id),
     )
-    .map((item, index) => ({ ...item, number: index + 1 }));
+    .map(({ id, title, from_day, to_day }, index) => ({
+      id,
+      title,
+      from_day,
+      to_day,
+      number: index + 1,
+    }));
 }
 /** Read `/api/listening-era-names` into a month lookup. */
 export function eraNames(body: unknown): Record<string, string> {

@@ -107,16 +107,6 @@ function packContextRow(
   for (let i = 0; i < contextFields.length; i++) target.push(labels[i] ?? '');
 }
 
-export function upsertObservationContext(
-  db: Database,
-  id: string,
-  labels: readonly string[],
-) {
-  const params: string[] = [];
-  packContextRow(params, id, labels);
-  db.query(observationContextInsertSql(1)).run(...params);
-}
-
 export function createObservationContextWriter(
   db: Database,
   batchSize = CONTEXT_BACKFILL_BATCH_SIZE,
@@ -286,6 +276,7 @@ export function openDatabase(
     CREATE INDEX IF NOT EXISTS observations_identity ON observations(identity_key);
     CREATE INDEX IF NOT EXISTS observations_uri ON observations(uri) WHERE uri IS NOT NULL;
     CREATE INDEX IF NOT EXISTS observations_music_artist ON observations(artist) WHERE content_type = 'music';
+    CREATE INDEX IF NOT EXISTS observations_music_local ON observations(artist, title, uri) WHERE content_type = 'music' AND (uri IS NULL OR uri = '');
     CREATE INDEX IF NOT EXISTS observations_content_uri ON observations(content_type, uri) WHERE uri IS NOT NULL;
     CREATE TABLE IF NOT EXISTS observation_arrivals (
       seq INTEGER PRIMARY KEY AUTOINCREMENT,

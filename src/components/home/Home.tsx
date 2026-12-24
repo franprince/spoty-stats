@@ -14,11 +14,9 @@ import {
 import { flushSync } from 'react-dom';
 import { useQuery } from '@tanstack/react-query';
 import type { HomeTimeline } from '../../shared/home-timeline';
-import type { Filters } from '../../shared/types';
 import { api } from '../../api';
 import { allFilters } from '../../navigation';
 import { useReadOnly } from '../../read-only';
-import type { RecordedSpan } from '../filters/period-years';
 import {
   isAllHistory,
   selectionLabel,
@@ -34,7 +32,7 @@ import {
   EmptySelectionState,
   ErrorBoundary,
   filtersFromQuery,
-  type FilterRecoveryActions,
+  type FilteredViewProps,
 } from '../ui';
 import { monthNote, wholeHours } from './deck-copy';
 import { homeGoal, paceNote } from './deck-goal';
@@ -64,12 +62,11 @@ const WeekFavorite = lazyWithRetry(
 /** The room kept above the deck's heading when it scrolls back (its scroll-margin-top). */
 const HEADING_ROOM = 32;
 
-type Props = {
-  query: string;
-  filters?: Filters;
-  archive?: RecordedSpan;
+type Props = FilteredViewProps & {
   timezone: string;
   month?: string;
+  readMonth?: () => string;
+  monthSyncVersion?: number;
   onMonthChange?: (month: string | null) => void;
   archiveEmpty?: boolean;
   onPlayStory?: (month: string) => void;
@@ -79,7 +76,6 @@ type Props = {
   onOpenWeekly?: () => void;
   /** Sets the period to All history, for a month chosen on the record wall. */
   onAllHistory?: () => void;
-  recovery?: FilterRecoveryActions;
   /** Makes local days, from and to, the period: a span dragged on the timeline. */
   onSelectPeriod?: (from: string, to: string) => void;
   /** The period held before a span was dragged, and the way back to it. */
@@ -123,22 +119,48 @@ export function Home(props: Props) {
   // A span picked on the timeline, or the way back from one, redraws the
   // view: the next one drawn takes focus on its heading.
   const [arriving, setArriving] = useState(false);
-  const { query, month, onMonthChange, onSelectPeriod, periodBack } = props;
+  const {
+    query,
+    month,
+    readMonth,
+    monthSyncVersion,
+    onMonthChange,
+    onSelectPeriod,
+    periodBack,
+  } = props;
+  const currentMonth = (readMonth ? readMonth() : month) || null;
   const [queryState, setQueryState] = useState({ query, changed: false });
   if (queryState.query !== query) setQueryState({ query, changed: true });
+  const activeMonthRef = useRef<string | null>(currentMonth);
+  const onMonthChangeRef = useRef(onMonthChange);
+  useEffect(() => {
+    onMonthChangeRef.current = onMonthChange;
+  }, [onMonthChange]);
+  useEffect(() => {
+    activeMonthRef.current = currentMonth;
+  }, [currentMonth, monthSyncVersion]);
+  const handleMonthChange = useCallback((nextMonth: string | null) => {
+    activeMonthRef.current = nextMonth;
+    onMonthChangeRef.current?.(nextMonth);
+  }, []);
   const syncedQuery = useRef(query);
   useEffect(() => {
     if (syncedQuery.current === query) return;
     syncedQuery.current = query;
     const nextMonth = wall.pending?.query === query ? wall.pending.month : null;
-    if ((month || null) !== nextMonth) onMonthChange?.(nextMonth);
-  }, [query, month, onMonthChange, wall.pending]);
+    if (activeMonthRef.current !== nextMonth) {
+      activeMonthRef.current = nextMonth;
+      onMonthChangeRef.current?.(nextMonth);
+    }
+  }, [query, wall.pending]);
   // Keyed on the query: a new selection closes any open month and opens on
   // its summary, or on the month chosen on the wall that asked for it.
   return (
     <HomeView
       key={props.query}
       {...props}
+      month={currentMonth ?? undefined}
+      onMonthChange={handleMonthChange}
       queryChanged={queryState.changed}
       onSelectPeriod={
         onSelectPeriod &&
@@ -171,6 +193,7 @@ function HomeView({
   archive,
   timezone,
   month,
+  monthSyncVersion,
   onMonthChange,
   archiveEmpty,
   onPlayStory,
@@ -201,6 +224,7 @@ function HomeView({
     queryFn: () => api<HomeTimeline>('/api/home-timeline?' + query),
   });
   const urlMonth = month || null;
+  const syncVersion = monthSyncVersion ?? 0;
   const [picked, setPicked] = useState<string | null>(() =>
     wall.pending?.query === query
       ? wall.pending.month
@@ -208,9 +232,12 @@ function HomeView({
         ? null
         : urlMonth,
   );
-  const [prevUrlMonth, setPrevUrlMonth] = useState(urlMonth);
-  if (prevUrlMonth !== urlMonth) {
-    setPrevUrlMonth(urlMonth);
+  const [prevSync, setPrevSync] = useState({
+    month: urlMonth,
+    version: syncVersion,
+  });
+  if (prevSync.month !== urlMonth || prevSync.version !== syncVersion) {
+    setPrevSync({ month: urlMonth, version: syncVersion });
     setPicked(urlMonth);
   }
   // The wall's month waiting as this view opened: its own to reveal, or a

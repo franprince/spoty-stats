@@ -700,3 +700,312 @@ test('100,000-play synthetic benchmark verifies zero cache-hit lookups and parit
     db.close();
   }
 });
+
+test('createListeningStoriesOrigins handles America/New_York DST month boundaries, mixed content types, and multi-country weights', () => {
+  const db = openDatabase(':memory:');
+  try {
+    // Save multi-country and single-country origins.
+    saveArtistOrigin(db, {
+      artist_key: 'dual artist',
+      countries: ['AR', 'UY'],
+      meaning: 'origin',
+      source_url: 'https://example.org/dual',
+      note: '',
+    });
+    saveArtistOrigin(db, {
+      artist_key: 'tri artist',
+      countries: ['US', 'GB', 'CA'],
+      meaning: 'origin',
+      source_url: 'https://example.org/tri',
+      note: '',
+    });
+    saveArtistOrigin(db, {
+      artist_key: 'mixed music last',
+      countries: ['JP'],
+      meaning: 'origin',
+      source_url: 'https://example.org/mixed-music-last',
+      note: '',
+    });
+    saveArtistOrigin(db, {
+      artist_key: 'mixed podcast last',
+      countries: ['DE'],
+      meaning: 'origin',
+      source_url: 'https://example.org/mixed-podcast-last',
+      note: '',
+    });
+    saveArtistOrigin(db, {
+      artist_key: 'podcast only',
+      countries: ['FR'],
+      meaning: 'origin',
+      source_url: 'https://example.org/podcast-only',
+      note: '',
+    });
+
+    const rows = [
+      // 2025-03-01T04:30:00Z is 2025-02-28 23:30 EST in America/New_York -> 2025-02
+      event('2025-03-01T04:30:00Z', 'Late Feb', 'Dual Artist', {
+        ms_played: 100_000,
+      }),
+      // 2025-03-01T05:30:00Z is 2025-03-01 00:30 EST in America/New_York -> 2025-03
+      event('2025-03-01T05:30:00Z', 'Early Mar', 'Dual Artist', {
+        ms_played: 200_000,
+      }),
+      // Mid-March (after spring-forward DST on 2025-03-09, EDT = UTC-4)
+      event('2025-03-15T12:00:00Z', 'Mid Mar', 'Tri Artist', {
+        ms_played: 300_000,
+      }),
+      // 2025-04-01T03:30:00Z is 2025-03-31 23:30 EDT -> 2025-03
+      event('2025-04-01T03:30:00Z', 'Late Mar EDT', 'Tri Artist', {
+        ms_played: 150_000,
+      }),
+      // 2025-04-01T04:30:00Z is 2025-04-01 00:30 EDT -> 2025-04
+      event('2025-04-01T04:30:00Z', 'Early Apr EDT', 'Unmapped Artist', {
+        ms_played: 120_000,
+      }),
+      // Mixed content: podcast first, then music -> lastCountries should be ['JP'],
+      // artist counted in both JP and unknown.
+      event('2025-04-10T12:00:00Z', 'Ep 1', 'Mixed Music Last', {
+        ms_played: 60_000,
+        episode_name: 'Ep 1',
+        episode_show_name: 'Mixed Music Last',
+        master_metadata_track_name: null,
+        master_metadata_album_artist_name: null,
+      }),
+      event('2025-04-11T12:00:00Z', 'Song 1', 'Mixed Music Last', {
+        ms_played: 180_000,
+      }),
+      // Mixed content: music first, then podcast -> lastCountries should be [],
+      // artist counted in both DE and unknown.
+      event('2025-04-12T12:00:00Z', 'Song 2', 'Mixed Podcast Last', {
+        ms_played: 180_000,
+      }),
+      event('2025-04-13T12:00:00Z', 'Ep 2', 'Mixed Podcast Last', {
+        ms_played: 60_000,
+        episode_name: 'Ep 2',
+        episode_show_name: 'Mixed Podcast Last',
+        master_metadata_track_name: null,
+        master_metadata_album_artist_name: null,
+      }),
+      // Podcast-only artist with saved origin -> should only count under unknown, not FR.
+      event('2025-04-14T12:00:00Z', 'Ep 3', 'Podcast Only', {
+        ms_played: 90_000,
+        episode_name: 'Ep 3',
+        episode_show_name: 'Podcast Only',
+        master_metadata_track_name: null,
+        master_metadata_album_artist_name: null,
+      }),
+      // Fall-back DST boundary: 2025-11-01T03:30:00Z is 2025-10-31 23:30 EDT -> 2025-10
+      event('2025-11-01T03:30:00Z', 'Late Oct EDT', 'Dual Artist', {
+        ms_played: 100_000,
+      }),
+      // 2025-11-01T04:30:00Z is 2025-11-01 00:30 EDT -> 2025-11
+      // 2025-12-01T04:30:00Z is 2025-11-30 23:30 EST (after fall-back on Nov 2) -> 2025-11
+      event('2025-12-01T04:30:00Z', 'Late Nov EST', 'Dual Artist', {
+        ms_played: 100_000,
+      }),
+    ];
+
+    importHistory(db, 'origins-dst-mixed.json', rows);
+    const analytics = createAnalytics(db);
+    const nyFilter = filter({ timezone: 'America/New_York', content: 'all' });
+    const result = createListeningStoriesOrigins(db, analytics)(nyFilter);
+
+    // Verify DST month placement.
+    const monthByKey = new Map(result.months.map((m) => [m.month, m]));
+    expect(
+      monthByKey.get('2025-02')?.countries.map((c) => [c.key, c.events]),
+    ).toEqual([
+      ['AR', 0.5],
+      ['UY', 0.5],
+    ]);
+    expect(monthByKey.get('2025-02')?.origin_coverage).toBe(1);
+
+    // 2025-03 has 1 Dual Artist play (0.5 AR, 0.5 UY) + 2 Tri Artist plays (2/3 each for US, GB, CA).
+    const marCountries = new Map(
+      monthByKey.get('2025-03')!.countries.map((c) => [c.key, c]),
+    );
+    expect(marCountries.get('AR')?.events).toBeCloseTo(0.5, 10);
+    expect(marCountries.get('AR')?.measured_ms).toBeCloseTo(100_000, 10);
+    expect(marCountries.get('US')?.events).toBeCloseTo(2 / 3, 10);
+    expect(marCountries.get('US')?.measured_ms).toBeCloseTo(150_000, 10);
+    expect(marCountries.get('GB')?.events).toBeCloseTo(2 / 3, 10);
+    expect(marCountries.get('CA')?.events).toBeCloseTo(2 / 3, 10);
+    expect(monthByKey.get('2025-03')?.origin_coverage).toBe(1);
+
+    // 2025-04 has 6 plays: 2 mapped music (JP, DE) + 4 unknown (1 unmapped music + 3 podcasts).
+    expect(monthByKey.get('2025-04')?.origin_coverage).toBeCloseTo(2 / 6, 10);
+    expect(monthByKey.get('2025-10')?.countries.map((c) => c.key)).toEqual([
+      'AR',
+      'UY',
+    ]);
+    expect(monthByKey.get('2025-11')?.countries.map((c) => c.key)).toEqual([
+      'AR',
+      'UY',
+    ]);
+    expect(monthByKey.has('2025-12')).toBe(false);
+
+    // Verify mixed-content artist countries (last row wins) and artist_count.
+    const artistByKey = new Map(result.origins.artists.map((a) => [a.key, a]));
+    expect(artistByKey.get('mixed music last')?.countries).toEqual(['JP']);
+    expect(artistByKey.get('mixed podcast last')?.countries).toEqual([]);
+    expect(artistByKey.get('podcast only')?.countries).toEqual([]);
+
+    const countryByKey = new Map(
+      result.origins.countries.map((c) => [c.key, c]),
+    );
+    expect(countryByKey.get('JP')?.artist_count).toBe(1);
+    expect(countryByKey.get('DE')?.artist_count).toBe(1);
+    expect(countryByKey.get('FR')).toBeUndefined();
+    // unknown artists: Unmapped Artist, Mixed Music Last, Mixed Podcast Last, Podcast Only = 4
+    expect(countryByKey.get('unknown')?.artist_count).toBe(4);
+    expect(result.origins.unknown_events).toBe(4);
+  } finally {
+    db.close();
+  }
+});
+
+test('createListeningStoriesOrigins truncates plays before the 240-month start window', () => {
+  const db = openDatabase(':memory:');
+  try {
+    saveArtistOrigin(db, {
+      artist_key: 'old artist',
+      countries: ['BR'],
+      meaning: 'origin',
+      source_url: 'https://example.org/old',
+      note: '',
+    });
+    saveArtistOrigin(db, {
+      artist_key: 'recent artist',
+      countries: ['SE'],
+      meaning: 'origin',
+      source_url: 'https://example.org/recent',
+      note: '',
+    });
+
+    // Span 245 months: 2005-01 through 2025-05 (MAX_MONTHS = 240 -> start = 2005-06).
+    const rows = [
+      // Pre-start months (both inside and outside safe month bounds)
+      event('2005-01-01T02:00:00Z', 'Old Boundary', 'Old Artist', {
+        ms_played: 100_000,
+      }),
+      event('2005-01-15T12:00:00Z', 'Old Mid 1', 'Old Artist', {
+        ms_played: 100_000,
+      }),
+      event('2005-01-20T12:00:00Z', 'Old Mid 2', 'Old Artist', {
+        ms_played: 100_000,
+      }),
+      event('2005-05-31T23:00:00Z', 'Just Before Start', 'Old Artist', {
+        ms_played: 100_000,
+      }),
+      // First month inside window (2005-06)
+      event('2005-06-15T12:00:00Z', 'Window Start', 'Recent Artist', {
+        ms_played: 200_000,
+      }),
+      // Last month (2025-05)
+      event('2025-05-15T12:00:00Z', 'Window End', 'Recent Artist', {
+        ms_played: 200_000,
+      }),
+    ];
+    importHistory(db, 'origins-truncation.json', rows);
+    const analytics = createAnalytics(db);
+    const result = createListeningStoriesOrigins(
+      db,
+      analytics,
+    )(filter({ timezone: 'UTC' }));
+
+    expect(result.months).toHaveLength(240);
+    expect(result.months[0].month).toBe('2005-06');
+    expect(result.months.at(-1)?.month).toBe('2025-05');
+    expect(result.origins.artists.map((a) => a.key)).toEqual(['recent artist']);
+    expect(result.origins.countries.map((c) => [c.key, c.events])).toEqual([
+      ['SE', 2],
+    ]);
+    expect(result.origins.unknown_events).toBe(0);
+  } finally {
+    db.close();
+  }
+});
+
+test('createListeningStoriesOrigins caches active month bounds so data.local runs far fewer times than rows.length', () => {
+  const db = openDatabase(':memory:');
+  try {
+    saveArtistOrigin(db, {
+      artist_key: 'artist 0',
+      countries: ['US'],
+      meaning: 'origin',
+      source_url: 'https://example.org/a0',
+      note: '',
+    });
+
+    const totalPlays = 6_000;
+    const startMs = Date.UTC(2024, 0, 1, 0, 0, 0);
+    const spanMs = 365 * 86_400_000;
+    const stepMs = Math.floor(spanMs / totalPlays);
+    const rows: Observation[] = new Array(totalPlays);
+    const artistObjs = Array.from({ length: 20 }, (_, i) => ({
+      key: `artist ${i}`,
+      name: `Artist ${i}`,
+    }));
+    const artistByRow = new WeakMap<
+      Observation,
+      { key: string; name: string }
+    >();
+    for (let i = 0; i < totalPlays; i++) {
+      const a = i % 20;
+      const row: Observation = {
+        id: String(i + 1),
+        source: 'extended',
+        content_type: 'music',
+        occurred_at: startMs + i * stepMs,
+        timestamp_kind: 'end',
+        precision: 'second',
+        title: `Track ${i}`,
+        artist: `Artist ${a}`,
+        album: `Album ${a}`,
+        uri: `spotify:track:${i}`,
+        ms_played: 180_000,
+        track_duration_ms: 180_000,
+        skipped: 0,
+        reason_end: null,
+        match_key: `m:${i}`,
+        identity_key: `id:${i}`,
+        occurrence: 1,
+        raw_json: '{}',
+      };
+      rows[i] = row;
+      artistByRow.set(row, artistObjs[a]);
+    }
+
+    const baseAnalytics = createAnalytics(db);
+    const realLocal = baseAnalytics.exploreData(
+      filter({ timezone: 'America/New_York' }),
+    ).local;
+    let localCalls = 0;
+    const stubAnalytics = {
+      exploreData: () => ({
+        rows,
+        local: (ts: number) => {
+          localCalls++;
+          return realLocal(ts);
+        },
+        resolveArtist: (row: Observation) => artistByRow.get(row)!,
+      }),
+    } as unknown as Analytics;
+
+    const result = createListeningStoriesOrigins(
+      db,
+      stubAnalytics,
+    )(filter({ timezone: 'America/New_York' }));
+
+    // 2 calls in loadStoryWindow (first/last) + boundary rows (~30h/month out of ~730h/month ≈ 4%).
+    expect(localCalls).toBeLessThan(totalPlays * 0.1);
+    expect(result.months.length).toBeGreaterThanOrEqual(12);
+    const totalCountryEvents = result.origins.countries.reduce(
+      (sum, c) => sum + c.events,
+      0,
+    );
+    expect(totalCountryEvents).toBe(totalPlays);
+  } finally {
+    db.close();
+  }
+});

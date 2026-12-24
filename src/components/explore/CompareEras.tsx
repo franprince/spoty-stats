@@ -1,8 +1,10 @@
 import { QueryFeedback } from '../QueryFeedback';
-import { useId, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { ArrowRight, TrendingDown, TrendingUp } from 'lucide-react';
 import { api, number } from '../../api';
+import { isValidIsoDate } from '../../shared/calendar';
+import { isValidComparePeriods, parseComparePeriods } from '../../navigation';
 import { Artwork } from '../Artwork';
 import { ArtistThumbnail } from '../artwork/ArtistArt';
 import { Button } from '../ui';
@@ -24,17 +26,36 @@ type EraIssue = 'incomplete' | 'inverted' | null;
 type Leader = EraSummary['leaders'][number];
 /** A deck's grooves: its era's top artists, eight at most. */
 const GROOVES = 8;
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
-
 const eraIssueOf = (from: string, to: string): EraIssue => {
-  if (!ISO_DATE.test(from) || !ISO_DATE.test(to)) return 'incomplete';
+  if (!isValidIsoDate(from) || !isValidIsoDate(to)) return 'incomplete';
   if (from > to) return 'inverted';
   return null;
 };
 
 const validComparePeriods = (periods: ComparePeriods) =>
-  eraIssueOf(periods.earlier_from, periods.earlier_to) === null &&
-  eraIssueOf(periods.later_from, periods.later_to) === null;
+  isValidComparePeriods(periods);
+
+const comparePeriodsKey = (periods: ComparePeriods | null | undefined) =>
+  periods
+    ? `${periods.earlier_from}|${periods.earlier_to}|${periods.later_from}|${periods.later_to}`
+    : '';
+
+const readUrlCompare = () =>
+  typeof window === 'undefined'
+    ? null
+    : parseComparePeriods(new URLSearchParams(window.location.search));
+
+const replaceUrlCompare = (periods: ComparePeriods) => {
+  if (typeof window === 'undefined') return;
+  const params = new URLSearchParams(window.location.search);
+  params.set('earlier_from', periods.earlier_from);
+  params.set('earlier_to', periods.earlier_to);
+  params.set('later_from', periods.later_from);
+  params.set('later_to', periods.later_to);
+  const nextUrl = '?' + params.toString();
+  if (nextUrl !== window.location.search)
+    window.history.replaceState(null, '', nextUrl);
+};
 
 /**
  * The era's top artists by its own rank, first first. The comparison lists
@@ -66,14 +87,16 @@ export function CompareEras({
   archive,
   query,
   seed,
+  onPeriodsChange,
   onArtistJourney,
   onOpenEntity,
 }: {
   active: boolean;
   archive?: RecordedSpan;
   query: string;
-  /** Both periods, as handed over by a Discography record. */
+  /** Both periods, as handed over by a Discography record or URL. */
   seed?: ComparePeriods;
+  onPeriodsChange?: (periods: ComparePeriods) => void;
   onArtistJourney: (key: string) => void;
   onOpenEntity?: (target: EntityDetailTarget) => void;
 }) {
@@ -86,21 +109,51 @@ export function CompareEras({
   const [swapped, setSwapped] = useState(false);
   const order: Which[] = swapped ? ['later', 'earlier'] : ['earlier', 'later'];
   const [showAll, setShowAll] = useState(false);
+  const defaultPeriods = (): ComparePeriods => ({
+    earlier_from: `${archiveYear - 1}-01-01`,
+    earlier_to: `${archiveYear - 1}-12-31`,
+    later_from: `${archiveYear}-01-01`,
+    later_to: last || `${archiveYear}-12-31`,
+  });
+  const validSeed = isValidComparePeriods(seed) ? seed : null;
   const initialPeriods = (): ComparePeriods =>
-    seed ?? {
-      earlier_from: `${archiveYear - 1}-01-01`,
-      earlier_to: `${archiveYear - 1}-12-31`,
-      later_from: `${archiveYear}-01-01`,
-      later_to: last || `${archiveYear}-12-31`,
-    };
+    validSeed ?? readUrlCompare() ?? defaultPeriods();
   const [draftPeriods, setDraftPeriods] =
     useState<ComparePeriods>(initialPeriods);
   const [committedPeriods, setCommittedPeriods] =
     useState<ComparePeriods>(initialPeriods);
+  const seedKey = comparePeriodsKey(validSeed);
+  const [lastSeedKey, setLastSeedKey] = useState(seedKey);
+  if (active && seedKey !== lastSeedKey) {
+    setLastSeedKey(seedKey);
+    const next = validSeed ?? defaultPeriods();
+    if (comparePeriodsKey(committedPeriods) !== comparePeriodsKey(next)) {
+      setDraftPeriods(next);
+      setCommittedPeriods(next);
+    }
+  }
+  useEffect(() => {
+    if (typeof window === 'undefined' || onPeriodsChange) return;
+    const syncFromUrl = () => {
+      const fromUrl = readUrlCompare();
+      const next = fromUrl ?? {
+        earlier_from: `${archiveYear - 1}-01-01`,
+        earlier_to: `${archiveYear - 1}-12-31`,
+        later_from: `${archiveYear}-01-01`,
+        later_to: last || `${archiveYear}-12-31`,
+      };
+      setDraftPeriods(next);
+      setCommittedPeriods(next);
+    };
+    window.addEventListener('popstate', syncFromUrl);
+    return () => window.removeEventListener('popstate', syncFromUrl);
+  }, [onPeriodsChange, archiveYear, last]);
   const updateDraft = (next: ComparePeriods) => {
     setDraftPeriods(next);
     if (validComparePeriods(next)) {
       setCommittedPeriods(next);
+      if (onPeriodsChange) onPeriodsChange(next);
+      else replaceUrlCompare(next);
     }
   };
   const eraIssues: Record<Which, EraIssue> = {

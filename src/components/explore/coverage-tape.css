@@ -115,16 +115,28 @@
     background: transparent;
   }
   .cov-photo > [data-state='1'] {
-    background: color-mix(in srgb, var(--accent) 30%, var(--object-paper));
+    background: color-mix(
+      in srgb,
+      var(--object-paper-accent) 30%,
+      var(--object-paper)
+    );
   }
   .cov-photo > [data-state='2'] {
-    background: color-mix(in srgb, var(--accent) 52%, var(--object-paper));
+    background: color-mix(
+      in srgb,
+      var(--object-paper-accent) 52%,
+      var(--object-paper)
+    );
   }
   .cov-photo > [data-state='3'] {
-    background: color-mix(in srgb, var(--accent) 76%, var(--object-paper));
+    background: color-mix(
+      in srgb,
+      var(--object-paper-accent) 76%,
+      var(--object-paper)
+    );
   }
   .cov-photo > [data-state='4'] {
-    background: var(--accent);
+    background: var(--object-paper-accent);
   }
 
   /* Under the deck: the year in figures with the legend, the picked day, and
@@ -312,14 +324,44 @@
     min-width: 0;
     margin-top: var(--space-16);
   }
+  .cov-loaded-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-4) var(--space-12);
+  }
   .explore-coverage .cov-loaded h3 {
     font-size: var(--fs-h3);
     font-weight: 800;
     font-variant-numeric: tabular-nums;
     line-height: 1.1;
   }
+  .cov-loaded-status {
+    color: var(--muted);
+    font-size: var(--fs-meta);
+    font-variant-numeric: tabular-nums;
+  }
+  .cov-loaded-error {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-12) var(--space-16);
+  }
+  .cov-loaded-error-copy {
+    display: grid;
+    gap: var(--space-4);
+  }
+  .cov-loaded-error > .ui-button {
+    flex: none;
+  }
   .cov-months {
     container: cov-months / inline-size;
+    transition: opacity var(--motion-quick) var(--ease-out);
+  }
+  .cov-months[aria-busy='true'] {
+    opacity: 0.55;
   }
   /* Every month's count takes the same room, so every month's days get the
    same width and the same columns. Where a month's tape is too narrow for
@@ -427,10 +469,12 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
+    .cov-months,
     .explore-coverage .cov-days-grid > button {
       transition: none;
     }
   }
+  :root[data-reduce-motion] .cov-months,
   :root[data-reduce-motion] .explore-coverage .cov-days-grid > button {
     transition: none;
   }

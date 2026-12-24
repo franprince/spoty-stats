@@ -29,8 +29,8 @@ export function ImportHistory() {
           retryDisabled={isFetching}
         />
       )}
-      <div className="ui-table-scroll">
-        <table>
+      <div className="ui-table-scroll is-stacked">
+        <table className="ui-table-stacked ui-table-stacked-list is-stacked">
           <thead>
             <tr>
               <th>File</th>
@@ -42,13 +42,15 @@ export function ImportHistory() {
           <tbody>
             {data?.imports.map((i) => (
               <tr key={i.id}>
-                <td>{i.name}</td>
-                <td>{i.source}</td>
-                <td>
+                <td data-label="File">{i.name}</td>
+                <td data-label="Source">{i.source}</td>
+                <td data-label="Records">
                   {number(i.records)}
                   {i.rejected ? ` (${i.rejected} rejected)` : ''}
                 </td>
-                <td>{new Date(i.imported_at).toLocaleString()}</td>
+                <td data-label="Imported">
+                  {new Date(i.imported_at).toLocaleString()}
+                </td>
               </tr>
             ))}
           </tbody>

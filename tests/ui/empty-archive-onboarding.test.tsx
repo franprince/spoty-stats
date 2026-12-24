@@ -71,6 +71,23 @@ function mockApi(options: { populated?: boolean } = {}) {
       };
     } else if (input.startsWith('/api/home-timeline')) {
       body = emptyTimeline;
+    } else if (input.startsWith('/api/on-repeat')) {
+      body = {
+        filters: {
+          timezone: 'UTC',
+          range: 'all',
+          anchor: 'latest',
+          from: '',
+          to: '',
+          content: 'music',
+          minimum_ms: 0,
+        },
+        period: { from: null, to: null },
+        empty: true,
+        tracks: [],
+        artists: [],
+        albums: [],
+      };
     } else if (input.startsWith('/api/report')) {
       body = {
         coverage,
@@ -178,7 +195,7 @@ describe('empty-archive onboarding and import routing', () => {
     await user.click(
       within(
         screen.getByRole('navigation', { name: 'Main navigation' }),
-      ).getByRole('button', { name: 'Home' }),
+      ).getByRole('link', { name: 'Home' }),
     );
     await user.click(
       await screen.findByRole('button', { name: 'Connect Spotify' }),
@@ -197,14 +214,14 @@ describe('empty-archive onboarding and import routing', () => {
       name: 'Bring in your listening history',
     });
     const nav = screen.getByRole('navigation', { name: 'Main navigation' });
-    await user.click(within(nav).getByRole('button', { name: 'Your data' }));
+    await user.click(within(nav).getByRole('link', { name: 'Your data' }));
 
     await waitFor(() =>
       expect(window.location.search).toBe('?tab=data&section=import'),
     );
     const rail = screen.getByRole('navigation', { name: 'Your data sections' });
     expect(
-      within(rail).getByRole('button', { name: /Import & backup/ }),
+      within(rail).getByRole('link', { name: /Import & backup/ }),
     ).toHaveAttribute('aria-current', 'page');
   });
 
@@ -244,6 +261,37 @@ describe('empty-archive onboarding and import routing', () => {
         expect(window.location.search).toBe('?tab=data&section=import'),
       );
     }
+  });
+
+  it('opens the empty-archive onboarding on report-free Favorites on-repeat without /api/report', async () => {
+    const user = userEvent.setup();
+    const archiveApi = mockApi();
+    const fetcher = vi.fn((input: string) =>
+      input.startsWith('/api/on-repeat')
+        ? new Promise<Response>(() => {})
+        : archiveApi(input),
+    );
+    vi.stubGlobal('fetch', fetcher);
+    mountApp('/?tab=favorites&section=on-repeat');
+
+    expect(
+      await screen.findByRole('heading', { name: 'Your archive is empty' }),
+    ).toBeInTheDocument();
+    expect(
+      fetcher.mock.calls.some(([url]) => url.startsWith('/api/report')),
+    ).toBe(false);
+    expect(
+      screen.queryByText(
+        'Your archive is empty. Import history to get started.',
+      ),
+    ).toBeNull();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Import listening history' }),
+    );
+    await waitFor(() =>
+      expect(window.location.search).toBe('?tab=data&section=import'),
+    );
   });
 
   it('opens the empty-archive onboarding on report-free Favorites weekly without /api/report', async () => {
@@ -371,6 +419,21 @@ describe('empty-archive onboarding and import routing', () => {
     expect(
       screen.queryByRole('heading', { name: 'Your archive is empty' }),
     ).toBeNull();
+
+    cleanup();
+    const onRepeatApi = mockApi({ populated: true });
+    mountApp('/?tab=favorites&section=on-repeat');
+    expect(
+      await screen.findByRole('heading', {
+        name: 'No listening events in this selection',
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: 'Your archive is empty' }),
+    ).toBeNull();
+    expect(
+      onRepeatApi.mock.calls.some(([url]) => url.startsWith('/api/report')),
+    ).toBe(false);
   });
 
   it('hides import and connection actions in read-only public views', () => {

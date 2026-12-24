@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import App from '../../src/App';
 import { EntityDetailsProvider } from '../../src/components/entity-details-context';
+import { identityColor } from '../../src/components/motion/identityColor';
 import { OnRepeat } from '../../src/components/OnRepeat';
 import * as exports from '../../src/components/weekly-favorites';
 import type { ReactNode } from 'react';
@@ -249,10 +250,18 @@ it('falls back after broken artwork and honors removed artwork overrides', () =>
   expect(container.querySelector('image')).toBeNull();
 });
 
-it('opens the direct route, loads the report and respects changed filters', async () => {
+it('opens the direct route, loads /api/on-repeat without /api/report, and respects changed filters', async () => {
   const user = userEvent.setup();
   history.replaceState(null, '', '/?tab=on-repeat');
   const calls: string[] = [];
+  const onRepeatPayload = (tracks = report.tracks) => ({
+    filters: report.filters,
+    period: report.period,
+    empty: false,
+    tracks,
+    artists: report.artists,
+    albums: report.albums,
+  });
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string) => {
@@ -263,9 +272,13 @@ it('opens the direct route, loads the report and respects changed filters', asyn
             ? { authenticated: true }
             : url.startsWith('/api/analytics/revision')
               ? { revision: 1 }
-              : url.includes('range=28d')
-                ? { ...report, tracks: [{ ...item, name: 'Recent song' }] }
-                : report,
+              : url === '/api/archive'
+                ? { coverage: report.coverage }
+                : url.startsWith('/api/on-repeat')
+                  ? url.includes('range=28d')
+                    ? onRepeatPayload([{ ...item, name: 'Recent song' }])
+                    : onRepeatPayload()
+                  : {},
         ),
       );
     }),
@@ -274,17 +287,74 @@ it('opens the direct route, loads the report and respects changed filters', asyn
   expect(
     await screen.findByRole('article', { name: 'Songs recap' }),
   ).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: /^On repeat/ })).toHaveAttribute(
+  expect(screen.getByRole('link', { name: /^On repeat/ })).toHaveAttribute(
     'aria-current',
     'page',
   );
   expect(window.location.search).toBe('?tab=favorites&section=on-repeat');
-  expect(calls.some((url) => url.startsWith('/api/report?'))).toBe(true);
+  expect(calls.some((url) => url.startsWith('/api/on-repeat?'))).toBe(true);
+  expect(calls.some((url) => url.startsWith('/api/report'))).toBe(false);
   // The period and filters sit behind one control in the top bar.
   await user.click(screen.getByRole('button', { name: /^Period and filters/ }));
   await user.click(screen.getByRole('button', { name: '28 days' }));
   await screen.findAllByText('Recent song');
   expect(screen.queryByText('A song')).not.toBeInTheDocument();
+  expect(calls.some((url) => url.startsWith('/api/report'))).toBe(false);
+});
+
+it('uses track.artist_key for identityColor even when the artist is outside top 3 and computes tie-aware rank', async () => {
+  const user = userEvent.setup();
+  const tiedTracks = [
+    {
+      ...item,
+      key: 'song-1',
+      name: 'Lead Song',
+      artist: 'Top Artist',
+      artist_key: 'artist-top',
+      count: 30,
+    },
+    {
+      ...item,
+      key: 'song-2',
+      name: 'Tie A',
+      artist: 'Outside Top 3',
+      artist_key: 'artist:outside-key',
+      count: 15,
+    },
+    {
+      ...item,
+      key: 'song-3',
+      name: 'Tie B',
+      artist: 'Outside Top 3',
+      artist_key: 'artist:outside-key',
+      count: 15,
+    },
+  ];
+  render(
+    <OnRepeat
+      report={{
+        filters: report.filters,
+        period: report.period,
+        tracks: tiedTracks,
+        artists: [{ ...item, key: 'artist-top', name: 'Top Artist' }],
+        albums: [],
+      }}
+    />,
+  );
+  const tapes = within(
+    screen.getByRole('list', { name: 'Songs on repeat' }),
+  ).getAllByRole('button');
+  await user.click(tapes[2]);
+  // Tie B shares count=15 with Tie A, so its tie-aware rank is 2.
+  expect(deck()).toHaveTextContent(
+    'Tie B by Outside Top 3: 15 listens, number 2 in this selection.',
+  );
+  const expectedColor = identityColor('artist:outside-key');
+  expect(
+    deck()
+      .querySelector<HTMLElement>('.kit-deck')!
+      .style.getPropertyValue('--deck-color'),
+  ).toBe(expectedColor);
 });
 
 it('opens song details from the active cassette deck when wrapped in EntityDetailsProvider', async () => {

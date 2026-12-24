@@ -1,4 +1,5 @@
 import type { Database } from 'bun:sqlite';
+import { isLeapYear, isValidIsoDate } from '../shared/calendar';
 import type { Filters, Observation } from '../shared/types';
 import type { StoryMedia } from '../shared/listening-stories';
 import type {
@@ -7,50 +8,19 @@ import type {
   OnThisDayYear,
 } from '../shared/on-this-day';
 import type { Analytics } from './explore/shared';
-import { createCatalog } from './catalog';
+import { MS_PER_DAY } from './analytics/calendar';
 import { artistProfileMap } from './artists';
+import { createCatalog } from './catalog';
+import { lowerBound, upperBound } from './observation-bounds';
 import { createStoryArtwork } from './story-artwork';
 
 const TOP = 3;
-const MS_PER_DAY = 86_400_000;
-
-function lowerBound(rows: readonly Observation[], target: number): number {
-  let lo = 0;
-  let hi = rows.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >>> 1;
-    if (rows[mid].occurred_at < target) lo = mid + 1;
-    else hi = mid;
-  }
-  return lo;
-}
-
-function upperBound(rows: readonly Observation[], target: number): number {
-  let lo = 0;
-  let hi = rows.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >>> 1;
-    if (rows[mid].occurred_at <= target) lo = mid + 1;
-    else hi = mid;
-  }
-  return lo;
-}
-
-function isLeapYear(year: number): boolean {
-  return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
-}
 
 /** A real calendar date between 1900 and 2100, or null when none was sent. */
 export function parseDay(value: string | null): string | null {
   if (!value) return null;
   const year = Number(value.slice(0, 4));
-  if (
-    !/^\d{4}-\d{2}-\d{2}$/.test(value) ||
-    !Number.isFinite(Date.parse(value)) ||
-    new Date(value).toISOString().slice(0, 10) !== value ||
-    year < 1900 ||
-    year > 2100
-  )
+  if (!isValidIsoDate(value) || year < 1900 || year > 2100)
     throw new Error('Day must be a valid YYYY-MM-DD date.');
   return value;
 }

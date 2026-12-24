@@ -1,5 +1,7 @@
-import type { Observation, Source } from '../../shared/types';
+import { isLeapYear } from '../../shared/calendar';
+import type { Source } from '../../shared/types';
 import { parseFilters } from '../analytics';
+import { lowerBound, upperBound } from '../observation-bounds';
 import type { Analytics } from './shared';
 
 export type CoverageDayRecord = {
@@ -49,10 +51,7 @@ export type CompactArchiveCoverage = {
 const MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] as const;
 
 function daysInMonth(year: number, month: number): number {
-  if (
-    month === 1 &&
-    ((year % 4 === 0 && year % 100 !== 0) || year % 400 === 0)
-  ) {
+  if (month === 1 && isLeapYear(year)) {
     return 29;
   }
   return MONTH_DAYS[month];
@@ -75,28 +74,6 @@ function parseDayCode(day: string): number {
   const m = (day.charCodeAt(5) - 48) * 10 + (day.charCodeAt(6) - 48) - 1;
   const d = (day.charCodeAt(8) - 48) * 10 + (day.charCodeAt(9) - 48);
   return y * 10000 + m * 100 + d;
-}
-
-function lowerBound(rows: readonly Observation[], target: number): number {
-  let lo = 0;
-  let hi = rows.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >>> 1;
-    if (rows[mid].occurred_at < target) lo = mid + 1;
-    else hi = mid;
-  }
-  return lo;
-}
-
-function upperBound(rows: readonly Observation[], target: number): number {
-  let lo = 0;
-  let hi = rows.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >>> 1;
-    if (rows[mid].occurred_at <= target) lo = mid + 1;
-    else hi = mid;
-  }
-  return lo;
 }
 
 export function validateCoverageYear(year: number) {

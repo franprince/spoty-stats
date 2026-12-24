@@ -619,3 +619,177 @@ test('addExclusion finds local tracks stored with an empty URI', () => {
     }),
   ).toMatchObject({ name: 'Empty Uri Song', artist: 'Empty Artist' });
 });
+
+test('local track exclusion uses observations_music_local covering index with early exit and handles NULL/empty URIs', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'spoty-local-index-'));
+  directories.push(dir);
+  const dbPath = join(dir, 'archive.db');
+  const firstOpen = openDatabase(dbPath);
+  firstOpen.close();
+  // Reopening an existing v2 database creates/retains the index idempotently.
+  const db = trackDatabase(openDatabase(dbPath));
+
+  const indexNames = db
+    .query<{ name: string }, []>(
+      "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='observations'",
+    )
+    .all()
+    .map((row) => row.name);
+  expect(indexNames).toContain('observations_music_local');
+
+  const plan = db
+    .query<{ detail: string }, []>(
+      "EXPLAIN QUERY PLAN SELECT DISTINCT artist, title, uri FROM observations WHERE content_type = 'music' AND (uri IS NULL OR uri = '') ORDER BY artist, title, uri",
+    )
+    .all()
+    .map((row) => row.detail);
+  expect(plan).toEqual([
+    'SCAN observations USING COVERING INDEX observations_music_local',
+  ]);
+  expect(plan.some((line) => line.includes('USE TEMP B-TREE'))).toBe(false);
+
+  // Extended-only archive (zero local rows) immediately rejects missing local key.
+  const trackMid = uri('m');
+  const trackLate = uri('z');
+  importHistory(db, 'extended.json', [
+    event('2026-01-01', 'm', 'Mid Artist'),
+    event('2026-01-02', 'z', 'Zeta Artist'),
+  ]);
+  expect(() =>
+    addExclusion(db, { kind: 'track', key: 'local:music:missing:track' }),
+  ).toThrow('This music entry is no longer available. Refresh and try again.');
+
+  // Add local rows with both uri IS NULL and uri = '' plus a row sorting before
+  // and after Mid Artist.
+  importHistory(db, 'standard.json', [
+    {
+      endTime: '2026-02-01 12:00',
+      trackName: 'Alpha Local',
+      artistName: 'Alpha Local Artist',
+      msPlayed: 180000,
+    },
+    {
+      endTime: '2026-02-02 12:00',
+      trackName: 'Null And Empty',
+      artistName: 'Beta Artist',
+      msPlayed: 180000,
+    },
+    {
+      endTime: '2026-02-03 12:00',
+      trackName: 'Null And Empty',
+      artistName: 'Beta Artist',
+      msPlayed: 180000,
+    },
+    {
+      endTime: '2026-02-04 12:00',
+      trackName: 'Empty Only',
+      artistName: 'Gamma Artist',
+      msPlayed: 180000,
+    },
+    {
+      endTime: '2026-02-05 12:00',
+      trackName: 'Late Local',
+      artistName: 'Omega Local Artist',
+      msPlayed: 180000,
+    },
+  ]);
+  // Turn one of the Beta Artist rows and the Gamma Artist row into empty-string URI.
+  db.query(
+    "UPDATE observations SET uri='' WHERE id = (SELECT id FROM observations WHERE artist='Beta Artist' ORDER BY id LIMIT 1)",
+  ).run();
+  db.query("UPDATE observations SET uri='' WHERE artist='Gamma Artist'").run();
+
+  // Mixed group where Spotify URI ('Mid Artist') sorts before local member ('Omega Local Artist'):
+  // early exit preserves Spotify URI spelling.
+  const lateLocalKey = 'local:music:omega local artist:late local';
+  const joinedAt = new Date().toISOString();
+  const insertGroupMember = db.query(
+    'INSERT INTO track_group_members (uri, group_key, joined_at) VALUES (?, ?, ?)',
+  );
+  insertGroupMember.run(trackMid, trackMid, joinedAt);
+  insertGroupMember.run(lateLocalKey, trackMid, joinedAt);
+  expect(addExclusion(db, { kind: 'track', key: lateLocalKey })).toMatchObject({
+    kind: 'track',
+    name: 'Song m',
+    artist: 'Mid Artist',
+    members: [lateLocalKey, trackMid],
+  });
+
+  // Mixed group where local member ('Alpha Local Artist') sorts before Spotify URI ('Zeta Artist'):
+  // local spelling wins and stops at first match.
+  const earlyLocalKey = 'local:music:alpha local artist:alpha local';
+  insertGroupMember.run(trackLate, trackLate, joinedAt);
+  insertGroupMember.run(earlyLocalKey, trackLate, joinedAt);
+  expect(addExclusion(db, { kind: 'track', key: trackLate })).toMatchObject({
+    kind: 'track',
+    name: 'Alpha Local',
+    artist: 'Alpha Local Artist',
+    members: [earlyLocalKey, trackLate],
+  });
+
+  // Both uri IS NULL and uri = '' rows are resolvable through the covering index.
+  expect(
+    addExclusion(db, {
+      kind: 'track',
+      key: 'local:music:beta artist:null and empty',
+    }),
+  ).toMatchObject({
+    kind: 'track',
+    name: 'Null And Empty',
+    artist: 'Beta Artist',
+  });
+  expect(
+    addExclusion(db, {
+      kind: 'track',
+      key: 'local:music:gamma artist:empty only',
+    }),
+  ).toMatchObject({
+    kind: 'track',
+    name: 'Empty Only',
+    artist: 'Gamma Artist',
+  });
+
+  // Unicode NFC/case/whitespace normalization and SQLite UTF-8 byte ordering
+  // (U+FEFF sorts before emoji UTF-8 bytes in SQLite BINARY order).
+  importHistory(db, 'unicode-local.json', [
+    {
+      endTime: '2026-02-06 12:00',
+      trackName: 'Cafe\u0301 Song',
+      artistName: '\t\u00c9dith\u00a0',
+      msPlayed: 180000,
+    },
+    {
+      endTime: '2026-02-07 12:00',
+      trackName: 'Emoji Track',
+      artistName: '😀 Group',
+      msPlayed: 180000,
+    },
+    {
+      endTime: '2026-02-08 12:00',
+      trackName: 'Emoji Track',
+      artistName: 'Emoji Placeholder',
+      msPlayed: 180000,
+    },
+  ]);
+  db.query(
+    "UPDATE observations SET artist = char(0xFEFF) || '😀 Group' WHERE artist = 'Emoji Placeholder'",
+  ).run();
+  expect(
+    addExclusion(db, {
+      kind: 'track',
+      key: 'local:music:édith:café song',
+    }),
+  ).toMatchObject({
+    name: 'Cafe\u0301 Song',
+    artist: '\t\u00c9dith\u00a0',
+  });
+  expect(
+    addExclusion(db, {
+      kind: 'track',
+      key: 'local:music:😀 group:emoji track',
+    }),
+  ).toMatchObject({
+    name: 'Emoji Track',
+    artist: '\uFEFF😀 Group',
+  });
+});

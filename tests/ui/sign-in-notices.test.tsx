@@ -197,7 +197,7 @@ it('shows session-expired notice on 401, clears caches, and restores route after
 
   // Trigger a protected request that returns 401 by navigating to Your data.
   h.expireNext();
-  await user.click(screen.getByRole('button', { name: 'Your data' }));
+  await user.click(screen.getByRole('link', { name: 'Your data' }));
 
   const notice = await screen.findByText(
     'Your session expired. Sign in again to return to your archive.',

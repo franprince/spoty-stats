@@ -81,7 +81,7 @@ function WeeksAtNumberOne({
       Date.parse(`${week.week}T12:00:00Z`)) /
       WEEK_MS,
   );
-  const oldest = [...weeks].reverse();
+  const oldest = weeks.toReversed();
   const bands = runBands(oldest);
   const tallies = artistTallies(weeks);
   const song = topSong(weeks);

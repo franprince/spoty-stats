@@ -458,6 +458,9 @@
     .shared-days-story {
       padding: var(--space-16);
     }
+    .pattern-data .ui-table-scroll.is-stacked {
+      max-height: none;
+    }
   }
   @media (max-width: 480px) {
     .shared-days-story {

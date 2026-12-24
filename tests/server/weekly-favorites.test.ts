@@ -108,7 +108,6 @@ test('a weekly winner outside the top 100 gets saved artwork and respects explic
   expect(before.weekly[0]).toMatchObject({
     title: 'Favorite',
     image,
-    image_kind: 'album',
     spotify_url: `https://open.spotify.com/track/${id}`,
   });
   setImageOverride(db, 'track', id, null);
@@ -136,7 +135,6 @@ test('saved artist portraits are a fallback when the winner has no cover', async
   ).json();
   expect(report.weekly[0]).toMatchObject({
     image,
-    image_kind: 'artist',
     count: 1,
   });
 });
@@ -206,7 +204,7 @@ test('/api/weekly-favorites matches /api/report across full weeks, partial fallb
     // Empty selection.
     'range=custom&from=2025-01-01&to=2025-01-07&timezone=UTC',
   ]) {
-    const report = await fetchJson<Report>(`/api/report?${query}&insights=0`);
+    const report = await fetchJson<Report>(`/api/report?${query}`);
     const allWeekly = await fetchJson<WeeklyFavoritesResponse>(
       `/api/weekly-favorites?${query}`,
     );
@@ -229,14 +227,13 @@ test('/api/weekly-favorites matches /api/report across full weeks, partial fallb
   ]);
   expect(home.weekly[0]).toMatchObject({
     image: 'https://i.scdn.co/image/coverwinner',
-    image_kind: 'album',
     spotify_url: `https://open.spotify.com/track/${coverId}`,
   });
 
   // Catalog image override invalidates and matches /api/report.
   setImageOverride(db, 'track', coverId, null);
   const reportAfterHide = await fetchJson<Report>(
-    '/api/report?range=all&timezone=UTC&insights=0',
+    '/api/report?range=all&timezone=UTC',
   );
   const homeAfterHide = await fetchJson<WeeklyFavoritesResponse>(
     '/api/weekly-favorites?range=all&timezone=UTC&limit=3&full_first=1',

@@ -1,13 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import type { Database } from 'bun:sqlite';
+import { isValidIsoDate } from '../shared/calendar';
 import type { LifeChapter } from '../shared/explore';
 import { isRecord } from '../shared/guards';
 
-const day = (value: unknown): value is string =>
-  typeof value === 'string' &&
-  /^\d{4}-\d{2}-\d{2}$/.test(value) &&
-  !Number.isNaN(Date.parse(value)) &&
-  new Date(value).toISOString().slice(0, 10) === value;
 const uuid = (value: unknown): value is string =>
   typeof value === 'string' &&
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
@@ -42,8 +38,8 @@ function validate(input: unknown, restoring = false): LifeChapter {
     value.title.length > 100 ||
     typeof value.note !== 'string' ||
     value.note.length > 2000 ||
-    !day(value.from_day) ||
-    !day(value.to_day) ||
+    !isValidIsoDate(value.from_day) ||
+    !isValidIsoDate(value.to_day) ||
     value.from_day > value.to_day
   )
     throw new Error(

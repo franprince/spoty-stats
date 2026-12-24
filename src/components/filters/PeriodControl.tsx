@@ -1,12 +1,21 @@
 import { useCallback, useId, useRef } from 'react';
-import { CalendarDays, ChevronDown, SlidersHorizontal } from 'lucide-react';
+import {
+  CalendarDays,
+  ChevronDown,
+  RotateCcw,
+  SlidersHorizontal,
+} from 'lucide-react';
 import {
   allFilters,
   hasAnyFilter,
   type FilterCapabilities,
 } from '../../navigation';
 import type { Filters } from '../../shared/types';
-import { MoreFilters, changedFilterCount } from './MoreFilters';
+import {
+  MoreFilters,
+  changedFilterCount,
+  hasActiveFilters,
+} from './MoreFilters';
 import { PeriodPicker, type CustomDateDraftSeed } from './PeriodPicker';
 import type { RecordedSpan } from './period-years';
 import { datedPeriod } from './selection-label';
@@ -54,6 +63,7 @@ export function PeriodControl({
   defaultTimezone,
   update,
   onApplyCustom,
+  onReset,
   initialDraft,
   archive,
   capabilities = allFilters,
@@ -64,6 +74,7 @@ export function PeriodControl({
   defaultTimezone: string;
   update: Update;
   onApplyCustom?: (from: string, to: string) => void;
+  onReset?: () => void;
   initialDraft?: CustomDateDraftSeed | null;
   archive?: RecordedSpan;
   capabilities?: FilterCapabilities;
@@ -90,6 +101,14 @@ export function PeriodControl({
     (capabilities.content && filters.content !== 'music' ? 1 : 0) -
     (timezoneInSummary && filters.timezone !== defaultTimezone ? 1 : 0);
   const label = capabilities.period ? 'Period and filters' : 'Filters';
+  const canReset =
+    Boolean(onReset) &&
+    hasActiveFilters(filters, defaultTimezone, capabilities);
+  const handleReset = () => {
+    onReset?.();
+    close();
+    toggleRef.current?.focus();
+  };
   return (
     <>
       <Button
@@ -145,6 +164,16 @@ export function PeriodControl({
           capabilities={capabilities}
           alwaysOpen={!capabilities.period}
         />
+        {canReset && (
+          <Button
+            variant="quiet"
+            size="compact"
+            className="period-reset"
+            onClick={handleReset}
+          >
+            <RotateCcw size={15} aria-hidden="true" /> Reset filters
+          </Button>
+        )}
       </div>
     </>
   );

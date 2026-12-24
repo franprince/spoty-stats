@@ -7,7 +7,9 @@ import type {
   ArchiveExportSource,
   PreparedExport,
 } from '../shared/archive-export';
+import { isValidIsoDate } from '../shared/calendar';
 import { isRecord } from '../shared/guards';
+import { runJsonDatabaseWorker } from './db-worker';
 import { removeFileIfExists } from './fs';
 
 const maxArtifacts = 2;
@@ -40,12 +42,7 @@ function filtersFrom(input: unknown): ArchiveExportFilters {
     const value = fields[key];
     if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value))
       throw new Error('Export dates must use YYYY-MM-DD in UTC.');
-    const timestamp = Date.parse(value + 'T00:00:00Z');
-    if (
-      !Number.isFinite(timestamp) ||
-      new Date(timestamp).toISOString().slice(0, 10) !== value
-    )
-      throw new Error('Invalid export date.');
+    if (!isValidIsoDate(value)) throw new Error('Invalid export date.');
     return value;
   }
   const from = date('from');
@@ -166,42 +163,33 @@ export async function createExports(db: Database, databasePath: string) {
           throw new Error('The export storage limit has been reached.');
         // If cleanup fails, continue accounting for any partial file on disk.
         artifact.reserved = available;
-        const child = Bun.spawn({
-          cmd: [
-            process.execPath,
-            '--no-env-file',
-            join(import.meta.dir, 'export-worker.ts'),
-            path,
+        const info = await runJsonDatabaseWorker<{
+          observations: number;
+          watermark: number;
+          bytes: number;
+        }>({
+          workerPath: join(import.meta.dir, 'export-worker.ts'),
+          databasePath: path,
+          args: [
             artifact.path,
             JSON.stringify(filters),
             scope,
             String(available),
           ],
-          cwd: dirname(path),
-          env: { TZ: 'UTC' },
-          stdin: 'ignore',
-          stdout: 'pipe',
-          stderr: 'pipe',
+          onSpawn: (child) => {
+            artifact.child = child;
+          },
+          validate: () => {
+            artifact.child = undefined;
+            assertOpen();
+            if (artifact.discarded || artifact.expires <= Date.now())
+              throw new Error('Export preparation expired.');
+          },
+          onExitError: (code, stderr) =>
+            new Error(
+              `Export preparation failed: ${stderr.trim().slice(0, 500) || `worker exited with code ${code}`}`,
+            ),
         });
-        artifact.child = child;
-        const [code, stdout, stderr] = await Promise.all([
-          child.exited,
-          new Response(child.stdout).text(),
-          new Response(child.stderr).text(),
-        ]);
-        artifact.child = undefined;
-        assertOpen();
-        if (artifact.discarded || artifact.expires <= Date.now())
-          throw new Error('Export preparation expired.');
-        if (code !== 0)
-          throw new Error(
-            `Export preparation failed: ${stderr.trim().slice(0, 500) || `worker exited with code ${code}`}`,
-          );
-        const info = JSON.parse(stdout) as {
-          observations: number;
-          watermark: number;
-          bytes: number;
-        };
         if (
           ![info.observations, info.watermark, info.bytes].every(
             (value) => Number.isSafeInteger(value) && value >= 0,

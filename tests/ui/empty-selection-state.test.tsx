@@ -9,15 +9,18 @@ import {
 import '@testing-library/jest-dom/vitest';
 import userEvent from '@testing-library/user-event';
 import {
+  EmptySearchState,
   EmptySelectionState,
   diagnoseEmptySelection,
   filtersFromQuery,
+  hasNarrowedFilters,
 } from '../../src/components/ui';
 import { allFilters } from '../../src/navigation';
 import { ReadOnlyContext } from '../../src/read-only';
 import type { Filters } from '../../src/shared/types';
-import { mountApp as renderApp } from './fixtures/app-harness';
+import { emptySpokenSide, mountApp as renderApp } from './fixtures/app-harness';
 import { emptyTimeline } from './fixtures/home-timeline';
+import { listeningInsights } from './fixtures/insights';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -136,6 +139,63 @@ describe('diagnoseEmptySelection', () => {
       minimum_ms: 30000,
     });
   });
+
+  it('reports whether any enabled filter narrows the selection with hasNarrowedFilters', () => {
+    expect(
+      hasNarrowedFilters(
+        diagnoseEmptySelection({
+          filters: baseFilters(),
+          capabilities: allFilters,
+        }),
+      ),
+    ).toBe(false);
+
+    expect(
+      hasNarrowedFilters({
+        periodNarrowed: true,
+        anchorToday: false,
+        contentNarrowed: false,
+        countNarrowed: false,
+      }),
+    ).toBe(true);
+    expect(
+      hasNarrowedFilters({
+        periodNarrowed: false,
+        anchorToday: true,
+        contentNarrowed: false,
+        countNarrowed: false,
+      }),
+    ).toBe(true);
+    expect(
+      hasNarrowedFilters({
+        periodNarrowed: false,
+        anchorToday: false,
+        contentNarrowed: true,
+        countNarrowed: false,
+      }),
+    ).toBe(true);
+    expect(
+      hasNarrowedFilters({
+        periodNarrowed: false,
+        anchorToday: false,
+        contentNarrowed: false,
+        countNarrowed: true,
+      }),
+    ).toBe(true);
+    expect(
+      hasNarrowedFilters(
+        diagnoseEmptySelection({
+          filters: baseFilters({ content: 'podcast' }),
+          capabilities: {
+            period: true,
+            content: false,
+            count: true,
+            timezone: true,
+          },
+        }),
+      ),
+    ).toBe(false);
+  });
 });
 
 describe('EmptySelectionState component', () => {
@@ -227,6 +287,185 @@ describe('EmptySelectionState component', () => {
   });
 });
 
+describe('EmptySearchState component', () => {
+  it('renders accessible default state with Clear search primary button and omits filter summary and Open your data', async () => {
+    const user = userEvent.setup();
+    const onClearSearch = vi.fn();
+    const onAllHistory = vi.fn();
+    const onResetFilters = vi.fn();
+    const onOpenData = vi.fn();
+
+    render(
+      <EmptySearchState
+        filters={baseFilters()}
+        capabilities={allFilters}
+        archive={archiveSpan}
+        title="No events match “missing”"
+        narrowedDescription="Narrowed copy."
+        defaultDescription="Default copy."
+        onClearSearch={onClearSearch}
+        recovery={{ onAllHistory, onResetFilters, onOpenData }}
+      />,
+    );
+
+    const region = screen.getByRole('region', {
+      name: 'No events match “missing”',
+    });
+    expect(region).toHaveClass('ui-empty-selection', 'ui-empty');
+    expect(region).not.toHaveClass('is-inset');
+    const heading = screen.getByRole('heading', {
+      level: 2,
+      name: 'No events match “missing”',
+    });
+    expect(heading).toHaveClass('ui-title');
+    expect(screen.getByText('Default copy.')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Active filter summary')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Open your data' })).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: 'Switch to All history' }),
+    ).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reset filters' })).toBeNull();
+
+    const clearBtn = screen.getByRole('button', { name: 'Clear search' });
+    expect(clearBtn).toHaveClass('is-primary');
+    await user.click(clearBtn);
+    expect(onClearSearch).toHaveBeenCalledOnce();
+  });
+
+  it('shows Switch to All history and Reset filters as secondary actions on period-capable narrowed views', async () => {
+    const user = userEvent.setup();
+    const onClearSearch = vi.fn();
+    const onAllHistory = vi.fn();
+    const onResetFilters = vi.fn();
+
+    render(
+      <EmptySearchState
+        variant="inset"
+        filters={baseFilters({ range: '28d' })}
+        capabilities={allFilters}
+        archive={archiveSpan}
+        title="No rankings match “missing”"
+        narrowedDescription="Narrowed rankings copy."
+        defaultDescription="Default rankings copy."
+        onClearSearch={onClearSearch}
+        recovery={{ onAllHistory, onResetFilters, onOpenData: vi.fn() }}
+      />,
+    );
+
+    const region = screen.getByRole('region', {
+      name: 'No rankings match “missing”',
+    });
+    expect(region).toHaveClass('ui-empty-selection', 'ui-empty', 'is-inset');
+    expect(screen.getByText('Narrowed rankings copy.')).toBeInTheDocument();
+
+    const clearBtn = screen.getByRole('button', { name: 'Clear search' });
+    const allHistoryBtn = screen.getByRole('button', {
+      name: 'Switch to All history',
+    });
+    const resetBtn = screen.getByRole('button', { name: 'Reset filters' });
+
+    expect(clearBtn).toHaveClass('is-primary');
+    expect(allHistoryBtn).not.toHaveClass('is-primary');
+    expect(resetBtn).not.toHaveClass('is-primary');
+    expect(screen.queryByRole('button', { name: 'Open your data' })).toBeNull();
+
+    await user.click(allHistoryBtn);
+    await user.click(resetBtn);
+    expect(onAllHistory).toHaveBeenCalledOnce();
+    expect(onResetFilters).toHaveBeenCalledOnce();
+  });
+
+  it('prefers Show all music and falls back to Reset filters on content-only views', async () => {
+    const user = userEvent.setup();
+    const contentOnly = {
+      period: false,
+      content: true,
+      count: false,
+      timezone: true,
+    };
+    const onClearSearch = vi.fn();
+    const onShowAllMusic = vi.fn();
+    const onResetFilters = vi.fn();
+
+    render(
+      <EmptySearchState
+        variant="inset"
+        headingLevel={3}
+        icon={<span data-testid="search-icon" aria-hidden="true" />}
+        filters={baseFilters({ content: 'podcast' })}
+        capabilities={contentOnly}
+        archive={archiveSpan}
+        title="No artists match “zzzz”"
+        narrowedDescription="Content narrowed copy."
+        defaultDescription="Default artist copy."
+        onClearSearch={onClearSearch}
+        recovery={{ onShowAllMusic, onResetFilters }}
+      />,
+    );
+
+    const heading = screen.getByRole('heading', {
+      level: 3,
+      name: 'No artists match “zzzz”',
+    });
+    expect(heading).not.toHaveClass('ui-title');
+    expect(screen.getByTestId('search-icon')).toBeInTheDocument();
+    expect(screen.getByText('Content narrowed copy.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reset filters' })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Show all music' }));
+    expect(onShowAllMusic).toHaveBeenCalledOnce();
+
+    cleanup();
+
+    render(
+      <EmptySearchState
+        variant="inset"
+        headingLevel={3}
+        filters={baseFilters({ content: 'podcast' })}
+        capabilities={contentOnly}
+        archive={archiveSpan}
+        title="No artists match “zzzz”"
+        narrowedDescription="Content narrowed copy."
+        defaultDescription="Default artist copy."
+        onClearSearch={onClearSearch}
+        recovery={{ onResetFilters }}
+      />,
+    );
+
+    expect(screen.queryByRole('button', { name: 'Show all music' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Reset filters' }));
+    expect(onResetFilters).toHaveBeenCalledOnce();
+  });
+
+  it('hands focus to the view heading when a recovery action runs', async () => {
+    const user = userEvent.setup();
+    const onClearSearch = vi.fn();
+
+    render(
+      <main>
+        <h1>Listening history</h1>
+        <EmptySearchState
+          filters={baseFilters()}
+          capabilities={allFilters}
+          title="No events match “missing”"
+          narrowedDescription="Narrowed copy."
+          defaultDescription="Default copy."
+          onClearSearch={onClearSearch}
+        />
+      </main>,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Clear search' }));
+    expect(onClearSearch).toHaveBeenCalledOnce();
+    const h1 = screen.getByRole('heading', {
+      level: 1,
+      name: 'Listening history',
+    });
+    expect(h1).toHaveFocus();
+    expect(h1).toHaveAttribute('tabindex', '-1');
+  });
+});
+
 describe('EmptySelectionState integration across App views', () => {
   const populatedCoverage = {
     first: '2023-01-01T00:00:00Z',
@@ -244,17 +483,31 @@ describe('EmptySelectionState integration across App views', () => {
     options: {
       lastDay?: string;
       period?: { from: string | null; to: string | null };
+      preferences?: { timezone?: string; theme?: string };
     } = {},
   ) {
     const requestedUrls: string[] = [];
-    const fetcher = vi.fn(async (input: string) => {
+    const savedPreferences: Array<Record<string, unknown>> = [];
+    const fetcher = vi.fn(async (input: string, init?: RequestInit) => {
       requestedUrls.push(input);
       const url = new URL(input, 'http://localhost');
       const params = url.searchParams;
       let body: unknown;
 
       if (url.pathname === '/api/session') {
-        body = { authenticated: true, password_required: false };
+        body = {
+          authenticated: true,
+          password_required: false,
+          ...(options.preferences ? { preferences: options.preferences } : {}),
+        };
+      } else if (
+        url.pathname === '/api/preferences' &&
+        init?.method === 'PATCH'
+      ) {
+        savedPreferences.push(
+          JSON.parse(String(init.body)) as Record<string, unknown>,
+        );
+        body = { ok: true };
       } else if (url.pathname === '/api/analytics/revision') {
         body = {
           revision: 2,
@@ -352,25 +605,11 @@ describe('EmptySelectionState integration across App views', () => {
         };
       } else if (url.pathname === '/api/spoken') {
         const isEmpty = Number(params.get('minimum_ms') || 0) > 0;
-        const emptySide = (kind: 'podcast' | 'audiobook') => ({
-          kind,
-          events: 0,
-          measured_ms: 0,
-          measured_events: 0,
-          shows_total: 0,
-          episodes: 0,
-          days: 0,
-          first_day: null,
-          last_day: null,
-          shows: [],
-          months: [],
-          recent: [],
-        });
         body = {
           period: { from: null, to: null },
           minimum_ms: Number(params.get('minimum_ms') || 0),
           podcast: isEmpty
-            ? emptySide('podcast')
+            ? emptySpokenSide('podcast')
             : {
                 kind: 'podcast',
                 events: 4,
@@ -397,7 +636,7 @@ describe('EmptySelectionState integration across App views', () => {
                 months: [],
                 recent: [],
               },
-          audiobook: emptySide('audiobook'),
+          audiobook: emptySpokenSide('audiobook'),
         };
       } else if (url.pathname === '/api/explore/habits') {
         const isEmpty =
@@ -432,13 +671,7 @@ describe('EmptySelectionState integration across App views', () => {
             first_observed_artists: isEmpty ? 0 : 2,
           },
           hours: isEmpty ? [] : [{ hour: 21, count: 10 }],
-          insights: {
-            patterns: {
-              clocks: [],
-              shared_days: [],
-              taste_shifts: [],
-              boomerangs: [],
-            },
+          insights: listeningInsights({
             totals: {
               events: isEmpty ? 0 : 10,
               unique_tracks: isEmpty ? 0 : 5,
@@ -453,20 +686,7 @@ describe('EmptySelectionState integration across App views', () => {
               first_observed_tracks: 0,
               busiest_day: null,
             },
-            heatmap: Array.from({ length: 168 }, (_, i) => ({
-              weekday: Math.floor(i / 24),
-              hour: i % 24,
-              count: 0,
-              artists: [],
-            })),
-            dayparts: [],
-            connections: [],
-            connected_transitions: 0,
-            repeat_runs: [],
-            rediscoveries: [],
-            artist_depth: [],
-            months: [],
-          },
+          }),
         };
       } else if (url.pathname === '/api/explore/context') {
         const isEmpty =
@@ -727,7 +947,7 @@ describe('EmptySelectionState integration across App views', () => {
     });
 
     vi.stubGlobal('fetch', fetcher);
-    return { fetcher, requestedUrls };
+    return { fetcher, requestedUrls, savedPreferences };
   }
 
   function mountApp(path: string) {
@@ -783,47 +1003,64 @@ describe('EmptySelectionState integration across App views', () => {
       'archive-filters',
       JSON.stringify({ timezone: 'Asia/Tokyo' }),
     );
-    const { requestedUrls } = setupAppMock();
-    mountApp('/?tab=favorites&section=top');
-
-    await screen.findAllByText('Recovered Song');
-
-    await user.click(
-      screen.getByRole('button', { name: /Period and filters/ }),
-    );
-    await user.click(screen.getByRole('button', { name: '28 days' }));
-    await user.click(screen.getByRole('button', { name: /More filters/ }));
-    await user.selectOptions(screen.getByLabelText('Window ends'), 'today');
+    const { requestedUrls, savedPreferences } = setupAppMock({
+      preferences: { timezone: 'Asia/Tokyo', theme: 'system' },
+    });
+    mountApp('/?tab=favorites&section=top&range=28d&anchor=today');
 
     const anchorBtn = await screen.findByRole('button', {
       name: 'End on latest recorded day',
     });
+    const beforeAnchor = requestedUrls.length;
     await user.click(anchorBtn);
 
     await waitFor(() =>
       expect(
-        requestedUrls.some(
-          (u) =>
-            u.startsWith('/api/report?') &&
-            u.includes('range=28d') &&
-            u.includes('anchor=latest'),
-        ),
+        requestedUrls
+          .slice(beforeAnchor)
+          .some(
+            (u) =>
+              u.startsWith('/api/report?') &&
+              u.includes('range=28d') &&
+              u.includes('anchor=latest') &&
+              u.includes('timezone=Asia%2FTokyo'),
+          ),
       ).toBe(true),
     );
 
+    const beforeReset = requestedUrls.length;
     // Clicking Reset filters restores range=all while preserving Asia/Tokyo timezone.
     await user.click(screen.getByRole('button', { name: 'Reset filters' }));
     expect(
       (await screen.findAllByText('Recovered Song')).length,
     ).toBeGreaterThan(0);
+    await waitFor(() => {
+      const afterReset = requestedUrls.slice(beforeReset);
+      expect(afterReset).toEqual(
+        expect.arrayContaining([
+          expect.stringMatching(
+            /^\/api\/report\?(?=.*range=all)(?=.*timezone=Asia%2FTokyo)/,
+          ),
+        ]),
+      );
+    });
+    const afterReset = requestedUrls.slice(beforeReset);
+    const reportRequestsAfterReset = afterReset.filter((u) =>
+      u.startsWith('/api/report?'),
+    );
+    expect(reportRequestsAfterReset.length).toBeGreaterThan(0);
     expect(
-      requestedUrls.some(
-        (u) =>
-          u.startsWith('/api/report?') &&
-          u.includes('range=all') &&
-          u.includes('timezone=Asia%2FTokyo'),
+      reportRequestsAfterReset.every((u) =>
+        u.includes('timezone=Asia%2FTokyo'),
       ),
     ).toBe(true);
+    expect(afterReset.some((u) => u.startsWith('/api/preferences'))).toBe(
+      false,
+    );
+    expect(savedPreferences).toEqual([]);
+    expect(JSON.parse(localStorage.getItem('archive-filters') || '{}')).toEqual(
+      { timezone: 'Asia/Tokyo' },
+    );
   });
 
   it('offers Show every event on Podcasts & audiobooks when Count >=30s matches zero events', async () => {

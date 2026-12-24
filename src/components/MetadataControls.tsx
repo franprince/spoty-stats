@@ -1,8 +1,11 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
-import type { CatalogItem, CatalogKind } from '../shared/types';
-import { jobFailed } from './metadata-job';
+import type { CatalogKind, CatalogListItem } from '../shared/types';
+import {
+  resolveMetadataJob,
+  type MetadataResolveProvider,
+} from './metadata-job';
 import './catalog-controls.css';
 
 export function MetadataControls({
@@ -12,7 +15,7 @@ export function MetadataControls({
 }: {
   kind: CatalogKind;
   id: string;
-  catalog?: CatalogItem | null;
+  catalog?: CatalogListItem | null;
 }) {
   const client = useQueryClient();
   const [busy, setBusy] = useState(false);
@@ -20,36 +23,33 @@ export function MetadataControls({
   const [message, setMessage] = useState('');
   const [embed, setEmbed] = useState(false);
   const [override, setOverride] = useState('');
-  async function resolve(
-    provider: 'spotify-api' | 'spotify-oembed',
-    force = false,
-  ) {
+  async function resolve(provider: MetadataResolveProvider, force = false) {
     setBusy(true);
     setError('');
     setMessage('');
     try {
-      const result = await api<{
-        job: { status: string; error: string | null };
-        embed_url: string | null;
-      }>('/api/metadata/resolve', {
-        method: 'POST',
-        body: JSON.stringify({ kind, id, provider, force }),
-      });
-      if (result.job.status === 'done') {
-        setMessage(
+      await resolveMetadataJob({
+        kind,
+        id,
+        provider,
+        force,
+        queryClient: client,
+        doneMessage:
           provider === 'spotify-api'
             ? 'Available catalog fields saved.'
             : 'Artwork lookup saved.',
-        );
-        if (provider === 'spotify-oembed') setEmbed(true);
-      } else if (jobFailed(result.job.status))
-        setError(result.job.error || `Metadata ${result.job.status}.`);
-      // Queued for a retry (a provider cooldown) or unavailable at the
-      // provider is news, not a failure: it reads as plain status.
-      else setMessage(result.job.error || `Metadata ${result.job.status}.`);
-      await client.invalidateQueries();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Metadata lookup failed.');
+        statusPrefix: 'Metadata',
+        fallbackError: 'Metadata lookup failed.',
+        onOutcome(outcome) {
+          if (outcome.kind === 'error') {
+            setError(outcome.message);
+          } else {
+            setMessage(outcome.message);
+            if (outcome.kind === 'done' && provider === 'spotify-oembed')
+              setEmbed(true);
+          }
+        },
+      });
     } finally {
       setBusy(false);
     }

@@ -1,10 +1,17 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api';
 import { navigation } from '../../navigation';
-import type { ChapterSummary, Filters } from '../../shared/types';
+import type { StoryMedia } from '../../shared/listening-stories';
+import type { ChapterSummary } from '../../shared/types';
 import type { LifeChapter } from '../../shared/explore';
-import type { RecordedSpan } from '../filters/period-years';
 import { isAllHistory } from '../filters/selection-label';
 import { MomentReplay } from '../motion/MomentReplay';
 import { useMotionPreference } from '../motion/motion-preference';
@@ -15,7 +22,7 @@ import {
   EmptySelectionState,
   InlineConfirm,
   filtersFromQuery,
-  type FilterRecoveryActions,
+  type ActiveFilteredViewProps,
 } from '../ui';
 import { ChapterForm } from './discography/ChapterForm';
 import { NEW_CHAPTER, type ChapterDraft } from './discography/draft';
@@ -39,6 +46,8 @@ import { useNeedle } from './discography/useNeedle';
 import './discography/discography.css';
 
 export type { ComparePeriods } from './discography/Liner';
+
+const EMPTY_MEDIA: Record<string, StoryMedia> = {};
 
 const LEGEND: ShelfLegend = {
   title: 'Thicker spine, longer era',
@@ -70,12 +79,7 @@ export function LifeChapters({
   archive,
   recovery,
   onCompare,
-}: {
-  active: boolean;
-  query: string;
-  filters?: Filters;
-  archive?: RecordedSpan;
-  recovery?: FilterRecoveryActions;
+}: ActiveFilteredViewProps & {
   onCompare?: (periods: ComparePeriods) => void;
 }) {
   const client = useQueryClient();
@@ -116,17 +120,41 @@ export function LifeChapters({
     (chapters.isFetched || chapters.isError);
   // The open record, over All history only: the latest era, or a chapter
   // still open on the archive's last day.
-  const latest = records
-    .filter(
-      (r) =>
-        !r.chapter || (!!read?.to && r.chapter.to_day.slice(0, 10) >= read.to),
-    )
-    .reduce<(typeof records)[number] | null>(
-      (best, r) => (!best || r.last >= best.last ? r : best),
-      null,
-    );
+  const latest = useMemo(
+    () =>
+      records
+        .filter(
+          (r) =>
+            !r.chapter ||
+            (!!read?.to && r.chapter.to_day.slice(0, 10) >= read.to),
+        )
+        .reduce<(typeof records)[number] | null>(
+          (best, r) => (!best || r.last >= best.last ? r : best),
+          null,
+        ),
+    [records, read?.to],
+  );
   const nowId =
     isAllHistory(query) && read?.months.length ? (latest?.id ?? null) : null;
+  const shelfSpines = useMemo(
+    () =>
+      records.map((record) => ({
+        id: record.id,
+        cat: record.cat,
+        title: record.title,
+        years: spineYears(record.first, record.last),
+        label: spineLabel(record, record.id === nowId),
+        color: recordColor(record),
+        units: spineUnits(record.months.length),
+        short: record.format === 'single',
+        pressing: record.id === nowId,
+      })),
+    [records, nowId],
+  );
+  const most = useMemo(
+    () => Math.max(0, ...(read?.months ?? []).map((m) => m.events)),
+    [read],
+  );
   const [pulled, setPulled] = useState<string | null>(null);
   const current =
     records.find((r) => r.id === pulled) ??
@@ -152,10 +180,6 @@ export function LifeChapters({
   const addTriggerRef = useRef<HTMLButtonElement>(null);
   const addPanelRef = useRef<HTMLElement>(null);
   const addHeadingRef = useRef<HTMLHeadingElement>(null);
-  const reducedMotionRef = useRef(reducedMotion);
-  useEffect(() => {
-    reducedMotionRef.current = reducedMotion;
-  }, [reducedMotion]);
   // Where focus goes once a save or delete has redrawn the shelf: the
   // record's title, or '*' for whichever record is then on the deck.
   const focusNext = useRef<string | null>(null);
@@ -196,16 +220,19 @@ export function LifeChapters({
       )
       ?.focus();
   }, [shownId, records]);
-  useEffect(() => {
-    if (!adding) return;
+  const focusAddPanel = useEffectEvent(() => {
     addHeadingRef.current?.focus({ preventScroll: true });
     const panel = addPanelRef.current;
     const box = panel?.getBoundingClientRect();
     if (panel && box && (box.top < 0 || box.bottom > window.innerHeight))
       panel.scrollIntoView?.({
         block: 'nearest',
-        behavior: reducedMotionRef.current ? 'auto' : 'smooth',
+        behavior: reducedMotion ? 'auto' : 'smooth',
       });
+  });
+  useEffect(() => {
+    if (!adding) return;
+    focusAddPanel();
   }, [adding, addDraft.id]);
 
   const chapter = current?.chapter ?? null;
@@ -288,27 +315,29 @@ export function LifeChapters({
     setAddError('');
     setAdding(true);
   }
-  function pull(id: string) {
-    const record = records.find((r) => r.id === id);
-    if (!record) return;
-    setPulled(id);
-    setEntered(true);
-    setError('');
-    if (edit?.record !== id) setEdit(null);
-    play(id, record.months.length);
-    // The deck comes into view, above the shelf on a phone.
-    const stage = root.current?.querySelector('.disco-stage');
-    const box = stage?.getBoundingClientRect();
-    if (stage && box && (box.top < 0 || box.bottom > window.innerHeight))
-      stage.scrollIntoView?.({
-        block: 'nearest',
-        behavior: reducedMotion ? 'auto' : 'smooth',
-      });
-  }
+  const pull = useCallback(
+    (id: string) => {
+      const record = records.find((r) => r.id === id);
+      if (!record) return;
+      setPulled(id);
+      setEntered(true);
+      setError('');
+      setEdit((prev) => (prev?.record === id ? prev : null));
+      play(id, record.months.length);
+      // The deck comes into view, above the shelf on a phone.
+      const stage = root.current?.querySelector('.disco-stage');
+      const box = stage?.getBoundingClientRect();
+      if (stage && box && (box.top < 0 || box.bottom > window.innerHeight))
+        stage.scrollIntoView?.({
+          block: 'nearest',
+          behavior: reducedMotion ? 'auto' : 'smooth',
+        });
+    },
+    [records, play, reducedMotion],
+  );
 
   if (!active) return null;
   const months = read?.months ?? [];
-  const most = Math.max(0, ...months.map((m) => m.events));
   const color = current ? recordColor(current) : 'var(--line)';
   const pressing = !!current && current.id === nowId;
   // With nothing on the shelf, the way in is a chapter of your own.
@@ -413,17 +442,7 @@ export function LifeChapters({
         {settled && records.length > 0 && (
           <Shelf
             className="disco-shelf"
-            spines={records.map((record) => ({
-              id: record.id,
-              cat: record.cat,
-              title: record.title,
-              years: spineYears(record.first, record.last),
-              label: spineLabel(record, record.id === nowId),
-              color: recordColor(record),
-              units: spineUnits(record.months.length),
-              short: record.format === 'single',
-              pressing: record.id === nowId,
-            }))}
+            spines={shelfSpines}
             pulled={current?.id ?? null}
             onPull={pull}
             label="Records, oldest first"
@@ -512,7 +531,7 @@ export function LifeChapters({
             <Deck
               record={current}
               color={color}
-              media={read?.media ?? {}}
+              media={read?.media ?? EMPTY_MEDIA}
               most={most}
               pressing={pressing}
               entered={entered}

@@ -73,7 +73,7 @@ it('starts in dark mode and exposes an accessible keyboard-operated dark switch'
   expect(document.documentElement).toHaveAttribute('data-theme', 'light');
   expect(localStorage.getItem('spotystats-theme')).toBe('light');
   await user.click(
-    await screen.findByRole('button', { name: 'Favorites', exact: true }),
+    await screen.findByRole('link', { name: 'Favorites', exact: true }),
   );
   expect(document.documentElement).toHaveAttribute('data-theme', 'light');
   expect(window.location.search).toBe('?tab=favorites&section=top');

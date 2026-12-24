@@ -3,6 +3,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { Brand } from '../../src/components/Brand';
+import { defaultSection, navigation } from '../../src/navigation';
 import { ReadOnlyContext } from '../../src/read-only';
 import type { HomeMonth, HomeTimeline } from '../../src/shared/home-timeline';
 import { mountApp } from './fixtures/app-harness';
@@ -240,7 +241,7 @@ it('routes Brand clicks from Favorites back to Home without reloading, keeping f
 
   // Switch to Favorites and apply period, content, and count filters.
   const nav = screen.getByRole('navigation', { name: 'Main navigation' });
-  await user.click(within(nav).getByRole('button', { name: 'Favorites' }));
+  await user.click(within(nav).getByRole('link', { name: 'Favorites' }));
   expect(window.location.search).toBe('?tab=favorites&section=top');
 
   await user.click(screen.getByRole('button', { name: /^Period and filters/ }));
@@ -306,7 +307,7 @@ it('routes Brand clicks from Favorites back to Home without reloading, keeping f
         u.includes('minimum_ms=30000'),
     ).length;
   expect(filteredTimelineCalls()).toBe(1);
-  await user.click(within(nav).getByRole('button', { name: 'Favorites' }));
+  await user.click(within(nav).getByRole('link', { name: 'Favorites' }));
   await user.click(screen.getByRole('link', { name: 'Music Stats' }));
   await screen.findByRole('heading', { name: 'Now playing · 2024' });
   expect(filteredTimelineCalls()).toBe(1);
@@ -433,4 +434,77 @@ it.each([
   await waitFor(() => expect(window.location.search).toBe('?tab=home'));
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Music Stats' })).toBeInTheDocument();
+});
+
+it('renders Main navigation and SectionRail as canonical filtered anchors and bypasses modified or middle clicks', async () => {
+  const user = userEvent.setup();
+  history.replaceState(
+    null,
+    '',
+    '/?tab=favorites&section=top&range=6m&content=podcast&minimum_ms=30000',
+  );
+  mockWorkspaceApi();
+  mountApp();
+
+  await screen.findByRole('heading', { level: 1, name: 'Top lists' });
+
+  const filterSuffix = '&range=6m&content=podcast&minimum_ms=30000';
+  const nav = screen.getByRole('navigation', { name: 'Main navigation' });
+  const navLinks = within(nav).getAllByRole('link');
+  expect(navLinks).toHaveLength(navigation.length);
+
+  for (const dest of navigation) {
+    const link = within(nav).getByRole('link', { name: dest.label });
+    const expectedSection = defaultSection[dest.id]
+      ? `&section=${defaultSection[dest.id]}`
+      : '';
+    expect(link).toHaveClass('ui-tab', 'app-nav-item');
+    expect(link).toHaveAttribute(
+      'href',
+      `?tab=${dest.id}${expectedSection}${filterSuffix}`,
+    );
+    if (dest.id === 'favorites') {
+      expect(link).toHaveAttribute('aria-current', 'page');
+    } else {
+      expect(link).not.toHaveAttribute('aria-current');
+    }
+  }
+
+  // Modified and middle clicks on Main navigation links bypass preventDefault and leave route unchanged.
+  const searchBeforeModifiedClicks = window.location.search;
+  const exploreLink = within(nav).getByRole('link', { name: 'Explore' });
+  const pushSpy = vi.spyOn(history, 'pushState');
+  const clicks = watchClicks();
+  for (const key of ['Control', 'Meta', 'Shift', 'Alt']) {
+    await user.keyboard(`{${key}>}`);
+    await user.click(exploreLink);
+    await user.keyboard(`{/${key}}`);
+  }
+  await user.pointer({ keys: '[MouseMiddle]', target: exploreLink });
+  expect(clicks.handled).toEqual([false, false, false, false]);
+  expect(pushSpy).not.toHaveBeenCalled();
+  expect(window.location.search).toBe(searchBeforeModifiedClicks);
+  clicks.stop();
+
+  // Verify every nested section across all destinations renders an anchor with filters encoded.
+  let totalSections = 0;
+  for (const dest of navigation) {
+    if (dest.sections.length === 0) continue;
+    await user.click(within(nav).getByRole('link', { name: dest.label }));
+    const rail = await screen.findByRole('navigation', {
+      name: `${dest.label} sections`,
+    });
+    const sectionLinks = within(rail).getAllByRole('link');
+    expect(sectionLinks).toHaveLength(dest.sections.length);
+    for (const sec of dest.sections) {
+      const link = within(rail).getByRole('link', { name: sec.label });
+      expect(link).toHaveClass('app-section');
+      expect(link).toHaveAttribute(
+        'href',
+        `?tab=${dest.id}&section=${sec.id}${filterSuffix}`,
+      );
+      totalSections += 1;
+    }
+  }
+  expect(totalSections).toBe(21);
 });

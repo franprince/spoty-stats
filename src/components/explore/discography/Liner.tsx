@@ -1,4 +1,4 @@
-import { useId, useState, type CSSProperties } from 'react';
+import { memo, useId, useMemo, useState, type CSSProperties } from 'react';
 import { number } from '../../../api';
 import type { ChapterSummary } from '../../../shared/types';
 import { Artwork } from '../../Artwork';
@@ -34,12 +34,8 @@ export type ChapterReport = {
   refetch: () => unknown;
 };
 
-export type ComparePeriods = {
-  earlier_from: string;
-  earlier_to: string;
-  later_from: string;
-  later_to: string;
-};
+import type { ComparePeriods } from '../../../shared/explore';
+export type { ComparePeriods };
 
 const joinNames = (names: string[]) =>
   names.length < 2
@@ -115,14 +111,14 @@ export function Liner({
   const [chosen, setChosen] = useState(0);
   // A side picked by hand stays, even while the needle plays another.
   const [picked, setPicked] = useState(false);
-  const sides = sidesOf(record);
+  const sides = useMemo(() => sidesOf(record), [record]);
   const playingSide =
     running && !picked
       ? sides.findIndex((s) => s.tracks.some((t) => t.index === index))
       : -1;
   const shown = sides[playingSide >= 0 ? playingSide : chosen] ?? sides[0];
   const count = record.months.length;
-  const share = leadShare(record);
+  const share = useMemo(() => leadShare(record), [record]);
   const chapter = record.chapter;
   const days = recordDays(record);
   const what = chapter ? 'chapter' : 'era';
@@ -487,7 +483,7 @@ export function Liner({
   );
 }
 
-function CompareTable({
+const CompareTable = memo(function CompareTable({
   previous,
   record,
 }: {
@@ -538,4 +534,4 @@ function CompareTable({
       </tbody>
     </table>
   );
-}
+});

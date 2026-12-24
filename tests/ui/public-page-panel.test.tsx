@@ -121,27 +121,43 @@ it('Replace link asks for confirmation, then shows the new link', async () => {
       ? json({ ...on, path: next })
       : json(on),
   );
-  await user.click(await screen.findByRole('button', { name: 'Replace link' }));
+  const trigger = await screen.findByRole('button', { name: 'Replace link' });
+  expect(trigger).toHaveClass('is-destructive');
+  await user.click(trigger);
   expect(fetcher.mock.calls.some(([u]) => u === '/api/public-page/link')).toBe(
     false,
   );
-  await user.click(
-    screen.getByRole('button', { name: 'Replace and cut off the old link' }),
-  );
+  const group = screen.getByRole('group', { name: 'Replace public link?' });
+  expect(group).toHaveClass('ui-confirm');
+  expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+  const commit = screen.getByRole('button', {
+    name: 'Replace and cut off the old link',
+  });
+  expect(commit).toHaveClass('ui-confirm-commit');
+  await user.click(commit);
   expect(await screen.findByText(location.origin + next)).toBeInTheDocument();
   expect(
     screen.queryByRole('button', { name: 'Cancel' }),
   ).not.toBeInTheDocument();
 });
 
-it('Cancel keeps the old link', async () => {
+it('Cancel and Escape dismiss Replace link confirmation and restore focus', async () => {
   const user = userEvent.setup();
   const fetcher = mount(() => json(on));
   await user.click(await screen.findByRole('button', { name: 'Replace link' }));
+  expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
   await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(screen.getByRole('button', { name: 'Replace link' })).toHaveFocus();
+
+  await user.click(screen.getByRole('button', { name: 'Replace link' }));
   expect(
-    screen.getByRole('button', { name: 'Replace link' }),
-  ).toBeInTheDocument();
+    screen.getByRole('group', { name: 'Replace public link?' }),
+  ).toBeVisible();
+  await user.keyboard('{Escape}');
+  expect(
+    screen.queryByRole('group', { name: 'Replace public link?' }),
+  ).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Replace link' })).toHaveFocus();
   expect(fetcher.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(
     false,
   );

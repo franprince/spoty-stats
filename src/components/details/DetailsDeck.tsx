@@ -4,8 +4,8 @@ import { hours, number } from '../../api';
 import { createFormatterCache } from '../../shared/intl-cache';
 import type {
   AlbumArtwork,
-  CatalogItem,
   CatalogKind,
+  CatalogListItem,
   EntityDetailItem,
   EntityDetails as Detail,
 } from '../../shared/types';
@@ -100,7 +100,7 @@ export function DetailsDeck({
   kind: CatalogKind;
   item: EntityDetailItem;
   data: Detail | undefined;
-  catalog: CatalogItem | null | undefined;
+  catalog: CatalogListItem | null | undefined;
   albumArtwork: AlbumArtwork | null | undefined;
   query: string;
   timezone: string;
@@ -121,6 +121,10 @@ export function DetailsDeck({
     catalog?.overrides?.image === null
       ? null
       : catalog?.image || albumArtwork?.image || null;
+  const album =
+    catalog && 'album' in catalog && typeof catalog.album === 'string'
+      ? catalog.album
+      : null;
   const months = data?.months ?? [];
   const busiest = busiestMonth(months);
   const peak = chartPeak(months);
@@ -151,7 +155,7 @@ export function DetailsDeck({
             />
           ) : (
             // No saved picture: the initials on its colour, as Home's deck.
-            <Frame image={null} name={name} identity={identity} width="320px" />
+            <Frame image={null} name={name} identity={identity} width="220px" />
           )}
         </div>
         <div className="details-meta">
@@ -187,10 +191,10 @@ export function DetailsDeck({
           {kind !== 'artist' && (
             <p className="details-by">
               {artist}
-              {kind === 'track' && catalog?.album && (
+              {kind === 'track' && album && (
                 <>
                   {' '}
-                  · <span>{catalog.album}</span>
+                  · <span>{album}</span>
                 </>
               )}
             </p>
@@ -232,7 +236,7 @@ export function DetailsDeck({
               {/* The record repeats the picture: the words beside it are read. */}
               <span className="details-vinyl" aria-hidden="true">
                 <Vinyl
-                  size="76px"
+                  size="60px"
                   tier={cert.tier ?? undefined}
                   progress={cert.progress}
                   spin={cert.tier !== null}
@@ -245,14 +249,14 @@ export function DetailsDeck({
                         name={name}
                         image={image}
                         compact
-                        width="40px"
+                        width="32px"
                       />
                     ) : (
                       <Frame
                         image={image}
                         name={name}
                         identity={identity}
-                        width="40px"
+                        width="32px"
                       />
                     )
                   }

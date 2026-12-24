@@ -7,6 +7,7 @@ import type { TrackGroupSet, WeeklyFavorite } from '../../shared/types';
 import { parseFilters, type createAnalytics } from '../analytics';
 import {
   isImageHidden,
+  slimCatalog,
   type CatalogSnapshot,
   type createCatalog,
 } from '../catalog';
@@ -67,11 +68,6 @@ export function decorateWeeklyFavorites(
     return {
       ...week,
       image,
-      image_kind: image
-        ? track?.image || albumImage
-          ? 'album'
-          : 'artist'
-        : null,
       spotify_url: track
         ? `https://open.spotify.com/track/${track.id}`
         : /^spotify:track:[a-zA-Z0-9]{22}$/.test(week.key)
@@ -100,6 +96,31 @@ export function routeReports(
     const page = analytics.rankings(filters, request);
     return json({ ...page, items: decorate[kind](page.items) });
   }
+  if (path === '/api/on-repeat' && req.method === 'GET') {
+    const filters = parseFilters(url.searchParams);
+    const result = analytics.onRepeat(filters);
+    const hasItems =
+      result.tracks.length > 0 ||
+      result.artists.length > 0 ||
+      result.albums.length > 0;
+    if (!hasItems) return json(result);
+    const snap = catalog.snapshot();
+    const artistSnap = result.artists.some((item) => item.music_artist)
+      ? artists.lookupSnapshot()
+      : undefined;
+    const repeatDecorate = rankingDecorators(
+      catalog,
+      artists,
+      snap,
+      artistSnap,
+    );
+    return json({
+      ...result,
+      tracks: repeatDecorate.tracks(result.tracks),
+      artists: repeatDecorate.artists(result.artists),
+      albums: repeatDecorate.albums(result.albums),
+    });
+  }
   if (path === '/api/weekly-favorites' && req.method === 'GET') {
     const filters = parseFilters(url.searchParams);
     const { limit, fullFirst } = parseWeeklyFavoritesRequest(url.searchParams);
@@ -123,7 +144,9 @@ export function routeReports(
       artists: result.artists.map((item) => ({
         key: item.key,
         name: item.name,
-        catalog: findArtistCatalog(item, catalog, artists, snap, artistSnap),
+        catalog: slimCatalog(
+          findArtistCatalog(item, catalog, artists, snap, artistSnap),
+        ),
       })),
     });
   }
@@ -141,7 +164,7 @@ export function routeReports(
     const snap = catalog.snapshot();
     const artistSnap =
       report.artists.some((item) => item.music_artist) ||
-      report.weekly.some((week) => week.music)
+      report.weekly?.some((week) => week.music)
         ? artists.lookupSnapshot()
         : undefined;
     const reportDecorate = rankingDecorators(
@@ -155,13 +178,17 @@ export function routeReports(
       tracks: reportDecorate.tracks(report.tracks),
       artists: reportDecorate.artists(report.artists),
       albums: reportDecorate.albums(report.albums),
-      weekly: decorateWeeklyFavorites(
-        report.weekly,
-        catalog,
-        artists,
-        snap,
-        artistSnap,
-      ),
+      ...(report.weekly
+        ? {
+            weekly: decorateWeeklyFavorites(
+              report.weekly,
+              catalog,
+              artists,
+              snap,
+              artistSnap,
+            ),
+          }
+        : {}),
     });
   }
   if (path === '/api/entity' && req.method === 'GET') {
@@ -255,7 +282,7 @@ export function routeReports(
         }
         return {
           ...observation,
-          catalog: trackCatalog,
+          catalog: slimCatalog(trackCatalog, { includeDuration: true }),
           activity_listen_ms,
           activity_time_source,
         };

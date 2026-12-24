@@ -609,10 +609,11 @@ test('soundtrackSetup preserves genre normalization, Unknown exclusion, top-500 
   try {
     const startMs = Date.parse('2023-01-01T00:00:00Z');
     const records = [];
-    // 505 distinct artists with ties at count=1 and count=2 so top-500 cutoff and key tie-breakers are exercised.
+    // 505 distinct artists with ties at count=1 and count=2, plus Artist-504 outside the
+    // alphabetical top-500 cutoff promoted by higher play count to displace Artist-499.
     for (let i = 0; i < 505; i++) {
       const name = `Artist-${String(i).padStart(3, '0')}`;
-      const plays = i < 5 ? 3 : i < 20 ? 2 : 1;
+      const plays = i < 5 ? 3 : i < 20 || i === 504 ? 2 : 1;
       for (let p = 0; p < plays; p++) {
         records.push({
           ts: new Date(startMs + (i * 10 + p) * 60_000).toISOString(),
@@ -644,7 +645,7 @@ test('soundtrackSetup preserves genre normalization, Unknown exclusion, top-500 
     );
     importHistory(db, 'top500.json', records);
 
-    // 1. Empty catalog: no genres, top 500 artists with tie-breaker by artist key.
+    // 1. Empty catalog: no genres, top 500 artists ordered by play count then artist key.
     const emptySetup = soundtrackSetup(db, 'UTC');
     expect(emptySetup.genres).toEqual([]);
     expect(emptySetup.artists).toHaveLength(500);
@@ -652,10 +653,17 @@ test('soundtrackSetup preserves genre normalization, Unknown exclusion, top-500 
       key: 'artist-000',
       name: 'Artist-000',
     });
-    expect(emptySetup.artists[499]).toEqual({
-      key: 'artist-499',
-      name: 'Artist-499',
+    expect(emptySetup.artists[20]).toEqual({
+      key: 'artist-504',
+      name: 'Artist-504',
     });
+    expect(emptySetup.artists[499]).toEqual({
+      key: 'artist-498',
+      name: 'Artist-498',
+    });
+    expect(
+      emptySetup.artists.some((artist) => artist.key === 'artist-499'),
+    ).toBe(false);
 
     // 2. Group Artist-000 + Artist-Alias and assign an explicit profile with normalized/duplicate genres.
     const artists = createArtists(db);

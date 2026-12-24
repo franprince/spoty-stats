@@ -124,7 +124,9 @@ export function PasskeyPanel() {
       {query.error && (
         <p className="ui-notice is-error" role="alert">
           {query.error.message}{' '}
-          <button onClick={() => void query.refetch()}>Try again</button>
+          <Button variant="secondary" onClick={() => void query.refetch()}>
+            Try again
+          </Button>
         </p>
       )}
       {query.data && (

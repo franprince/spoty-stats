@@ -112,16 +112,6 @@
   .export-filters > label:last-child {
     min-width: 160px;
   }
-  .export-filters > label > select,
-  .export-filters > label > input {
-    padding: var(--space-8) var(--space-12);
-    border-color: transparent;
-    background-color: var(--surface-soft);
-    font-size: var(--fs-meta);
-  }
-  .export-filters > label > select {
-    padding: var(--space-8) var(--space-40) var(--space-8) var(--space-12);
-  }
   .export-filters > label > input[aria-invalid='true'] {
     border-color: var(--warning-ink);
     box-shadow: 0 0 0 2px

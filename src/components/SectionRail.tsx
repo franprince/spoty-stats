@@ -1,18 +1,24 @@
 import { useCallback, useId, useRef } from 'react';
 import { ChevronDown, LayoutGrid } from 'lucide-react';
-import type { navigation } from '../navigation';
+import {
+  isPlainLeftClick,
+  locationSearch,
+  type navigation,
+} from '../navigation';
 import { useControllableOpen, usePopoverDismiss } from './ui';
 
 /** Section links stay available through loading, empty and failed queries. */
 export function SectionRail({
   destination,
   section,
+  hrefForSection,
   onSelect,
   open: controlledOpen,
   onOpenChange,
 }: {
   destination: (typeof navigation)[number];
   section: string;
+  hrefForSection?: (id: string) => string;
   onSelect: (id: string) => void;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -60,20 +66,26 @@ export function SectionRail({
           {destination.label}
         </div>
         {destination.sections.map((item) => (
-          <button
+          <a
             className="app-section"
             key={item.id}
-            type="button"
+            href={
+              hrefForSection
+                ? hrefForSection(item.id)
+                : locationSearch({ tab: destination.id, section: item.id })
+            }
             title={item.hint}
             aria-current={item.id === section ? 'page' : undefined}
-            onClick={() => {
+            onClick={(event) => {
+              if (!isPlainLeftClick(event)) return;
+              event.preventDefault();
               collapse();
               onSelect(item.id);
             }}
           >
             <item.icon size={17} aria-hidden />
             {item.label}
-          </button>
+          </a>
         ))}
       </nav>
     </aside>

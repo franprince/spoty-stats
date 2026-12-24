@@ -44,7 +44,7 @@ it('opens Compare eras and Discovery journeys without PeriodPicker or dashboard 
   expect(screen.getByLabelText('Count')).toBeVisible();
   expect(screen.getByLabelText('Timezone')).toBeVisible();
 
-  await user.click(screen.getByRole('button', { name: 'Discovery journeys' }));
+  await user.click(screen.getByRole('link', { name: 'Discovery journeys' }));
   expect(
     await screen.findByRole('heading', {
       level: 1,
@@ -137,15 +137,13 @@ it('hides PeriodControl on Soundtrack video and preserves unsaved settings acros
   expect(titleInput).toHaveValue('My custom soundtrack');
 
   // Switch to Podcasts & audiobooks, change header period, and return to Soundtrack video.
-  await user.click(
-    screen.getByRole('button', { name: 'Podcasts & audiobooks' }),
-  );
+  await user.click(screen.getByRole('link', { name: 'Podcasts & audiobooks' }));
   const toggle = await screen.findByRole('button', {
     name: /^Period and filters:/,
   });
   await user.click(toggle);
   await user.click(screen.getByRole('button', { name: '28 days' }));
-  await user.click(screen.getByRole('button', { name: 'Soundtrack video' }));
+  await user.click(screen.getByRole('link', { name: 'Soundtrack video' }));
 
   expect(
     screen.queryByRole('button', { name: /^(Period and )?Filters:/i }),
@@ -188,9 +186,9 @@ it('shows only Timezone on Rediscovery and Coverage calendar without requesting 
   expect(screen.getByLabelText('Timezone')).toBeVisible();
   expect(calls.some((url) => url.startsWith('/api/report'))).toBe(false);
 
-  await user.click(screen.getByRole('button', { name: 'Your data' }));
+  await user.click(screen.getByRole('link', { name: 'Your data' }));
   await user.click(
-    await screen.findByRole('button', { name: 'Coverage calendar' }),
+    await screen.findByRole('link', { name: 'Coverage calendar' }),
   );
   await waitFor(() =>
     expect(calls.some((url) => url.startsWith('/api/explore/coverage'))).toBe(

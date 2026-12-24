@@ -49,6 +49,7 @@ import type { ListeningStories } from './shared/listening-stories';
 import {
   defaultSection,
   hasAnyFilter,
+  isPlainLeftClick,
   isValidComparePeriods,
   locationSearch,
   navigation,
@@ -759,16 +760,30 @@ function Workspace({
           <Brand onNavigate={() => openDestination('home')} />
           <nav className="app-nav" aria-label="Main navigation">
             {navigation.map((n) => (
-              <button
-                type="button"
+              <a
                 className="ui-tab app-nav-item"
+                href={locationSearch({
+                  tab: n.id,
+                  section: defaultSection[n.id],
+                  ...(n.id === 'explore' &&
+                  tab === 'explore' &&
+                  defaultSection[n.id] === 'compare' &&
+                  exploreCompare
+                    ? { compare: exploreCompare }
+                    : {}),
+                  filters,
+                })}
                 aria-current={tab === n.id ? 'page' : undefined}
                 key={n.id}
-                onClick={() => openDestination(n.id)}
+                onClick={(event) => {
+                  if (!isPlainLeftClick(event)) return;
+                  event.preventDefault();
+                  openDestination(n.id);
+                }}
               >
                 <n.icon size={20} aria-hidden="true" />
                 <span>{n.label}</span>
-              </button>
+              </a>
             ))}
           </nav>
           {showFilters && (
@@ -812,6 +827,19 @@ function Workspace({
               section={section}
               open={openHeaderPanel === 'sections'}
               onOpenChange={handleSectionsOpenChange}
+              hrefForSection={(id) =>
+                locationSearch({
+                  tab,
+                  section: id,
+                  ...(tab === 'explore' && id === 'compare' && exploreCompare
+                    ? { compare: exploreCompare }
+                    : {}),
+                  ...(tab === 'explore' && id === 'journeys' && exploreArtist
+                    ? { artist: exploreArtist }
+                    : {}),
+                  filters,
+                })
+              }
               onSelect={(id) => {
                 if (tab === 'explore' && id === 'compare' && exploreCompare) {
                   navigate({ tab, section: id, compare: exploreCompare });
@@ -951,6 +979,8 @@ function Workspace({
                 />
               )
             ) : (
+              /* SectionTabs is suppressed in the live app shell so SectionRail
+                 remains the sole active section navigation landmark. */
               <SectionTabsSlot value={false}>
                 <SectionShell
                   name={currentSection ? currentSection.label : current.label}

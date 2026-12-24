@@ -609,3 +609,28 @@ export function locationSearch(
   }
   return '?' + params.toString();
 }
+
+/**
+ * True only for an unmodified primary-button click that has not already been
+ * handled; modifier-key and non-primary clicks stay with the browser.
+ */
+export function isPlainLeftClick(
+  event: Pick<
+    MouseEvent,
+    | 'defaultPrevented'
+    | 'button'
+    | 'metaKey'
+    | 'ctrlKey'
+    | 'shiftKey'
+    | 'altKey'
+  >,
+): boolean {
+  return !(
+    event.defaultPrevented ||
+    event.button !== 0 ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.shiftKey ||
+    event.altKey
+  );
+}

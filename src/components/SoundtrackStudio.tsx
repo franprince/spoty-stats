@@ -8,8 +8,9 @@ import {
   useState,
 } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronDown } from 'lucide-react';
+import { ArrowLeftRight, ChevronDown } from 'lucide-react';
 import { api } from '../api';
+import { isInvertedDateRange as hasInvertedDateRange } from '../shared/calendar';
 import type {
   SoundtrackJob,
   SoundtrackOptions,
@@ -161,7 +162,7 @@ export function SoundtrackStudio({
         ? 'Choose an end date.'
         : options.to < boundsFrom || options.to > boundsTo
           ? `Choose an end date between ${boundsFrom} and ${boundsTo}.`
-          : options.from && options.from > options.to
+          : hasInvertedDateRange(options.from, options.to)
             ? 'End date must be on or after the start date.'
             : ''
       : '';
@@ -177,11 +178,19 @@ export function SoundtrackStudio({
     touched[field] || attempted ? message : '';
   const isInvertedDateRange = Boolean(
     toError &&
-    options.from &&
-    options.to &&
+    hasInvertedDateRange(options.from, options.to) &&
     options.to >= boundsFrom &&
-    options.to <= boundsTo &&
-    options.from > options.to,
+    options.to <= boundsTo,
+  );
+  const canSwapDates = Boolean(
+    settings.period === 'custom' &&
+    boundsFrom &&
+    boundsTo &&
+    hasInvertedDateRange(options.from, options.to) &&
+    options.from >= boundsFrom &&
+    options.from <= boundsTo &&
+    options.to >= boundsFrom &&
+    options.to <= boundsTo,
   );
   const fromShown = shown('from', fromError);
   const toShown =
@@ -386,52 +395,78 @@ export function SoundtrackStudio({
               }
             />
             <div className="soundtrack-fields">
-              <Field
-                label="Video starts"
-                htmlFor={fromInputId}
-                error={fromShown}
-                errorId={fromErrorId}
-                errorLive="polite"
+              <div
+                className={
+                  canSwapDates
+                    ? 'soundtrack-date-range is-inverted'
+                    : 'soundtrack-date-range'
+                }
               >
-                <Input
-                  ref={fromInputRef}
-                  id={fromInputId}
-                  type="date"
-                  aria-label="Video starts"
-                  aria-invalid={fromShown ? true : undefined}
-                  aria-describedby={fromShown ? fromErrorId : undefined}
-                  min={bounds.data.from}
-                  max={bounds.data.to!}
-                  value={options.from}
-                  disabled={settings.period === 'full'}
-                  required
-                  onChange={(event) => update('from', event.target.value)}
-                  onBlur={() => touch('from')}
-                />
-              </Field>
-              <Field
-                label="Video ends"
-                htmlFor={toInputId}
-                error={toShown}
-                errorId={toErrorId}
-                errorLive="polite"
-              >
-                <Input
-                  ref={toInputRef}
-                  id={toInputId}
-                  type="date"
-                  aria-label="Video ends"
-                  aria-invalid={toShown ? true : undefined}
-                  aria-describedby={toShown ? toErrorId : undefined}
-                  min={options.from || bounds.data.from}
-                  max={bounds.data.to!}
-                  value={options.to}
-                  disabled={settings.period === 'full'}
-                  required
-                  onChange={(event) => update('to', event.target.value)}
-                  onBlur={() => touch('to')}
-                />
-              </Field>
+                <Field
+                  label="Video starts"
+                  htmlFor={fromInputId}
+                  error={fromShown}
+                  errorId={fromErrorId}
+                  errorLive="polite"
+                >
+                  <Input
+                    ref={fromInputRef}
+                    id={fromInputId}
+                    type="date"
+                    aria-label="Video starts"
+                    aria-invalid={fromShown ? true : undefined}
+                    aria-describedby={fromShown ? fromErrorId : undefined}
+                    min={bounds.data.from}
+                    max={bounds.data.to!}
+                    value={options.from}
+                    disabled={settings.period === 'full'}
+                    required
+                    onChange={(event) => update('from', event.target.value)}
+                    onBlur={() => touch('from')}
+                  />
+                </Field>
+                {canSwapDates && (
+                  <Button
+                    type="button"
+                    size="compact"
+                    className="soundtrack-date-swap"
+                    title="Swap start and end dates"
+                    onClick={() =>
+                      setSettings((old) => ({
+                        ...old,
+                        from: options.to,
+                        to: options.from,
+                      }))
+                    }
+                  >
+                    <ArrowLeftRight size={14} aria-hidden="true" />
+                    Swap
+                  </Button>
+                )}
+                <Field
+                  label="Video ends"
+                  htmlFor={toInputId}
+                  error={toShown}
+                  errorId={toErrorId}
+                  errorLive="polite"
+                >
+                  <Input
+                    ref={toInputRef}
+                    id={toInputId}
+                    type="date"
+                    aria-label="Video ends"
+                    aria-invalid={toShown ? true : undefined}
+                    aria-describedby={toShown ? toErrorId : undefined}
+                    min={options.from || bounds.data.from}
+                    max={bounds.data.to!}
+                    value={options.to}
+                    disabled={settings.period === 'full'}
+                    required
+                    onChange={(event) => update('to', event.target.value)}
+                    onBlur={() => touch('to')}
+                  />
+                </Field>
+              </div>
               <Field label="Ranking window">
                 <Select
                   value={settings.mode}

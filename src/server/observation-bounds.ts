@@ -1,7 +1,7 @@
 import type { Observation } from '../shared/types';
 
 export function lowerBound(
-  rows: readonly Observation[],
+  rows: readonly Pick<Observation, 'occurred_at'>[],
   target: number,
 ): number {
   let lo = 0;
@@ -15,7 +15,7 @@ export function lowerBound(
 }
 
 export function upperBound(
-  rows: readonly Observation[],
+  rows: readonly Pick<Observation, 'occurred_at'>[],
   target: number,
 ): number {
   let lo = 0;

@@ -45,4 +45,8 @@ export {
 } from './ErrorBoundary';
 export { Table } from './Table';
 export { Tabs, type TabItem } from './Tabs';
+export {
+  useHorizontalOverflow,
+  type HorizontalOverflow,
+} from './useHorizontalOverflow';
 export { useControllableOpen, usePopoverDismiss } from './usePopoverDismiss';

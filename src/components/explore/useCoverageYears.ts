@@ -5,34 +5,19 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import { api } from '../../api';
+import type {
+  CompactArchiveCoverage,
+  CoverageYearSummary,
+  YearCoverage,
+} from '../../shared/explore';
 import { createFormatterCache } from '../../shared/intl-cache';
 import type { DashboardReport } from '../../shared/types';
 import type { RecordedSpan } from '../filters/period-years';
-import {
-  yearTape,
-  type CoverageDay,
-  type YearSummary,
-  type YearTape,
-} from './coverage-tape';
+import { yearTape, type YearTape } from './coverage-tape';
 import { yearOf } from './format';
 
-type YearCoverageResponse = {
-  year: number;
-  days: CoverageDay[];
-  first: string | null;
-  last: string | null;
-};
-
-type CompactArchiveCoverage = {
-  first: string | null;
-  last: string | null;
-  year: number | null;
-  days: CoverageDay[];
-  yearSummaries: YearSummary[];
-};
-
 const ZERO_MONTHS = Array<number>(12).fill(0);
-const offTapeSummary = (year: number): YearSummary => ({
+const offTapeSummary = (year: number): CoverageYearSummary => ({
   year,
   onTape: 0,
   recorded: 0,
@@ -96,7 +81,7 @@ export function useCoverageYears(
         '/api/explore/coverage?' + compactParams,
       );
       if (data.year !== null) {
-        queryClient.setQueryData<YearCoverageResponse>(
+        queryClient.setQueryData<YearCoverage>(
           ['explore-coverage', timezone, data.year],
           {
             year: data.year,
@@ -139,14 +124,13 @@ export function useCoverageYears(
   const yearParams = new URLSearchParams({ timezone, year: String(shown) });
   const yearQuery = useQuery({
     queryKey: ['explore-coverage', timezone, shown],
-    queryFn: () =>
-      api<YearCoverageResponse>('/api/explore/coverage?' + yearParams),
+    queryFn: () => api<YearCoverage>('/api/explore/coverage?' + yearParams),
     enabled: active && answered !== undefined && !isInitialActiveYear,
     placeholderData: keepPreviousData,
     staleTime: Infinity,
   });
 
-  const summaries = useMemo<(YearSummary | null)[]>(() => {
+  const summaries = useMemo<(CoverageYearSummary | null)[]>(() => {
     if (!answered) return years.map(() => null);
     const byYear = new Map(
       answered.yearSummaries.map((item) => [item.year, item]),
@@ -154,7 +138,7 @@ export function useCoverageYears(
     return years.map((item) => byYear.get(item) ?? offTapeSummary(item));
   }, [answered, years]);
 
-  const loadedData = useMemo<YearCoverageResponse | undefined>(() => {
+  const loadedData = useMemo<YearCoverage | undefined>(() => {
     if (!answered) return undefined;
     if (isInitialActiveYear) {
       return {

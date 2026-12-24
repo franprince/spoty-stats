@@ -390,4 +390,54 @@ describe('coverage line', () => {
       }),
     ).toBeVisible();
   });
+
+  it('groups the Explore scope cue and Manage data inside coverage-banner-actions', async () => {
+    const { container } = mountApp('/?tab=explore&section=compare', {
+      review: 0,
+    });
+    await waitFor(() =>
+      expect(container.querySelector('.coverage-banner')).not.toBeNull(),
+    );
+    const banner = container.querySelector('.coverage-banner') as HTMLElement;
+    const text = banner.querySelector('.coverage-banner-text');
+    const actions = banner.querySelector(
+      '.coverage-banner-actions',
+    ) as HTMLElement | null;
+
+    expect(text).not.toBeNull();
+    expect(text).toHaveTextContent(
+      'Archive records span 2024-01-01 to 2026-06-15 (UTC).',
+    );
+    expect(actions).not.toBeNull();
+    expect(actions?.querySelector('.coverage-banner-scope')).toHaveTextContent(
+      'Own dates',
+    );
+    expect(
+      within(actions as HTMLElement).getByRole('button', {
+        name: 'Manage data',
+      }),
+    ).toBeVisible();
+  });
+
+  it('keeps Manage data inside coverage-banner-actions without a scope cue on non-Explore tabs', async () => {
+    const { container } = mountApp('/?tab=favorites&section=on-repeat', {
+      review: 0,
+    });
+    await waitFor(() =>
+      expect(container.querySelector('.coverage-banner')).not.toBeNull(),
+    );
+    const banner = container.querySelector('.coverage-banner') as HTMLElement;
+    const actions = banner.querySelector(
+      '.coverage-banner-actions',
+    ) as HTMLElement | null;
+
+    expect(banner.querySelector('.coverage-banner-text')).not.toBeNull();
+    expect(actions).not.toBeNull();
+    expect(actions?.querySelector('.coverage-banner-scope')).toBeNull();
+    expect(
+      within(actions as HTMLElement).getByRole('button', {
+        name: 'Manage data',
+      }),
+    ).toBeVisible();
+  });
 });

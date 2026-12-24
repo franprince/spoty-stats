@@ -63,7 +63,6 @@ export interface SoundtrackData {
   options: SoundtrackOptions;
   bounds: SoundtrackBounds;
   events: number;
-  measured_ms: number;
   unknown_events: number;
   steps: SoundtrackStep[];
 }
@@ -79,7 +78,6 @@ export interface SoundtrackJob {
   progress: number;
   error: string | null;
   expires_at: string;
-  bytes: number | null;
 }
 export const soundtrackWidth = 1080;
 export const soundtrackHeight = 1920;

@@ -55,7 +55,6 @@ const data: SoundtrackData = {
   },
   revision: 1,
   events: 3,
-  measured_ms: 41 * 3600000,
   unknown_events: 0,
 };
 

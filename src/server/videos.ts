@@ -333,7 +333,6 @@ export async function createVideos(
           progress: 0,
           error: null,
           expires_at: expires(),
-          bytes: null,
         } as SoundtrackJob,
         controller: new AbortController(),
         settled: false,
@@ -394,7 +393,6 @@ export async function createVideos(
             throw new Error('Renderer produced an invalid or oversized video.');
           job.public.status = 'done';
           job.public.progress = 1;
-          job.public.bytes = file.size;
           job.public.expires_at = expires();
         } catch (error) {
           if (job.public.status !== 'cancelled') {
@@ -426,7 +424,6 @@ export async function createVideos(
       await job.promise;
       await discard(id);
       job.public.status = 'cancelled';
-      job.public.bytes = null;
       return { ...job.public };
     },
     async download(id: string) {

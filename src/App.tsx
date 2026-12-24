@@ -48,6 +48,7 @@ import type { ListeningStories } from './shared/listening-stories';
 import {
   comparePeriodsKey,
   defaultSection,
+  destinationHasMixedFilterScopes,
   hasAnyFilter,
   isPlainLeftClick,
   isValidComparePeriods,
@@ -720,7 +721,9 @@ function Workspace({
     section === 'top' &&
     !!reportReady &&
     !emptySelection;
-  const exploreScope = tab === 'explore' ? viewFilterScope(view) : null;
+  const activeScope = destinationHasMixedFilterScopes(current)
+    ? viewFilterScope(view)
+    : null;
   const hideCoverageBanner = archiveEmpty && emptySelection;
   const coverageBanner = c ? (
     <div className="coverage-banner">
@@ -749,17 +752,17 @@ function Workspace({
         )}
       </div>
       <div className="coverage-banner-actions">
-        {exploreScope && (
-          <span className="coverage-banner-scope">{exploreScope.label}</span>
+        {activeScope && (
+          <span className="coverage-banner-scope">{activeScope.label}</span>
         )}
         <Button variant="link" onClick={openImport}>
           {c.last ? 'Manage data' : 'Import history'}
         </Button>
       </div>
     </div>
-  ) : exploreScope && !view.coverageBanner ? (
+  ) : activeScope && !view.coverageBanner ? (
     <div className="coverage-banner coverage-banner-scope-only">
-      <span className="coverage-banner-scope">{exploreScope.label}</span>
+      <span className="coverage-banner-scope">{activeScope.label}</span>
     </div>
   ) : null;
   return (

@@ -2,6 +2,7 @@ import { useCallback, useId, useRef } from 'react';
 import { ChevronDown, LayoutGrid } from 'lucide-react';
 import {
   defaultSection,
+  destinationHasMixedFilterScopes,
   isPlainLeftClick,
   locationSearch,
   viewFilterScope,
@@ -52,7 +53,7 @@ export function SectionRail({
   const ActiveIcon = active?.icon ?? LayoutGrid;
   const hasGroups = destination.sections.some((item) => Boolean(item.group));
   const groups = hasGroups ? groupSections(destination.sections) : null;
-  const showScopeCues = destination.id === 'explore';
+  const showScopeCues = destinationHasMixedFilterScopes(destination);
 
   const close = useCallback(() => setOpen(false), [setOpen]);
   usePopoverDismiss(open, railRef, toggle, close);

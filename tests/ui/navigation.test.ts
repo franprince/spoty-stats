@@ -3,6 +3,7 @@ import {
   allFilters,
   comparePeriodsKey,
   defaultSection,
+  destinationHasMixedFilterScopes,
   hasAnyFilter,
   locationSearch,
   navigation,
@@ -274,6 +275,58 @@ it('groups Explore sections by intent with filter scope labels matching FilterCa
       label: 'Follows header period',
       railLabel: null,
     });
+  }
+});
+
+it('classifies filter scopes and mixed-scope destinations across Favorites, Your data, and uniform tabs', () => {
+  const byDest = Object.fromEntries(navigation.map((n) => [n.id, n]));
+
+  // Mixed-scope destinations enable scope cues; uniform or sectionless destinations do not.
+  expect(destinationHasMixedFilterScopes(byDest.home)).toBe(false);
+  expect(destinationHasMixedFilterScopes(byDest.moments)).toBe(false);
+  expect(destinationHasMixedFilterScopes(byDest.favorites)).toBe(true);
+  expect(destinationHasMixedFilterScopes(byDest.explore)).toBe(true);
+  expect(destinationHasMixedFilterScopes(byDest.data)).toBe(true);
+
+  const favoritesScopes = Object.fromEntries(
+    byDest.favorites.sections.map((item) => [
+      item.id,
+      viewFilterScope(item.view),
+    ]),
+  );
+  expect(favoritesScopes.video).toEqual({
+    kind: 'own-dates',
+    label: 'Own dates',
+    railLabel: 'Own dates',
+  });
+  expect(favoritesScopes.spoken).toEqual({
+    kind: 'period',
+    label: 'Follows header period · Spoken only',
+    railLabel: 'Spoken only',
+  });
+  for (const id of ['top', 'on-repeat', 'weekly']) {
+    expect(favoritesScopes[id]).toEqual({
+      kind: 'period',
+      label: 'Follows header period',
+      railLabel: null,
+    });
+  }
+
+  const dataScopes = Object.fromEntries(
+    byDest.data.sections.map((item) => [item.id, viewFilterScope(item.view)]),
+  );
+  expect(dataScopes.coverage).toEqual({
+    kind: 'full-archive',
+    label: 'Full archive',
+    railLabel: 'Full archive',
+  });
+  expect(dataScopes.activity).toEqual({
+    kind: 'period',
+    label: 'Follows header period',
+    railLabel: null,
+  });
+  for (const id of ['import', 'library', 'connections', 'access']) {
+    expect(dataScopes[id]).toBeNull();
   }
 });
 

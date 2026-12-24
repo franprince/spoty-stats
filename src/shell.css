@@ -35,6 +35,7 @@
   }
   .app-rail {
     flex: 0 0 268px;
+    min-width: 0;
     padding-top: var(--space-24);
   }
   .app-bar:has(+ .app-workspace .app-rail) {
@@ -46,6 +47,7 @@
     max-height: calc(100dvh - var(--space-32));
     overflow: auto;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-4);
   }
   .app-rail > nav[data-grouped='true'] {
@@ -60,6 +62,7 @@
   }
   .app-rail-group {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-2);
   }
   .app-rail-group-label {
@@ -85,11 +88,13 @@
     font-size: var(--fs-body);
   }
   .app-section {
-    display: flex;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
     align-items: center;
+    row-gap: var(--space-2);
+    min-width: 0;
     line-height: var(--leading-control);
     text-decoration: none;
-    white-space: nowrap;
   }
   .app-section-label {
     min-width: 0;
@@ -98,11 +103,14 @@
     white-space: nowrap;
   }
   .app-section-scope {
-    margin-left: auto;
-    flex-shrink: 0;
+    grid-column: 2;
+    min-width: 0;
     color: var(--muted);
     font-size: var(--fs-meta);
     font-weight: 400;
+    line-height: var(--leading-control);
+    overflow: hidden;
+    text-overflow: ellipsis;
     white-space: nowrap;
     opacity: 0.85;
   }

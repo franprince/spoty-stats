@@ -1627,6 +1627,43 @@ it('paints paper accents with --object-paper-accent at WCAG AA contrast', () => 
   ).toBeGreaterThanOrEqual(4.5);
 });
 
+it('keeps the section rail at a fixed width and stacks scope cues on a second line', () => {
+  const decls = sheet('src/shell.css').declarations;
+  const baseDecls = (selector: string) =>
+    Object.fromEntries(
+      decls
+        .filter(
+          (d) =>
+            list.comma(d.selector).includes(selector) &&
+            !d.at.some((rule) => rule.startsWith('@media')),
+        )
+        .map((d) => [d.name, d.value]),
+    );
+
+  // The rail flex item must not expand past its fixed basis when section links
+  // carry scope cues or switch to bold active text.
+  const rail = baseDecls('.app-rail');
+  expect(rail.flex).toBe('0 0 268px');
+  expect(rail['min-width']).toBe('0');
+
+  const railNav = baseDecls('.app-rail > nav');
+  expect(railNav['grid-template-columns']).toBe('minmax(0, 1fr)');
+
+  // Section links place icon + full-width label on row 1 and any scope cue on
+  // row 2 in column 2 so the cue can neither widen the rail nor clip the label.
+  const section = baseDecls('.app-section');
+  expect(section.display).toBe('grid');
+  expect(section['grid-template-columns']).toBe('auto minmax(0, 1fr)');
+  expect(section['min-width']).toBe('0');
+  expect(section['white-space']).toBeUndefined();
+
+  const scope = baseDecls('.app-section-scope');
+  expect(scope['grid-column']).toBe('2');
+  expect(scope['min-width']).toBe('0');
+  expect(scope['margin-left']).toBeUndefined();
+  expect(scope['flex-shrink']).toBeUndefined();
+});
+
 it('sets dark color-scheme on the always-dark home hero deck', () => {
   const colorScheme = sheet('src/components/home/deck.css').declarations.find(
     (d) =>

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { screen } from '@testing-library/react';
+import { fireEvent, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import '@testing-library/jest-dom/vitest';
 import userEvent from '@testing-library/user-event';
@@ -13,6 +13,7 @@ import { Insights } from '../../src/components/Insights';
 import { Explore } from '../../src/components/Explore';
 import App from '../../src/App';
 import { renderWithQuery } from './fixtures/query-harness';
+import { stubResizeObserver } from './fixtures/observer';
 
 function render(ui: ReactNode) {
   return renderWithQuery(ui, {
@@ -238,6 +239,132 @@ it('navigates WeeklyPulse as a single Tab stop with arrow keys, Home, End, and E
   // Tab exits the 168-cell heatmap in a single stop.
   await user.tab();
   expect(document.activeElement).not.toHaveClass('heatmap-cell');
+});
+
+it('tracks WeeklyPulse horizontal overflow attributes and renders sticky corner markup', () => {
+  const ro = stubResizeObserver();
+  render(<Insights report={report} query="content=music" />);
+
+  const frame = document.querySelector<HTMLDivElement>('.heatmap-frame');
+  const scroller = document.querySelector<HTMLDivElement>('.heatmap-scroll');
+  const corner = document.querySelector<HTMLSpanElement>('.heatmap-corner');
+  expect(frame).toBeInTheDocument();
+  expect(scroller).toBeInTheDocument();
+  expect(corner).toBeInTheDocument();
+
+  const measure = (
+    scrollLeft: number,
+    clientWidth = 342,
+    scrollWidth = 548,
+  ) => {
+    Object.defineProperties(scroller!, {
+      scrollLeft: { configurable: true, value: scrollLeft },
+      clientWidth: { configurable: true, value: clientWidth },
+      scrollWidth: { configurable: true, value: scrollWidth },
+    });
+    ro.trigger();
+  };
+
+  // No overflow (desktop): neither edge cue is set.
+  measure(0, 720, 720);
+  expect(frame).not.toHaveAttribute('data-more-start');
+  expect(frame).not.toHaveAttribute('data-more-end');
+
+  // Overflowing at start: only right fade is active.
+  measure(0, 342, 548);
+  expect(frame).not.toHaveAttribute('data-more-start');
+  expect(frame).toHaveAttribute('data-more-end');
+
+  // Scrolled mid-way via scroll event: both start divider and right fade are active.
+  Object.defineProperty(scroller!, 'scrollLeft', {
+    configurable: true,
+    value: 100,
+  });
+  fireEvent.scroll(scroller!);
+  expect(frame).toHaveAttribute('data-more-start');
+  expect(frame).toHaveAttribute('data-more-end');
+
+  // Scrolled to the end: only start divider is active.
+  measure(206, 342, 548);
+  expect(frame).toHaveAttribute('data-more-start');
+  expect(frame).not.toHaveAttribute('data-more-end');
+});
+
+it('centers the initial peak hour inside the heatmap scroller when overflowing and keeps manual selections intact', async () => {
+  const user = userEvent.setup();
+  const scrollTo = vi.fn();
+  const pageScroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+  const originalScrollWidth = Object.getOwnPropertyDescriptor(
+    HTMLElement.prototype,
+    'scrollWidth',
+  );
+  const originalClientWidth = Object.getOwnPropertyDescriptor(
+    HTMLElement.prototype,
+    'clientWidth',
+  );
+
+  Object.defineProperty(HTMLElement.prototype, 'scrollWidth', {
+    configurable: true,
+    get() {
+      return this.classList?.contains('heatmap-scroll') ? 548 : 0;
+    },
+  });
+  Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+    configurable: true,
+    get() {
+      return this.classList?.contains('heatmap-scroll') ? 342 : 0;
+    },
+  });
+  Object.defineProperty(HTMLElement.prototype, 'scrollTo', {
+    configurable: true,
+    value: scrollTo,
+  });
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+    function (this: HTMLElement) {
+      const box = (left: number, width: number) =>
+        ({ left, right: left + width, width, top: 0, bottom: 28 }) as DOMRect;
+      if (this.classList.contains('heatmap-scroll')) return box(20, 342);
+      if (this.classList.contains('heatmap-corner')) return box(20, 38);
+      if (this.getAttribute('aria-pressed') === 'true') return box(320, 16);
+      return box(20, 16);
+    },
+  );
+
+  try {
+    const { rerender } = render(
+      <Insights report={report} query="content=music" />,
+    );
+    // Peak cell left offset inside scroller: 320 - 20 = 300.
+    // Centered in visible area right of 38px sticky column: 300 - (342 + 38 - 16) / 2 = 118.
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+    expect(scrollTo).toHaveBeenCalledWith({ left: 118 });
+    expect(pageScroll).not.toHaveBeenCalled();
+
+    // Selecting another cell must not snap scroll back to the peak hour on re-renders.
+    scrollTo.mockClear();
+    await user.click(
+      screen.getByRole('button', { name: 'Tuesday 04:00: 0 events' }),
+    );
+    rerender(<Insights report={{ ...report }} query="content=music" />);
+    expect(scrollTo).not.toHaveBeenCalled();
+  } finally {
+    if (originalScrollWidth)
+      Object.defineProperty(
+        HTMLElement.prototype,
+        'scrollWidth',
+        originalScrollWidth,
+      );
+    else Reflect.deleteProperty(HTMLElement.prototype, 'scrollWidth');
+    if (originalClientWidth)
+      Object.defineProperty(
+        HTMLElement.prototype,
+        'clientWidth',
+        originalClientWidth,
+      );
+    else Reflect.deleteProperty(HTMLElement.prototype, 'clientWidth');
+    Reflect.deleteProperty(HTMLElement.prototype, 'scrollTo');
+    vi.restoreAllMocks();
+  }
 });
 
 it('switches monthly years and preserves filters in entity drilldowns', async () => {

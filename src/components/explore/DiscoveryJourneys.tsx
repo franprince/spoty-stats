@@ -304,7 +304,11 @@ export function DiscoveryJourneys({
                 step={1}
                 value={selectedIndex}
                 disabled={months.length < 2}
-                aria-valuetext={selected?.month}
+                aria-valuetext={
+                  selected
+                    ? `${selected.month}: ${number(selected.events)} recorded events`
+                    : undefined
+                }
                 onChange={(event) => {
                   const month = months[Number(event.target.value)];
                   if (month && journey)
@@ -313,7 +317,7 @@ export function DiscoveryJourneys({
               />
               <span>{selected?.month}</span>
             </label>
-            <p>
+            <p aria-live="polite" aria-atomic="true">
               {selected?.month}: {number(selected?.events ?? 0)} recorded
               events.
               {selected?.events === 0 &&

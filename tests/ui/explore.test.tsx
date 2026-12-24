@@ -203,12 +203,30 @@ it('compares editable local date ranges and explains measured time', async () =>
   expect(
     screen.queryByRole('button', { name: 'Play' }),
   ).not.toBeInTheDocument();
-  expect(screen.getByLabelText('Month')).toHaveAttribute('max', '2');
+  const monthSlider = screen.getByLabelText('Month');
+  expect(monthSlider).toHaveAttribute('max', '2');
+  expect(monthSlider).toHaveAttribute(
+    'aria-valuetext',
+    '2025-01: 3 recorded events',
+  );
+  const monthSummary = screen.getByText(/2025-01: 3 recorded events/);
+  expect(monthSummary).toHaveAttribute('aria-live', 'polite');
+  expect(monthSummary).toHaveAttribute('aria-atomic', 'true');
   // user-event cannot move a range input in jsdom.
-  fireEvent.change(screen.getByLabelText('Month'), { target: { value: '1' } });
-  expect(
-    screen.getByText(/No artist events recorded; archive completeness unknown/),
-  ).toBeInTheDocument();
+  fireEvent.change(monthSlider, { target: { value: '1' } });
+  expect(monthSlider).toHaveAttribute(
+    'aria-valuetext',
+    '2025-02: 0 recorded events',
+  );
+  expect(monthSummary).toHaveTextContent(
+    /2025-02: 0 recorded events\. No artist events recorded; archive completeness unknown/,
+  );
+  fireEvent.change(monthSlider, { target: { value: '2' } });
+  expect(monthSlider).toHaveAttribute(
+    'aria-valuetext',
+    '2025-03: 2 recorded events',
+  );
+  expect(monthSummary).toHaveTextContent(/2025-03: 2 recorded events/);
   await user.clear(screen.getByLabelText('Find an artist'));
   await user.type(screen.getByLabelText('Find an artist'), 'previous search');
   await user.click(

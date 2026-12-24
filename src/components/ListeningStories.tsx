@@ -24,6 +24,8 @@ import {
 import { api } from '../api';
 import { navigation } from '../navigation';
 import { lazyWithRetry } from '../lib/lazy-recovery';
+import { parseChapters, type ParsedChapter } from '../shared/chapters';
+import type { LifeChapter } from '../shared/explore';
 import { counted } from '../shared/labels';
 import type {
   ListeningStories as StoryData,
@@ -86,6 +88,15 @@ export function ListeningStories({
     queryFn: () => api<StoryData>('/api/listening-stories?' + query),
     enabled: active,
   });
+  const chaptersQuery = useQuery({
+    queryKey: ['chapters'],
+    queryFn: () => api<{ chapters: LifeChapter[] }>('/api/chapters'),
+    enabled: active,
+  });
+  const chapters = useMemo(
+    () => parseChapters(chaptersQuery.data),
+    [chaptersQuery.data],
+  );
   if (!active) return null;
   const openImport = onOpenImport ?? recovery?.onOpenData;
   if (archiveEmpty && !result.data?.months.length) {
@@ -122,6 +133,7 @@ export function ListeningStories({
           <StoryWorkspace
             key={query}
             data={result.data}
+            chapters={chapters}
             query={query}
             initialMonth={initialMonth}
           />
@@ -130,33 +142,10 @@ export function ListeningStories({
   );
 }
 
-const MonthSelect = memo(function MonthSelect({
-  label,
-  value,
-  months,
-  onChange,
-}: {
-  label: string;
-  value: number;
-  months: StoryMonth[];
-  onChange: (value: number) => void;
-}) {
-  return (
-    <label>
-      {label}
-      <select
-        value={value}
-        onChange={(event) => onChange(Number(event.target.value))}
-      >
-        {months.map((item, index) => (
-          <option key={item.month} value={index}>
-            {item.month}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-});
+function prevMonth(month: string): string {
+  const [y, m] = month.split('-').map(Number);
+  return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
+}
 
 function buildLandscapePoints(
   months: StoryMonth[],
@@ -174,10 +163,12 @@ function buildLandscapePoints(
 
 function StoryWorkspace({
   data,
+  chapters,
   query,
   initialMonth,
 }: {
   data: StoryData;
+  chapters: ParsedChapter[];
   query: string;
   initialMonth?: string;
 }) {
@@ -185,8 +176,6 @@ function StoryWorkspace({
   const [selectedArtist, setSelectedArtist] = useState('');
   const [selectedGenre, setSelectedGenre] = useState('');
   const [turnId, setTurnId] = useState('');
-  const [fromMonth, setFromMonth] = useState('');
-  const [throughMonth, setThroughMonth] = useState('');
   const [erasOpen, setErasOpen] = useState(false);
   const [genresOpen, setGenresOpen] = useState(false);
   // Origins mounts on first open and then stays mounted, so collapsing the
@@ -194,30 +183,8 @@ function StoryWorkspace({
   const [worldSeen, setWorldSeen] = useState(false);
   const [worldOpen, setWorldOpen] = useState(false);
   const finePrintSummaryRef = useRef<HTMLElement>(null);
-  const from = Math.max(
-    0,
-    data.months.findIndex((month) => month.month === fromMonth),
-  );
-  const to = Math.max(
-    from,
-    throughMonth
-      ? Math.max(
-          0,
-          data.months.findIndex((month) => month.month === throughMonth),
-        )
-      : data.months.length - 1,
-  );
-  const months = useMemo(
-    () => data.months.slice(from, to + 1),
-    [data.months, from, to],
-  );
+  const months = data.months;
   const finePrintOverrides: string[] = [];
-  if (from > 0 && data.months[from]) {
-    finePrintOverrides.push(`From ${data.months[from].month}`);
-  }
-  if (to < data.months.length - 1 && data.months[to]) {
-    finePrintOverrides.push(`Through ${data.months[to].month}`);
-  }
   if (metric !== 'share') {
     finePrintOverrides.push(
       metric === 'hours' ? 'Measured listening hours' : 'Recorded events',
@@ -226,15 +193,13 @@ function StoryWorkspace({
   const finePrintOverrideCount = finePrintOverrides.length;
   const finePrintOverrideSummary = finePrintOverrides.join(' · ');
   const resetFinePrint = () => {
-    setFromMonth('');
-    setThroughMonth('');
     setMetric('share');
     setTurnId('');
     finePrintSummaryRef.current?.focus();
   };
   const { attachRef, ...playback } = useStoryPlayback({
     count: months.length,
-    datasetKey: `${query}:${fromMonth}:${throughMonth}:${months[0]?.month}:${metric}`,
+    datasetKey: `${query}:${months[0]?.month}:${metric}`,
     preservePositionOnResize: true,
     durationMs: Math.max(18000, months.length * 650),
   });
@@ -304,23 +269,36 @@ function StoryWorkspace({
     }
     return map;
   }, [data.era_names]);
-  const handleFromMonthChange = useCallback(
-    (value: number) => {
-      const nextMonth = data.months[value].month;
-      setFromMonth(nextMonth);
-      if (value > to) setThroughMonth(nextMonth);
-      setTurnId('');
+  const chapterForMonth = useCallback(
+    (targetMonth: string): ParsedChapter | null => {
+      const covering = chapters.filter(
+        (c) =>
+          c.from_day.slice(0, 7) <= targetMonth &&
+          targetMonth <= c.to_day.slice(0, 7),
+      );
+      if (!covering.length) return null;
+      return (
+        covering.find((c) => c.from_day.slice(0, 7) === targetMonth) ??
+        covering[0]
+      );
     },
-    [data.months, to],
+    [chapters],
   );
-  const handleThroughMonthChange = useCallback(
-    (value: number) => {
-      const nextMonth = data.months[value].month;
-      setThroughMonth(nextMonth);
-      if (value < from) setFromMonth(nextMonth);
-      setTurnId('');
+  const sortedTurnMonths = useMemo(
+    () => [...new Set(data.turning_points.map((item) => item.month))].sort(),
+    [data.turning_points],
+  );
+  const eraEndMonth = useCallback(
+    (startMonth: string): string => {
+      const nextTurn = sortedTurnMonths.find((value) => value > startMonth);
+      if (nextTurn) {
+        const beforeNext = prevMonth(nextTurn);
+        return beforeNext >= startMonth ? beforeNext : startMonth;
+      }
+      const last = months[months.length - 1]?.month;
+      return last && last >= startMonth ? last : startMonth;
     },
-    [data.months, from],
+    [sortedTurnMonths, months],
   );
   // One request carries every month of the selected genre, so playback and
   // month changes read it at once; while another genre loads, the previous
@@ -385,7 +363,7 @@ function StoryWorkspace({
         <details className="story-fine-print">
           <summary ref={finePrintSummaryRef}>
             <span className="story-fine-print-title-row">
-              <span>Date range, measures & recording details</span>
+              <span>Measures & recording details</span>
               {finePrintOverrideCount > 0 && (
                 <span className="story-fine-print-badge">
                   {finePrintOverrideCount} changed
@@ -399,18 +377,6 @@ function StoryWorkspace({
             )}
           </summary>
           <div className="story-fields">
-            <MonthSelect
-              label="From month"
-              value={from}
-              months={data.months}
-              onChange={handleFromMonthChange}
-            />
-            <MonthSelect
-              label="Through month"
-              value={to}
-              months={data.months}
-              onChange={handleThroughMonthChange}
-            />
             <label>
               Landscape measure
               <select
@@ -580,7 +546,8 @@ function StoryWorkspace({
               <span>
                 <small>{item.month}</small>
                 <strong>
-                  {eraNameByMonth.get(item.month) ||
+                  {chapterForMonth(item.month)?.title ||
+                    eraNameByMonth.get(item.month) ||
                     rising?.name ||
                     'A new direction'}
                 </strong>
@@ -606,7 +573,13 @@ function StoryWorkspace({
               <EraName
                 key={`name:${turn.id}`}
                 month={turn.month}
-                initial={eraNameByMonth.get(turn.month) || ''}
+                endMonth={eraEndMonth(turn.month)}
+                initial={
+                  chapterForMonth(turn.month)?.title ||
+                  eraNameByMonth.get(turn.month) ||
+                  ''
+                }
+                chapter={chapterForMonth(turn.month)}
               />
             </details>
           </>

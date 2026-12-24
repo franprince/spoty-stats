@@ -6,6 +6,7 @@ import {
   locationSearch,
   navigation,
   parseLocation,
+  viewFilterScope,
 } from '../../src/navigation';
 
 it('registers loading, filtering and report requirements for every view', () => {
@@ -33,13 +34,13 @@ it('registers loading, filtering and report requirements for every view', () => 
     'video',
     'weekly',
     'spoken',
+    'chapters',
     'compare',
     'habits',
-    'chapters',
+    'sessions',
+    'context',
     'rediscovery',
     'journeys',
-    'context',
-    'sessions',
     'coverage',
   ]);
   for (const id of [
@@ -114,13 +115,13 @@ it('registers loading, filtering and report requirements for every view', () => 
   ).toEqual([
     'on-repeat',
     'weekly',
+    'chapters',
     'compare',
     'habits',
-    'chapters',
+    'sessions',
+    'context',
     'rediscovery',
     'journeys',
-    'context',
-    'sessions',
   ]);
   for (const id of ['habits', 'chapters', 'context', 'sessions'])
     expect(byId(id)).toMatchObject({
@@ -137,13 +138,13 @@ it.each([
   ['?tab=rankings&kind=albums', 'favorites', 'top'],
   ['?tab=on-repeat', 'favorites', 'on-repeat'],
   ['?tab=insights', 'explore', 'habits'],
-  ['?tab=explore', 'explore', 'compare'],
+  ['?tab=explore', 'explore', 'chapters'],
   ['?tab=stories', 'explore', 'stories'],
   ['?tab=activity', 'data', 'activity'],
   ['?tab=data', 'data', 'import'],
   ['?tab=explore&section=journeys', 'explore', 'journeys'],
   ['?tab=explore&section=sessions', 'explore', 'sessions'],
-  ['?tab=explore&section=bogus', 'explore', 'compare'],
+  ['?tab=explore&section=bogus', 'explore', 'chapters'],
   ['?tab=favorites&section=spoken', 'favorites', 'spoken'],
   ['?tab=favorites&section=video', 'favorites', 'video'],
   ['?tab=favorites', 'favorites', 'top'],
@@ -214,20 +215,46 @@ it('has five destinations in order', () => {
   ]);
 });
 
-it('lists Compare eras first in Explore, where Explore opens', () => {
+it('groups Explore sections by intent with filter scope labels matching FilterCapabilities', () => {
   const explore = navigation.find((n) => n.id === 'explore')!;
-  expect(explore.sections.map((item) => item.id)).toEqual([
-    'compare',
-    'habits',
-    'chapters',
-    'rediscovery',
-    'journeys',
-    'context',
-    'sessions',
-    'stories',
+  expect(explore.sections.map((item) => [item.group, item.id])).toEqual([
+    ['Timeline & eras', 'chapters'],
+    ['Timeline & eras', 'stories'],
+    ['Timeline & eras', 'compare'],
+    ['Habits & sessions', 'habits'],
+    ['Habits & sessions', 'sessions'],
+    ['Habits & sessions', 'context'],
+    ['Rediscovery & artists', 'rediscovery'],
+    ['Rediscovery & artists', 'journeys'],
   ]);
   // The first tab is the one a bare Explore link opens.
   expect(parseLocation('?tab=explore').section).toBe(explore.sections[0].id);
+
+  const scopeById = Object.fromEntries(
+    explore.sections.map((item) => [item.id, viewFilterScope(item.view)]),
+  );
+  expect(scopeById.compare).toEqual({
+    kind: 'own-dates',
+    label: 'Own dates',
+    railLabel: 'Own dates',
+  });
+  expect(scopeById.rediscovery).toEqual({
+    kind: 'full-archive',
+    label: 'Full archive',
+    railLabel: 'Full archive',
+  });
+  expect(scopeById.journeys).toEqual({
+    kind: 'full-archive',
+    label: 'Full archive',
+    railLabel: 'Full archive',
+  });
+  for (const id of ['chapters', 'stories', 'habits', 'sessions', 'context']) {
+    expect(scopeById[id]).toEqual({
+      kind: 'period',
+      label: 'Follows header period',
+      railLabel: null,
+    });
+  }
 });
 
 it('parses and validates global filters and Activity search with safe fallbacks', () => {

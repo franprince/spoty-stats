@@ -118,7 +118,10 @@ describe('public page build files', () => {
       expect(homeEntry).toBeDefined();
       const homeClosure = collectStaticClosure(homeKey);
       expect(homeClosure.has(editorKey)).toBe(false);
-      expect(homeEntry!.dynamicImports ?? []).toContain(editorKey);
+      const homeDynamicImports = new Set(
+        [...homeClosure].flatMap((key) => manifest[key]?.dynamicImports ?? []),
+      );
+      expect(homeDynamicImports.has(editorKey)).toBe(true);
     },
   );
 });

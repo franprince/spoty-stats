@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { list, parse, type Rule } from 'postcss';
 import { readdirSync, readFileSync } from 'node:fs';
+import ts from 'typescript';
 import { expect, it } from 'vitest';
 
 const read = (path: string) => readFileSync(path, 'utf8');
@@ -1639,13 +1640,112 @@ const MIGRATED_ARCHIVE_PANELS = [
   'src/components/archive/SpotifyConnection.tsx',
 ];
 
-it('uses shared Button and Select primitives instead of raw controls in migrated archive panels', () => {
-  const offenders = MIGRATED_ARCHIVE_PANELS.flatMap((path) => {
-    const source = read(path);
-    return [...source.matchAll(/<(button|select)(?=[\s/>])/g)].map((match) => {
-      const line = source.slice(0, match.index).split('\n').length;
-      return `${path}:${line} <${match[1]}>`;
-    });
-  });
+const MIGRATED_ARCHIVE_FORM_PANELS = new Set([
+  'src/components/ExportControls.tsx',
+  'src/components/ImportControls.tsx',
+  'src/components/MetadataPanel.tsx',
+  'src/components/archive/ArchiveCoverage.tsx',
+  'src/components/archive/ExclusionsPanel.tsx',
+  'src/components/archive/ScheduledBackups.tsx',
+  'src/components/archive/SpotifyConnection.tsx',
+]);
+
+function jsxStringAttribute(
+  node: ts.JsxOpeningLikeElement,
+  name: string,
+  sourceFile: ts.SourceFile,
+): string | undefined {
+  for (const prop of node.attributes.properties) {
+    if (
+      !ts.isJsxAttribute(prop) ||
+      prop.name.getText(sourceFile) !== name ||
+      !prop.initializer
+    ) {
+      continue;
+    }
+    if (ts.isStringLiteral(prop.initializer)) return prop.initializer.text;
+    if (
+      ts.isJsxExpression(prop.initializer) &&
+      prop.initializer.expression &&
+      (ts.isStringLiteral(prop.initializer.expression) ||
+        ts.isNoSubstitutionTemplateLiteral(prop.initializer.expression))
+    ) {
+      return prop.initializer.expression.text;
+    }
+  }
+  return undefined;
+}
+
+function findRawArchiveControls(path: string, source: string): string[] {
+  const sourceFile = ts.createSourceFile(
+    path,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TSX,
+  );
+  const checkFormControls = MIGRATED_ARCHIVE_FORM_PANELS.has(path);
+  const offenders: string[] = [];
+
+  const visit = (node: ts.Node) => {
+    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+      const tag = node.tagName.getText(sourceFile);
+      const line =
+        sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile))
+          .line + 1;
+      if (tag === 'button' || tag === 'select') {
+        offenders.push(`${path}:${line} <${tag}>`);
+      } else if (checkFormControls && tag === 'label') {
+        offenders.push(`${path}:${line} <label>`);
+      } else if (checkFormControls && tag === 'input') {
+        const type = jsxStringAttribute(node, 'type', sourceFile);
+        const isImportFileInput =
+          path === 'src/components/ImportControls.tsx' && type === 'file';
+        if (!isImportFileInput) {
+          offenders.push(
+            `${path}:${line} <input${type ? ` type="${type}"` : ''}>`,
+          );
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+
+  visit(sourceFile);
+  return offenders;
+}
+
+it('detects native archive form controls while allowing the import file input', () => {
+  expect(
+    findRawArchiveControls(
+      'src/components/ExportControls.tsx',
+      '<form><label>From<input type="date" /></label><input type="checkbox" /></form>',
+    ),
+  ).toEqual([
+    'src/components/ExportControls.tsx:1 <label>',
+    'src/components/ExportControls.tsx:1 <input type="date">',
+    'src/components/ExportControls.tsx:1 <input type="checkbox">',
+  ]);
+  expect(
+    findRawArchiveControls(
+      'src/components/MetadataPanel.tsx',
+      '<label>Limit<input type="number" /></label>',
+    ),
+  ).toEqual([
+    'src/components/MetadataPanel.tsx:1 <label>',
+    'src/components/MetadataPanel.tsx:1 <input type="number">',
+  ]);
+  expect(
+    findRawArchiveControls(
+      'src/components/ImportControls.tsx',
+      '<div><input type="file" hidden /><input type="text" /></div>',
+    ),
+  ).toEqual(['src/components/ImportControls.tsx:1 <input type="text">']);
+});
+
+it('uses shared UI primitives instead of raw controls in migrated archive panels', () => {
+  const offenders = MIGRATED_ARCHIVE_PANELS.flatMap((path) =>
+    findRawArchiveControls(path, read(path)),
+  );
   expect(offenders).toEqual([]);
 });

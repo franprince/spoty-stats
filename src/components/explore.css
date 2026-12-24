@@ -406,6 +406,8 @@
     gap: var(--space-12);
   }
   .context-grid article {
+    display: flex;
+    flex-direction: column;
     min-width: 0;
     padding: var(--space-20);
     border: 1px solid var(--line);
@@ -414,7 +416,6 @@
   }
   .context-grid h3 {
     margin-top: var(--space-6);
-    text-transform: capitalize;
     font-size: var(--fs-h4);
   }
   .context-grid p {
@@ -441,6 +442,19 @@
     gap: var(--space-12);
     font-size: var(--fs-meta);
     overflow-wrap: anywhere;
+  }
+  .context-grid .context-evidence {
+    margin-top: auto;
+    padding-top: var(--space-16);
+  }
+  .context-grid .context-evidence > summary {
+    padding-top: var(--space-12);
+    border-top: 1px solid var(--line);
+    color: var(--muted);
+    font-size: var(--fs-meta);
+  }
+  .context-grid .context-evidence > summary:hover {
+    color: var(--text);
   }
 
   @media (max-width: 750px) {

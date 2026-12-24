@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { RankingCard, TrioCard, type Collection } from './RepeatCards';
+import { formatDateRange } from '../shared/format';
 import type { OnRepeatRanking, OnRepeatResponse } from '../shared/types';
 import { number } from '../api';
 import { Button } from './ui';
@@ -52,14 +53,7 @@ export function OnRepeat({ report }: { report: OnRepeatData }) {
   ];
   // Report periods are local calendar dates. Never convert them through the
   // browser timezone or label all-history totals as a single week.
-  const period =
-    report.period.from && report.period.to
-      ? `${report.period.from} — ${report.period.to}`
-      : report.period.from
-        ? `Since ${report.period.from}`
-        : report.period.to
-          ? `Through ${report.period.to}`
-          : 'All recorded history';
+  const period = formatDateRange(report.period.from, report.period.to);
   return (
     <div className="on-repeat-page">
       <RepeatTapes report={report} period={period} />

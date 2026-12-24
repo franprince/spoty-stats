@@ -189,7 +189,7 @@ it('shares one selected calendar month across genres and countries and keeps gap
     })
   ).closest('section')!;
   expect(
-    within(genre).getByRole('heading', { name: '2025-01 · genres' }),
+    within(genre).getByRole('heading', { name: 'Jan 2025 · genres' }),
   ).toBeInTheDocument();
   expect(
     within(origin).getByRole('button', { name: /Argentina\s*100%/ }),
@@ -197,14 +197,14 @@ it('shares one selected calendar month across genres and countries and keeps gap
   await user.click(timeline().getByRole('button', { name: 'Next step' }));
   await user.click(timeline().getByRole('button', { name: 'Next step' }));
   expect(
-    within(genre).getByRole('heading', { name: '2025-03 · genres' }),
+    within(genre).getByRole('heading', { name: 'Mar 2025 · genres' }),
   ).toBeInTheDocument();
   expect(
     within(origin).getByRole('button', { name: /Uruguay\s*100%/ }),
   ).toBeInTheDocument();
   await user.click(timeline().getByRole('button', { name: 'Previous step' }));
   expect(
-    within(genre).getByRole('heading', { name: '2025-02 · genres' }),
+    within(genre).getByRole('heading', { name: 'Feb 2025 · genres' }),
   ).toBeInTheDocument();
   await user.click(within(genre).getByText(/^Monthly values/));
   expect(within(genre).getAllByText('No records')).toHaveLength(2);
@@ -221,7 +221,7 @@ it('opens on the month passed as initialMonth', async () => {
     .closest('section')!;
   await user.click(within(genre).getByText('Genre ranks & attribution'));
   expect(
-    within(genre).getByRole('heading', { name: '2025-02 · genres' }),
+    within(genre).getByRole('heading', { name: 'Feb 2025 · genres' }),
   ).toBeInTheDocument();
   const scene = document.querySelector('.month-cover-scene')!;
   expect(scene.querySelector('.month-empty-record')).toBeInTheDocument();
@@ -1485,7 +1485,7 @@ it('keeps Musical eras and Origins unmounted until their details panels are open
 
   expect(erasDetails.querySelector('.story-cursor')).toBeNull();
   expect(
-    within(erasDetails).queryByRole('heading', { name: '2025-01 · artists' }),
+    within(erasDetails).queryByRole('heading', { name: 'Jan 2025 · artists' }),
   ).not.toBeInTheDocument();
   expect(
     within(worldDetails).queryByRole('heading', {
@@ -1496,7 +1496,7 @@ it('keeps Musical eras and Origins unmounted until their details panels are open
   await user.click(screen.getByText('Musical eras'));
   expect(erasDetails.querySelector('.story-cursor')).not.toBeNull();
   expect(
-    within(erasDetails).getByRole('heading', { name: '2025-01 · artists' }),
+    within(erasDetails).getByRole('heading', { name: 'Jan 2025 · artists' }),
   ).toBeInTheDocument();
 
   await user.click(screen.getByText('Your music around the world'));

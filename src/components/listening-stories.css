@@ -487,9 +487,16 @@
     height: 35%;
     opacity: 0.55;
   }
-  .story-artwork-empty > span {
+  .story-artwork-initials {
     font-size: var(--fs-lead);
     font-weight: 700;
+    line-height: var(--leading-display);
+  }
+  .story-artwork-compact .story-artwork-empty {
+    gap: 0;
+  }
+  .story-artwork-compact .story-artwork-initials {
+    font-size: var(--fs-meta);
   }
   .month-stage-main {
     display: grid;

@@ -446,6 +446,7 @@ function StoryWorkspace({
                   }
                   name={item.name}
                   identity={item.key}
+                  compact
                 />
                 <span>
                   <strong>{item.name}</strong>

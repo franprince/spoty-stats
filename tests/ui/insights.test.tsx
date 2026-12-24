@@ -197,6 +197,33 @@ it('makes heatmap cells selectable by keyboard-accessible buttons and explains e
   ).toBeInTheDocument();
 });
 
+it('renders a theme-agnostic swatch legend on WeeklyPulse instead of the brightness badge', () => {
+  render(<Insights report={report} query="content=music" />);
+  expect(screen.queryByText('Brighter = more events')).not.toBeInTheDocument();
+
+  const legend = screen.getByLabelText(
+    'Listening intensity from fewer to more events',
+  );
+  expect(legend).toHaveClass('heatmap-legend');
+  expect(legend).toHaveTextContent('Fewer');
+  expect(legend).toHaveTextContent('More');
+
+  const swatches = [
+    ...legend.querySelectorAll<HTMLElement>('.heatmap-legend-swatch'),
+  ];
+  expect(swatches).toHaveLength(5);
+  expect(swatches.map((el) => el.getAttribute('aria-hidden'))).toEqual([
+    'true',
+    'true',
+    'true',
+    'true',
+    'true',
+  ]);
+  expect(
+    swatches.map((el) => el.style.getPropertyValue('--cell-strength')),
+  ).toEqual(['0', '0.25', '0.5', '0.75', '1']);
+});
+
 it('navigates WeeklyPulse as a single Tab stop with arrow keys, Home, End, and Enter', async () => {
   const user = userEvent.setup();
   render(<Insights report={report} query="content=music" />);

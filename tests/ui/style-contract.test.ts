@@ -1626,3 +1626,13 @@ it('paints paper accents with --object-paper-accent at WCAG AA contrast', () => 
     contrastRatio(accentRgb, paperRgb, stampOpacity),
   ).toBeGreaterThanOrEqual(4.5);
 });
+
+it('sets dark color-scheme on the always-dark home hero deck', () => {
+  const colorScheme = sheet('src/components/home/deck.css').declarations.find(
+    (d) =>
+      d.at.includes('@layer sections') &&
+      d.selector === '.home-deck-top' &&
+      d.name === 'color-scheme',
+  )?.value;
+  expect(colorScheme).toBe('dark');
+});

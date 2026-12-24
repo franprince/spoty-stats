@@ -884,3 +884,203 @@ it('uses block start when a framing deck taller than the viewport is clipped at 
     delete Element.prototype.scrollIntoView;
   }
 });
+
+it('shows saving progress with aria-busy during slow saves and restores controls on error', async () => {
+  const user = userEvent.setup();
+  let finishSave!: () => void;
+  let failSave!: (err: Error) => void;
+  const savePreferences = vi
+    .fn<() => Promise<void>>()
+    .mockImplementationOnce(
+      () =>
+        new Promise<void>((_resolve, reject) => {
+          failSave = reject;
+        }),
+    )
+    .mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finishSave = resolve;
+        }),
+    );
+
+  mountHome(timeline, { savePreferences });
+  const view = await openMonth('March 2025', user);
+  await user.click(within(view).getByRole('button', { name: 'Frame art' }));
+  await within(view).findByRole('heading', { name: 'Artwork frame' });
+  const editor = within(view).getByRole('region', { name: 'Artwork frame' });
+
+  await user.click(within(editor).getByRole('button', { name: 'Gallery' }));
+  await user.click(within(editor).getByRole('button', { name: 'Done' }));
+
+  const savingButton = within(editor).getByRole('button', {
+    name: 'Saving...',
+  });
+  expect(savingButton).toBeDisabled();
+  expect(savingButton).toHaveAttribute('aria-busy', 'true');
+  const status = within(editor).getByRole('status');
+  expect(status).toHaveAttribute('aria-live', 'polite');
+  expect(status).toHaveTextContent('Saving artwork frame...');
+
+  // If saving fails, pending resets to idle and the alert remains for retry.
+  act(() => {
+    failSave(new Error('network down'));
+  });
+  expect(await within(editor).findByRole('alert')).toHaveTextContent(
+    /Could not save this frame/,
+  );
+  const retryButton = within(editor).getByRole('button', { name: 'Done' });
+  expect(retryButton).toBeEnabled();
+  expect(retryButton).toHaveAttribute('aria-busy', 'false');
+  expect(within(editor).queryByRole('status')).toBeNull();
+
+  // Retrying succeeds and closes the editor.
+  await user.click(retryButton);
+  const secondSaving = within(editor).getByRole('button', {
+    name: 'Saving...',
+  });
+  expect(secondSaving).toHaveAttribute('aria-busy', 'true');
+  act(() => {
+    finishSave();
+  });
+  await waitFor(() => {
+    expect(view.querySelector('.artist-editor')).toBeNull();
+  });
+});
+
+it('announces Opening photo... while decoding a chosen local image', async () => {
+  const user = userEvent.setup();
+  let finishDecode!: () => void;
+  const createUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:1');
+  const revokeUrl = vi
+    .spyOn(URL, 'revokeObjectURL')
+    .mockImplementation(() => {});
+  class DeferredImage {
+    src = '';
+    decode() {
+      return new Promise<void>((resolve) => {
+        finishDecode = resolve;
+      });
+    }
+  }
+  vi.stubGlobal('Image', DeferredImage);
+
+  try {
+    mountHome();
+    const view = await openMonth('March 2025', user);
+    await user.click(within(view).getByRole('button', { name: 'Frame art' }));
+    await within(view).findByRole('heading', { name: 'Artwork frame' });
+    const editor = within(view).getByRole('region', { name: 'Artwork frame' });
+
+    const input = editor.querySelector<HTMLInputElement>(
+      '.artist-upload input[type="file"]',
+    )!;
+    const file = new File(['png-bytes'], 'cover.png', { type: 'image/png' });
+    fireEvent.change(input, { target: { files: [file] } });
+
+    expect(editor.querySelector('.artist-upload')).toHaveTextContent(
+      'Opening photo...',
+    );
+    const status = within(editor).getByRole('status');
+    expect(status).toHaveAttribute('aria-live', 'polite');
+    expect(status).toHaveTextContent('Opening photo...');
+    const doneButton = within(editor).getByRole('button', { name: 'Done' });
+    expect(doneButton).toBeDisabled();
+    expect(doneButton).toHaveAttribute('aria-busy', 'false');
+
+    act(() => {
+      finishDecode();
+    });
+    await waitFor(() => {
+      expect(editor.querySelector('.artist-upload')).toHaveTextContent(
+        'Choose photo',
+      );
+    });
+    expect(within(editor).queryByRole('status')).toBeNull();
+    expect(
+      within(editor).getByRole('button', { name: 'Photo' }),
+    ).toHaveAttribute('aria-pressed', 'true');
+  } finally {
+    createUrl.mockRestore();
+    revokeUrl.mockRestore();
+  }
+});
+
+it('stages Reset with Confirm reset, clears on edit, discards on Cancel, and announces Resetting...', async () => {
+  const user = userEvent.setup();
+  let finishReset!: () => void;
+  const savePreferences = vi.fn().mockImplementation(
+    () =>
+      new Promise<void>((resolve) => {
+        finishReset = resolve;
+      }),
+  );
+
+  mountHome(timeline, { savePreferences });
+  const view = await openMonth('March 2025', user);
+  await user.click(within(view).getByRole('button', { name: 'Frame art' }));
+  await within(view).findByRole('heading', { name: 'Artwork frame' });
+  const editor = within(view).getByRole('region', { name: 'Artwork frame' });
+
+  // Clicking Reset stages the reset without saving yet.
+  await user.click(within(editor).getByRole('button', { name: 'Reset' }));
+  expect(within(editor).getByRole('button', { name: 'Reset' })).toBeDisabled();
+  expect(
+    within(editor).getByRole('button', { name: 'Confirm reset' }),
+  ).toBeEnabled();
+  expect(within(editor).getByRole('status')).toHaveTextContent(
+    /Reset staged for ALPHA/,
+  );
+  expect(savePreferences).not.toHaveBeenCalled();
+
+  // Adjusting any frame control clears pendingReset and restores Done.
+  await user.click(within(editor).getByRole('button', { name: 'Gallery' }));
+  expect(within(editor).getByRole('button', { name: 'Reset' })).toBeEnabled();
+  expect(within(editor).getByRole('button', { name: 'Done' })).toBeEnabled();
+  expect(within(editor).queryByRole('status')).toBeNull();
+
+  // Clicking Reset and then Cancel discards the pending reset without saving.
+  await user.click(within(editor).getByRole('button', { name: 'Reset' }));
+  expect(
+    within(editor).getByRole('button', { name: 'Confirm reset' }),
+  ).toBeEnabled();
+  await user.click(within(editor).getByRole('button', { name: 'Cancel' }));
+  expect(view.querySelector('.artist-editor')).toBeNull();
+  expect(savePreferences).not.toHaveBeenCalled();
+
+  // Reopening, clicking Reset, and confirming shows Resetting... until save resolves.
+  await user.click(within(view).getByRole('button', { name: 'Frame art' }));
+  await within(view).findByRole('heading', { name: 'Artwork frame' });
+  const reopenedEditor = within(view).getByRole('region', {
+    name: 'Artwork frame',
+  });
+  await user.click(
+    within(reopenedEditor).getByRole('button', { name: 'Reset' }),
+  );
+  await user.click(
+    within(reopenedEditor).getByRole('button', { name: 'Confirm reset' }),
+  );
+
+  const resettingButton = within(reopenedEditor).getByRole('button', {
+    name: 'Resetting...',
+  });
+  expect(resettingButton).toBeDisabled();
+  expect(resettingButton).toHaveAttribute('aria-busy', 'true');
+  expect(within(reopenedEditor).getByRole('status')).toHaveTextContent(
+    'Resetting artwork frame...',
+  );
+
+  act(() => {
+    finishReset();
+  });
+  await waitFor(() => {
+    expect(view.querySelector('.artist-editor')).toBeNull();
+  });
+  expect(savePreferences).toHaveBeenCalledTimes(1);
+  expect(savePreferences).toHaveBeenCalledWith(
+    expect.objectContaining({
+      artistKey: 'alpha',
+      frame: null,
+    }),
+  );
+});

@@ -115,6 +115,7 @@ export function createCatalog(db: Database) {
   let aliasContributors = new Map<string, Map<string, number>>();
   let aliasesByTarget = new Map<string, Set<string>>();
   let artistNames = new Map<string, Set<string>>();
+  let trackCandidates = new Map<string, Set<string>>();
   let artistNameCounts = new Map<string, Map<string, number>>();
   let artistCreditContributors = new Map<string, Map<string, ArtistCredit>>();
   let albumTracks = new Map<string, CatalogItem[]>();
@@ -135,6 +136,8 @@ export function createCatalog(db: Database) {
     JSON.stringify([normalize(artist), normalize(name)]);
   const associationKey = (name: string, artist: string) =>
     JSON.stringify([normalize(name), normalize(artist)]);
+  const trackCandidateKey = (name: string, artist: string) =>
+    JSON.stringify([candidateName(name), candidateName(artist)]);
 
   const recomputeArtworkTrackByKey = (trackKey: string) => {
     const assocTrackId = associationsByTrackKey.get(trackKey);
@@ -211,6 +214,24 @@ export function createCatalog(db: Database) {
   const removeArtistName = (name: string, id: string) => {
     const key = candidateName(name);
     removeRefcountedEntry(artistNameCounts, artistNames, key, id, key, id);
+  };
+
+  const addTrackCandidate = (item: CatalogItem) => {
+    const key = trackCandidateKey(item.name, item.artist);
+    let ids = trackCandidates.get(key);
+    if (!ids) {
+      ids = new Set();
+      trackCandidates.set(key, ids);
+    }
+    ids.add(item.id);
+  };
+
+  const removeTrackCandidate = (item: CatalogItem) => {
+    const key = trackCandidateKey(item.name, item.artist);
+    const ids = trackCandidates.get(key);
+    if (!ids) return;
+    ids.delete(item.id);
+    if (ids.size === 0) trackCandidates.delete(key);
   };
 
   const addAlbumTrack = (item: CatalogItem) => {
@@ -382,6 +403,7 @@ export function createCatalog(db: Database) {
 
     // item.kind === 'track'
     if (prev) {
+      removeTrackCandidate(prev);
       removeAlbumTrack(prev);
       if (prev.album_id && prev.album) {
         const set = tracksByAlbumId.get(prev.album_id);
@@ -405,6 +427,7 @@ export function createCatalog(db: Database) {
 
     realById.set(key, item);
     byId.set(key, item);
+    addTrackCandidate(item);
     const uriKey = `spotify:track:${item.id}`;
     if (hasTrackArtworkOrOverride(item)) artworkTrackByUri.set(uriKey, item);
     else artworkTrackByUri.delete(uriKey);
@@ -482,6 +505,7 @@ export function createCatalog(db: Database) {
     aliasContributors = new Map();
     aliasesByTarget = new Map();
     artistNames = new Map();
+    trackCandidates = new Map();
     artistNameCounts = new Map();
     artistCreditContributors = new Map();
     albumTracks = new Map();
@@ -593,13 +617,10 @@ export function createCatalog(db: Database) {
   }
   function candidates(name: string, artist: string) {
     load();
-    return [...byId.values()]
-      .filter(
-        (item) =>
-          item.kind === 'track' &&
-          candidateName(item.name) === candidateName(name) &&
-          candidateName(item.artist) === candidateName(artist),
-      )
+    const ids = trackCandidates.get(trackCandidateKey(name, artist));
+    if (!ids) return [];
+    return [...ids]
+      .map((id) => byId.get(`track:${id}`)!)
       .sort(
         (a, b) =>
           (a.album || '').localeCompare(b.album || '') ||

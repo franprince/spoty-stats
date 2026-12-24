@@ -1,4 +1,4 @@
-import { Suspense, useLayoutEffect, useRef } from 'react';
+import { memo, Suspense, useLayoutEffect, useRef } from 'react';
 import type { CatalogKind, EntityDetailItem } from '../shared/types';
 import { lazyWithRetry } from '../lib/lazy-recovery';
 import { Dialog, ErrorBoundary } from './ui';
@@ -23,7 +23,7 @@ export type EntityDetailTarget = {
  * on demand, renders nothing when `detail` is `null`, and announces loading
  * inside a portalled modal shell so the host layout never shifts.
  */
-export function EntityDetailsDialog({
+function EntityDetailsDialogImpl({
   detail,
   query,
   timezone,
@@ -100,3 +100,14 @@ export function EntityDetailsDialog({
     </ErrorBoundary>
   );
 }
+
+export const EntityDetailsDialog = memo(
+  EntityDetailsDialogImpl,
+  (prev, next) =>
+    (!prev.detail && !next.detail) ||
+    (prev.detail === next.detail &&
+      prev.query === next.query &&
+      prev.timezone === next.timezone &&
+      prev.onClose === next.onClose &&
+      prev.onOpenJourney === next.onOpenJourney),
+);

@@ -11,6 +11,13 @@ export interface LifeChapter {
   updated_at: string;
 }
 
+export interface ComparePeriods {
+  earlier_from: string;
+  earlier_to: string;
+  later_from: string;
+  later_to: string;
+}
+
 export interface EraSummary {
   from: string;
   to: string;

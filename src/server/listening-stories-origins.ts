@@ -173,7 +173,7 @@ function validate(input: unknown, restoring = false): ArtistOrigin {
     throw new Error('Invalid origin timestamp.');
   return {
     artist_key: v.artist_key,
-    countries: [...v.countries].sort(),
+    countries: v.countries.toSorted(),
     meaning: v.meaning as ArtistOrigin['meaning'],
     source_url: url.href,
     note: v.note,

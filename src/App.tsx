@@ -49,11 +49,13 @@ import type { ListeningStories } from './shared/listening-stories';
 import {
   defaultSection,
   hasAnyFilter,
+  isValidComparePeriods,
   locationSearch,
   navigation,
   parseInvalidCustomPeriod,
   readLocation,
   parseLocation,
+  type ComparePeriods,
   type Destination,
   type InvalidCustomPeriod,
   type Location,
@@ -168,6 +170,18 @@ function Workspace({
         )
       : readLocation(),
   );
+  const [exploreCompare, setExploreCompare] = useState<ComparePeriods | null>(
+    () =>
+      location.tab === 'explore' && location.section === 'compare'
+        ? location.compare
+        : null,
+  );
+  const [exploreArtist, setExploreArtist] = useState<string>(() =>
+    location.tab === 'explore' && location.section === 'journeys'
+      ? location.artist
+      : '',
+  );
+  const [monthSyncVersion, setMonthSyncVersion] = useState(0);
   const { tab, section, rankingKind, month } = location;
   const [localFilters, setFilters] = useState<Filters>(() =>
     initialFilters(!!initialHome),
@@ -211,6 +225,15 @@ function Workspace({
     const restore = () => {
       const next = readLocation();
       setLocation(next);
+      if (next.tab !== 'explore') {
+        setExploreCompare(null);
+        setExploreArtist('');
+      } else if (next.section === 'compare') {
+        setExploreCompare(next.compare);
+      } else if (next.section === 'journeys') {
+        setExploreArtist(next.artist);
+      }
+      setMonthSyncVersion((v) => v + 1);
       setInvalidUrlPeriod(parseInvalidCustomPeriod(window.location.search));
       setFilters((old) => {
         const updated = { ...old, ...next.filters };
@@ -345,18 +368,68 @@ function Workspace({
     if (search !== window.location.search)
       history.replaceState(null, '', search);
   }, []);
-  function navigate(next: Partial<Location> & { tab: Destination }) {
-    const search = locationSearch({
-      ...next,
-      filters: localFiltersRef.current,
-    });
-    if (search !== window.location.search) history.pushState(null, '', search);
-    setLocation(readLocation());
-    setOpenHeaderPanel(null);
-    document.scrollingElement?.scrollTo?.({ top: 0, behavior: 'instant' });
-  }
-  const openDestination = (id: Destination) =>
-    navigate({ tab: id, section: defaultSection[id] });
+  const navigate = useCallback(
+    (next: Partial<Location> & { tab: Destination }) => {
+      const currentLoc = readLocation();
+      const targetSection = next.section ?? defaultSection[next.tab];
+      const sameView =
+        next.tab === currentLoc.tab && targetSection === currentLoc.section;
+      const merged: Partial<Location> & { tab: Destination } = sameView
+        ? {
+            ...next,
+            section: targetSection,
+            ...(next.rankingKind === undefined &&
+            next.tab === 'favorites' &&
+            targetSection === 'top' &&
+            new URLSearchParams(window.location.search).has('kind')
+              ? { rankingKind: currentLoc.rankingKind }
+              : {}),
+            ...(next.search === undefined && currentLoc.search
+              ? { search: currentLoc.search }
+              : {}),
+            ...(next.compare === undefined && currentLoc.compare
+              ? { compare: currentLoc.compare }
+              : {}),
+            ...(next.artist === undefined && currentLoc.artist
+              ? { artist: currentLoc.artist }
+              : {}),
+          }
+        : next;
+      const search = locationSearch({
+        ...merged,
+        filters: localFiltersRef.current,
+      });
+      if (search !== window.location.search)
+        history.pushState(null, '', search);
+      const nextLoc = readLocation();
+      setLocation(nextLoc);
+      if (nextLoc.tab !== 'explore') {
+        setExploreCompare(null);
+        setExploreArtist('');
+      } else if (nextLoc.section === 'compare') {
+        setExploreCompare(nextLoc.compare);
+      } else if (nextLoc.section === 'journeys') {
+        setExploreArtist(nextLoc.artist);
+      }
+      setMonthSyncVersion((v) => v + 1);
+      setOpenHeaderPanel(null);
+      document.scrollingElement?.scrollTo?.({ top: 0, behavior: 'instant' });
+    },
+    [],
+  );
+  const openDestination = (id: Destination) => {
+    const targetSection = defaultSection[id];
+    if (
+      id === 'explore' &&
+      tab === 'explore' &&
+      targetSection === 'compare' &&
+      exploreCompare
+    ) {
+      navigate({ tab: id, section: targetSection, compare: exploreCompare });
+      return;
+    }
+    navigate({ tab: id, section: targetSection });
+  };
   const setHomeMonth = useCallback((nextMonth: string | null) => {
     const normalized = nextMonth ?? '';
     const search = locationSearch({
@@ -366,12 +439,83 @@ function Workspace({
     });
     if (search !== window.location.search)
       history.replaceState(null, '', search);
+  }, []);
+  const setJourneyArtist = useCallback((artistKey: string) => {
+    const normalized = artistKey.trim();
+    const currentLoc = readLocation();
+    if (currentLoc.tab !== 'explore' || currentLoc.section !== 'journeys')
+      return;
+    const search = locationSearch({
+      ...currentLoc,
+      artist: normalized,
+      filters: localFiltersRef.current,
+    });
+    if (search !== window.location.search)
+      history.replaceState(null, '', search);
+    setExploreArtist(normalized);
     setLocation((was) =>
-      was.tab === 'home' && was.section === '' && was.month === normalized
+      was.tab === 'explore' &&
+      was.section === 'journeys' &&
+      was.artist === normalized
         ? was
-        : { ...was, tab: 'home', section: '', month: normalized },
+        : { ...was, artist: normalized },
     );
   }, []);
+  const setComparePeriods = useCallback((periods: ComparePeriods) => {
+    if (!isValidComparePeriods(periods)) return;
+    const currentLoc = readLocation();
+    if (currentLoc.tab !== 'explore' || currentLoc.section !== 'compare')
+      return;
+    const search = locationSearch({
+      ...currentLoc,
+      compare: periods,
+      filters: localFiltersRef.current,
+    });
+    if (search !== window.location.search)
+      history.replaceState(null, '', search);
+    setExploreCompare(periods);
+    setLocation((was) =>
+      was.tab === 'explore' &&
+      was.section === 'compare' &&
+      was.compare?.earlier_from === periods.earlier_from &&
+      was.compare?.earlier_to === periods.earlier_to &&
+      was.compare?.later_from === periods.later_from &&
+      was.compare?.later_to === periods.later_to
+        ? was
+        : { ...was, compare: periods },
+    );
+  }, []);
+  const readHomeMonth = useCallback(() => readLocation().month, []);
+  const homeMonth =
+    typeof window === 'undefined' ? month : readLocation().month;
+  const journeyOriginRef = useRef<{
+    tab: Destination;
+    section: string;
+    label: string;
+  }>({
+    tab,
+    section,
+    label: currentSection ? currentSection.label : current.label,
+  });
+  useEffect(() => {
+    journeyOriginRef.current = {
+      tab,
+      section,
+      label: currentSection ? currentSection.label : current.label,
+    };
+  }, [tab, section, currentSection, current.label]);
+  const openArtistJourney = useCallback(
+    (artistKey: string) => {
+      const from = journeyOriginRef.current;
+      setJourneyLaunch((prev) => ({
+        key: artistKey,
+        from,
+        nonce: (prev?.nonce ?? 0) + 1,
+      }));
+      navigate({ tab: 'explore', section: 'journeys', artist: artistKey });
+    },
+    [navigate],
+  );
   // Every filter change goes through here, so the URL and the ref that
   // navigation reads never fall behind the filters on screen.
   function applyFilters(next: Filters) {
@@ -548,15 +692,6 @@ function Workspace({
       : c?.first && c?.last
         ? { first_day: c.first.slice(0, 10), last_day: c.last.slice(0, 10) }
         : freshness.data;
-  const openArtistJourney = (artistKey: string) => {
-    const fromLabel = currentSection ? currentSection.label : current.label;
-    setJourneyLaunch((prev) => ({
-      key: artistKey,
-      from: { tab, section, label: fromLabel },
-      nonce: (prev?.nonce ?? 0) + 1,
-    }));
-    navigate({ tab: 'explore', section: 'journeys' });
-  };
   async function handleSignOut() {
     if (signingOut) return;
     setSigningOut(true);
@@ -677,7 +812,17 @@ function Workspace({
               section={section}
               open={openHeaderPanel === 'sections'}
               onOpenChange={handleSectionsOpenChange}
-              onSelect={(id) => navigate({ tab, section: id })}
+              onSelect={(id) => {
+                if (tab === 'explore' && id === 'compare' && exploreCompare) {
+                  navigate({ tab, section: id, compare: exploreCompare });
+                  return;
+                }
+                if (tab === 'explore' && id === 'journeys' && exploreArtist) {
+                  navigate({ tab, section: id, artist: exploreArtist });
+                  return;
+                }
+                navigate({ tab, section: id });
+              }}
             />
           )}
           <main
@@ -825,7 +970,13 @@ function Workspace({
                       filters={filters}
                       archive={archiveSpan}
                       timezone={filters.timezone}
-                      month={month}
+                      month={homeMonth}
+                      readMonth={
+                        typeof window === 'undefined'
+                          ? undefined
+                          : readHomeMonth
+                      }
+                      monthSyncVersion={monthSyncVersion}
                       onMonthChange={setHomeMonth}
                       archiveEmpty={archiveEmpty}
                       onOpenData={openImport}
@@ -915,7 +1066,7 @@ function Workspace({
                           navigate({ tab: 'favorites', section: id })
                         }
                         onKindChange={(kind) => {
-                          const next = { ...location, rankingKind: kind };
+                          const next = { ...readLocation(), rankingKind: kind };
                           const search = locationSearch({
                             ...next,
                             filters: localFiltersRef.current,
@@ -935,6 +1086,10 @@ function Workspace({
                       timezone={filters.timezone}
                       section={section}
                       month={month}
+                      artist={location.artist}
+                      compare={location.compare}
+                      onArtistChange={setJourneyArtist}
+                      onCompareChange={setComparePeriods}
                       archiveEmpty={archiveEmpty}
                       journeyLaunch={journeyLaunch}
                       onReturnFromJourney={(from) => {
@@ -942,8 +1097,8 @@ function Workspace({
                         navigate({ tab: from.tab, section: from.section });
                       }}
                       recovery={filterRecovery}
-                      onSection={(id) =>
-                        navigate({ tab: 'explore', section: id })
+                      onSection={(id, params) =>
+                        navigate({ tab: 'explore', section: id, ...params })
                       }
                     />
                   )}

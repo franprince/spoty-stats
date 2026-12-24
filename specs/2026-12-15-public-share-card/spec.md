@@ -76,12 +76,20 @@ Written into the copy's `<head>` at build time, from the copy's data:
   year and up to five leaders (name and picture address). It publishes nothing
   the page does not already show: a leader the owner shows as initials on Home
   has no picture on the card either.
-- A picture that fails to load becomes initials on colour; the render goes on.
+- A picture that fails to load becomes initials on colour; the render goes on,
+  and the degraded card is stored under a non-reusable random 32-hex name so
+  the next build retries and CDNs do not pin the fallback to the
+  content-addressed address.
 - Its address is `<PUBLIC_URL>/share/card/<32 hex characters>.jpg`. The name is
-  random and new with every render, and does not contain the token.
-- The picture of the build before stays answerable beside the new one. A CDN
-  can hand out the earlier page for an hour, and a crawler that reads it must
-  still find its picture, or the post keeps a card with no picture for days.
+  a deterministic 32-hex hash of the card's content (`ShareCardData`) and the
+  packaged card bundle fingerprint, and does not contain the token. When a
+  build produces the same hash as the stored card, it reuses the stored picture
+  without re-rendering and retires any previous rollover picture.
+- When a new card is rendered, the picture of the build before stays answerable
+  beside the new one for one build, and is retired on the following build (even
+  when the active card is reused unchanged). A CDN can hand out the earlier
+  page for an hour, and a crawler that reads it must still find its picture, or
+  the post keeps a card with no picture for days.
 - If the render fails, the build reuses the previous copy's picture and name
   when there is one, and otherwise builds the page with no picture. A warning
   is logged. The next daily build tries again.
@@ -114,10 +122,9 @@ Written into the copy's `<head>` at build time, from the copy's data:
   exists; empty frames are not drawn.
 - **Very long artist names:** cut with an ellipsis on the card; full in the
   description.
-- **Replace link:** the picture's address does not change until the next daily
-  build, and stays answerable one build longer. Someone who kept the old
-  page's source can load that picture for up to two days. It shows what they
-  already saw.
+- **Replace link:** the picture's address does not change until the card's
+  content or packaged design changes, and a replaced picture stays answerable
+  for one build longer. It shows what they already saw.
 - **First deploy of this feature:** the CDN may hold the page without tags for
   up to an hour. Purge `/share/` before pasting the link, or the first post
   keeps a card with no picture.
@@ -167,7 +174,8 @@ Written into the copy's `<head>` at build time, from the copy's data:
    is pasted.
 2. **No name on the card**, as on the page.
 3. **The picture's address is not under the token**, so Replace link need not
-   rebuild. It changes every day, and the one before stays up one more day.
+   rebuild. It changes when the card's content or packaged design changes, and
+   the one before stays up for one more build.
 4. **JPEG, not PNG**, to keep the file small for crawlers.
 
 ## Spec refinement

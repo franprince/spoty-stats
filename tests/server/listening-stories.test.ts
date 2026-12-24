@@ -5,6 +5,7 @@ import {
   createListeningStories,
   createListeningStoriesGenreArtists,
   createListeningStoriesOrigins,
+  selectTurningPointIndices,
 } from '../../src/server/listening-stories';
 import {
   createFavoriteStories,
@@ -875,4 +876,76 @@ test('mixed solo and multi-credit tracks keep genre_artists and genre=other cons
   } finally {
     db.close();
   }
+});
+
+test('turning-point distance guards zero-total maps, empty maps, and disjoint key sets', () => {
+  const emptyMonth = (month: string) => ({
+    month,
+    events: 0,
+    measured_ms: 0,
+    supported: true,
+    artists: new Map(),
+  });
+  const singleArtistMonth = (month: string, key: string, name: string) => ({
+    month,
+    events: 50,
+    measured_ms: 50 * 120000,
+    supported: true,
+    artists: new Map([
+      [
+        key,
+        {
+          key,
+          name,
+          events: 50,
+          measured_ms: 50 * 120000,
+          share: 1,
+          time_share: 1,
+        },
+      ],
+    ]),
+  });
+
+  // All empty / zero-total months produce distance 0 (never NaN).
+  expect(
+    selectTurningPointIndices([
+      emptyMonth('2025-01'),
+      emptyMonth('2025-02'),
+      emptyMonth('2025-03'),
+      emptyMonth('2025-04'),
+    ]),
+  ).toEqual([]);
+
+  // Zero-total preceding window vs populated month: TV distance = |1 - 0| / 2 = 0.5.
+  const fromEmpty = selectTurningPointIndices([
+    emptyMonth('2025-01'),
+    emptyMonth('2025-02'),
+    emptyMonth('2025-03'),
+    singleArtistMonth('2025-04', 'alpha', 'Alpha'),
+  ]);
+  expect(fromEmpty).toHaveLength(1);
+  expect(fromEmpty[0].month).toBe('2025-04');
+  expect(fromEmpty[0].distance).toBe(0.5);
+
+  // Populated preceding window vs empty/zero-total month: TV distance = |0 - 1| / 2 = 0.5.
+  const toEmpty = selectTurningPointIndices([
+    singleArtistMonth('2025-01', 'alpha', 'Alpha'),
+    singleArtistMonth('2025-02', 'alpha', 'Alpha'),
+    singleArtistMonth('2025-03', 'alpha', 'Alpha'),
+    emptyMonth('2025-04'),
+  ]);
+  expect(toEmpty).toHaveLength(1);
+  expect(toEmpty[0].month).toBe('2025-04');
+  expect(toEmpty[0].distance).toBe(0.5);
+
+  // Disjoint key sets: TV distance = (1 + 1) / 2 = 1.
+  const disjoint = selectTurningPointIndices([
+    singleArtistMonth('2025-01', 'alpha', 'Alpha'),
+    singleArtistMonth('2025-02', 'alpha', 'Alpha'),
+    singleArtistMonth('2025-03', 'alpha', 'Alpha'),
+    singleArtistMonth('2025-04', 'beta', 'Beta'),
+  ]);
+  expect(disjoint).toHaveLength(1);
+  expect(disjoint[0].month).toBe('2025-04');
+  expect(disjoint[0].distance).toBe(1);
 });

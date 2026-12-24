@@ -215,7 +215,7 @@ function Side({ side, query }: { side: SpokenSide; query: string }) {
   // Newest month first; the bar scale is the busiest month in the selection.
   // Each tape's bar is its share of the longest show's measured time.
   const longest = Math.max(1, ...side.shows.map((show) => show.measured_ms));
-  const months = [...side.months].reverse();
+  const months = side.months.toReversed();
   const peak = Math.max(1, ...months.map((month) => month.measured_ms));
   const visibleMonths = allMonths ? months : months.slice(0, MONTH_STEP);
   return (

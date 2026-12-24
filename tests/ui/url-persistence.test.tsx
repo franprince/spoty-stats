@@ -1,0 +1,763 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import '@testing-library/jest-dom/vitest';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import App from '../../src/App';
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+function createFetchMock() {
+  const requests: string[] = [];
+  const mock = vi.fn(async (input: string | URL | Request) => {
+    const url = typeof input === 'string' ? input : input.toString();
+    requests.push(url);
+    const parsed = new URL(url, 'http://local');
+    if (parsed.pathname === '/api/session') {
+      return Response.json({
+        authenticated: true,
+        password_required: false,
+        passkey_count: 0,
+      });
+    }
+    if (parsed.pathname === '/api/preferences') {
+      return Response.json({ values: { timezone: 'UTC' } });
+    }
+    if (parsed.pathname === '/api/analytics/freshness') {
+      return Response.json({
+        revision: 1,
+        first_day: '2022-01-01',
+        last_day: '2026-06-01',
+      });
+    }
+    if (parsed.pathname === '/api/archive') {
+      return Response.json({
+        coverage: {
+          first: '2022-01-01T00:00:00.000Z',
+          last: '2026-06-01T00:00:00.000Z',
+          revision: 1,
+          review: 0,
+        },
+      });
+    }
+    if (parsed.pathname === '/api/report') {
+      return Response.json({
+        coverage: {
+          first: '2022-01-01T00:00:00.000Z',
+          last: '2026-06-01T00:00:00.000Z',
+          revision: 1,
+          review: 0,
+        },
+        filters: {
+          timezone: 'UTC',
+          range: parsed.searchParams.get('range') || 'all',
+          anchor: 'latest',
+          from: '',
+          to: '',
+          content: parsed.searchParams.get('content') || 'music',
+          minimum_ms: Number(parsed.searchParams.get('minimum_ms') || 0),
+        },
+        summary: {
+          events: 50,
+          unique_tracks: 10,
+          unique_artists: 10,
+          unique_albums: 10,
+        },
+        tracks: [
+          {
+            key: 'track-radiohead',
+            name: 'Paranoid Android',
+            artist: 'Radiohead',
+            uri: null,
+            count: 25,
+            measured_ms: 300000,
+            measured_events: 25,
+            first_observed: '2022-01-01',
+          },
+        ],
+        artists: [
+          {
+            key: 'artist-radiohead',
+            name: 'Radiohead',
+            artist: 'Radiohead',
+            uri: null,
+            count: 25,
+            measured_ms: 300000,
+            measured_events: 25,
+            first_observed: '2022-01-01',
+          },
+        ],
+        albums: [],
+      });
+    }
+    if (parsed.pathname === '/api/rankings') {
+      const kind = parsed.searchParams.get('kind') || 'tracks';
+      const search = parsed.searchParams.get('search') || '';
+      if (kind === 'genres' || kind === 'decades') {
+        return Response.json({
+          kind,
+          total: 1,
+          offset: 0,
+          limit: 50,
+          coverage: {
+            music_events: 50,
+            known_events: 50,
+            unknown_events: 0,
+            measured_ms: 300000,
+            unknown_measured_ms: 0,
+          },
+          items: [
+            {
+              rank: 1,
+              key: `${kind}:match`,
+              name: search || 'art rock',
+              count: 25,
+              measured_ms: 300000,
+              measured_events: 25,
+              estimated_ms: 0,
+              estimated_events: 0,
+              share: 0.5,
+              artist_count: 1,
+              artists: [],
+              album_count: 1,
+              album_events: 25,
+              albums: [],
+              years: [],
+            },
+          ],
+        });
+      }
+      return Response.json({
+        kind,
+        total: 1,
+        offset: 0,
+        limit: 50,
+        items: [
+          {
+            rank: 1,
+            key: kind === 'artists' ? 'artist-radiohead' : `${kind}-match`,
+            name: search ? `Matched ${search}` : 'Radiohead',
+            artist: 'Radiohead',
+            uri: null,
+            count: 25,
+            measured_ms: 300000,
+            measured_events: 25,
+            first_observed: '2022-01-01',
+          },
+        ],
+      });
+    }
+    if (parsed.pathname === '/api/entity') {
+      return Response.json({
+        kind: 'artist',
+        key: 'artist-radiohead',
+        name: 'Radiohead',
+        artist: 'Radiohead',
+        music_artist: true,
+        events: 25,
+        measured_ms: 300000,
+        measured_events: 25,
+        first: '2022-01-01T00:00:00Z',
+        last: '2026-06-01T00:00:00Z',
+        tracks: [],
+        albums: [],
+      });
+    }
+    if (parsed.pathname === '/api/explore/journeys') {
+      const key = parsed.searchParams.get('key') || 'artist-default';
+      const choices = [
+        {
+          key: 'artist-default',
+          name: 'Default Artist',
+          events: 40,
+          music_artist: true,
+        },
+        {
+          key: 'artist-radiohead',
+          name: 'Radiohead',
+          events: 25,
+          music_artist: true,
+        },
+        { key: 'artist-bjork', name: 'Bjork', events: 18, music_artist: true },
+      ];
+      const chosen = choices.find((item) => item.key === key) ?? choices[0];
+      return Response.json({
+        choices,
+        journey: {
+          key: chosen.key,
+          name: chosen.name,
+          first_day: '2022-01-01',
+          last_day: '2026-06-01',
+          events: chosen.events,
+          measured_ms: 300000,
+          months: [{ month: '2022-01', events: chosen.events }],
+          returns: [],
+          music_artist: true,
+        },
+      });
+    }
+    if (parsed.pathname === '/api/explore/compare') {
+      const earlier_from =
+        parsed.searchParams.get('earlier_from') || '2025-01-01';
+      const earlier_to = parsed.searchParams.get('earlier_to') || '2025-12-31';
+      const later_from = parsed.searchParams.get('later_from') || '2026-01-01';
+      const later_to = parsed.searchParams.get('later_to') || '2026-06-01';
+      return Response.json({
+        earlier: {
+          from: earlier_from,
+          to: earlier_to,
+          events: 10,
+          measured_ms: 120000,
+          measured_events: 10,
+          active_days: 5,
+        },
+        later: {
+          from: later_from,
+          to: later_to,
+          events: 15,
+          measured_ms: 180000,
+          measured_events: 15,
+          active_days: 6,
+        },
+        relationship: {
+          shared_artists: 1,
+          new_artists: 0,
+          past_artists: 0,
+          overlap_percent: 100,
+        },
+        leaders: [
+          {
+            key: 'artist-radiohead',
+            name: 'Radiohead',
+            earlier: 10,
+            later: 15,
+            change: 5,
+            earlier_rank: 1,
+            later_rank: 1,
+            music_artist: true,
+          },
+        ],
+      });
+    }
+    if (parsed.pathname === '/api/chapters') {
+      return Response.json({ chapters: [] });
+    }
+    if (parsed.pathname === '/api/home-timeline') {
+      return Response.json({ months: [] });
+    }
+    return Response.json({});
+  });
+  vi.stubGlobal('fetch', mock);
+  return { mock, requests };
+}
+
+function mountApp() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: 0 } },
+  });
+  return render(
+    <QueryClientProvider client={client}>
+      <App />
+    </QueryClientProvider>,
+  );
+}
+
+it('preserves Top lists search on initial load, kind switches, and global filter changes', async () => {
+  const user = userEvent.setup();
+  const { requests } = createFetchMock();
+  window.history.replaceState(
+    null,
+    '',
+    '/?tab=favorites&section=top&kind=tracks&search=radiohead',
+  );
+
+  mountApp();
+
+  const searchInput = await screen.findByLabelText('Search these rankings');
+  expect(searchInput).toHaveValue('radiohead');
+  expect(window.location.search).toBe(
+    '?tab=favorites&section=top&kind=tracks&search=radiohead',
+  );
+  await waitFor(() =>
+    expect(
+      requests.some(
+        (url) =>
+          url.includes('/api/rankings?') &&
+          url.includes('kind=tracks') &&
+          url.includes('search=radiohead'),
+      ),
+    ).toBe(true),
+  );
+
+  // Switching ranking kind to genres preserves ?search=radiohead in URL and input.
+  await user.click(screen.getByRole('button', { name: 'genres', exact: true }));
+  const genreSearch = await screen.findByLabelText('Search genres');
+  expect(genreSearch).toHaveValue('radiohead');
+  expect(window.location.search).toBe(
+    '?tab=favorites&section=top&kind=genres&search=radiohead',
+  );
+  await waitFor(() =>
+    expect(
+      requests.some(
+        (url) =>
+          url.includes('/api/rankings?') &&
+          url.includes('kind=genres') &&
+          url.includes('search=radiohead'),
+      ),
+    ).toBe(true),
+  );
+});
+
+it('persists artist journey deep links, in-tool selection, and popstate navigation', async () => {
+  const user = userEvent.setup();
+  const { requests } = createFetchMock();
+  window.history.replaceState(
+    null,
+    '',
+    '/?tab=explore&section=journeys&artist=artist-radiohead',
+  );
+
+  mountApp();
+
+  await screen.findByRole('heading', { name: 'Radiohead' });
+  expect(window.location.search).toBe(
+    '?tab=explore&section=journeys&artist=artist-radiohead',
+  );
+  expect(
+    requests.some(
+      (url) =>
+        url.includes('/api/explore/journeys?') &&
+        url.includes('key=artist-radiohead'),
+    ),
+  ).toBe(true);
+
+  // Selecting another artist in-tool updates URL via replaceState.
+  const replaceSpy = vi.spyOn(window.history, 'replaceState');
+  await user.selectOptions(screen.getByLabelText('Artist'), 'artist-bjork');
+  await screen.findByRole('heading', { name: 'Bjork' });
+  expect(window.location.search).toBe(
+    '?tab=explore&section=journeys&artist=artist-bjork',
+  );
+  expect(replaceSpy).toHaveBeenCalled();
+  replaceSpy.mockRestore();
+
+  // Simulating popstate back to Radiohead restores Radiohead.
+  window.history.replaceState(
+    null,
+    '',
+    '/?tab=explore&section=journeys&artist=artist-radiohead',
+  );
+  await act(async () => {
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
+  await screen.findByRole('heading', { name: 'Radiohead' });
+});
+
+it('persists validated Compare eras periods, ignores inverted drafts, and falls back on malformed deep links', async () => {
+  const { requests } = createFetchMock();
+  // Start with malformed/inverted deep-linked compare params -> should fall back to defaults and strip bad params.
+  window.history.replaceState(
+    null,
+    '',
+    '/?tab=explore&section=compare&earlier_from=2025-12-31&earlier_to=2025-01-01&later_from=2026-01-01&later_to=2026-06-01',
+  );
+
+  mountApp();
+
+  await screen.findByText('Artists that changed most');
+  expect(window.location.search).toBe('?tab=explore&section=compare');
+  expect(
+    requests.some(
+      (url) =>
+        url.includes('/api/explore/compare?') &&
+        url.includes('earlier_from=2025-01-01') &&
+        url.includes('earlier_to=2025-12-31'),
+    ),
+  ).toBe(true);
+
+  // Entering an inverted draft does NOT persist to the URL.
+  const fromInputs = screen.getAllByLabelText('From');
+  fireEvent.change(fromInputs[0], { target: { value: '2026-01-01' } });
+  expect(
+    screen.getByText(/Earlier era start date must be on or before/),
+  ).toBeInTheDocument();
+  expect(window.location.search).toBe('?tab=explore&section=compare');
+
+  // Fixing to a valid date commits and writes all four params to the URL.
+  fireEvent.change(fromInputs[0], { target: { value: '2024-03-01' } });
+  await waitFor(() =>
+    expect(window.location.search).toBe(
+      '?tab=explore&section=compare&earlier_from=2024-03-01&earlier_to=2025-12-31&later_from=2026-01-01&later_to=2026-06-01',
+    ),
+  );
+
+  // Popstate restores another valid period from history.
+  window.history.replaceState(
+    null,
+    '',
+    '/?tab=explore&section=compare&earlier_from=2022-01-01&earlier_to=2022-12-31&later_from=2023-01-01&later_to=2023-12-31',
+  );
+  await act(async () => {
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
+  await waitFor(() =>
+    expect(screen.getAllByLabelText('From')[0]).toHaveValue('2022-01-01'),
+  );
+  expect(screen.getAllByLabelText('From')[1]).toHaveValue('2023-01-01');
+});
+
+it('pushes artist journey URL on cross-view drill-down and preserves search across global filter changes', async () => {
+  const user = userEvent.setup();
+  createFetchMock();
+  window.history.replaceState(
+    null,
+    '',
+    '/?tab=favorites&section=top&kind=tracks&search=radiohead',
+  );
+
+  mountApp();
+
+  await screen.findByLabelText('Search these rankings');
+  // Open period popover and switch global range to 12m -> search stays in URL and input.
+  await user.click(document.querySelector('.period-toggle') as HTMLElement);
+  await user.click(screen.getByRole('button', { name: 'Last 12 months' }));
+  await waitFor(() =>
+    expect(window.location.search).toBe(
+      '?tab=favorites&section=top&kind=tracks&search=radiohead&range=12m',
+    ),
+  );
+  expect(screen.getByLabelText('Search these rankings')).toHaveValue(
+    'radiohead',
+  );
+
+  // Drill down from Compare eras into Discovery journeys pushes ?artist= via pushState.
+  window.history.replaceState(null, '', '/?tab=explore&section=compare');
+  await act(async () => {
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
+  const pushSpy = vi.spyOn(window.history, 'pushState');
+  await user.click(
+    await screen.findByRole('button', {
+      name: 'Discovery journey for Radiohead',
+    }),
+  );
+  await screen.findByRole('heading', { name: 'Radiohead' });
+  expect(window.location.search).toBe(
+    '?tab=explore&section=journeys&artist=artist-radiohead',
+  );
+  expect(pushSpy).toHaveBeenCalled();
+  pushSpy.mockRestore();
+});
+
+it('preserves edited Compare eras dates and active Discovery journeys artist across Explore section tabs and Back to Compare eras', async () => {
+  const user = userEvent.setup();
+  createFetchMock();
+  window.history.replaceState(null, '', '/?tab=explore&section=compare');
+
+  mountApp();
+
+  await screen.findByText('Artists that changed most');
+  const fromInputs = screen.getAllByLabelText('From');
+  fireEvent.change(fromInputs[0], { target: { value: '2024-03-01' } });
+  fireEvent.change(fromInputs[1], { target: { value: '2026-02-01' } });
+
+  const expectedCompareSearch =
+    '?tab=explore&section=compare&earlier_from=2024-03-01&earlier_to=2025-12-31&later_from=2026-02-01&later_to=2026-06-01';
+  await waitFor(() =>
+    expect(window.location.search).toBe(expectedCompareSearch),
+  );
+
+  // Leave Compare eras via Explore section tab (Life chapters) and return via Compare eras tab.
+  const exploreNav = screen.getByRole('navigation', {
+    name: 'Explore sections',
+  });
+  await user.click(
+    within(exploreNav).getByRole('button', { name: 'Life chapters' }),
+  );
+  await waitFor(() =>
+    expect(window.location.search).toBe('?tab=explore&section=chapters'),
+  );
+
+  await user.click(
+    within(exploreNav).getByRole('button', { name: 'Compare eras' }),
+  );
+  await waitFor(() =>
+    expect(window.location.search).toBe(expectedCompareSearch),
+  );
+  expect(screen.getAllByLabelText('From')[0]).toHaveValue('2024-03-01');
+  expect(screen.getAllByLabelText('From')[1]).toHaveValue('2026-02-01');
+
+  // Drill down to Discovery journeys, switch artist to Bjork, and return via Back to Compare eras.
+  await user.click(
+    await screen.findByRole('button', {
+      name: 'Discovery journey for Radiohead',
+    }),
+  );
+  await screen.findByRole('heading', { name: 'Radiohead' });
+  expect(window.location.search).toBe(
+    '?tab=explore&section=journeys&artist=artist-radiohead',
+  );
+
+  await user.selectOptions(screen.getByLabelText('Artist'), 'artist-bjork');
+  await screen.findByRole('heading', { name: 'Bjork' });
+  expect(window.location.search).toBe(
+    '?tab=explore&section=journeys&artist=artist-bjork',
+  );
+
+  await user.click(
+    screen.getByRole('button', { name: 'Back to Compare eras' }),
+  );
+  await waitFor(() =>
+    expect(window.location.search).toBe(expectedCompareSearch),
+  );
+  expect(screen.getAllByLabelText('From')[0]).toHaveValue('2024-03-01');
+  expect(screen.getAllByLabelText('From')[1]).toHaveValue('2026-02-01');
+
+  // Returning to Discovery journeys via the Explore section tab preserves Bjork and ?artist= in the URL.
+  await user.click(
+    within(exploreNav).getByRole('button', { name: 'Discovery journeys' }),
+  );
+  await screen.findByRole('heading', { name: 'Bjork' });
+  expect(window.location.search).toBe(
+    '?tab=explore&section=journeys&artist=artist-bjork',
+  );
+
+  // Entering an inverted draft in Compare eras keeps only the last valid periods in the URL across tab switches.
+  await user.click(
+    within(exploreNav).getByRole('button', { name: 'Compare eras' }),
+  );
+  await waitFor(() =>
+    expect(window.location.search).toBe(expectedCompareSearch),
+  );
+  fireEvent.change(screen.getAllByLabelText('From')[0], {
+    target: { value: '2026-01-01' },
+  });
+  expect(
+    screen.getByText(/Earlier era start date must be on or before/),
+  ).toBeInTheDocument();
+  expect(window.location.search).toBe(expectedCompareSearch);
+
+  await user.click(
+    within(exploreNav).getByRole('button', { name: 'Life chapters' }),
+  );
+  await user.click(
+    within(exploreNav).getByRole('button', { name: 'Compare eras' }),
+  );
+  await waitFor(() =>
+    expect(window.location.search).toBe(expectedCompareSearch),
+  );
+  expect(screen.getAllByLabelText('From')[0]).toHaveValue('2026-01-01');
+  expect(
+    screen.getByText(/Earlier era start date must be on or before/),
+  ).toBeInTheDocument();
+});
+
+it('keeps URL-selected artist when remounting Explore via Back after launching a journey from Favorites', async () => {
+  const user = userEvent.setup();
+  createFetchMock();
+  window.history.replaceState(
+    null,
+    '',
+    '/?tab=favorites&section=top&kind=artists',
+  );
+
+  mountApp();
+
+  // Open artist A (Radiohead) from Favorites -> Top lists -> Entity details -> Discovery journey.
+  await user.click(
+    (await screen.findAllByRole('button', { name: 'Radiohead' }))[0],
+  );
+  await screen.findByRole('dialog');
+  await user.click(
+    await screen.findByRole('button', { name: 'Discovery journey' }),
+  );
+  await screen.findByRole('heading', { name: 'Radiohead' });
+  expect(window.location.search).toBe(
+    '?tab=explore&section=journeys&artist=artist-radiohead',
+  );
+  expect(screen.getByLabelText('Artist')).toHaveValue('artist-radiohead');
+
+  // Choose artist B (Bjork) in Discovery journeys.
+  await user.selectOptions(screen.getByLabelText('Artist'), 'artist-bjork');
+  await screen.findByRole('heading', { name: 'Bjork' });
+  expect(window.location.search).toBe(
+    '?tab=explore&section=journeys&artist=artist-bjork',
+  );
+  expect(screen.getByLabelText('Artist')).toHaveValue('artist-bjork');
+
+  // Navigate to Home (unmounts Explore) and return with browser Back.
+  const mainNav = screen.getByRole('navigation', { name: 'Main navigation' });
+  await user.click(within(mainNav).getByRole('button', { name: 'Home' }));
+  await waitFor(() =>
+    expect(screen.queryByLabelText('Artist')).not.toBeInTheDocument(),
+  );
+
+  window.history.back();
+
+  await screen.findByRole('heading', { name: 'Bjork' });
+  expect(window.location.search).toBe(
+    '?tab=explore&section=journeys&artist=artist-bjork',
+  );
+  expect(screen.getByLabelText('Artist')).toHaveValue('artist-bjork');
+});
+
+it('preserves active Top lists search when re-clicking Favorites or Top lists, then switching to genres, going Back, and reloading', async () => {
+  const user = userEvent.setup();
+  const { requests } = createFetchMock();
+  window.history.replaceState(
+    null,
+    '',
+    '/?tab=favorites&section=top&kind=tracks&search=radiohead',
+  );
+
+  const firstMount = mountApp();
+
+  const searchInput = await screen.findByLabelText('Search these rankings');
+  expect(searchInput).toHaveValue('radiohead');
+  expect(window.location.search).toBe(
+    '?tab=favorites&section=top&kind=tracks&search=radiohead',
+  );
+
+  const mainNav = screen.getByRole('navigation', { name: 'Main navigation' });
+  const sectionNavs = screen.getAllByRole('navigation', {
+    name: 'Favorites sections',
+  });
+
+  const pushSpy = vi.spyOn(window.history, 'pushState');
+
+  // Re-clicking Favorites in Main navigation preserves search and kind in URL and input.
+  await user.click(within(mainNav).getByRole('button', { name: 'Favorites' }));
+  expect(window.location.search).toBe(
+    '?tab=favorites&section=top&kind=tracks&search=radiohead',
+  );
+  expect(screen.getByLabelText('Search these rankings')).toHaveValue(
+    'radiohead',
+  );
+
+  // Re-clicking Top lists in Favorites sections preserves search and kind in URL and input.
+  for (const nav of sectionNavs) {
+    await user.click(within(nav).getByRole('button', { name: 'Top lists' }));
+    expect(window.location.search).toBe(
+      '?tab=favorites&section=top&kind=tracks&search=radiohead',
+    );
+    expect(screen.getByLabelText('Search these rankings')).toHaveValue(
+      'radiohead',
+    );
+  }
+  expect(pushSpy).not.toHaveBeenCalled();
+  pushSpy.mockRestore();
+
+  // Switching to genres keeps the active search in both the URL and genre search field.
+  await user.click(screen.getByRole('button', { name: 'genres', exact: true }));
+  const genreSearch = await screen.findByLabelText('Search genres');
+  expect(genreSearch).toHaveValue('radiohead');
+  expect(window.location.search).toBe(
+    '?tab=favorites&section=top&kind=genres&search=radiohead',
+  );
+  await waitFor(() =>
+    expect(
+      requests.some(
+        (url) =>
+          url.includes('/api/rankings?') &&
+          url.includes('kind=genres') &&
+          url.includes('search=radiohead'),
+      ),
+    ).toBe(true),
+  );
+
+  // Navigate away to Home and return via browser Back.
+  await user.click(within(mainNav).getByRole('button', { name: 'Home' }));
+  await waitFor(() => expect(window.location.search).toBe('?tab=home'));
+
+  window.history.back();
+
+  const restoredGenreSearch = await screen.findByLabelText('Search genres');
+  expect(restoredGenreSearch).toHaveValue('radiohead');
+  expect(window.location.search).toBe(
+    '?tab=favorites&section=top&kind=genres&search=radiohead',
+  );
+
+  // Simulate a full page reload on the current URL.
+  firstMount.unmount();
+  mountApp();
+
+  const reloadedGenreSearch = await screen.findByLabelText('Search genres');
+  expect(reloadedGenreSearch).toHaveValue('radiohead');
+  expect(window.location.search).toBe(
+    '?tab=favorites&section=top&kind=genres&search=radiohead',
+  );
+});
+
+it('preserves Compare eras periods when re-clicking Explore or Compare eras, and after Back and reload', async () => {
+  const user = userEvent.setup();
+  createFetchMock();
+  window.history.replaceState(null, '', '/?tab=explore&section=compare');
+
+  const firstMount = mountApp();
+
+  await screen.findByText('Artists that changed most');
+  const fromInputs = screen.getAllByLabelText('From');
+  fireEvent.change(fromInputs[0], { target: { value: '2024-03-01' } });
+  fireEvent.change(fromInputs[1], { target: { value: '2026-02-01' } });
+
+  const expectedCompareSearch =
+    '?tab=explore&section=compare&earlier_from=2024-03-01&earlier_to=2025-12-31&later_from=2026-02-01&later_to=2026-06-01';
+  await waitFor(() =>
+    expect(window.location.search).toBe(expectedCompareSearch),
+  );
+
+  const mainNav = screen.getByRole('navigation', { name: 'Main navigation' });
+  const exploreNavs = screen.getAllByRole('navigation', {
+    name: 'Explore sections',
+  });
+
+  const pushSpy = vi.spyOn(window.history, 'pushState');
+
+  // Re-clicking Explore in Main navigation preserves Compare eras periods in URL and inputs.
+  await user.click(within(mainNav).getByRole('button', { name: 'Explore' }));
+  expect(window.location.search).toBe(expectedCompareSearch);
+  expect(screen.getAllByLabelText('From')[0]).toHaveValue('2024-03-01');
+  expect(screen.getAllByLabelText('From')[1]).toHaveValue('2026-02-01');
+
+  // Re-clicking Compare eras in Explore sections preserves periods in URL and inputs.
+  for (const nav of exploreNavs) {
+    await user.click(within(nav).getByRole('button', { name: 'Compare eras' }));
+    expect(window.location.search).toBe(expectedCompareSearch);
+    expect(screen.getAllByLabelText('From')[0]).toHaveValue('2024-03-01');
+    expect(screen.getAllByLabelText('From')[1]).toHaveValue('2026-02-01');
+  }
+  expect(pushSpy).not.toHaveBeenCalled();
+  pushSpy.mockRestore();
+
+  // Navigate away to Home and return via browser Back.
+  await user.click(within(mainNav).getByRole('button', { name: 'Home' }));
+  await waitFor(() => expect(window.location.search).toBe('?tab=home'));
+
+  window.history.back();
+
+  await screen.findByText('Artists that changed most');
+  await waitFor(() =>
+    expect(window.location.search).toBe(expectedCompareSearch),
+  );
+  expect(screen.getAllByLabelText('From')[0]).toHaveValue('2024-03-01');
+  expect(screen.getAllByLabelText('From')[1]).toHaveValue('2026-02-01');
+
+  // Simulate a full page reload on the current URL.
+  firstMount.unmount();
+  mountApp();
+
+  await screen.findByText('Artists that changed most');
+  expect(window.location.search).toBe(expectedCompareSearch);
+  expect(screen.getAllByLabelText('From')[0]).toHaveValue('2024-03-01');
+  expect(screen.getAllByLabelText('From')[1]).toHaveValue('2026-02-01');
+});

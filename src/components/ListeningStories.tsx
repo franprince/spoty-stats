@@ -292,8 +292,8 @@ function StoryWorkspace({
       .filter((item) => visibleMonths.has(item.month))
       .map((item) => ({
         item,
-        rising: [...item.contributors]
-          .sort((a, b) => b.change - a.change)
+        rising: item.contributors
+          .toSorted((a, b) => b.change - a.change)
           .find((value) => value.change > 0 && value.key !== 'other'),
       }));
   }, [data.turning_points, months]);
@@ -690,7 +690,7 @@ const PeriodRanking = memo(function PeriodRanking({
   onSelect: (key: string) => void;
 }) {
   const sorted = useMemo(
-    () => [...values].sort((a, b) => valueOf(b, metric) - valueOf(a, metric)),
+    () => values.toSorted((a, b) => valueOf(b, metric) - valueOf(a, metric)),
     [values, metric],
   );
   return (

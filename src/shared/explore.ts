@@ -145,9 +145,10 @@ export interface AlbumRunAlbum {
   /** Entity-details album identity: one credited artist and album name. */
   key: string;
   name: string;
-  /** Credited artist text; `artist_name` is the name after artist grouping. */
+  /** Credited artist text; `artist_name` and `artist_key` reflect artist grouping. */
   artist: string;
   artist_name: string;
+  artist_key: string;
   runs: number;
   /** Different track identities in this album's longest run. */
   longest_run_tracks: number;

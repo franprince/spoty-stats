@@ -1,22 +1,21 @@
 import { QueryFeedback } from '../QueryFeedback';
 import {
+  useCallback,
   useRef,
   useState,
   type CSSProperties,
   type KeyboardEvent,
 } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import {
-  ArrowRight,
-  ArrowUpRight,
-  ChevronLeft,
-  ChevronRight,
-  Download,
-  RotateCcw,
-} from 'lucide-react';
+import { ChevronLeft, ChevronRight, Download, RotateCcw } from 'lucide-react';
 import { api, number } from '../../api';
+import { navigation, viewQuery } from '../../navigation';
 import type { RediscoveryItem } from '../../shared/explore';
-import { useEntityDetails } from '../entity-details-context';
+import { SpotifyLink } from '../Artwork';
+import {
+  EntityDetailsDialog,
+  type EntityDetailTarget,
+} from '../EntityDetailsDialog';
 import { Frame } from '../home/Frame';
 import { identityColor } from '../motion/identityColor';
 import { MomentReplay } from '../motion/MomentReplay';
@@ -27,6 +26,9 @@ import './crate.css';
 
 /** Sleeves standing behind the front one. */
 const BEHIND = 3;
+const rediscoveryFilters = navigation
+  .find((item) => item.id === 'explore')!
+  .sections.find((item) => item.id === 'rediscovery')!.view.filters;
 
 function downloadUris(items: RediscoveryItem[]) {
   const uris = [
@@ -85,8 +87,21 @@ export function RediscoveryQueue({
   query: string;
   onArtistJourney: (key: string) => void;
 }) {
-  const details = useEntityDetails();
-  const openEntity = details?.openEntityDetails;
+  const [detail, setDetail] = useState<EntityDetailTarget | null>(null);
+  const closeDetail = useCallback(() => setDetail(null), []);
+  const handleOpenJourney = useCallback(
+    (artistKey: string) => {
+      setDetail(null);
+      onArtistJourney(artistKey);
+    },
+    [onArtistJourney],
+  );
+  const detailParams = new URLSearchParams(
+    viewQuery(query, rediscoveryFilters),
+  );
+  detailParams.set('content', 'music');
+  const detailQuery = detailParams.toString();
+  const timezone = detailParams.get('timezone') || 'UTC';
   const rediscovery = useQuery({
     queryKey: ['explore-rediscovery', query],
     queryFn: () =>
@@ -225,44 +240,40 @@ export function RediscoveryQueue({
                       FORMER FAVORITE · {pad(at + 1)}
                     </span>
                     <h3>
-                      {trackId ? (
-                        <a
-                          href={`https://open.spotify.com/track/${trackId}`}
-                          target="_blank"
-                          rel="noreferrer"
-                        >
-                          {item.title}{' '}
-                          <ArrowUpRight size={15} aria-hidden="true" />
-                        </a>
-                      ) : (
-                        item.title
-                      )}
+                      <button
+                        type="button"
+                        className="ui-button is-text"
+                        onClick={() =>
+                          setDetail({
+                            kind: 'track',
+                            item: {
+                              key: item.key,
+                              name: item.title,
+                              artist: item.artist,
+                              uri: item.uri,
+                              catalog: item.catalog,
+                            },
+                          })
+                        }
+                      >
+                        {item.title}
+                      </button>
                     </h3>
                     <div className="crate-artist-actions">
                       <button
                         type="button"
                         className="ui-button is-text"
                         onClick={() =>
-                          openEntity
-                            ? openEntity({
-                                kind: 'artist',
-                                item: {
-                                  key: item.artist_key,
-                                  name: item.artist,
-                                },
-                              })
-                            : onArtistJourney(item.artist_key)
+                          setDetail({
+                            kind: 'artist',
+                            item: {
+                              key: item.artist_key,
+                              name: item.artist,
+                            },
+                          })
                         }
                       >
                         {item.artist}
-                      </button>
-                      <button
-                        type="button"
-                        className="text-button explore-journey-link"
-                        onClick={() => onArtistJourney(item.artist_key)}
-                      >
-                        Discovery journey{' '}
-                        <ArrowRight size={13} aria-hidden="true" />
                       </button>
                     </div>
                     <dl className="crate-facts">
@@ -276,8 +287,13 @@ export function RediscoveryQueue({
                       </div>
                     </dl>
                     <small>Last heard {item.last_day}</small>
-                    {!item.catalog?.image && (
-                      <ArtworkLookup kind="track" id={trackId} />
+                    {trackId && (
+                      <div className="crate-liner-actions">
+                        {!item.catalog?.image && (
+                          <ArtworkLookup kind="track" id={trackId} />
+                        )}
+                        <SpotifyLink uri={item.uri} name={item.title} />
+                      </div>
                     )}
                   </article>
                 </div>
@@ -316,13 +332,20 @@ export function RediscoveryQueue({
             )}
             <p className="explore-footnote">
               The download includes only tracks with valid Spotify URIs. Local
-              or unresolved tracks remain visible. Select an artist to inspect
-              listening details, or open their discovery journey. This is a
-              suggestion from your archive, not a Spotify recommendation.
+              or unresolved tracks remain visible. Select a track or artist to
+              inspect listening details. This is a suggestion from your archive,
+              not a Spotify recommendation.
             </p>
           </>
         )}
       </section>
+      <EntityDetailsDialog
+        detail={detail}
+        query={detailQuery}
+        timezone={timezone}
+        onClose={closeDetail}
+        onOpenJourney={handleOpenJourney}
+      />
     </>
   );
 }

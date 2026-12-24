@@ -626,9 +626,18 @@ function Workspace({
   const reportReady = needsReport && customValid ? report.data : undefined;
   // Report-free tools cannot see an empty selection, so an empty archive
   // (from the freshness poll) opens their import onboarding instead.
+  // Keep Coverage calendar mounted when archive coverage reports rejected or
+  // ambiguous review records so Inspect review records stays accessible.
+  const coverageHasReviewRecords =
+    tab === 'data' &&
+    section === 'coverage' &&
+    ((c?.rejected ?? 0) > 0 || (c?.review ?? 0) > 0);
   const emptySelection =
     (!!reportReady && !view.allowEmpty && reportReady.summary.events === 0) ||
-    (!needsReport && !!view.emptyArchiveOnboarding && archiveEmpty);
+    (!needsReport &&
+      !!view.emptyArchiveOnboarding &&
+      archiveEmpty &&
+      !coverageHasReviewRecords);
   const openImport = () => navigate({ tab: 'data', section: 'import' });
   const openConnections = () =>
     navigate({ tab: 'data', section: 'connections' });
@@ -965,7 +974,9 @@ function Workspace({
                   description={
                     tab === 'favorites'
                       ? 'Import your Spotify listening history to unlock your top artists, songs, albums, and shareable cards.'
-                      : 'Import your Spotify listening history to compare eras, explore listening habits, and trace discovery journeys.'
+                      : tab === 'data'
+                        ? 'Import your Spotify listening history to see your archive coverage calendar and recorded days.'
+                        : 'Import your Spotify listening history to compare eras, explore listening habits, and trace discovery journeys.'
                   }
                   onImport={openImport}
                 />

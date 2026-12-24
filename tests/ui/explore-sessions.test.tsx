@@ -485,9 +485,10 @@ it('deep links to Sessions through the app', async () => {
       name: 'Album runs (5+ different songs in a row)',
     }),
   ).toBeInTheDocument();
-  expect(
-    await screen.findByRole('button', { name: 'Sessions' }),
-  ).toHaveAttribute('aria-current', 'page');
+  expect(await screen.findByRole('link', { name: 'Sessions' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
   expect(window.location.search).toBe('?tab=explore&section=sessions');
   expect(
     fetcher.mock.calls.some(([url]) =>

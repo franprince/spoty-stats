@@ -49,6 +49,7 @@ import type { ListeningStories } from './shared/listening-stories';
 import {
   defaultSection,
   hasAnyFilter,
+  isPlainLeftClick,
   locationSearch,
   navigation,
   parseInvalidCustomPeriod,
@@ -624,16 +625,24 @@ function Workspace({
           <Brand onNavigate={() => openDestination('home')} />
           <nav className="app-nav" aria-label="Main navigation">
             {navigation.map((n) => (
-              <button
-                type="button"
+              <a
                 className="ui-tab app-nav-item"
+                href={locationSearch({
+                  tab: n.id,
+                  section: defaultSection[n.id],
+                  filters,
+                })}
                 aria-current={tab === n.id ? 'page' : undefined}
                 key={n.id}
-                onClick={() => openDestination(n.id)}
+                onClick={(event) => {
+                  if (!isPlainLeftClick(event)) return;
+                  event.preventDefault();
+                  openDestination(n.id);
+                }}
               >
                 <n.icon size={20} aria-hidden="true" />
                 <span>{n.label}</span>
-              </button>
+              </a>
             ))}
           </nav>
           {showFilters && (
@@ -677,6 +686,9 @@ function Workspace({
               section={section}
               open={openHeaderPanel === 'sections'}
               onOpenChange={handleSectionsOpenChange}
+              hrefForSection={(id) =>
+                locationSearch({ tab, section: id, filters })
+              }
               onSelect={(id) => navigate({ tab, section: id })}
             />
           )}
@@ -806,6 +818,8 @@ function Workspace({
                 />
               )
             ) : (
+              /* SectionTabs is suppressed in the live app shell so SectionRail
+                 remains the sole active section navigation landmark. */
               <SectionTabsSlot value={false}>
                 <SectionShell
                   name={currentSection ? currentSection.label : current.label}

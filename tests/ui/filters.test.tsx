@@ -764,7 +764,7 @@ it('resets only enabled dimensions on Coverage, preserving period and content in
   );
 
   // Returning to Favorites keeps the hidden period, content, and count filters intact.
-  await user.click(screen.getByRole('button', { name: 'Favorites' }));
+  await user.click(screen.getByRole('link', { name: 'Favorites' }));
   const favoritesToggle = await screen.findByRole('button', {
     name: /^Period and filters:/,
   });
@@ -857,7 +857,7 @@ it('preserves invalid URL period recovery state when resetting timezone on a per
   await user.click(screen.getByRole('button', { name: 'Reset filters' }));
 
   // Returning to Favorites still surfaces the invalid custom date recovery notice.
-  await user.click(screen.getByRole('button', { name: 'Favorites' }));
+  await user.click(screen.getByRole('link', { name: 'Favorites' }));
   const notice = await screen.findByRole('alert');
   expect(notice).toHaveClass('period-recovery-notice');
   expect(notice).toHaveTextContent(

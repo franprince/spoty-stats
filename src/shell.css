@@ -69,6 +69,14 @@
     text-align: left;
     font-size: var(--fs-body);
   }
+  .app-section {
+    display: inline-flex;
+    align-items: center;
+    text-decoration: none;
+  }
+  .app-section > svg {
+    flex-shrink: 0;
+  }
   .app-section:hover {
     color: var(--text);
     background: var(--surface-soft);
@@ -159,12 +167,14 @@
     justify-content: center;
     gap: var(--space-4);
     padding: 0 var(--space-12);
+    text-decoration: none;
   }
   .app-nav-item[aria-current='page'] {
     border-bottom-color: var(--orbit-coral);
   }
   .app-nav-item > svg {
     display: none;
+    flex-shrink: 0;
   }
 
   /* The bar's own controls: the period, the theme switch and sign out. */

@@ -368,7 +368,7 @@ describe('Route-level isolation and sign-out error feedback in App', () => {
     expect(within(main).getByRole('alert')).toBe(alert);
     // Top navigation bar remains rendered and interactive.
     const nav = screen.getByRole('navigation', { name: 'Main navigation' });
-    await user.click(within(nav).getByRole('button', { name: 'Moments' }));
+    await user.click(within(nav).getByRole('link', { name: 'Moments' }));
 
     await waitFor(() => {
       expect(

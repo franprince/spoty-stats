@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { useState } from 'react';
+import ts from 'typescript';
 import { afterEach, expect, it, vi } from 'vitest';
 import {
   act,
@@ -1074,7 +1076,6 @@ it('re-enables and fetches the today query when returning to today from a carrie
           query={query}
           timezone="UTC"
           recovery={{ onAllHistory: () => setQuery(all) }}
-          onSection={vi.fn()}
         />
       );
     }
@@ -1183,7 +1184,6 @@ it('preserves leap-year calculation and anchor year when carrying February 29 to
         query={query}
         timezone="UTC"
         recovery={{ onAllHistory: () => setQuery(all) }}
-        onSection={vi.fn()}
       />
     );
   }
@@ -1250,7 +1250,6 @@ it('re-enables today query and updates anchor date and year when analytics-revis
         query={query}
         timezone="UTC"
         recovery={{ onAllHistory: () => setQuery(all) }}
-        onSection={vi.fn()}
       />
     );
   }
@@ -1401,7 +1400,6 @@ it('prioritizes carried anchor date over stale previous-year cached All-history 
         query={query}
         timezone="UTC"
         recovery={{ onAllHistory: () => setQuery(all) }}
-        onSection={vi.fn()}
       />
     );
   }
@@ -1484,4 +1482,25 @@ it('preserves EmptyArchiveState when archiveEmpty is true on On this day', async
       name: 'No listening events in this selection',
     }),
   ).toBeNull();
+});
+
+it('type-checks on-this-day test mounts against current Moments props', () => {
+  const file = resolve('tests/ui/on-this-day.test.tsx');
+  const config = ts.readConfigFile('tsconfig.app.json', ts.sys.readFile);
+  const parsed = ts.parseJsonConfigFileContent(
+    config.config,
+    ts.sys,
+    process.cwd(),
+  );
+  const program = ts.createProgram([file], {
+    ...parsed.options,
+    noEmit: true,
+    types: ['vite/client', 'node'],
+  });
+  const sourceFile = program.getSourceFile(file);
+  expect(sourceFile).toBeDefined();
+  const diagnostics = ts
+    .getPreEmitDiagnostics(program, sourceFile)
+    .map((d) => ts.flattenDiagnosticMessageText(d.messageText, '\n'));
+  expect(diagnostics).toEqual([]);
 });

@@ -972,3 +972,118 @@ test('computeOnThisDayYears binary-searches per-year windows instead of scanning
   // A full linear scan calls local() 10,000 times; padded 3-day windows inspect < 2% of rows.
   expect(localCalls).toBeLessThan(count * 0.05);
 });
+
+test('nearest recorded month-days are returned on empty dates and omitted when populated or without earlier years', () => {
+  const db = memory();
+  importHistory(db, 'history.json', [
+    event('2023-12-21T10:00:00Z', 'Before', 'Alpha'),
+    event('2024-12-26T10:00:00Z', 'After', 'Beta'),
+    // Current year listens must not count as earlier-year jump targets.
+    event('2026-12-23T10:00:00Z', 'This year before', 'Gamma'),
+    event('2026-12-25T10:00:00Z', 'This year after', 'Delta'),
+  ]);
+  const panel = createOnThisDay(
+    db,
+    createAnalytics(db),
+    at('2026-12-24T12:00:00Z'),
+  );
+  const empty = panel(filters());
+  expect(empty.years).toEqual([]);
+  expect(empty.nearest).toEqual({ previous: '12-21', next: '12-26' });
+
+  // Populated dates omit nearest and add no extra scan.
+  const populated = panel(filters(), '2026-12-21');
+  expect(populated.years).toHaveLength(1);
+  expect('nearest' in populated).toBe(false);
+
+  // When a filter scopes out all earlier-year listens, nearest is omitted.
+  const noEarlier = panel(
+    filters('&range=custom&from=2026-01-01&to=2026-12-31'),
+  );
+  expect(noEarlier.years).toEqual([]);
+  expect('nearest' in noEarlier).toBe(false);
+});
+
+test('nearest recorded month-days wrap across December 31 and January 1', () => {
+  const db = memory();
+  importHistory(db, 'history.json', [
+    event('2024-01-02T10:00:00Z', 'Early Jan', 'Alpha'),
+    event('2024-12-30T10:00:00Z', 'Late Dec', 'Beta'),
+  ]);
+  const panel = createOnThisDay(db, createAnalytics(db));
+
+  // Jan 1 wraps backward to Dec 30 and steps forward to Jan 2.
+  expect(panel(filters(), '2026-01-01').nearest).toEqual({
+    previous: '12-30',
+    next: '01-02',
+  });
+  // Dec 31 steps backward to Dec 30 and wraps forward to Jan 2.
+  expect(panel(filters(), '2026-12-31').nearest).toEqual({
+    previous: '12-30',
+    next: '01-02',
+  });
+});
+
+test('nearest recorded month-days include February 29 only when recorded in an earlier leap year', () => {
+  const db = memory();
+  importHistory(db, 'history.json', [
+    event('2025-02-27T10:00:00Z', 'Feb 27', 'Alpha'),
+    event('2025-03-01T10:00:00Z', 'Mar 1', 'Beta'),
+  ]);
+  const panel = createOnThisDay(db, createAnalytics(db));
+  expect(panel(filters(), '2026-02-28').nearest).toEqual({
+    previous: '02-27',
+    next: '03-01',
+  });
+
+  importHistory(db, 'leap.json', [
+    event('2024-02-29T10:00:00Z', 'Leap day', 'Gamma'),
+  ]);
+  expect(panel(filters(), '2026-02-28').nearest).toEqual({
+    previous: '02-27',
+    next: '02-29',
+  });
+  expect(panel(filters(), '2026-03-02').nearest).toEqual({
+    previous: '03-01',
+    next: '02-27',
+  });
+});
+
+test('nearest recorded month-days return the same date for previous and next when only one earlier date exists', () => {
+  const db = memory();
+  importHistory(db, 'history.json', [
+    event('2023-07-04T09:00:00Z', 'Only date A', 'Alpha'),
+    event('2024-07-04T15:00:00Z', 'Only date B', 'Beta'),
+  ]);
+  const panel = createOnThisDay(db, createAnalytics(db));
+  expect(panel(filters(), '2026-12-24').nearest).toEqual({
+    previous: '07-04',
+    next: '07-04',
+  });
+});
+
+test('nearest recorded month-days cap cutoff at current year when requesting next leap year for 29 February', () => {
+  const db = memory();
+  importHistory(db, 'history.json', [
+    // Only listened in 2026 (current year): must never be offered when asking for 2028-02-29.
+    event('2026-02-28T10:00:00Z', 'Current year Feb 28', 'Gamma'),
+    event('2026-03-01T10:00:00Z', 'Current year Mar 1', 'Delta'),
+  ]);
+  const panel = createOnThisDay(
+    db,
+    createAnalytics(db),
+    at('2026-02-28T12:00:00Z'),
+  );
+  const onlyCurrentYear = panel(filters(), '2028-02-29');
+  expect(onlyCurrentYear.years).toEqual([]);
+  expect('nearest' in onlyCurrentYear).toBe(false);
+
+  // With earlier-year listens, 2028-02-29 must ignore closer 2026-only days and offer earlier-year dates.
+  importHistory(db, 'earlier.json', [
+    event('2025-02-25T10:00:00Z', 'Earlier Feb 25', 'Alpha'),
+    event('2025-03-05T10:00:00Z', 'Earlier Mar 5', 'Beta'),
+  ]);
+  const withEarlier = panel(filters(), '2028-02-29');
+  expect(withEarlier.years).toEqual([]);
+  expect(withEarlier.nearest).toEqual({ previous: '02-25', next: '03-05' });
+});

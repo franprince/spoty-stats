@@ -278,6 +278,22 @@ it('groups Explore sections by intent with filter scope labels matching FilterCa
   }
 });
 
+it('groups Your data sections into Manage & settings and Inspect archive with explicit defaultSection', () => {
+  const data = navigation.find((n) => n.id === 'data')!;
+  expect(data.defaultSection).toBe('import');
+  expect(data.sections.map((item) => [item.group, item.id])).toEqual([
+    ['Manage & settings', 'import'],
+    ['Manage & settings', 'library'],
+    ['Manage & settings', 'connections'],
+    ['Manage & settings', 'access'],
+    ['Inspect archive', 'activity'],
+    ['Inspect archive', 'coverage'],
+  ]);
+  expect(defaultSection.data).toBe('import');
+  expect(parseLocation('?tab=data').section).toBe('import');
+  expect(parseLocation('?tab=data&section=bogus').section).toBe('import');
+});
+
 it('classifies filter scopes and mixed-scope destinations across Favorites, Your data, and uniform tabs', () => {
   const byDest = Object.fromEntries(navigation.map((n) => [n.id, n]));
 

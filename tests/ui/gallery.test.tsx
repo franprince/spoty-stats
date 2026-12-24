@@ -1022,19 +1022,29 @@ it('stages Reset with Confirm reset, clears on edit, discards on Cancel, and ann
   await within(view).findByRole('heading', { name: 'Artwork frame' });
   const editor = within(view).getByRole('region', { name: 'Artwork frame' });
 
-  // Clicking Reset stages the reset without saving yet.
+  // Clicking Reset stages the reset without saving yet and moves focus to Cancel.
   await user.click(within(editor).getByRole('button', { name: 'Reset' }));
   expect(within(editor).getByRole('button', { name: 'Reset' })).toBeDisabled();
-  expect(
-    within(editor).getByRole('button', { name: 'Confirm reset' }),
-  ).toBeEnabled();
+  const cancelButton = within(editor).getByRole('button', { name: 'Cancel' });
+  const confirmResetButton = within(editor).getByRole('button', {
+    name: 'Confirm reset',
+  });
+  expect(cancelButton).toHaveFocus();
+  expect(view.contains(document.activeElement)).toBe(true);
+  expect(confirmResetButton).toBeEnabled();
   expect(within(editor).getByRole('status')).toHaveTextContent(
     /Reset staged for ALPHA/,
   );
   expect(savePreferences).not.toHaveBeenCalled();
 
-  // Adjusting any frame control clears pendingReset and restores Done.
-  await user.click(within(editor).getByRole('button', { name: 'Gallery' }));
+  // Pressing Tab once from Cancel reaches Confirm reset (Reset is disabled).
+  await user.tab();
+  expect(confirmResetButton).toHaveFocus();
+
+  // Adjusting any frame control clears pendingReset, restores Done, and keeps focus on the edited control.
+  const galleryButton = within(editor).getByRole('button', { name: 'Gallery' });
+  await user.click(galleryButton);
+  expect(galleryButton).toHaveFocus();
   expect(within(editor).getByRole('button', { name: 'Reset' })).toBeEnabled();
   expect(within(editor).getByRole('button', { name: 'Done' })).toBeEnabled();
   expect(within(editor).queryByRole('status')).toBeNull();

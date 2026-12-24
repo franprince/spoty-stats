@@ -403,6 +403,7 @@ export const navigation: {
     label: 'Your data',
     icon: Database,
     description: 'Your recorded history and the tools that manage it.',
+    defaultSection: 'import',
     sections: [
       {
         id: 'import',
@@ -410,13 +411,7 @@ export const navigation: {
         label: 'Import & backup',
         hint: 'Bring in and export',
         icon: FolderInput,
-      },
-      {
-        id: 'activity',
-        view: views.independent,
-        label: 'Activity',
-        hint: 'Every recorded event',
-        icon: History,
+        group: 'Manage & settings',
       },
       {
         id: 'library',
@@ -424,6 +419,7 @@ export const navigation: {
         label: 'Library',
         hint: 'Exclusions and grouping',
         icon: Disc3,
+        group: 'Manage & settings',
       },
       {
         id: 'connections',
@@ -431,6 +427,7 @@ export const navigation: {
         label: 'Connections & artwork',
         hint: 'Spotify and metadata',
         icon: Plug,
+        group: 'Manage & settings',
       },
       {
         id: 'access',
@@ -438,6 +435,15 @@ export const navigation: {
         label: 'Access & security',
         hint: 'Passkeys and public page',
         icon: KeyRound,
+        group: 'Manage & settings',
+      },
+      {
+        id: 'activity',
+        view: views.independent,
+        label: 'Activity',
+        hint: 'Every recorded event',
+        icon: History,
+        group: 'Inspect archive',
       },
       {
         id: 'coverage',
@@ -445,6 +451,7 @@ export const navigation: {
         label: 'Coverage calendar',
         hint: 'Recorded days',
         icon: CalendarDays,
+        group: 'Inspect archive',
       },
     ],
   },

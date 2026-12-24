@@ -1816,6 +1816,7 @@ it('shows an inline Swap button for in-bounds inverted dates and hides it when d
 
   expect(start).toHaveValue('2022-01-01');
   expect(end).toHaveValue('2024-01-01');
+  expect(start).toHaveFocus();
   expect(end).not.toHaveAttribute('aria-invalid');
   expect(
     screen.queryByText('End date must be on or after the start date.'),

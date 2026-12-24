@@ -419,7 +419,7 @@ describe('coverage line', () => {
     ).toBeVisible();
   });
 
-  it('keeps Manage data inside coverage-banner-actions without a scope cue on non-Explore tabs', async () => {
+  it('groups the Favorites scope cue and Manage data inside coverage-banner-actions', async () => {
     const { container } = mountApp('/?tab=favorites&section=on-repeat', {
       review: 0,
     });
@@ -433,7 +433,9 @@ describe('coverage line', () => {
 
     expect(banner.querySelector('.coverage-banner-text')).not.toBeNull();
     expect(actions).not.toBeNull();
-    expect(actions?.querySelector('.coverage-banner-scope')).toBeNull();
+    expect(actions?.querySelector('.coverage-banner-scope')).toHaveTextContent(
+      'Follows header period',
+    );
     expect(
       within(actions as HTMLElement).getByRole('button', {
         name: 'Manage data',

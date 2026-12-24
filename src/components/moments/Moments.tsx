@@ -17,8 +17,12 @@ export function Moments({
   timezone,
   archiveEmpty,
   recovery,
+  day,
+  onDayChange,
 }: PanelProps & {
   section: string;
+  day?: string;
+  onDayChange?: (day: string | null) => void;
 }) {
   const current = sections.find((item) => item.id === section) ?? sections[0];
   const props = {
@@ -29,33 +33,38 @@ export function Moments({
     archiveEmpty,
     recovery,
   };
-  // The day On this day showed when it asked for All history, carried over
-  // the remount that the new selection causes; any other change starts fresh.
+  // Carries heading focus and anchor todayDay across the remount caused by
+  // "Switch to All history"; when rendered without URL-managed day state,
+  // also carries the picked day across that switch.
   const [carry, setCarry] = useState<{
     from: string;
     to?: string;
-    day: string | null;
+    day?: string | null;
     todayDay: string | null;
   } | null>(null);
   const [seen, setSeen] = useState(query);
   if (seen !== query) {
     setSeen(query);
-    // Only the first change after the switch carries the day.
+    // Only the first change after the switch carries across the remount.
     setCarry(carry && carry.from === seen ? { ...carry, to: query } : null);
   }
   const carried = carry?.to === query ? carry : null;
   const allHistory = recovery?.onAllHistory;
   const toAllHistory =
     allHistory &&
-    ((day: string | null, todayDay: string | null) => {
-      setCarry({ from: query, day, todayDay });
+    ((pickedDay: string | null, todayDay: string | null) => {
+      setCarry({
+        from: query,
+        ...(day === undefined ? { day: pickedDay } : {}),
+        todayDay,
+      });
       allHistory();
     });
   return (
     <div className="moments">
       <div className="moments-body">
-        {/* Keyed so each section or selection starts afresh: a picked day, an
-            open detail or a failure never carries over to the next one. */}
+        {/* Keyed so each section or selection starts afresh: an open detail or
+            failure never carries over to the next one. */}
         <ErrorBoundary
           key={`${current.id}:${query}`}
           tier="section"
@@ -68,6 +77,8 @@ export function Moments({
           ) : (
             <OnThisDay
               {...props}
+              day={day}
+              onDayChange={onDayChange}
               onAllHistory={toAllHistory}
               carried={carried}
             />

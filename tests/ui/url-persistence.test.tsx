@@ -249,6 +249,66 @@ function createFetchMock() {
         ],
       });
     }
+    if (parsed.pathname === '/api/explore/context') {
+      const view = parsed.searchParams.get('view');
+      if (view === 'starts') {
+        return Response.json({
+          selection: 50,
+          eligible: 40,
+          supplied: 30,
+          split: { chosen: 10, continued: 15, skipped: 3, other: 2 },
+          reasons: [{ name: 'clickrow', kind: 'chosen', count: 10 }],
+          reasons_more: { values: 0, events: 0 },
+          minimum: { songs: 5, artists: 20 },
+          songs: { tracked: 5, qualifying: 0, chosen: [], continued: [] },
+          artists: { tracked: 3, qualifying: 0, chosen: [], continued: [] },
+        });
+      }
+      if (view === 'places') {
+        return Response.json({
+          selection: 50,
+          eligible: 40,
+          countries: { supplied: 40, values: [{ name: 'US', count: 40 }] },
+          platforms: { supplied: 40, values: [{ name: 'Linux', count: 40 }] },
+          devices: { supplied: 40, values: [{ name: 'Desktop', count: 40 }] },
+          offline: { supplied: 40, offline: 0, online: 40 },
+          incognito: { supplied: 40, incognito: 0, normal: 40 },
+          shuffle: { supplied: 40, shuffle: 10, ordered: 30 },
+          skipped: { supplied: 40, skipped: 5, completed: 35 },
+          minimum: { country: 5, platform: 5 },
+          by_country: [],
+          by_platform: [],
+        });
+      }
+      return Response.json({
+        eligible: 40,
+        fields: {
+          platform: { supplied: 40, values: [{ name: 'Linux', count: 40 }] },
+        },
+      });
+    }
+    if (parsed.pathname === '/api/on-this-day') {
+      const day = parsed.searchParams.get('day') || '2026-11-18';
+      const range = parsed.searchParams.get('range') || 'all';
+      return Response.json({
+        day,
+        today: !parsed.searchParams.get('day'),
+        first_day: '2022-01-01',
+        content: parsed.searchParams.get('content') || 'music',
+        media: {},
+        years: [
+          {
+            year: 2024,
+            day: `2024-${day.slice(5)}`,
+            events: range === 'all' ? 8 : 3,
+            measured_ms: 120000,
+            measured_events: 3,
+            artists: [],
+            songs: [],
+          },
+        ],
+      });
+    }
     if (parsed.pathname === '/api/chapters') {
       return Response.json({ chapters: [] });
     }
@@ -819,4 +879,187 @@ it('preserves two custom Compare eras periods when repeatedly clicking Explore i
   expect(screen.getAllByLabelText('Through')[0]).toHaveValue('2023-08-31');
   expect(screen.getAllByLabelText('From')[1]).toHaveValue('2025-03-01');
   expect(screen.getAllByLabelText('Through')[1]).toHaveValue('2025-11-30');
+});
+
+it('persists Listening context sub-tab across reloads, push/replace history, popstate, and strips invalid view on mount', async () => {
+  const user = userEvent.setup();
+  createFetchMock();
+
+  // Deep link to ?view=starts renders "How plays started" and survives reload.
+  window.history.replaceState(
+    null,
+    '',
+    '/?tab=explore&section=context&view=starts',
+  );
+  const firstMount = mountApp();
+  await screen.findByRole('heading', {
+    name: 'Songs you choose vs. songs that just play',
+  });
+  expect(window.location.search).toBe(
+    '?tab=explore&section=context&view=starts',
+  );
+  expect(
+    screen.getByRole('button', { name: 'How plays started' }),
+  ).toHaveAttribute('aria-pressed', 'true');
+
+  // Picking Places and devices pushes history; clearing back to Recorded details replaces history.
+  const pushSpy = vi.spyOn(window.history, 'pushState');
+  const replaceSpy = vi.spyOn(window.history, 'replaceState');
+
+  await user.click(screen.getByRole('button', { name: 'Places and devices' }));
+  await waitFor(() =>
+    expect(window.location.search).toBe(
+      '?tab=explore&section=context&view=places',
+    ),
+  );
+  expect(pushSpy).toHaveBeenCalledTimes(1);
+
+  // Browser Back restores "How plays started".
+  window.history.back();
+  await screen.findByRole('heading', {
+    name: 'Songs you choose vs. songs that just play',
+  });
+  expect(window.location.search).toBe(
+    '?tab=explore&section=context&view=starts',
+  );
+
+  // Clicking Recorded details clears ?view= via replaceState.
+  replaceSpy.mockClear();
+  await user.click(screen.getByRole('button', { name: 'Recorded details' }));
+  await screen.findByText('40 extended-export events');
+  expect(window.location.search).toBe('?tab=explore&section=context');
+  expect(replaceSpy).toHaveBeenCalled();
+
+  pushSpy.mockRestore();
+  replaceSpy.mockRestore();
+  firstMount.unmount();
+
+  // Invalid view=unknown is stripped cleanly on mount canonicalization.
+  window.history.replaceState(
+    null,
+    '',
+    '/?tab=explore&section=context&view=unknown',
+  );
+  mountApp();
+  await screen.findByText('40 extended-export events');
+  expect(window.location.search).toBe('?tab=explore&section=context');
+});
+
+it('preserves chosen Listening context view and URL when switching to Habits and returning via Explore sections', async () => {
+  const user = userEvent.setup();
+  createFetchMock();
+  window.history.replaceState(null, '', '/?tab=explore&section=context');
+
+  mountApp();
+
+  await screen.findByText('40 extended-export events');
+  await user.click(screen.getByRole('button', { name: 'How plays started' }));
+  await screen.findByRole('heading', {
+    name: 'Songs you choose vs. songs that just play',
+  });
+  expect(window.location.search).toBe(
+    '?tab=explore&section=context&view=starts',
+  );
+
+  // Switch to another Explore section (Habits) via the Explore sections menu.
+  const exploreNav = screen.getByRole('navigation', {
+    name: 'Explore sections',
+  });
+  await user.click(within(exploreNav).getByRole('link', { name: 'Habits' }));
+  await waitFor(() =>
+    expect(window.location.search).toBe('?tab=explore&section=habits'),
+  );
+
+  // The Listening context menu link preserves the remembered view in its href.
+  const contextLink = within(exploreNav).getByRole('link', {
+    name: 'Listening context',
+  });
+  expect(contextLink).toHaveAttribute(
+    'href',
+    '?tab=explore&section=context&view=starts',
+  );
+
+  // Returning to Listening context via the menu restores How plays started and ?view=starts.
+  await user.click(contextLink);
+  await waitFor(() =>
+    expect(window.location.search).toBe(
+      '?tab=explore&section=context&view=starts',
+    ),
+  );
+  await screen.findByRole('heading', {
+    name: 'Songs you choose vs. songs that just play',
+  });
+  expect(
+    screen.getByRole('button', { name: 'How plays started' }),
+  ).toHaveAttribute('aria-pressed', 'true');
+});
+
+it('persists On this day date across All history switches, reloads, Back/Forward, and strips invalid day on mount', async () => {
+  const user = userEvent.setup();
+  createFetchMock();
+
+  // Deep link to ?day=07-04 with range=12m renders July 4 and preserves it across Switch to All history + reload.
+  window.history.replaceState(
+    null,
+    '',
+    '/?tab=moments&section=on-this-day&day=07-04&range=12m',
+  );
+  const firstMount = mountApp();
+  await screen.findByText('July 4');
+  expect(window.location.search).toBe(
+    '?tab=moments&section=on-this-day&day=07-04&range=12m',
+  );
+
+  await user.click(
+    await screen.findByRole('button', { name: 'Switch to All history' }),
+  );
+  await screen.findByText('July 4');
+  expect(window.location.search).toBe(
+    '?tab=moments&section=on-this-day&day=07-04',
+  );
+
+  // Simulate full page reload on ?day=07-04.
+  firstMount.unmount();
+  const secondMount = mountApp();
+  await screen.findByText('July 4');
+  expect(window.location.search).toBe(
+    '?tab=moments&section=on-this-day&day=07-04',
+  );
+
+  // Stepping to Next day pushes history; Back returns to July 4; Today clears via replaceState.
+  const pushSpy = vi.spyOn(window.history, 'pushState');
+  const replaceSpy = vi.spyOn(window.history, 'replaceState');
+
+  await user.click(screen.getByRole('button', { name: 'Next day' }));
+  await screen.findByText('July 5');
+  expect(window.location.search).toBe(
+    '?tab=moments&section=on-this-day&day=07-05',
+  );
+  expect(pushSpy).toHaveBeenCalledTimes(1);
+
+  window.history.back();
+  await screen.findByText('July 4');
+  expect(window.location.search).toBe(
+    '?tab=moments&section=on-this-day&day=07-04',
+  );
+
+  replaceSpy.mockClear();
+  await user.click(screen.getByRole('button', { name: 'Today' }));
+  await screen.findByText('November 18');
+  expect(window.location.search).toBe('?tab=moments&section=on-this-day');
+  expect(replaceSpy).toHaveBeenCalled();
+
+  pushSpy.mockRestore();
+  replaceSpy.mockRestore();
+  secondMount.unmount();
+
+  // Invalid day=13-45 is stripped cleanly on mount canonicalization.
+  window.history.replaceState(
+    null,
+    '',
+    '/?tab=moments&section=on-this-day&day=13-45',
+  );
+  mountApp();
+  await screen.findByText('November 18');
+  expect(window.location.search).toBe('?tab=moments&section=on-this-day');
 });

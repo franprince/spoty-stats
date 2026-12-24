@@ -30,7 +30,6 @@
   },
   "include": [
     "src/**/*.ts",
-    "src/**/*.tsx",
-    "src/server/**/*.ts"
+    "src/**/*.tsx"
   ]
 }

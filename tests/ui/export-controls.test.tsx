@@ -609,3 +609,30 @@ it('renders migrated UI primitives across normal and inverted UTC date states', 
     await screen.findByText(`Exported 3 observations (${file.length} B).`),
   ).toBeInTheDocument();
 });
+
+it('shows exact byte count alongside rounded KB size in incremental export confirmation', async () => {
+  const user = userEvent.setup();
+  const largeFile = `{"padding":"${'x'.repeat(1523)}"}`;
+  expect(largeFile.length).toBe(1537);
+  const largePrepared: PreparedExport = {
+    ...prepared,
+    incremental: true,
+    bytes: largeFile.length,
+  };
+  const fetcher = vi.fn(async (url: string) =>
+    url === '/api/exports' ? json(largePrepared) : new Response(largeFile),
+  );
+  vi.stubGlobal('fetch', fetcher);
+
+  render(<ExportControls />);
+  await user.click(
+    screen.getByLabelText('New observations since confirmed export'),
+  );
+  await user.click(screen.getByRole('button', { name: 'Export selection' }));
+
+  expect(
+    await screen.findByText(
+      '3 observations · 1.5 KB (1,537 bytes, exact JSON size)',
+    ),
+  ).toBeInTheDocument();
+});

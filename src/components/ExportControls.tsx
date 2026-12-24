@@ -304,7 +304,11 @@ export function ExportControls({ embedded = false }: { embedded?: boolean }) {
         <div className="archive-export-confirm">
           <p>
             {counted(prepared.observations, 'observation')} ·{' '}
-            {formatBytes(prepared.bytes)} (exact JSON size)
+            {formatBytes(prepared.bytes)} (
+            {prepared.bytes >= 1024
+              ? `${counted(prepared.bytes, 'byte')}, exact JSON size`
+              : 'exact JSON size'}
+            )
           </p>
           <p className="ui-muted">
             Prepared selection: {formatExportSource(prepared.source)};{' '}

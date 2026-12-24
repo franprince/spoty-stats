@@ -1,11 +1,4 @@
-import {
-  Suspense,
-  useEffect,
-  useRef,
-  useState,
-  type ReactNode,
-  type Ref,
-} from 'react';
+import { useState, type ReactNode, type Ref } from 'react';
 import {
   ArrowUpRight,
   ArrowLeft,
@@ -25,9 +18,11 @@ import type { Moment } from '../motion/useMoment';
 import { ArtistArt } from '../artwork/ArtistArt';
 import { useArtistFrame } from '../artwork/frames';
 import { useReadOnly } from '../../read-only';
-import { lazyWithRetry } from '../../lib/lazy-recovery';
-import { ErrorBoundary } from '../ui';
 import { FrameToggle } from '../artwork/FrameToggle';
+import {
+  FrameEditorPanel,
+  useFrameFocusReturn,
+} from '../artwork/FrameEditorPanel';
 import sky from '../../assets/orbit-sky.webp';
 import mobileSky from '../../assets/orbit-sky-small.webp';
 import { deckSentence, nameFit, wholeHours } from './deck-copy';
@@ -39,14 +34,6 @@ import {
 import { number, monthName, shareText } from './format';
 import type { LeaderCounts } from './LeaderDetail';
 import './deck.css';
-
-const FrameEditor = lazyWithRetry(
-  () =>
-    import('../artwork/FrameEditor').then((module) => ({
-      default: module.FrameEditor,
-    })),
-  { key: 'frame-editor' },
-);
 
 /** The hero and timeline stay mounted when the listener selects a month. */
 export function NowPlayingDeck({
@@ -131,18 +118,7 @@ export function NowPlayingDeck({
   if (art.key !== leadKey) setArt({ key: leadKey, drop: !paused });
   const framing = useArtistFrame(lead?.key ?? '');
   const isFraming = Boolean(lead && !readOnly && framing.editing);
-  const frameTriggerRef = useRef<HTMLButtonElement>(null);
-  const framingKey = useRef<string | null>(null);
-  useEffect(() => {
-    if (
-      framingKey.current &&
-      framingKey.current === leadKey &&
-      !framing.editing
-    ) {
-      frameTriggerRef.current?.focus({ preventScroll: true });
-    }
-    framingKey.current = framing.editing ? leadKey : null;
-  }, [framing.editing, leadKey]);
+  const frameTriggerRef = useFrameFocusReturn(leadKey, isFraming);
   const fit = lead ? nameFit(lead.name) : null;
   const sentence =
     index === 0
@@ -199,20 +175,11 @@ export function NowPlayingDeck({
                 {month ? 'On the deck' : 'Now playing'} ·{' '}
                 <span id={nameId}>{month ? monthName(month) : label}</span>
               </h2>
-              <ErrorBoundary
-                tier="widget"
-                name="Artwork frame"
-                resetKey={lead.key}
-                onDismiss={framing.cancel}
-              >
-                <Suspense fallback={null}>
-                  <FrameEditor
-                    key={lead.key}
-                    name={lead.name}
-                    control={framing}
-                  />
-                </Suspense>
-              </ErrorBoundary>
+              <FrameEditorPanel
+                artistKey={lead.key}
+                name={lead.name}
+                control={framing}
+              />
             </>
           ) : (
             <>

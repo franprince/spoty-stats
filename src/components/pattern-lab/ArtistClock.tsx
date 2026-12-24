@@ -139,11 +139,11 @@ export function ArtistClock({
               min={0}
               max={23}
               value={hour}
-              aria-valuetext={hourLabel(hour)}
+              aria-valuetext={`${hourLabel(hour)}: ${number(clock.hours[hour])} events (${fixed((clock.hours[hour] / clock.count) * 100)}%)`}
               onChange={(event) => setHour(Number(event.target.value))}
             />
           </label>
-          <p>
+          <p aria-live="polite" aria-atomic="true">
             {clock.entity.name} · {hourLabel(hour)}: {number(clock.hours[hour])}{' '}
             events ({fixed((clock.hours[hour] / clock.count) * 100)}%); usual
             share{' '}

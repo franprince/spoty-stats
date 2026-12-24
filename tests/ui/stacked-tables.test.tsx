@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { ArchiveCoverage } from '../../src/components/archive/ArchiveCoverage';
 import { ExclusionsPanel } from '../../src/components/archive/ExclusionsPanel';
@@ -236,6 +236,27 @@ describe('stacked mobile list tables', () => {
       'Artist share',
       'Usual share',
     ]);
+
+    const hourSlider = screen.getByLabelText('Select hour');
+    expect(hourSlider).toHaveAttribute(
+      'aria-valuetext',
+      '00:00: 1 events (3.0%)',
+    );
+    const summary = screen.getByText(/Radiohead · 00:00:/);
+    expect(summary).toHaveAttribute('aria-live', 'polite');
+    expect(summary).toHaveAttribute('aria-atomic', 'true');
+    expect(summary).toHaveTextContent(
+      'Radiohead · 00:00: 1 events (3.0%); usual share 4.2%.',
+    );
+
+    fireEvent.change(hourSlider, { target: { value: '21' } });
+    expect(hourSlider).toHaveAttribute(
+      'aria-valuetext',
+      '21:00: 10 events (30.3%)',
+    );
+    expect(summary).toHaveTextContent(
+      'Radiohead · 21:00: 10 events (30.3%); usual share 4.2%.',
+    );
   });
 
   it('renders EvidenceTable with caption, stacked list classes, and th[scope="row"] data-label', () => {

@@ -321,16 +321,16 @@ it('expands a show into its episodes and pages them', async () => {
     within(region).getByText(/3 recorded events · first recorded/),
   ).toBeInTheDocument();
   expect(within(region).getByText('1 h')).toBeInTheDocument();
-  expect(
-    within(region).getByRole('button', { name: 'Previous episodes' }),
-  ).toBeDisabled();
-  await user.click(
-    within(region).getByRole('button', { name: 'Next episodes' }),
-  );
+  const nav = within(region).getByRole('navigation', { name: 'Episode pages' });
+  expect(within(nav).getByText('1–25 of 26')).toBeInTheDocument();
+  expect(within(nav).getByRole('button', { name: 'Previous' })).toBeDisabled();
+  const scrollIntoView = vi.fn();
+  region.scrollIntoView = scrollIntoView;
+  await user.click(within(nav).getByRole('button', { name: 'Next' }));
+  expect(scrollIntoView).toHaveBeenCalledWith({ block: 'start' });
   expect(await within(region).findByText('Last one')).toBeInTheDocument();
-  expect(
-    within(region).getByRole('button', { name: 'Next episodes' }),
-  ).toBeDisabled();
+  expect(within(nav).getByText('26–26 of 26')).toBeInTheDocument();
+  expect(within(nav).getByRole('button', { name: 'Next' })).toBeDisabled();
   const hide = screen.getByRole('button', {
     name: 'Hide episodes of Deep Talks',
   });
@@ -506,9 +506,7 @@ it('keeps episode rows mounted with aria-busy and inline updating status while p
   });
   expect(await within(region).findByText('Opening')).toBeInTheDocument();
 
-  await user.click(
-    within(region).getByRole('button', { name: 'Next episodes' }),
-  );
+  await user.click(within(region).getByRole('button', { name: 'Next' }));
   expect(
     await within(region).findByText('Updating your listening data…'),
   ).toBeInTheDocument();
@@ -578,9 +576,7 @@ it('resets episode pagination to page 1 without a stale-offset fetch when global
   });
   expect(await within(region).findByText('Opening')).toBeInTheDocument();
 
-  await user.click(
-    within(region).getByRole('button', { name: 'Next episodes' }),
-  );
+  await user.click(within(region).getByRole('button', { name: 'Next' }));
   expect(await within(region).findByText('Last one')).toBeInTheDocument();
 
   rerender(
@@ -590,7 +586,7 @@ it('resets episode pagination to page 1 without a stale-offset fetch when global
   expect(await within(region).findByText('Recent ep')).toBeInTheDocument();
   expect(within(region).getByText(/episodes 1–1 of 10/)).toBeInTheDocument();
   expect(
-    within(region).queryByRole('button', { name: 'Previous episodes' }),
+    within(region).queryByRole('navigation', { name: 'Episode pages' }),
   ).not.toBeInTheDocument();
   const narrowedEpisodeCalls = calls.filter(
     (url) =>
@@ -644,16 +640,12 @@ it('clamps episode offset when total shrinks and never prints an inverted range 
     await within(region).findByText('Episode 60 at 0'),
   ).toBeInTheDocument();
 
-  await user.click(
-    within(region).getByRole('button', { name: 'Next episodes' }),
-  );
+  await user.click(within(region).getByRole('button', { name: 'Next' }));
   expect(
     await within(region).findByText('Episode 60 at 25'),
   ).toBeInTheDocument();
 
-  await user.click(
-    within(region).getByRole('button', { name: 'Next episodes' }),
-  );
+  await user.click(within(region).getByRole('button', { name: 'Next' }));
   expect(
     await within(region).findByText('Episode 60 at 50'),
   ).toBeInTheDocument();
@@ -668,9 +660,7 @@ it('clamps episode offset when total shrinks and never prints an inverted range 
     await within(region).findByText('Episode 30 at 25'),
   ).toBeInTheDocument();
   expect(within(region).getByText(/episodes 26–26 of 30/)).toBeInTheDocument();
-  expect(
-    within(region).getByRole('button', { name: 'Next episodes' }),
-  ).toBeDisabled();
+  expect(within(region).getByRole('button', { name: 'Next' })).toBeDisabled();
 
   // While on offset=25, an empty response with total <= 25 must never print an
   // inverted range and must keep the pager visible with Previous enabled.
@@ -681,11 +671,9 @@ it('clamps episode offset when total shrinks and never prints an inverted range 
   expect(await within(region).findByText(/10 episodes,/)).toBeInTheDocument();
   expect(within(region).queryByText(/1–0 of 10/)).not.toBeInTheDocument();
   expect(
-    within(region).getByRole('button', { name: 'Previous episodes' }),
+    within(region).getByRole('button', { name: 'Previous' }),
   ).toBeEnabled();
-  expect(
-    within(region).getByRole('button', { name: 'Next episodes' }),
-  ).toBeDisabled();
+  expect(within(region).getByRole('button', { name: 'Next' })).toBeDisabled();
 
   // When a settled response matches offset=25 with total=10, offset clamps to 0.
   forceMismatchedEmpty = false;
@@ -697,4 +685,39 @@ it('clamps episode offset when total shrinks and never prints an inverted range 
     await within(region).findByText('Episode 10 at 0'),
   ).toBeInTheDocument();
   expect(within(region).getByText(/episodes 1–1 of 10/)).toBeInTheDocument();
+});
+
+it('shows visible show count and allows collapsing back to the top 20 shows', async () => {
+  const user = userEvent.setup();
+  const manyShows = Array.from({ length: 25 }, (_, index) =>
+    show(`Show ${index + 1}`),
+  );
+  serve({
+    ...both,
+    podcast: {
+      ...podcasts,
+      shows_total: 25,
+      shows: manyShows,
+    },
+  });
+
+  mount(<SpokenContent query={query} />);
+  expect(await screen.findByText('Showing 20 of 25 shows')).toBeInTheDocument();
+  expect(within(rack()).getAllByRole('listitem')).toHaveLength(20);
+  expect(
+    screen.queryByRole('button', { name: 'Show the top 20 shows' }),
+  ).not.toBeInTheDocument();
+
+  await user.click(screen.getByRole('button', { name: 'Show 5 more shows' }));
+  expect(screen.getByText('Showing 25 of 25 shows')).toBeInTheDocument();
+  expect(within(rack()).getAllByRole('listitem')).toHaveLength(25);
+  expect(
+    screen.queryByRole('button', { name: /Show .* more shows/ }),
+  ).not.toBeInTheDocument();
+
+  await user.click(
+    screen.getByRole('button', { name: 'Show the top 20 shows' }),
+  );
+  expect(screen.getByText('Showing 20 of 25 shows')).toBeInTheDocument();
+  expect(within(rack()).getAllByRole('listitem')).toHaveLength(20);
 });

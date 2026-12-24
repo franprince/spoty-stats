@@ -6,6 +6,7 @@ import {
   type RefObject,
 } from 'react';
 import { Button } from './Button';
+import { cx } from './classes';
 import { focusRecoveryTarget } from './recovery-focus';
 
 export interface DateSwapButtonProps extends Omit<
@@ -25,6 +26,7 @@ export interface DateSwapButtonProps extends Omit<
  * focus untouched.
  */
 export function DateSwapButton({
+  className,
   focusTargetRef,
   onSwap,
   size = 'compact',
@@ -43,6 +45,7 @@ export function DateSwapButton({
     <Button
       type="button"
       size={size}
+      className={cx('ui-date-swap', className)}
       {...rest}
       onClick={() => {
         handoffPending.current = true;

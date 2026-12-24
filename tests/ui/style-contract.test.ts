@@ -1817,3 +1817,45 @@ it('lets the import retry button wrap long export names inside its spine', () =>
   expect(retryDecls['overflow-wrap']).toBe('anywhere');
   expect(retryDecls['max-width']).toBe('100%');
 });
+
+it('keeps the listening context view switcher on one scrollable mobile row', () => {
+  const declarations = sheet(
+    'src/components/explore/context/context.css',
+  ).declarations;
+  const mobileMedia = '@media (max-width: 750px)';
+  const narrowMedia = '@media (max-width: 480px)';
+
+  const mobileViews = Object.fromEntries(
+    declarations
+      .filter(
+        (d) =>
+          list.comma(d.selector).includes('.context-views') &&
+          d.at.includes(mobileMedia),
+      )
+      .map((d) => [d.name, d.value]),
+  );
+  expect(mobileViews['flex-wrap']).toBe('nowrap');
+  expect(mobileViews['overflow-x']).toBe('auto');
+
+  const mobileChip = Object.fromEntries(
+    declarations
+      .filter(
+        (d) =>
+          list.comma(d.selector).includes('.context-views > .ui-chip') &&
+          d.at.includes(mobileMedia),
+      )
+      .map((d) => [d.name, d.value]),
+  );
+  expect(mobileChip.flex).toBe('1 0 auto');
+
+  const narrowChip = Object.fromEntries(
+    declarations
+      .filter(
+        (d) =>
+          list.comma(d.selector).includes('.context-views > .ui-chip') &&
+          d.at.includes(narrowMedia),
+      )
+      .map((d) => [d.name, d.value]),
+  );
+  expect(narrowChip.padding).toBe('var(--space-6) var(--space-4)');
+});

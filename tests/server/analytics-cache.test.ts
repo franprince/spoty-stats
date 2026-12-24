@@ -113,7 +113,7 @@ test('all analytical routes have identical cold/warm bodies and canonical defaul
     '/api/listening-stories',
     '/api/listening-stories/eras',
     '/api/listening-stories/origins',
-    '/api/listening-stories/genre-artists?genre=unknown&month=2026-01',
+    '/api/listening-stories/genre-artists?genre=unknown',
     '/api/listening-stories/favorites?kind=track&metric=hours',
     '/api/artist-origins/artists?q=Track&limit=5',
     '/api/explore/rediscovery',

@@ -111,7 +111,6 @@ function mount(
       query={query}
       timezone="UTC"
       recovery={onAllHistory ? { onAllHistory } : undefined}
-      onSection={vi.fn()}
     />,
     { client },
   );
@@ -1065,7 +1064,6 @@ it('renders EmptySelectionState with recovery actions on Audiobooks and hides ze
       archive={{ first_day: '2022-01-15', last_day: '2026-12-18' }}
       timezone="UTC"
       recovery={{ onShowAllMusic, onOpenData: onOpenImport }}
-      onSection={vi.fn()}
     />,
   );
   const region = await milestones();
@@ -1113,7 +1111,6 @@ it('renders EmptySelectionState with All history and Reset filters on an out-of-
       archive={{ first_day: '2022-01-15', last_day: '2026-12-18' }}
       timezone="UTC"
       recovery={{ onAllHistory, onResetFilters }}
-      onSection={vi.fn()}
     />,
   );
   const region = await milestones();

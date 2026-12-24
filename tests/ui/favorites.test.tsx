@@ -96,19 +96,6 @@ it('Top lists renders one unified rankings view with a compact spotlight and on-
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
 
-it('switches sections through the shared tabs', async () => {
-  const user = userEvent.setup();
-  const { onSection } = mount('top');
-  const nav = within(
-    screen.getByRole('navigation', { name: 'Favorites sections' }),
-  );
-  expect(
-    nav.getByRole('button', { name: 'Top lists', current: 'page' }),
-  ).toBeVisible();
-  await user.click(nav.getByRole('button', { name: 'Weekly favorites' }));
-  expect(onSection).toHaveBeenCalledWith('weekly');
-});
-
 it('the soundtrack video and weekly favorites each have their own tab', async () => {
   const calls: string[] = [];
   const fetcher = vi.fn(async (input: string) => {

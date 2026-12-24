@@ -560,3 +560,59 @@ it('allows clearing and validating the daily limit, syncs after save and refetch
   await queryClient.invalidateQueries({ queryKey: ['metadata-status'] });
   await waitFor(() => expect(input).toHaveDisplayValue('300'));
 });
+
+it('refreshes only metadata-status on settings and backlog actions without invalidating cached analytics', async () => {
+  const user = userEvent.setup();
+  const fetcher = vi.fn(async (url: string) => {
+    if (url === '/api/metadata') {
+      return new Response(
+        JSON.stringify({
+          enabled: false,
+          connected: true,
+          running: false,
+          pause_reason: null,
+          cooldown_until: 0,
+          budget: { used: 0, limit: 50 },
+          jobs: [],
+          recent: [],
+          coverage: {
+            tracks: 10,
+            events: 100,
+            tracks_with_artwork: 5,
+            events_with_artwork: 50,
+          },
+        }),
+      );
+    }
+    if (url === '/api/metadata/backlog') {
+      return new Response(JSON.stringify({ selected: 12 }));
+    }
+    return new Response(JSON.stringify({ ok: true }));
+  });
+  vi.stubGlobal('fetch', fetcher);
+  const { client } = renderWithQuery(<MetadataPanel />);
+  client.setQueryData(['report', 'range=all'], { events: 100 });
+  client.setQueryData(['archive'], { coverage: { total_events: 100 } });
+
+  await user.click(
+    await screen.findByRole('button', { name: 'Resume completion' }),
+  );
+  expect(await screen.findByRole('status')).toHaveTextContent(
+    'Metadata settings saved.',
+  );
+  expect(client.getQueryState(['report', 'range=all'])?.isInvalidated).toBe(
+    false,
+  );
+  expect(client.getQueryState(['archive'])?.isInvalidated).toBe(false);
+
+  await user.click(
+    screen.getByRole('button', { name: 'Queue next 100 tracks' }),
+  );
+  expect(await screen.findByRole('status')).toHaveTextContent(
+    '12 tracks selected.',
+  );
+  expect(client.getQueryState(['report', 'range=all'])?.isInvalidated).toBe(
+    false,
+  );
+  expect(client.getQueryState(['archive'])?.isInvalidated).toBe(false);
+});

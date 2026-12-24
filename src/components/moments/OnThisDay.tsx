@@ -204,10 +204,18 @@ export function OnThisDay({
   usePopoverDismiss(pickerOpen, popoverRef, triggerRef, () =>
     setPickerOpen(false),
   );
+  const pickMonthDay = (next: string) => {
+    setPicked(todayDay && next === todayDay.slice(5) ? null : next);
+  };
+  // The empty-state jump button unmounts once another date is chosen: move
+  // focus to the panel heading so keyboard focus stays in this section.
+  const jumpToNearest = (next: string) => {
+    pickMonthDay(next);
+    headingRef.current?.focus();
+  };
   const jumpToDate = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const next = formatMonthDay(draftMonth, draftDay);
-    setPicked(todayDay && next === todayDay.slice(5) ? null : next);
+    pickMonthDay(formatMonthDay(draftMonth, draftDay));
     closePicker(true);
   };
   const maxDay = daysInMonth(draftMonth);
@@ -382,6 +390,7 @@ export function OnThisDay({
               <Empty
                 data={data}
                 period={wholeHistory ? null : period}
+                onJump={jumpToNearest}
                 onAllHistory={
                   wholeHistory || !onAllHistory
                     ? undefined
@@ -435,14 +444,21 @@ export function OnThisDay({
 function Empty({
   data,
   period,
+  onJump,
   onAllHistory,
 }: {
   data: OnThisDayResult;
   period: string | null;
+  onJump: (monthDay: string) => void;
   onAllHistory?: () => void;
 }) {
   const year = Number(data.day.slice(0, 4));
   const first = data.first_day ? Number(data.first_day.slice(0, 4)) : null;
+  const previous = data.nearest?.previous ?? null;
+  const next = data.nearest?.next ?? null;
+  const singleNearest = previous && next && previous === next ? previous : null;
+  const hasScopeAction = Boolean(period && onAllHistory);
+  const hasActions = hasScopeAction || Boolean(previous || next);
   const note = (
     <p className="moments-panel-note">
       {data.day.endsWith('02-29')
@@ -453,7 +469,7 @@ function Empty({
   );
   return (
     <div className="moments-panel-empty">
-      <div className={period && onAllHistory ? 'moments-scope-bar' : undefined}>
+      <div className={hasActions ? 'moments-scope-bar' : undefined}>
         <div className="moments-empty-copy">
           {first === null ? (
             <p>
@@ -478,14 +494,51 @@ function Empty({
             </>
           )}
         </div>
-        {period && onAllHistory && (
-          <Button
-            size="large"
-            className="moments-all-history-btn"
-            onClick={onAllHistory}
-          >
-            Switch to All history
-          </Button>
+        {hasActions && (
+          <div className="moments-empty-actions">
+            {singleNearest ? (
+              <Button
+                size="large"
+                className="moments-all-history-btn"
+                onClick={() => onJump(singleNearest)}
+              >
+                <CalendarDays size={14} aria-hidden="true" />
+                <span>Jump to {shortMonthDayName(singleNearest)}</span>
+              </Button>
+            ) : (
+              <>
+                {previous && (
+                  <Button
+                    size="large"
+                    className="moments-all-history-btn"
+                    onClick={() => onJump(previous)}
+                  >
+                    <ChevronLeft size={14} aria-hidden="true" />
+                    <span>Previous · {shortMonthDayName(previous)}</span>
+                  </Button>
+                )}
+                {next && (
+                  <Button
+                    size="large"
+                    className="moments-all-history-btn"
+                    onClick={() => onJump(next)}
+                  >
+                    <span>Next · {shortMonthDayName(next)}</span>
+                    <ChevronRight size={14} aria-hidden="true" />
+                  </Button>
+                )}
+              </>
+            )}
+            {hasScopeAction && (
+              <Button
+                size="large"
+                className="moments-all-history-btn"
+                onClick={onAllHistory}
+              >
+                Switch to All history
+              </Button>
+            )}
+          </div>
         )}
       </div>
     </div>

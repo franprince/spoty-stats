@@ -21,6 +21,11 @@ export interface OnThisDayYear {
   artists: OnThisDayEntry[]; // top 3, identified credits only
   songs: OnThisDayEntry[]; // top 3, music only
 }
+/** Nearest earlier-year recorded month-days (`MM-DD`) around an empty date. */
+export interface OnThisDayNearest {
+  previous: string | null;
+  next: string | null;
+}
 /** Counted listens on one month-and-day in the years before `day`'s year. */
 export interface OnThisDay {
   day: string; // the local date described
@@ -29,4 +34,5 @@ export interface OnThisDay {
   first_day: string | null; // first counted local day in the selection
   years: OnThisDayYear[]; // most recent first; years without records are absent
   media: Record<string, StoryMedia>; // 'artist:'|'track:' + key
+  nearest?: OnThisDayNearest;
 }

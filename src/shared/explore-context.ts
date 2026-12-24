@@ -84,14 +84,20 @@ const endReasonLabels: Record<string, string> = {
   trackdone: 'Track finished',
 };
 
+/** Own keys only, so a token such as `constructor` is not read from the prototype. */
+function reasonLabel(labels: Record<string, string>, raw: string): string {
+  const token = raw.trim().toLowerCase();
+  return Object.hasOwn(labels, token) ? labels[token] : 'Other';
+}
+
 /** Translates a Spotify `reason_start` token into plain language; unknown tokens become Other. */
 export function formatStartReason(raw: string): string {
-  return startReasonLabels[raw.trim().toLowerCase()] ?? 'Other';
+  return reasonLabel(startReasonLabels, raw);
 }
 
 /** Translates a Spotify `reason_end` token into plain language; unknown tokens become Other. */
 export function formatEndReason(raw: string): string {
-  return endReasonLabels[raw.trim().toLowerCase()] ?? 'Other';
+  return reasonLabel(endReasonLabels, raw);
 }
 
 /** Device families in a fixed order, which is also their stacking order. */

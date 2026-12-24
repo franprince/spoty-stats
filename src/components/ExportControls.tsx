@@ -8,11 +8,12 @@ import {
 } from '../shared/archive-export';
 import { isInvertedDateRange } from '../shared/calendar';
 import { counted, formatExportSource } from '../shared/labels';
-import { Button, Checkbox, Field, Input, Select } from './ui';
+import { Button, Checkbox, DateSwapButton, Field, Input, Select } from './ui';
 
 export function ExportControls({ embedded = false }: { embedded?: boolean }) {
   const id = useId();
   const dateErrorId = `${id}-date-error`;
+  const fromInputRef = useRef<HTMLInputElement>(null);
   const [source, setSource] = useState<ArchiveExportSource>('recent');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
@@ -208,6 +209,7 @@ export function ExportControls({ embedded = false }: { embedded?: boolean }) {
           </Field>
           <Field label="From date (UTC)">
             <Input
+              ref={fromInputRef}
               type="date"
               value={from}
               disabled={!!busy}
@@ -218,20 +220,19 @@ export function ExportControls({ embedded = false }: { embedded?: boolean }) {
             />
           </Field>
           {invertedDateRange && (
-            <Button
-              type="button"
-              size="compact"
+            <DateSwapButton
               className="archive-export-swap"
               disabled={!!busy}
               title="Swap start and end dates"
-              onClick={() => {
+              focusTargetRef={fromInputRef}
+              onSwap={() => {
                 setFrom(to);
                 setTo(from);
               }}
             >
               <ArrowLeftRight size={14} aria-hidden="true" />
               Swap
-            </Button>
+            </DateSwapButton>
           )}
           <Field label="To date (UTC)">
             <Input

@@ -12,7 +12,7 @@ import {
 } from '../../navigation';
 import { Artwork } from '../Artwork';
 import { ArtistThumbnail } from '../artwork/ArtistArt';
-import { Button } from '../ui';
+import { Button, DateSwapButton } from '../ui';
 import { ArrowLeftRight } from 'lucide-react';
 import { useEntityDetails } from '../entity-details-context';
 import { identityColor } from '../motion/identityColor';
@@ -83,6 +83,9 @@ export function CompareEras({
   const archiveYear = yearOf(lastBound);
   const last = date(lastBound);
   const id = useId();
+  const earlierFromRef = useRef<HTMLInputElement>(null);
+  const laterFromRef = useRef<HTMLInputElement>(null);
+  const fromInputRefs = { earlier: earlierFromRef, later: laterFromRef };
   const [swapped, setSwapped] = useState(false);
   const order: Which[] = swapped ? ['later', 'earlier'] : ['earlier', 'later'];
   const [showAll, setShowAll] = useState(false);
@@ -253,6 +256,7 @@ export function CompareEras({
                     <label>
                       From{' '}
                       <input
+                        ref={fromInputRefs[which]}
                         className="duo-period-input"
                         type="date"
                         value={draftPeriods[`${which}_from`]}
@@ -295,11 +299,10 @@ export function CompareEras({
                           : `${eraName} needs both a start and end date.`}
                       </span>
                       {issue === 'inverted' && (
-                        <Button
-                          type="button"
-                          size="compact"
+                        <DateSwapButton
                           className="duo-period-swap"
-                          onClick={() =>
+                          focusTargetRef={fromInputRefs[which]}
+                          onSwap={() =>
                             updateDraft({
                               ...draftPeriods,
                               [`${which}_from`]: draftPeriods[`${which}_to`],
@@ -308,7 +311,7 @@ export function CompareEras({
                           }
                         >
                           Swap dates
-                        </Button>
+                        </DateSwapButton>
                       )}
                     </div>
                   )}

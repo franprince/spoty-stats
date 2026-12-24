@@ -3,6 +3,10 @@ import { createAnalytics } from '../../src/server/analytics';
 import { createContext } from '../../src/server/explore/context';
 import { createContextIndex } from '../../src/server/explore/context-index';
 import { importHistory } from '../../src/server/importer';
+import {
+  formatEndReason,
+  formatStartReason,
+} from '../../src/shared/explore-context';
 import { closeDatabases, filters, memory } from './fixtures/database';
 
 afterEach(closeDatabases);
@@ -230,4 +234,13 @@ test('caps raw evidence rows at 12 and summarizes less common raw values in raw_
   ]);
   expect(result.fields.reason_start.raw).toHaveLength(12);
   expect(result.fields.reason_start.raw_more).toEqual({ values: 3, events: 3 });
+});
+
+test('reason tokens that match object prototype keys fall back to Other', () => {
+  for (const token of ['constructor', '__proto__', 'valueOf', 'toString']) {
+    expect(formatStartReason(token)).toBe('Other');
+    expect(formatEndReason(token)).toBe('Other');
+  }
+  expect(formatStartReason(' TrackDone ')).toBe('Previous track finished');
+  expect(formatEndReason(' TrackDone ')).toBe('Track finished');
 });

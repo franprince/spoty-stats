@@ -1,7 +1,7 @@
-import { useId, type SubmitEvent } from 'react';
+import { useId, useRef, type SubmitEvent } from 'react';
 import { ArrowLeftRight } from 'lucide-react';
 import { isInvertedDateRange } from '../../../shared/calendar';
-import { Button, Textarea } from '../../ui';
+import { DateSwapButton, Textarea } from '../../ui';
 import type { ChapterDraft } from './draft';
 
 /**
@@ -25,6 +25,7 @@ export function ChapterForm({
   onCancel?: () => void;
 }) {
   const id = useId();
+  const fromInputRef = useRef<HTMLInputElement>(null);
   const titleId = `${id}-title`;
   const fromId = `${id}-from`;
   const toId = `${id}-to`;
@@ -71,6 +72,7 @@ export function ChapterForm({
             </span>
           </span>
           <input
+            ref={fromInputRef}
             id={fromId}
             required
             type="date"
@@ -81,12 +83,11 @@ export function ChapterForm({
           />
         </div>
         {inverted && (
-          <Button
-            type="button"
-            size="compact"
+          <DateSwapButton
             className="disco-form-swap"
             title="Swap start and end dates"
-            onClick={() =>
+            focusTargetRef={fromInputRef}
+            onSwap={() =>
               onChange({
                 ...draft,
                 from_day: draft.to_day,
@@ -96,7 +97,7 @@ export function ChapterForm({
           >
             <ArrowLeftRight size={14} aria-hidden="true" />
             Swap
-          </Button>
+          </DateSwapButton>
         )}
         <div className="disco-form-field">
           <span className="disco-form-label">

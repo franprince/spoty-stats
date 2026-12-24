@@ -68,9 +68,9 @@ export function OnThisDay({
   carried,
 }: PanelProps & {
   /** Switches to All history, keeping the shown day (null for today). */
-  onAllHistory?: (day: string | null) => void;
+  onAllHistory?: (day: string | null, todayDay: string | null) => void;
   /** Set when this panel opens from that switch, with the day to keep. */
-  carried?: { day: string | null } | null;
+  carried?: { day: string | null; todayDay: string | null } | null;
 }) {
   const headingId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -99,11 +99,15 @@ export function OnThisDay({
   const popoverRef = useRef<HTMLDivElement>(null);
   const monthSelectRef = useRef<HTMLSelectElement>(null);
   const prevOtherParamsRef = useRef<string | null>(null);
+  const carriedTodayDay = carried?.todayDay ?? null;
+  const needsToday =
+    !picked || !carriedTodayDay || picked === carriedTodayDay.slice(5);
   const today = useQuery({
     queryKey: ['on-this-day', query],
     queryFn: load(query),
+    enabled: needsToday,
   });
-  const todayDay = today.data?.day;
+  const todayDay = today.data?.day ?? carriedTodayDay;
   const monthDay =
     picked && todayDay && picked !== todayDay.slice(5) ? picked : null;
   const params =
@@ -332,7 +336,7 @@ export function OnThisDay({
                 recovery={{
                   ...recovery,
                   onAllHistory: onAllHistory
-                    ? () => onAllHistory(monthDay)
+                    ? () => onAllHistory(monthDay, todayDay)
                     : undefined,
                 }}
               />
@@ -343,7 +347,7 @@ export function OnThisDay({
                 onAllHistory={
                   wholeHistory || !onAllHistory
                     ? undefined
-                    : () => onAllHistory(monthDay)
+                    : () => onAllHistory(monthDay, todayDay)
                 }
               />
             ))}
@@ -360,7 +364,7 @@ export function OnThisDay({
               <Button
                 size="large"
                 className="moments-all-history-btn"
-                onClick={() => onAllHistory(monthDay)}
+                onClick={() => onAllHistory(monthDay, todayDay)}
               >
                 Switch to All history
               </Button>

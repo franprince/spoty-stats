@@ -38,6 +38,7 @@ export function Moments({
     from: string;
     to?: string;
     day: string | null;
+    todayDay: string | null;
   } | null>(null);
   const [seen, setSeen] = useState(query);
   if (seen !== query) {
@@ -49,8 +50,8 @@ export function Moments({
   const allHistory = recovery?.onAllHistory;
   const toAllHistory =
     allHistory &&
-    ((day: string | null) => {
-      setCarry({ from: query, day });
+    ((day: string | null, todayDay: string | null) => {
+      setCarry({ from: query, day, todayDay });
       allHistory();
     });
   return (

@@ -1,4 +1,5 @@
 import type { MouseEvent } from 'react';
+import { isPlainLeftClick } from '../navigation';
 import { useReadOnly } from '../read-only';
 
 export function Brand({ onNavigate }: { onNavigate?: () => void }) {
@@ -8,15 +9,7 @@ export function Brand({ onNavigate }: { onNavigate?: () => void }) {
     !readOnly && onNavigate
       ? (event: MouseEvent<HTMLAnchorElement>) => {
           // Keep new-tab/window and non-primary clicks working; otherwise stay inside the app.
-          if (
-            event.defaultPrevented ||
-            event.button !== 0 ||
-            event.metaKey ||
-            event.ctrlKey ||
-            event.shiftKey ||
-            event.altKey
-          )
-            return;
+          if (!isPlainLeftClick(event)) return;
           event.preventDefault();
           onNavigate();
         }

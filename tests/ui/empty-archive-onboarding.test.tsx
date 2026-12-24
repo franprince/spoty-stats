@@ -195,7 +195,7 @@ describe('empty-archive onboarding and import routing', () => {
     await user.click(
       within(
         screen.getByRole('navigation', { name: 'Main navigation' }),
-      ).getByRole('button', { name: 'Home' }),
+      ).getByRole('link', { name: 'Home' }),
     );
     await user.click(
       await screen.findByRole('button', { name: 'Connect Spotify' }),
@@ -214,14 +214,14 @@ describe('empty-archive onboarding and import routing', () => {
       name: 'Bring in your listening history',
     });
     const nav = screen.getByRole('navigation', { name: 'Main navigation' });
-    await user.click(within(nav).getByRole('button', { name: 'Your data' }));
+    await user.click(within(nav).getByRole('link', { name: 'Your data' }));
 
     await waitFor(() =>
       expect(window.location.search).toBe('?tab=data&section=import'),
     );
     const rail = screen.getByRole('navigation', { name: 'Your data sections' });
     expect(
-      within(rail).getByRole('button', { name: /Import & backup/ }),
+      within(rail).getByRole('link', { name: /Import & backup/ }),
     ).toHaveAttribute('aria-current', 'page');
   });
 

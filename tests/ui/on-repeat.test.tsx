@@ -287,7 +287,7 @@ it('opens the direct route, loads /api/on-repeat without /api/report, and respec
   expect(
     await screen.findByRole('article', { name: 'Songs recap' }),
   ).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: /^On repeat/ })).toHaveAttribute(
+  expect(screen.getByRole('link', { name: /^On repeat/ })).toHaveAttribute(
     'aria-current',
     'page',
   );

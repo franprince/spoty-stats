@@ -187,7 +187,7 @@ describe('offline app', () => {
       }),
     ).toBeInTheDocument();
     await user.click(
-      screen.getByRole('button', { name: /Connections & artwork/ }),
+      screen.getByRole('link', { name: /Connections & artwork/ }),
     );
     expect(
       await screen.findByRole('button', { name: 'Connect Spotify' }),

@@ -482,14 +482,14 @@ it('preserves edited Compare eras dates and active Discovery journeys artist acr
     name: 'Explore sections',
   });
   await user.click(
-    within(exploreNav).getByRole('button', { name: 'Life chapters' }),
+    within(exploreNav).getByRole('link', { name: 'Life chapters' }),
   );
   await waitFor(() =>
     expect(window.location.search).toBe('?tab=explore&section=chapters'),
   );
 
   await user.click(
-    within(exploreNav).getByRole('button', { name: 'Compare eras' }),
+    within(exploreNav).getByRole('link', { name: 'Compare eras' }),
   );
   await waitFor(() =>
     expect(window.location.search).toBe(expectedCompareSearch),
@@ -525,7 +525,7 @@ it('preserves edited Compare eras dates and active Discovery journeys artist acr
 
   // Returning to Discovery journeys via the Explore section tab preserves Bjork and ?artist= in the URL.
   await user.click(
-    within(exploreNav).getByRole('button', { name: 'Discovery journeys' }),
+    within(exploreNav).getByRole('link', { name: 'Discovery journeys' }),
   );
   await screen.findByRole('heading', { name: 'Bjork' });
   expect(window.location.search).toBe(
@@ -534,7 +534,7 @@ it('preserves edited Compare eras dates and active Discovery journeys artist acr
 
   // Entering an inverted draft in Compare eras keeps only the last valid periods in the URL across tab switches.
   await user.click(
-    within(exploreNav).getByRole('button', { name: 'Compare eras' }),
+    within(exploreNav).getByRole('link', { name: 'Compare eras' }),
   );
   await waitFor(() =>
     expect(window.location.search).toBe(expectedCompareSearch),
@@ -548,10 +548,10 @@ it('preserves edited Compare eras dates and active Discovery journeys artist acr
   expect(window.location.search).toBe(expectedCompareSearch);
 
   await user.click(
-    within(exploreNav).getByRole('button', { name: 'Life chapters' }),
+    within(exploreNav).getByRole('link', { name: 'Life chapters' }),
   );
   await user.click(
-    within(exploreNav).getByRole('button', { name: 'Compare eras' }),
+    within(exploreNav).getByRole('link', { name: 'Compare eras' }),
   );
   await waitFor(() =>
     expect(window.location.search).toBe(expectedCompareSearch),
@@ -597,7 +597,7 @@ it('keeps URL-selected artist when remounting Explore via Back after launching a
 
   // Navigate to Home (unmounts Explore) and return with browser Back.
   const mainNav = screen.getByRole('navigation', { name: 'Main navigation' });
-  await user.click(within(mainNav).getByRole('button', { name: 'Home' }));
+  await user.click(within(mainNav).getByRole('link', { name: 'Home' }));
   await waitFor(() =>
     expect(screen.queryByLabelText('Artist')).not.toBeInTheDocument(),
   );
@@ -636,7 +636,7 @@ it('preserves active Top lists search when re-clicking Favorites or Top lists, t
   const pushSpy = vi.spyOn(window.history, 'pushState');
 
   // Re-clicking Favorites in Main navigation preserves search and kind in URL and input.
-  await user.click(within(mainNav).getByRole('button', { name: 'Favorites' }));
+  await user.click(within(mainNav).getByRole('link', { name: 'Favorites' }));
   expect(window.location.search).toBe(
     '?tab=favorites&section=top&kind=tracks&search=radiohead',
   );
@@ -646,7 +646,7 @@ it('preserves active Top lists search when re-clicking Favorites or Top lists, t
 
   // Re-clicking Top lists in Favorites sections preserves search and kind in URL and input.
   for (const nav of sectionNavs) {
-    await user.click(within(nav).getByRole('button', { name: 'Top lists' }));
+    await user.click(within(nav).getByRole('link', { name: 'Top lists' }));
     expect(window.location.search).toBe(
       '?tab=favorites&section=top&kind=tracks&search=radiohead',
     );
@@ -676,7 +676,7 @@ it('preserves active Top lists search when re-clicking Favorites or Top lists, t
   );
 
   // Navigate away to Home and return via browser Back.
-  await user.click(within(mainNav).getByRole('button', { name: 'Home' }));
+  await user.click(within(mainNav).getByRole('link', { name: 'Home' }));
   await waitFor(() => expect(window.location.search).toBe('?tab=home'));
 
   window.history.back();
@@ -724,14 +724,14 @@ it('preserves Compare eras periods when re-clicking Explore or Compare eras, and
   const pushSpy = vi.spyOn(window.history, 'pushState');
 
   // Re-clicking Explore in Main navigation preserves Compare eras periods in URL and inputs.
-  await user.click(within(mainNav).getByRole('button', { name: 'Explore' }));
+  await user.click(within(mainNav).getByRole('link', { name: 'Explore' }));
   expect(window.location.search).toBe(expectedCompareSearch);
   expect(screen.getAllByLabelText('From')[0]).toHaveValue('2024-03-01');
   expect(screen.getAllByLabelText('From')[1]).toHaveValue('2026-02-01');
 
   // Re-clicking Compare eras in Explore sections preserves periods in URL and inputs.
   for (const nav of exploreNavs) {
-    await user.click(within(nav).getByRole('button', { name: 'Compare eras' }));
+    await user.click(within(nav).getByRole('link', { name: 'Compare eras' }));
     expect(window.location.search).toBe(expectedCompareSearch);
     expect(screen.getAllByLabelText('From')[0]).toHaveValue('2024-03-01');
     expect(screen.getAllByLabelText('From')[1]).toHaveValue('2026-02-01');
@@ -740,7 +740,7 @@ it('preserves Compare eras periods when re-clicking Explore or Compare eras, and
   pushSpy.mockRestore();
 
   // Navigate away to Home and return via browser Back.
-  await user.click(within(mainNav).getByRole('button', { name: 'Home' }));
+  await user.click(within(mainNav).getByRole('link', { name: 'Home' }));
   await waitFor(() => expect(window.location.search).toBe('?tab=home'));
 
   window.history.back();

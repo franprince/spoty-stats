@@ -371,7 +371,7 @@ export function NowPlayingDeck({
                     Back to {periodBack.label}
                   </button>
                 )}
-                {!month && counts.leaders.length > 1 && !framing.editing && (
+                {!month && counts.leaders.length > 1 && (
                   <div className="home-cycle">
                     <button
                       type="button"

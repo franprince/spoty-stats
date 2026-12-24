@@ -1155,9 +1155,16 @@ it('skips TurningPointCards re-renders and inline toLocaleDateString on non-turn
     .getByRole('heading', { name: 'New favorites & changing loyalties' })
     .closest('section')!;
   await within(favSection).findByRole('slider', { name: 'Favorite timeline' });
+  const expectedMonthYear = new Intl.DateTimeFormat(undefined, {
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
   expect(
     document.querySelector('.story-premiere-date strong'),
-  ).toHaveTextContent('January 2025');
+  ).toHaveTextContent(
+    expectedMonthYear.format(new Date('2025-01-15T12:00:00Z')),
+  );
 
   // Initial mount rendered all turning-point cards.
   const turningSection = screen
@@ -1172,6 +1179,7 @@ it('skips TurningPointCards re-renders and inline toLocaleDateString on non-turn
 
   identityColorSpy.mockClear();
   const toLocaleDateSpy = vi.spyOn(Date.prototype, 'toLocaleDateString');
+  const dateTimeFormatSpy = vi.spyOn(Intl, 'DateTimeFormat');
 
   // Tick from 2025-01 to 2025-02 (neither month has a turning point).
   const controls = within(
@@ -1183,9 +1191,12 @@ it('skips TurningPointCards re-renders and inline toLocaleDateString on non-turn
 
   expect(
     document.querySelector('.story-premiere-date strong'),
-  ).toHaveTextContent('February 2025');
-  // Cached Intl.DateTimeFormat avoids inline toLocaleDateString calls.
+  ).toHaveTextContent(
+    expectedMonthYear.format(new Date('2025-02-15T12:00:00Z')),
+  );
+  // Cached Intl.DateTimeFormat avoids inline toLocaleDateString and per-tick formatter allocation.
   expect(toLocaleDateSpy).not.toHaveBeenCalled();
+  expect(dateTimeFormatSpy).not.toHaveBeenCalled();
   // Memoized TurningPointCards skipped re-rendering its StoryArtwork children.
   expect(identityColorSpy).not.toHaveBeenCalledWith('TurnRisingA');
   expect(identityColorSpy).not.toHaveBeenCalledWith('TurnRisingB');

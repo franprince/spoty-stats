@@ -81,7 +81,7 @@ export function raceFrame({ options, steps }: SoundtrackData, frame: number) {
     prior.key !== leader.key &&
     prior.value !== from.artists[1]?.value;
   // Paint climbers last. Fade the row they pass before it can cut through text.
-  const layers = [...artists].sort(
+  const layers = artists.toSorted(
     (a, b) => Number(a.rising) - Number(b.rising) || a.value - b.value,
   );
   const lanes = layers.map((artist, i) => {

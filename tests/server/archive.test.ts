@@ -11,11 +11,8 @@ import {
   importHistory,
   parseObservation,
 } from '../../src/server/importer';
-import {
-  fingerprintImport,
-  hash,
-  stable,
-} from '../../src/server/importer/values';
+import { fingerprintImport, hash } from '../../src/server/importer/values';
+import { isRecord } from '../../src/shared/guards';
 import {
   calendar,
   createAnalytics,
@@ -1693,12 +1690,29 @@ describe('statistics semantics', () => {
   });
 
   test('fingerprintImport matches legacy hash(source + stable.sort.join) across edge cases', () => {
+    const legacyStable = (value: unknown): string => {
+      if (Array.isArray(value))
+        return '[' + value.map(legacyStable).join(',') + ']';
+      if (isRecord(value))
+        return (
+          '{' +
+          Object.keys(value)
+            .sort()
+            .map((k) => JSON.stringify(k) + ':' + legacyStable(value[k]))
+            .join(',') +
+          '}'
+        );
+      return JSON.stringify(value);
+    };
     const legacyFingerprint = (source: string, rows: unknown[]) =>
-      hash(source + '\n' + rows.map(stable).sort().join('\n'));
+      hash(source + '\n' + rows.map(legacyStable).sort().join('\n'));
 
     // Empty and single-row inputs (preserves source + '\n' prefix)
     expect(fingerprintImport('extended', [])).toBe(
       legacyFingerprint('extended', []),
+    );
+    expect(fingerprintImport('extended', [])).toBe(
+      '098af94cd5a93a86c7851bc4d04d5a64adb7f4edb1bc8344ebb781722471a052',
     );
     expect(fingerprintImport('standard', [std()])).toBe(
       legacyFingerprint('standard', [std()]),
@@ -1714,6 +1728,9 @@ describe('statistics semantics', () => {
       Object.entries(rowB).reverse(),
     );
     const expectedOrderless = legacyFingerprint('extended', [rowA, rowB]);
+    expect(expectedOrderless).toBe(
+      'a23f50450743b8559341536a5d4e622eb2d8d6b318597db6ec25da03ca255290',
+    );
     expect(fingerprintImport('extended', [rowA, rowB])).toBe(expectedOrderless);
     expect(
       fingerprintImport('extended', [rowBReorderedKeys, rowAReorderedKeys]),

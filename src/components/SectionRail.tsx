@@ -1,6 +1,7 @@
 import { useCallback, useId, useRef } from 'react';
 import { ChevronDown, LayoutGrid } from 'lucide-react';
 import {
+  defaultSection,
   isPlainLeftClick,
   locationSearch,
   viewFilterScope,
@@ -44,6 +45,9 @@ export function SectionRail({
   const toggle = useRef<HTMLButtonElement>(null);
   const active =
     destination.sections.find((item) => item.id === section) ??
+    destination.sections.find(
+      (item) => item.id === defaultSection[destination.id],
+    ) ??
     destination.sections[0];
   const ActiveIcon = active?.icon ?? LayoutGrid;
   const hasGroups = destination.sections.some((item) => Boolean(item.group));

@@ -723,6 +723,12 @@ it('preserves Compare eras periods when re-clicking Explore or Compare eras, and
 
   const pushSpy = vi.spyOn(window.history, 'pushState');
 
+  // Re-clicking Explore in Main navigation preserves Compare eras periods in URL and inputs.
+  await user.click(within(mainNav).getByRole('link', { name: 'Explore' }));
+  expect(window.location.search).toBe(expectedCompareSearch);
+  expect(screen.getAllByLabelText('From')[0]).toHaveValue('2024-03-01');
+  expect(screen.getAllByLabelText('From')[1]).toHaveValue('2026-02-01');
+
   // Re-clicking Compare eras in Explore sections preserves periods in URL and inputs.
   for (const nav of exploreNavs) {
     await user.click(within(nav).getByRole('link', { name: 'Compare eras' }));

@@ -207,6 +207,7 @@ export const navigation: {
   icon: LucideIcon;
   description: string;
   view: ViewPolicy;
+  defaultSection?: string;
   sections: Section[];
 }[] = [
   {
@@ -290,6 +291,7 @@ export const navigation: {
     label: 'Explore',
     icon: Compass,
     description: 'Deeper questions about your listening history.',
+    defaultSection: 'compare',
     sections: [
       {
         id: 'chapters',
@@ -410,9 +412,12 @@ export const navigation: {
   },
 ];
 
-/** The first registered section is the destination's landing page. */
+/** A destination's landing page: its explicit defaultSection, or its first registered section. */
 export const defaultSection = Object.fromEntries(
-  navigation.map((item) => [item.id, item.sections[0]?.id ?? '']),
+  navigation.map((item) => [
+    item.id,
+    item.defaultSection ?? item.sections[0]?.id ?? '',
+  ]),
 ) as Record<Destination, string>;
 const legacy: Record<string, [Destination, string]> = {
   overview: ['home', ''],

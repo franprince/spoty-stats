@@ -12,8 +12,14 @@ import {
 it('registers loading, filtering and report requirements for every view', () => {
   const sections = navigation.flatMap((n) => n.sections);
   const byId = (id: string) => sections.find((s) => s.id === id)!.view;
-  for (const dest of navigation)
-    expect(defaultSection[dest.id]).toBe(dest.sections[0]?.id ?? '');
+  for (const dest of navigation) {
+    const expected = dest.defaultSection ?? dest.sections[0]?.id ?? '';
+    expect(defaultSection[dest.id]).toBe(expected);
+    if (expected) {
+      expect(dest.sections.some((s) => s.id === expected)).toBe(true);
+    }
+  }
+  expect(defaultSection.explore).toBe('compare');
   expect(
     sections.filter((s) => s.view.report === 'dashboard').map((s) => s.id),
   ).toEqual(['top']);
@@ -138,13 +144,13 @@ it.each([
   ['?tab=rankings&kind=albums', 'favorites', 'top'],
   ['?tab=on-repeat', 'favorites', 'on-repeat'],
   ['?tab=insights', 'explore', 'habits'],
-  ['?tab=explore', 'explore', 'chapters'],
+  ['?tab=explore', 'explore', 'compare'],
   ['?tab=stories', 'explore', 'stories'],
   ['?tab=activity', 'data', 'activity'],
   ['?tab=data', 'data', 'import'],
   ['?tab=explore&section=journeys', 'explore', 'journeys'],
   ['?tab=explore&section=sessions', 'explore', 'sessions'],
-  ['?tab=explore&section=bogus', 'explore', 'chapters'],
+  ['?tab=explore&section=bogus', 'explore', 'compare'],
   ['?tab=favorites&section=spoken', 'favorites', 'spoken'],
   ['?tab=favorites&section=video', 'favorites', 'video'],
   ['?tab=favorites', 'favorites', 'top'],
@@ -227,8 +233,10 @@ it('groups Explore sections by intent with filter scope labels matching FilterCa
     ['Rediscovery & artists', 'rediscovery'],
     ['Rediscovery & artists', 'journeys'],
   ]);
-  // The first tab is the one a bare Explore link opens.
-  expect(parseLocation('?tab=explore').section).toBe(explore.sections[0].id);
+  // Bare or invalid Explore links open Compare eras explicitly, independent of rail group order.
+  expect(defaultSection.explore).toBe('compare');
+  expect(parseLocation('?tab=explore').section).toBe('compare');
+  expect(parseLocation('?tab=explore&section=bogus').section).toBe('compare');
 
   const scopeById = Object.fromEntries(
     explore.sections.map((item) => [item.id, viewFilterScope(item.view)]),

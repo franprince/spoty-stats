@@ -4,6 +4,7 @@ import type { ListeningPatterns } from '../../shared/insights';
 import { number } from '../../api';
 import type { ArtistName } from './types';
 import { entityKey, fixed, hourLabel } from './format';
+import { Field, Select } from '../ui';
 
 import { clockScale } from '../motion/clockScale';
 
@@ -46,9 +47,8 @@ export function ArtistClock({
       </p>
       {clock ? (
         <>
-          <label className="pattern-select">
-            Explore an artist
-            <select
+          <Field label="Explore an artist" className="pattern-select">
+            <Select
               value={entityKey(clock.entity)}
               onChange={(e) => setArtistKey(e.target.value)}
             >
@@ -57,8 +57,8 @@ export function ArtistClock({
                   {c.entity.name} · {c.entity.content_type}
                 </option>
               ))}
-            </select>
-          </label>
+            </Select>
+          </Field>
           <svg
             className="clock-graphic"
             viewBox="0 0 320 300"

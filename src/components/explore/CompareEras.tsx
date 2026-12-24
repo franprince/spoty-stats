@@ -12,7 +12,7 @@ import {
 } from '../../navigation';
 import { Artwork } from '../Artwork';
 import { ArtistThumbnail } from '../artwork/ArtistArt';
-import { Button, DateSwapButton } from '../ui';
+import { Button, DateSwapButton, Field, Input } from '../ui';
 import { ArrowLeftRight } from 'lucide-react';
 import { useEntityDetails } from '../entity-details-context';
 import { identityColor } from '../motion/identityColor';
@@ -253,11 +253,9 @@ export function CompareEras({
                 <fieldset className={`explore-period explore-period-${which}`}>
                   <legend>{eraName}</legend>
                   <div className="explore-period-inputs">
-                    <label>
-                      From{' '}
-                      <input
+                    <Field label="From">
+                      <Input
                         ref={fromInputRefs[which]}
-                        className="duo-period-input"
                         type="date"
                         value={draftPeriods[`${which}_from`]}
                         aria-invalid={issue !== null || undefined}
@@ -269,11 +267,9 @@ export function CompareEras({
                           })
                         }
                       />
-                    </label>
-                    <label>
-                      Through{' '}
-                      <input
-                        className="duo-period-input"
+                    </Field>
+                    <Field label="Through">
+                      <Input
                         type="date"
                         value={draftPeriods[`${which}_to`]}
                         aria-invalid={issue !== null || undefined}
@@ -285,7 +281,7 @@ export function CompareEras({
                           })
                         }
                       />
-                    </label>
+                    </Field>
                   </div>
                   {issue !== null && (
                     <div className="duo-period-validation">

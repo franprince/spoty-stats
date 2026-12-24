@@ -50,6 +50,11 @@ export function DiscoveryJourneys({
   const [journeySearch, setJourneySearch] = useState('');
   const debouncedSearch = useDebouncedValue(journeySearch.trim());
   const [searchForKey, setSearchForKey] = useState(debouncedSearch);
+  const [prevSelectedKey, setPrevSelectedKey] = useState(selectedKey);
+  if (selectedKey !== prevSelectedKey) {
+    setPrevSelectedKey(selectedKey);
+    setSearchForKey(debouncedSearch);
+  }
   const activeKey = searchForKey === debouncedSearch ? selectedKey : '';
   useEffect(() => {
     if (selectedKey && searchForKey !== debouncedSearch) onSelectKey('');
@@ -57,6 +62,20 @@ export function DiscoveryJourneys({
   const selectArtist = (key: string) => {
     setSearchForKey(debouncedSearch);
     onSelectKey(key);
+    if (typeof window !== 'undefined') {
+      const normalized = key.trim();
+      const params = new URLSearchParams(window.location.search);
+      const current = (params.get('artist') ?? '').trim();
+      if (normalized !== current) {
+        if (normalized) params.set('artist', normalized);
+        else params.delete('artist');
+        const nextSearch = params.toString();
+        const nextUrl = nextSearch
+          ? '?' + nextSearch
+          : window.location.pathname;
+        window.history.replaceState(null, '', nextUrl);
+      }
+    }
   };
   const journeyQuery = new URLSearchParams(query);
   if (activeKey) journeyQuery.set('key', activeKey);

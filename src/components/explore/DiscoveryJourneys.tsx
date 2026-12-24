@@ -4,7 +4,7 @@ import { QueryFeedback } from '../QueryFeedback';
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, CalendarHeart, ChevronLeft, Search } from 'lucide-react';
 import { number } from '../../api';
-import { navigation } from '../../navigation';
+import { navigation, writeUrlParam } from '../../navigation';
 import { useDebouncedValue, useRetainedQuery } from '../../retained-query';
 import { Artwork } from '../Artwork';
 import {
@@ -59,20 +59,7 @@ export function DiscoveryJourneys({
   const selectArtist = (key: string) => {
     setSearchForKey(debouncedSearch);
     onSelectKey(key);
-    if (typeof window !== 'undefined') {
-      const normalized = key.trim();
-      const params = new URLSearchParams(window.location.search);
-      const current = (params.get('artist') ?? '').trim();
-      if (normalized !== current) {
-        if (normalized) params.set('artist', normalized);
-        else params.delete('artist');
-        const nextSearch = params.toString();
-        const nextUrl = nextSearch
-          ? '?' + nextSearch
-          : window.location.pathname;
-        window.history.replaceState(null, '', nextUrl);
-      }
-    }
+    writeUrlParam('artist', key, 'replace');
   };
   const journeyQuery = new URLSearchParams(query);
   if (activeKey) journeyQuery.set('key', activeKey);

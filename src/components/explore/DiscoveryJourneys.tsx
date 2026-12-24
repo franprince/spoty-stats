@@ -11,7 +11,9 @@ import {
   Button,
   EmptySearchState,
   EmptySelectionState,
+  Field,
   SearchField,
+  Select,
   filtersFromQuery,
   type ActiveFilteredViewProps,
 } from '../ui';
@@ -123,9 +125,8 @@ export function DiscoveryJourneys({
           placeholder="Search recorded artists"
         />
         {!!journeys.data?.choices.length && (
-          <label>
-            Artist
-            <select
+          <Field label="Artist">
+            <Select
               value={journey?.key ?? ''}
               onChange={(event) => selectArtist(event.target.value)}
             >
@@ -134,8 +135,8 @@ export function DiscoveryJourneys({
                   {item.name} · {number(item.events)}
                 </option>
               ))}
-            </select>
-          </label>
+            </Select>
+          </Field>
         )}
       </div>
       <QueryFeedback

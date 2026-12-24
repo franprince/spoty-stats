@@ -192,9 +192,9 @@ test('core stories strips origins, countries, and non-collage genre_artists whil
     // Full 12 contributors are returned by /api/listening-stories/genre-artists.
     const genreArtists = createListeningStoriesGenreArtists(db, analytics);
     const collageKey = Object.keys(core.months[0].genre_artists)[0];
-    const collageFull = genreArtists(filter(), collageKey, '2025-01');
-    expect(collageFull.artists).toHaveLength(12);
-    expect(collageFull.artists!.slice(0, 3)).toEqual(
+    const collageFull = genreArtists(filter(), collageKey);
+    expect(collageFull.months['2025-01']).toHaveLength(12);
+    expect(collageFull.months['2025-01'].slice(0, 3)).toEqual(
       core.months[0].genre_artists[collageKey],
     );
     expect(Object.keys(collageFull.media)).toHaveLength(12);
@@ -207,7 +207,7 @@ test('core stories strips origins, countries, and non-collage genre_artists whil
       'genre:ambient',
     ].find((k) => !(k in core.months[0].genre_artists))!;
     expect(
-      genreArtists(filter(), nonCollageKey, '2025-01').artists,
+      genreArtists(filter(), nonCollageKey).months['2025-01'],
     ).toHaveLength(12);
 
     // Origins endpoint returns full entries, countries, and per-month coverage.
@@ -227,7 +227,6 @@ test('core stories strips origins, countries, and non-collage genre_artists whil
         '/api/listening-stories/genre-artists',
         '/api/listening-stories/genre-artists?genre=',
         '/api/listening-stories/genre-artists?genre=invalid',
-        '/api/listening-stories/genre-artists?genre=genre:rock&month=2025-13',
       ]) {
         const res = await app.handle(
           new Request('http://localhost:3001' + bad),
@@ -424,7 +423,6 @@ test('createListeningStoriesGenreArtists("other") matches core stories including
     expect(visibleKeys.has('genre:j-tail')).toBe(false);
 
     const genreArtists = createListeningStoriesGenreArtists(db, analytics);
-    const janOther = genreArtists(filter(), 'other', '2025-01');
     const allOther = genreArtists(filter(), 'other');
 
     // Row-by-row reference calculation using core's visibleKeys.
@@ -465,15 +463,18 @@ test('createListeningStoriesGenreArtists("other") matches core stories including
         .sort((a, b) => b.events - a.events || a.key.localeCompare(b.key))
         .slice(0, 12);
 
-    expect(janOther.artists).toEqual(sortTop12(refByMonth.get('2025-01')));
     expect(allOther.months).toEqual({
       '2025-01': sortTop12(refByMonth.get('2025-01')),
       '2025-02': sortTop12(refByMonth.get('2025-02')),
     });
     // Art08 contributed 2 * 0.5 = 1.0 to 'i-tie' (folded into Other) in Jan.
-    expect(janOther.artists?.find((a) => a.key === 'art08')?.events).toBe(1);
+    expect(
+      allOther.months['2025-01']?.find((a) => a.key === 'art08')?.events,
+    ).toBe(1);
     // Uncataloged artist must not appear in Other.
-    expect(janOther.artists?.find((a) => a.key === 'nogenre')).toBeUndefined();
+    expect(
+      allOther.months['2025-01']?.find((a) => a.key === 'nogenre'),
+    ).toBeUndefined();
   } finally {
     db.close();
   }
@@ -615,7 +616,7 @@ test('100,000-play synthetic benchmark verifies zero cache-hit lookups and parit
     expect(flatKeyMs).toBeGreaterThanOrEqual(0);
     expect(twoLevelMs).toBeLessThan(5_000);
 
-    // Measure and verify parity for createListeningStoriesGenreArtists('other', '2024-06')
+    // Measure and verify parity for createListeningStoriesGenreArtists('other')
     // over all 100,000 plays.
     const artistByRow = new WeakMap<
       Observation,
@@ -636,7 +637,7 @@ test('100,000-play synthetic benchmark verifies zero cache-hit lookups and parit
       catalog,
     );
     const t2 = performance.now();
-    const otherJune = genreArtists(filter(), 'other', '2024-06');
+    const otherAll = genreArtists(filter(), 'other');
     const otherMs = performance.now() - t2;
 
     // Row-by-row reference for 'other' in 2024-06.
@@ -685,15 +686,11 @@ test('100,000-play synthetic benchmark verifies zero cache-hit lookups and parit
       .sort((a, b) => b.events - a.events || a.key.localeCompare(b.key))
       .slice(0, 12);
 
-    expect(otherJune.artists).toHaveLength(12);
-    expect(otherJune.artists!.map((a) => a.key)).toEqual(
-      expectedJune.map((a) => a.key),
-    );
+    const otherJune = otherAll.months['2024-06'];
+    expect(otherJune).toHaveLength(12);
+    expect(otherJune.map((a) => a.key)).toEqual(expectedJune.map((a) => a.key));
     for (let i = 0; i < expectedJune.length; i++) {
-      expect(otherJune.artists![i].events).toBeCloseTo(
-        expectedJune[i].events,
-        10,
-      );
+      expect(otherJune[i].events).toBeCloseTo(expectedJune[i].events, 10);
     }
     expect(otherMs).toBeLessThan(5_000);
   } finally {

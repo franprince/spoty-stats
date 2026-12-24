@@ -49,16 +49,12 @@ const mount = (section: string) => {
       query="timezone=UTC"
       timezone="UTC"
       report={report}
-      onSection={vi.fn()}
     />,
   );
 };
 
 it('shows one archive group per tab', async () => {
   mount('library');
-  expect(
-    screen.getByRole('navigation', { name: 'Your data sections' }),
-  ).toBeInTheDocument();
   expect(
     await screen.findByRole('heading', { name: 'Library management' }),
   ).toBeInTheDocument();
@@ -69,9 +65,6 @@ it('shows one archive group per tab', async () => {
 
 it('includes Coverage calendar and Archive coverage together', async () => {
   mount('coverage');
-  expect(
-    screen.getByRole('button', { name: 'Coverage calendar' }),
-  ).toHaveAttribute('aria-current', 'page');
   expect(
     await screen.findByRole('heading', { name: 'A year, day by day.' }),
   ).toBeInTheDocument();
@@ -158,7 +151,6 @@ it('reuses the shared archive cache when switching from Import & backup to Cover
       timezone="UTC"
       archive={{ first_day: '2026-09-01', last_day: '2026-09-25' }}
       archiveSettled
-      onSection={vi.fn()}
     />
   );
   const { rerender } = renderWithQuery(view('import'), {
@@ -251,7 +243,6 @@ it('shows loading and retry feedback when /api/archive is pending or fails on Co
       timezone="UTC"
       archive={{ first_day: '2026-09-01', last_day: '2026-09-25' }}
       archiveSettled
-      onSection={vi.fn()}
     />,
   );
 

@@ -2,7 +2,6 @@ import { Suspense, useState } from 'react';
 import type { DashboardReport } from '../../shared/types';
 import { navigation, viewQuery, type RankingKind } from '../../navigation';
 import { SectionShell } from '../SectionShell';
-import { SectionTabs } from '../SectionTabs';
 import { AnalyticsSkeleton } from '../QueryFeedback';
 import { ErrorBoundary, type FilteredViewProps } from '../ui';
 import { EntityDetailsProvider } from '../entity-details-context';
@@ -71,14 +70,7 @@ export function Favorites({
   const activeRevision = revision ?? report?.coverage.revision;
   return (
     <EntityDetailsProvider query={query} timezone={activeTimezone}>
-      {/* `explore-layout` reuses the Explore tab styles scoped to that wrapper. */}
       <div className="ui-panel-stack">
-        <SectionTabs
-          label="Favorites sections"
-          sections={sections}
-          current={section}
-          onSelect={onSection}
-        />
         <ErrorBoundary
           tier="section"
           name={currentLabel}

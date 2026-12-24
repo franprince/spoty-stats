@@ -30,7 +30,6 @@ describe('Moments sections', () => {
     const props = {
       section: 'on-this-day',
       timezone: 'UTC',
-      onSection: () => {},
     };
     const { rerender } = render(<Moments {...props} query="range=all" />);
     await user.click(screen.getByRole('button', { name: 'Pick day' }));
@@ -46,7 +45,6 @@ describe('Moments sections', () => {
       section: 'milestones',
       timezone: 'UTC',
       query: 'range=all',
-      onSection: () => {},
     };
     const { rerender } = render(<Moments {...props} />);
     await user.click(screen.getByRole('button', { name: 'Pick milestone' }));

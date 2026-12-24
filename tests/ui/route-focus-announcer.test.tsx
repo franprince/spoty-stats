@@ -209,6 +209,18 @@ describe('app shell route focus and live announcer', () => {
     expect(toggle).toHaveFocus();
     expect(announcer).toBeEmptyDOMElement();
 
+    // Open mobile drawer and re-select the already-active section: closes drawer,
+    // returns focus to toggle (so focus is not lost on the hidden link), and emits no announcement.
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(rail).toHaveAttribute('data-open', 'true');
+    await user.click(within(rail).getByRole('link', { name: 'Life chapters' }));
+
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(rail).toHaveAttribute('data-open', 'false');
+    expect(toggle).toHaveFocus();
+    expect(announcer).toBeEmptyDOMElement();
+
     // Open mobile drawer and select Habits: closes drawer, focuses #main-content (not toggle), and announces.
     await user.click(toggle);
     expect(rail).toHaveAttribute('data-open', 'true');

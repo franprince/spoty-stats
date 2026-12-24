@@ -1749,3 +1749,24 @@ it('uses shared UI primitives instead of raw controls in migrated archive panels
   );
   expect(offenders).toEqual([]);
 });
+
+it('lets the import retry button wrap long export names inside its spine', () => {
+  expect(read('src/components/ImportControls.tsx')).toMatch(
+    /<Button\b[^>]*\bclassName="import-retry"/,
+  );
+  const buttonDecls = Object.fromEntries(
+    sheet('src/components/ui/button.css')
+      .declarations.filter((d) => d.selector === '.ui-button')
+      .map((d) => [d.name, d.value]),
+  );
+  expect(buttonDecls['white-space']).toBe('nowrap');
+
+  const retryDecls = Object.fromEntries(
+    sheet('src/components/archive/import-tape.css')
+      .declarations.filter((d) => d.selector === '.import-retry')
+      .map((d) => [d.name, d.value]),
+  );
+  expect(retryDecls['white-space']).toBe('normal');
+  expect(retryDecls['overflow-wrap']).toBe('anywhere');
+  expect(retryDecls['max-width']).toBe('100%');
+});

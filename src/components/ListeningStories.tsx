@@ -39,6 +39,7 @@ import { Favorites } from './listening-stories/Favorites';
 import { MonthStage } from './listening-stories/MonthStage';
 import { StoryArtwork } from './listening-stories/StoryArtwork';
 import { originsQuery } from './listening-stories/origins-query';
+import { useEntityDetails } from './entity-details-context';
 import './listening-stories.css';
 
 import { EraName } from './listening-stories/EraName';
@@ -74,12 +75,10 @@ export function ListeningStories({
   archive,
   initialMonth,
   archiveEmpty,
-  onOpenImport,
   recovery,
 }: ActiveFilteredViewProps & {
   initialMonth?: string;
   archiveEmpty?: boolean;
-  onOpenImport?: () => void;
 }) {
   const result = useQuery({
     queryKey: ['listening-stories', query],
@@ -87,21 +86,16 @@ export function ListeningStories({
     enabled: active,
   });
   if (!active) return null;
-  const openImport = onOpenImport ?? recovery?.onOpenData;
   if (archiveEmpty && !result.data?.months.length) {
     return (
       <EmptyArchiveState
         variant="compact"
         title="Your archive is empty"
         description="Import your Spotify listening history to watch your monthly soundtrack, genre landscape, and turning points unfold."
-        onImport={openImport}
+        onImport={recovery?.onOpenData}
       />
     );
   }
-  const selectionRecovery =
-    onOpenImport && !recovery?.onOpenData
-      ? { ...recovery, onOpenData: onOpenImport }
-      : recovery;
   return (
     <>
       <QueryFeedback
@@ -116,7 +110,7 @@ export function ListeningStories({
             capabilities={storiesCapabilities}
             archive={archive}
             resolvedPeriod={{ from: result.data.from, to: result.data.to }}
-            recovery={selectionRecovery}
+            recovery={recovery}
           />
         ) : (
           <StoryWorkspace
@@ -253,6 +247,8 @@ function StoryWorkspace({
   // One request carries every month of the selected genre, so playback and
   // month changes read it at once; while another genre loads, the previous
   // chips hold the row's place.
+  const details = useEntityDetails();
+  const openEntity = details?.openEntityDetails;
   const genreArtistsQuery = useQuery({
     queryKey: ['listening-stories', query, 'genre-artists', selectedGenre],
     queryFn: ({ signal }) => {
@@ -430,7 +426,19 @@ function StoryWorkspace({
         {selectedGenre && (
           <div className="genre-contributor-chips">
             {selectedGenreArtists.map((item) => (
-              <span key={item.key}>
+              <button
+                key={item.key}
+                type="button"
+                onClick={() =>
+                  openEntity?.({
+                    kind: 'artist',
+                    item: {
+                      key: item.key,
+                      name: item.name,
+                    },
+                  })
+                }
+              >
                 <StoryArtwork
                   media={
                     genreArtistsQuery.data?.media?.[`artist:${item.key}`] ??
@@ -450,7 +458,7 @@ function StoryWorkspace({
                     )}
                   </small>
                 </span>
-              </span>
+              </button>
             ))}
           </div>
         )}

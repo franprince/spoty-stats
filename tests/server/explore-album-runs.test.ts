@@ -61,6 +61,7 @@ test('an album run needs five different songs in a row; a repeat neither adds a 
       name: 'LP',
       artist: 'Alpha',
       artist_name: 'Alpha',
+      artist_key: 'alpha',
       runs: 2,
       longest_run_tracks: 7,
       last_day: '2026-02-03',
@@ -70,6 +71,7 @@ test('an album run needs five different songs in a row; a repeat neither adds a 
       name: 'Other',
       artist: 'Alpha',
       artist_name: 'Alpha',
+      artist_key: 'alpha',
       runs: 1,
       longest_run_tracks: 5,
       last_day: '2026-02-04',
@@ -212,7 +214,7 @@ test('an artist group joins credits into one album run and keeps a credited albu
   const explore = createExplore(db, createAnalytics(db));
   expect(explore.sessions(filters()).album_runs.runs).toBe(0);
   const artists = createArtists(db);
-  artists.group({
+  const group = artists.group({
     key: 'alpha',
     revision: artists.configuration('alpha').revision,
     name: 'Combined',
@@ -227,6 +229,7 @@ test('an artist group joins credits into one album run and keeps a credited albu
       name: 'LP',
       artist: 'Alpha',
       artist_name: 'Combined',
+      artist_key: group.key,
       runs: 1,
       longest_run_tracks: 5,
       last_day: '2026-01-01',
@@ -304,6 +307,7 @@ test('album runs list up to twelve albums and resolve saved covers without depen
       ['Album 11', 'Beta'],
     ]);
     expect(runs.top[0]).toMatchObject({
+      artist_key: 'alpha',
       runs: 2,
       longest_run_tracks: 6,
       last_day: '2026-02-01',
@@ -390,6 +394,7 @@ test('repeated tracks across five or more events with fewer than five unique tra
       name: 'Valid',
       artist: 'Alpha',
       artist_name: 'Alpha',
+      artist_key: 'alpha',
       runs: 1,
       longest_run_tracks: 5,
       last_day: '2026-01-01',
@@ -420,7 +425,7 @@ test('artist group credit spelling tie-breaks and mixed-capitalization credits p
     ),
   ]);
   const artists = createArtists(db);
-  artists.group({
+  const group = artists.group({
     key: 'alpha',
     revision: artists.configuration('alpha').revision,
     name: 'Combined',
@@ -435,6 +440,7 @@ test('artist group credit spelling tie-breaks and mixed-capitalization credits p
       name: 'Mixed Case',
       artist: 'Beta',
       artist_name: 'Beta',
+      artist_key: 'beta',
       runs: 2,
       longest_run_tracks: 5,
       last_day: '2026-01-03',
@@ -444,6 +450,7 @@ test('artist group credit spelling tie-breaks and mixed-capitalization credits p
       name: 'Lp',
       artist: 'Alias',
       artist_name: 'Combined',
+      artist_key: group.key,
       runs: 1,
       longest_run_tracks: 6,
       last_day: '2026-01-01',

@@ -16,7 +16,6 @@ import {
   type ActiveFilteredViewProps,
 } from '../ui';
 import { useEntityDetails } from '../entity-details-context';
-import type { EntityDetailTarget } from '../EntityDetailsDialog';
 import type { Journey, JourneyChoice } from '../../shared/explore';
 import { ArtworkLookup } from './ArtworkLookup';
 import { measured } from './format';
@@ -37,16 +36,14 @@ export function DiscoveryJourneys({
   onSelectKey,
   returnLabel,
   onReturn,
-  onOpenEntity,
 }: ActiveFilteredViewProps & {
   selectedKey: string;
   onSelectKey: (key: string) => void;
   returnLabel?: string;
   onReturn?: () => void;
-  onOpenEntity?: (target: EntityDetailTarget) => void;
 }) {
   const details = useEntityDetails();
-  const openEntity = onOpenEntity ?? details?.openEntityDetails;
+  const openEntity = details?.openEntityDetails;
   const [journeySearch, setJourneySearch] = useState('');
   const debouncedSearch = useDebouncedValue(journeySearch.trim());
   const [searchForKey, setSearchForKey] = useState(debouncedSearch);
@@ -304,7 +301,11 @@ export function DiscoveryJourneys({
                 step={1}
                 value={selectedIndex}
                 disabled={months.length < 2}
-                aria-valuetext={selected?.month}
+                aria-valuetext={
+                  selected
+                    ? `${selected.month}: ${number(selected.events)} recorded events`
+                    : undefined
+                }
                 onChange={(event) => {
                   const month = months[Number(event.target.value)];
                   if (month && journey)
@@ -313,7 +314,7 @@ export function DiscoveryJourneys({
               />
               <span>{selected?.month}</span>
             </label>
-            <p>
+            <p aria-live="polite" aria-atomic="true">
               {selected?.month}: {number(selected?.events ?? 0)} recorded
               events.
               {selected?.events === 0 &&

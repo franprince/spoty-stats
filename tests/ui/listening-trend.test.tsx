@@ -160,32 +160,51 @@ describe('ListeningTrend', () => {
       { date: '2026-04-02', count: 2, measured_ms: 4 * HOUR_MS },
       { date: '2026-04-03', count: 3, measured_ms: 2.25 * HOUR_MS },
     ];
-    render(<ListeningTrend daily={daily} />);
+    const { container } = render(<ListeningTrend daily={daily} />);
     const chart = screen.getByRole('img', {
       name: 'Measured listening hours over the selected period',
     });
+    const status = container.querySelector('[aria-live="polite"]')!;
+    expect(status).toHaveClass('sr-only');
+    expect(status).toHaveAttribute('aria-atomic', 'true');
+    expect(status).toHaveTextContent('');
 
     await user.tab();
     expect(chart).toHaveFocus();
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    expect(status).toHaveTextContent('');
 
     await user.keyboard('{ArrowRight}');
     expect(screen.getByRole('tooltip')).toHaveTextContent('2026-04-01');
     expect(chart).toHaveAccessibleDescription(/2026-04-01/);
+    expect(status).toHaveTextContent('2026-04-01: Measured hours: 1');
     await user.keyboard('{ArrowRight}');
     expect(screen.getByRole('tooltip')).toHaveTextContent('Measured hours: 4');
+    expect(status).toHaveTextContent('2026-04-02: Measured hours: 4');
     await user.keyboard('{End}');
     expect(screen.getByRole('tooltip')).toHaveTextContent('2026-04-03');
+    expect(status).toHaveTextContent('2026-04-03: Measured hours: 2.25');
     await user.keyboard('{ArrowRight}');
     expect(screen.getByRole('tooltip')).toHaveTextContent('2026-04-03');
+    expect(status).toHaveTextContent('2026-04-03: Measured hours: 2.25');
     await user.keyboard('{ArrowLeft}');
     expect(screen.getByRole('tooltip')).toHaveTextContent('2026-04-02');
+    expect(status).toHaveTextContent('2026-04-02: Measured hours: 4');
     await user.keyboard('{Home}');
     expect(screen.getByRole('tooltip')).toHaveTextContent('2026-04-01');
+    expect(status).toHaveTextContent('2026-04-01: Measured hours: 1');
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    expect(status).toHaveTextContent('');
+
+    await user.keyboard('{ArrowRight}');
+    expect(status).toHaveTextContent('2026-04-01: Measured hours: 1');
 
     await user.tab();
     expect(chart).not.toHaveFocus();
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    expect(status).toHaveTextContent('');
   });
 
   it('always labels the latest month on the x axis', () => {

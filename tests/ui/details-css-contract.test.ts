@@ -64,3 +64,13 @@ it('docks the drilled-in tabs below the taller touch header', () => {
   expect(touch).toContain('top: calc(var(--space-40) + var(--space-12));');
   expect(touch).toContain('top: var(--space-56);');
 });
+
+it('truncates the top-level sticky header title with ellipsis', () => {
+  const title = rule(detailsCss, '.details-header-title');
+  expect(title).toContain('min-width: 0;');
+  expect(title).toContain('overflow: hidden;');
+  expect(title).toContain('color: var(--muted);');
+  expect(title).toContain('font-size: var(--fs-meta);');
+  expect(title).toContain('text-overflow: ellipsis;');
+  expect(title).toContain('white-space: nowrap;');
+});

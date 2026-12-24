@@ -145,11 +145,16 @@ const dashboard: ViewPolicy = {
   allowEmpty: false,
   coverageBanner: true,
 };
-// Views that left the dashboard report but keep its coverage banner.
-const reportFree: ViewPolicy = { ...independent, coverageBanner: true };
+// Views that left the dashboard report but keep its coverage banner and
+// empty-archive onboarding.
+const reportFree: ViewPolicy = {
+  ...independent,
+  coverageBanner: true,
+  emptyArchiveOnboarding: true,
+};
 // Explore tools that read their own endpoints instead of the report, and still
 // open on the import onboarding while the archive is empty.
-const exploreTool: ViewPolicy = { ...reportFree, emptyArchiveOnboarding: true };
+const exploreTool: ViewPolicy = reportFree;
 const views = {
   independent,
   dashboard,
@@ -161,9 +166,9 @@ const views = {
   // Soundtrack video manages its own period and always uses music.
   video: { ...reportFree, filters: noFilters },
   // On repeat reads /api/on-repeat directly instead of /api/report.
-  onRepeat: { ...reportFree, emptyArchiveOnboarding: true },
+  onRepeat: reportFree,
   // Weekly favorites reads /api/weekly-favorites directly instead of /api/report.
-  weekly: { ...reportFree, emptyArchiveOnboarding: true },
+  weekly: reportFree,
   // Spoken content ignores the dashboard's Content filter.
   spoken: {
     ...reportFree,

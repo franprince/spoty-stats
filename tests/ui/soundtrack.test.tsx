@@ -204,7 +204,6 @@ it('tracks progress, supports cancellation, and makes only completed MP4s downlo
     progress: 0.42,
     error: null,
     expires_at: '2099-01-01',
-    bytes: null,
   };
   const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
     if (url.startsWith('/api/soundtrack?')) return json(bounds);
@@ -320,7 +319,6 @@ it('recovers a rendering job after remount and permits a fresh export after the 
     progress: 0.3,
     error: null,
     expires_at: '2099-01-01',
-    bytes: null,
   };
   let expired = false;
   vi.stubGlobal(
@@ -402,7 +400,6 @@ it('shows retryable inline errors for /api/soundtrack and /api/soundtrack/jobs a
       progress: 0.1,
       error: null,
       expires_at: '2099-01-01',
-      bytes: null,
     });
   });
   vi.stubGlobal('fetch', fetcher);
@@ -511,7 +508,6 @@ it('keeps Refresh video status available alongside a job error or an action erro
     progress: 0.3,
     error: 'Renderer crashed.',
     expires_at: '2099-01-01',
-    bytes: null,
   };
   let failStatus = true;
   const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
@@ -1246,7 +1242,6 @@ it('gates job and status queries while hidden on window focus and timers, and re
     progress: 0.25,
     error: null,
     expires_at: '2099-01-01',
-    bytes: null,
   };
   let jobsCalls = 0;
   let statusCalls = 0;

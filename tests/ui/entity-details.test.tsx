@@ -1114,23 +1114,33 @@ it('never shows the last entity’s figures under the entity drilled into', asyn
   ).toBeInTheDocument();
 });
 
-it('opens with no header bar, and the round close button in its row', async () => {
+it('opens with a sticky header bar carrying the title and round close button, adding Back when drilled in', async () => {
   const user = userEvent.setup();
   const { release } = drillSetup();
   release();
   const dialog = await screen.findByRole('dialog', { name: 'Beta' });
-  expect(dialog.querySelector('.ui-dialog-header')).toBeNull();
-  const close = within(dialog).getByRole('button', { name: 'Close details' });
+  const header = dialog.querySelector<HTMLElement>('.ui-dialog-header')!;
+  expect(header).not.toBeNull();
+  expect(header.querySelector('.details-header-title')).toHaveTextContent(
+    'Beta',
+  );
+  expect(
+    within(header).queryByRole('button', { name: 'Back' }),
+  ).not.toBeInTheDocument();
+  const close = within(header).getByRole('button', { name: 'Close details' });
   expect(close).toHaveClass('ui-dialog-close-floating');
-  expect(close.parentElement).toHaveClass('ui-dialog-close-row');
   expect(close.querySelector('svg')).toHaveAttribute('width', '20');
 
-  // Drilled in, the header bar carries Back and the same close button.
+  // Drilled in, the header bar swaps the title for Back and the breadcrumb,
+  // keeping the same close button.
   await drillIntoFirstTrack(user, dialog);
-  const header = dialog.querySelector<HTMLElement>('.ui-dialog-header')!;
-  expect(within(header).getByRole('button', { name: 'Back' })).toBeVisible();
+  const drilledHeader = dialog.querySelector<HTMLElement>('.ui-dialog-header')!;
+  expect(drilledHeader.querySelector('.details-header-title')).toBeNull();
   expect(
-    within(header).getByRole('button', { name: 'Close details' }),
+    within(drilledHeader).getByRole('button', { name: 'Back' }),
+  ).toBeVisible();
+  expect(
+    within(drilledHeader).getByRole('button', { name: 'Close details' }),
   ).toHaveClass('ui-dialog-close-floating');
 });
 

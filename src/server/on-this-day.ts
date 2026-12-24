@@ -5,6 +5,7 @@ import type { StoryMedia } from '../shared/listening-stories';
 import type {
   OnThisDay,
   OnThisDayEntry,
+  OnThisDayNearest,
   OnThisDayYear,
 } from '../shared/on-this-day';
 import type { Analytics } from './explore/shared';
@@ -15,6 +16,61 @@ import { lowerBound, upperBound } from './observation-bounds';
 import { createStoryArtwork } from './story-artwork';
 
 const TOP = 3;
+const LEAP_MONTH_OFFSETS = [
+  0, 31, 60, 91, 121, 152, 182, 213, 244, 274, 305, 335,
+] as const;
+const LEAP_YEAR_DAYS = 366;
+
+function leapDayIndex(monthDay: string): number {
+  const month = Number(monthDay.slice(0, 2));
+  const day = Number(monthDay.slice(3, 5));
+  return LEAP_MONTH_OFFSETS[month - 1] + (day - 1);
+}
+
+/**
+ * Find the nearest previous and next earlier-year recorded month-days (`MM-DD`)
+ * around `day` across the 366-day leap-year cycle, wrapping across Dec 31 and Jan 1.
+ * February 29 is only returned when actually recorded in an earlier leap year.
+ */
+export function computeNearestRecordedMonthDays(
+  rows: readonly Observation[],
+  day: string,
+  local: (timestamp: number) => { day: string },
+): OnThisDayNearest | undefined {
+  if (rows.length === 0) return undefined;
+  const targetYear = Number(day.slice(0, 4));
+  const firstYear = Number(local(rows[0].occurred_at).day.slice(0, 4));
+  if (firstYear >= targetYear) return undefined;
+  const targetIndex = leapDayIndex(day.slice(5));
+  const hi = upperBound(rows, Date.UTC(targetYear, 0, 1) + MS_PER_DAY);
+  let prevDist = LEAP_YEAR_DAYS;
+  let nextDist = LEAP_YEAR_DAYS;
+  let previous: string | null = null;
+  let next: string | null = null;
+  let lastLocalDay = '';
+  for (let i = 0; i < hi; i++) {
+    const localDay = local(rows[i].occurred_at).day;
+    if (localDay === lastLocalDay) continue;
+    lastLocalDay = localDay;
+    if (Number(localDay.slice(0, 4)) >= targetYear) break;
+    const monthDay = localDay.slice(5);
+    const index = leapDayIndex(monthDay);
+    if (index === targetIndex) continue;
+    const back = (targetIndex - index + LEAP_YEAR_DAYS) % LEAP_YEAR_DAYS;
+    if (back < prevDist) {
+      prevDist = back;
+      previous = monthDay;
+    }
+    const forward = (index - targetIndex + LEAP_YEAR_DAYS) % LEAP_YEAR_DAYS;
+    if (forward < nextDist) {
+      nextDist = forward;
+      next = monthDay;
+    }
+    if (prevDist === 1 && nextDist === 1) break;
+  }
+  if (!previous && !next) return undefined;
+  return { previous, next };
+}
 
 /** A real calendar date between 1900 and 2100, or null when none was sent. */
 export function parseDay(value: string | null): string | null {
@@ -165,6 +221,10 @@ export function createOnThisDay(
       data.keyForTrack,
       (row, artist, trackKey) => art.music(row, artist, trackKey),
     );
+    const nearest =
+      years.length === 0
+        ? computeNearestRecordedMonthDays(rows, day, data.local)
+        : undefined;
     const media: Record<string, StoryMedia> = {};
     const keep = (prefix: string, items: OnThisDayEntry[]) => {
       for (const item of items) {
@@ -184,6 +244,7 @@ export function createOnThisDay(
         songs: keep('track:', bucket.songs),
       })),
       media,
+      ...(nearest ? { nearest } : {}),
     };
   };
 }

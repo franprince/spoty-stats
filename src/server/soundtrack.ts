@@ -342,7 +342,6 @@ function computeSoundtrack(
 
   const rows: FilteredRow[] = [];
   let totalUnknown = 0;
-  let measuredMs = 0;
 
   if (genresOf) {
     // An artist mostly heard in an excluded genre leaves the race whole, so
@@ -381,7 +380,6 @@ function computeSoundtrack(
         ms: candidate.ms,
       });
       if (candidate.ms === null) totalUnknown++;
-      else measuredMs += candidate.ms;
     }
   } else {
     for (const row of music) {
@@ -396,7 +394,6 @@ function computeSoundtrack(
         ms: row.ms_played,
       });
       if (row.ms_played === null) totalUnknown++;
-      else measuredMs += row.ms_played;
     }
   }
 
@@ -643,7 +640,6 @@ function computeSoundtrack(
     options,
     events: rows.length,
     unknown_events: totalUnknown,
-    measured_ms: measuredMs,
     steps,
   };
 }

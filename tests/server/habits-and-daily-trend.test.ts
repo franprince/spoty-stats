@@ -11,9 +11,11 @@ import { createTrackGroups } from '../../src/server/track-groups';
 import { createAnalyticsService } from '../../src/server/analytics-cache/service';
 import { calculationFor } from '../../src/server/analytics-cache/request';
 import type {
+  DailyPoint,
   DailyTrend,
   DashboardReport,
   HabitsReport,
+  HourlyPoint,
 } from '../../src/shared/types';
 import { event } from './fixtures/database';
 
@@ -45,18 +47,83 @@ function seedArchive() {
   return db;
 }
 
+function expectedHours(counts: Record<number, number>): HourlyPoint[] {
+  return Array.from({ length: 24 }, (_, hour) => ({
+    hour,
+    count: counts[hour] ?? 0,
+  }));
+}
+
+function expectedDaily(
+  from: string,
+  to: string,
+  days: Record<string, { count: number; measured_ms: number }>,
+): DailyPoint[] {
+  const result: DailyPoint[] = [];
+  const cursor = new Date(`${from}T00:00:00Z`);
+  const end = new Date(`${to}T00:00:00Z`);
+  while (cursor <= end) {
+    const date = cursor.toISOString().slice(0, 10);
+    const entry = days[date];
+    result.push({
+      date,
+      count: entry?.count ?? 0,
+      measured_ms: entry?.measured_ms ?? 0,
+    });
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+  }
+  return result;
+}
+
 test('Favorites (/api/report), Habits (/api/explore/habits), and Daily Trend (/api/explore/daily-trend) exclude unused fields and agree across filters', async () => {
   const db = seedArchive();
   try {
     const app = createApp(db, { publicUrl: origin });
-    const queries = [
-      'range=all&timezone=UTC&content=music',
-      'range=custom&from=2026-01-01&to=2026-01-10&timezone=UTC&content=music',
-      'range=custom&from=2026-01-01&to=2026-01-10&timezone=America/New_York&minimum_ms=30000&content=all',
-      'range=custom&from=2024-01-01&to=2024-01-05&timezone=UTC&content=music',
+    const cases: Array<{
+      query: string;
+      hours: HourlyPoint[];
+      daily: DailyPoint[];
+    }> = [
+      {
+        query: 'range=all&timezone=UTC&content=music',
+        hours: expectedHours({ 9: 1, 14: 2, 21: 3 }),
+        daily: expectedDaily('2025-12-20', '2026-01-05', {
+          '2025-12-20': { count: 2, measured_ms: 390000 },
+          '2025-12-22': { count: 1, measured_ms: 200000 },
+          '2026-01-03': { count: 1, measured_ms: 240000 },
+          '2026-01-04': { count: 1, measured_ms: 240000 },
+          '2026-01-05': { count: 1, measured_ms: 190000 },
+        }),
+      },
+      {
+        query:
+          'range=custom&from=2026-01-01&to=2026-01-10&timezone=UTC&content=music',
+        hours: expectedHours({ 14: 2, 21: 1 }),
+        daily: expectedDaily('2026-01-01', '2026-01-10', {
+          '2026-01-03': { count: 1, measured_ms: 240000 },
+          '2026-01-04': { count: 1, measured_ms: 240000 },
+          '2026-01-05': { count: 1, measured_ms: 190000 },
+        }),
+      },
+      {
+        query:
+          'range=custom&from=2026-01-01&to=2026-01-10&timezone=America/New_York&minimum_ms=30000&content=all',
+        hours: expectedHours({ 9: 2, 16: 1 }),
+        daily: expectedDaily('2026-01-01', '2026-01-10', {
+          '2026-01-03': { count: 1, measured_ms: 240000 },
+          '2026-01-04': { count: 1, measured_ms: 240000 },
+          '2026-01-05': { count: 1, measured_ms: 190000 },
+        }),
+      },
+      {
+        query:
+          'range=custom&from=2024-01-01&to=2024-01-05&timezone=UTC&content=music',
+        hours: expectedHours({}),
+        daily: [],
+      },
     ];
 
-    for (const query of queries) {
+    for (const { query, hours, daily } of cases) {
       const favRes = await app.handle(
         new Request(`${origin}/api/report?${query}`),
       );
@@ -111,7 +178,7 @@ test('Favorites (/api/report), Habits (/api/explore/habits), and Daily Trend (/a
       expect(typedHabits.period).toEqual(typedFav.period);
       expect(typedHabits.coverage).toEqual(typedFav.coverage);
       expect(typedHabits.summary).toEqual(typedFav.summary);
-      expect(typedHabits.hours).toHaveLength(24);
+      expect(typedHabits.hours).toEqual(hours);
       expect(typedHabits.insights.totals.events).toBe(typedFav.summary.events);
 
       const trendRes = await app.handle(
@@ -125,9 +192,7 @@ test('Favorites (/api/report), Habits (/api/explore/habits), and Daily Trend (/a
       const typedTrend = trend as unknown as DailyTrend;
       expect(typedTrend.filters).toEqual(typedFav.filters);
       expect(typedTrend.period).toEqual(typedFav.period);
-      expect(typedTrend.daily.reduce((sum, d) => sum + d.count, 0)).toBe(
-        typedFav.summary.events,
-      );
+      expect(typedTrend.daily).toEqual(daily);
     }
   } finally {
     db.close();
@@ -149,6 +214,7 @@ test('Habits produces identical summary on cold rankedCache (before /api/report 
     ).json()) as DashboardReport;
 
     expect(habits.summary).toEqual(dashboard.summary);
+    expect(habits.hours).toEqual(expectedHours({ 14: 2, 21: 1 }));
     // Gamma was first observed in Jan 2026; Alpha was first observed in Dec 2025.
     expect(habits.summary.first_observed_artists).toBe(1);
     expect(habits.summary.unique_artists).toBe(2);

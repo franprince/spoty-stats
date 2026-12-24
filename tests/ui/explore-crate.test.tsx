@@ -27,6 +27,26 @@ function mount(items: RediscoveryItem[] = ITEMS, onJourney = vi.fn()) {
     'fetch',
     vi.fn(async (input: string) => {
       if (input.startsWith('/api/entity')) {
+        const params = new URL(input, 'http://local').searchParams;
+        const kind = params.get('kind');
+        if (kind === 'track') {
+          return new Response(
+            JSON.stringify({
+              kind: 'track',
+              key: 'track-1',
+              name: 'Song 1',
+              artist: 'Artist 1',
+              catalog: null,
+              events: 11,
+              measured_ms: 120000,
+              measured_events: 1,
+              first: '2025-01-01T00:00:00Z',
+              last: '2025-01-01T00:00:00Z',
+              tracks: [],
+              albums: [],
+            }),
+          );
+        }
         return new Response(
           JSON.stringify({
             kind: 'artist',
@@ -47,7 +67,11 @@ function mount(items: RediscoveryItem[] = ITEMS, onJourney = vi.fn()) {
     }),
   );
   renderWithQuery(
-    <EntityDetailsProvider query="timezone=UTC" timezone="UTC">
+    <EntityDetailsProvider
+      query="timezone=UTC"
+      timezone="UTC"
+      onOpenJourney={onJourney}
+    >
       <RediscoveryQueue
         active
         query="timezone=UTC"
@@ -111,7 +135,7 @@ it('picking from the crate list brings a record to the front', async () => {
   expect(picks[0]).not.toHaveAttribute('aria-current');
 });
 
-it('keeps the Spotify link, artist details, journey, counts, lookup and URI download', async () => {
+it('opens track and artist details, separates the Spotify link, and keeps counts, lookup and URI download', async () => {
   const user = userEvent.setup();
   const onJourney = mount([
     item(1),
@@ -120,21 +144,38 @@ it('keeps the Spotify link, artist details, journey, counts, lookup and URI down
       catalog: {
         kind: 'track',
         id: 'B'.repeat(22),
+        name: 'Song 2',
         image: 'https://i.scdn.co/image/cover',
       },
     }),
   ]);
   await screen.findByRole('group', { name: 'The crate' });
-  expect(within(front()).getByRole('link', { name: /Song 1/ })).toHaveAttribute(
+  expect(
+    within(front()).getByRole('link', { name: 'Open on Spotify: Song 1' }),
+  ).toHaveAttribute(
     'href',
     `https://open.spotify.com/track/${'1'.padStart(22, 'A')}`,
   );
+  expect(
+    within(front()).queryByRole('button', { name: 'Discovery journey' }),
+  ).toBeNull();
   expect(front()).toHaveTextContent('Recorded plays11');
   expect(front()).toHaveTextContent('Days away101');
   expect(front()).toHaveTextContent('Last heard 2025-01-01');
   expect(
     within(front()).getByRole('button', { name: 'Find cover' }),
   ).toBeInTheDocument();
+  expect(
+    screen.getByText(/Select a track or artist to inspect listening details\./),
+  ).toBeInTheDocument();
+  await user.click(within(front()).getByRole('button', { name: 'Song 1' }));
+  const trackDialog = await screen.findByRole('dialog', { name: 'Song 1' });
+  expect(
+    within(trackDialog).getByRole('heading', { level: 2, name: 'Song 1' }),
+  ).toBeInTheDocument();
+  await user.click(
+    within(trackDialog).getByRole('button', { name: 'Close details' }),
+  );
   await user.click(within(front()).getByRole('button', { name: 'Artist 1' }));
   const dialog = await screen.findByRole('dialog', { name: 'Artist 1' });
   expect(
@@ -142,10 +183,7 @@ it('keeps the Spotify link, artist details, journey, counts, lookup and URI down
   ).toBeInTheDocument();
   expect(onJourney).not.toHaveBeenCalled();
   await user.click(
-    within(dialog).getByRole('button', { name: 'Close details' }),
-  );
-  await user.click(
-    within(front()).getByRole('button', { name: 'Discovery journey' }),
+    within(dialog).getByRole('button', { name: 'Discovery journey' }),
   );
   expect(onJourney).toHaveBeenCalledWith('artist-1');
   await user.click(screen.getByRole('button', { name: 'Next' }));

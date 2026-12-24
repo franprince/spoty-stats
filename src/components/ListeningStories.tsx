@@ -39,6 +39,7 @@ import { Favorites } from './listening-stories/Favorites';
 import { MonthStage } from './listening-stories/MonthStage';
 import { StoryArtwork } from './listening-stories/StoryArtwork';
 import { originsQuery } from './listening-stories/origins-query';
+import { useEntityDetails } from './entity-details-context';
 import './listening-stories.css';
 
 import { EraName } from './listening-stories/EraName';
@@ -318,6 +319,8 @@ function StoryWorkspace({
   // One request carries every month of the selected genre, so playback and
   // month changes read it at once; while another genre loads, the previous
   // chips hold the row's place.
+  const details = useEntityDetails();
+  const openEntity = details?.openEntityDetails;
   const genreArtistsQuery = useQuery({
     queryKey: ['listening-stories', query, 'genre-artists', selectedGenre],
     queryFn: ({ signal }) => {
@@ -507,7 +510,19 @@ function StoryWorkspace({
         {selectedGenre && (
           <div className="genre-contributor-chips">
             {selectedGenreArtists.map((item) => (
-              <span key={item.key}>
+              <button
+                key={item.key}
+                type="button"
+                onClick={() =>
+                  openEntity?.({
+                    kind: 'artist',
+                    item: {
+                      key: item.key,
+                      name: item.name,
+                    },
+                  })
+                }
+              >
                 <StoryArtwork
                   media={
                     genreArtistsQuery.data?.media?.[`artist:${item.key}`] ??
@@ -527,7 +542,7 @@ function StoryWorkspace({
                     )}
                   </small>
                 </span>
-              </span>
+              </button>
             ))}
           </div>
         )}

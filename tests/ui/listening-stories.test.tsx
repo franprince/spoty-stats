@@ -4,6 +4,7 @@ import { act, waitFor, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import type { QueryClient } from '@tanstack/react-query';
+import { EntityDetailsProvider } from '../../src/components/entity-details-context';
 import { ListeningStories } from '../../src/components/ListeningStories';
 import { identityColor } from '../../src/components/motion/identityColor';
 import type {
@@ -2186,4 +2187,51 @@ it('uses SearchField with focus-returning inline clear for Public artist search 
   expect(searchInput).toHaveValue('');
   expect(searchInput).toHaveFocus();
   expect(lookupBtn).toBeDisabled();
+});
+
+it('opens artist EntityDetails when clicking or activating a Genre landscape artist chip', async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (url.startsWith(favoritesUrl)) return favoritesAnswer(url);
+      if (url.startsWith(originsUrl))
+        return new Response(JSON.stringify(originsData));
+      if (url.startsWith(genreArtistsUrl)) {
+        return new Response(
+          JSON.stringify({
+            genre: 'Rock',
+            months: {
+              '2025-01': [{ key: 'artist-a', name: 'Artist A', events: 12 }],
+            },
+            media: {},
+          }),
+        );
+      }
+      return new Response(JSON.stringify(data));
+    }),
+  );
+  renderWithQuery(
+    <EntityDetailsProvider query="timezone=UTC&content=music" timezone="UTC">
+      <ListeningStories active query="timezone=UTC&content=music" />
+    </EntityDetailsProvider>,
+    {
+      defaultOptions: {
+        queries: { retry: false, gcTime: 0 },
+        mutations: { retry: false },
+      },
+    },
+  );
+  await screen.findByRole('heading', { name: /Your soundtrack/ });
+  const genre = screen
+    .getByRole('heading', { name: 'Genre landscape' })
+    .closest('section')!;
+  await user.click(
+    within(genre).getAllByRole('button', { name: /Rock/, pressed: false })[0],
+  );
+  const chip = await within(genre).findByRole('button', { name: /Artist A/ });
+  chip.focus();
+  await user.keyboard('{Enter}');
+  const dialog = await screen.findByRole('dialog');
+  expect(dialog).toHaveTextContent('artist: Artist A (artist-a)');
 });

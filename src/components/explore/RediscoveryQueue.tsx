@@ -6,16 +6,10 @@ import {
   type KeyboardEvent,
 } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import {
-  ArrowRight,
-  ArrowUpRight,
-  ChevronLeft,
-  ChevronRight,
-  Download,
-  RotateCcw,
-} from 'lucide-react';
+import { ChevronLeft, ChevronRight, Download, RotateCcw } from 'lucide-react';
 import { api, number } from '../../api';
 import type { RediscoveryItem } from '../../shared/explore';
+import { SpotifyLink } from '../Artwork';
 import { useEntityDetails } from '../entity-details-context';
 import { Frame } from '../home/Frame';
 import { identityColor } from '../motion/identityColor';
@@ -225,15 +219,25 @@ export function RediscoveryQueue({
                       FORMER FAVORITE · {pad(at + 1)}
                     </span>
                     <h3>
-                      {trackId ? (
-                        <a
-                          href={`https://open.spotify.com/track/${trackId}`}
-                          target="_blank"
-                          rel="noreferrer"
+                      {openEntity ? (
+                        <button
+                          type="button"
+                          className="ui-button is-text"
+                          onClick={() =>
+                            openEntity({
+                              kind: 'track',
+                              item: {
+                                key: item.key,
+                                name: item.title,
+                                artist: item.artist,
+                                uri: item.uri,
+                                catalog: item.catalog,
+                              },
+                            })
+                          }
                         >
-                          {item.title}{' '}
-                          <ArrowUpRight size={15} aria-hidden="true" />
-                        </a>
+                          {item.title}
+                        </button>
                       ) : (
                         item.title
                       )}
@@ -256,14 +260,6 @@ export function RediscoveryQueue({
                       >
                         {item.artist}
                       </button>
-                      <button
-                        type="button"
-                        className="text-button explore-journey-link"
-                        onClick={() => onArtistJourney(item.artist_key)}
-                      >
-                        Discovery journey{' '}
-                        <ArrowRight size={13} aria-hidden="true" />
-                      </button>
                     </div>
                     <dl className="crate-facts">
                       <div>
@@ -276,8 +272,13 @@ export function RediscoveryQueue({
                       </div>
                     </dl>
                     <small>Last heard {item.last_day}</small>
-                    {!item.catalog?.image && (
-                      <ArtworkLookup kind="track" id={trackId} />
+                    {trackId && (
+                      <div className="crate-liner-actions">
+                        {!item.catalog?.image && (
+                          <ArtworkLookup kind="track" id={trackId} />
+                        )}
+                        <SpotifyLink uri={item.uri} name={item.title} />
+                      </div>
                     )}
                   </article>
                 </div>
@@ -316,9 +317,9 @@ export function RediscoveryQueue({
             )}
             <p className="explore-footnote">
               The download includes only tracks with valid Spotify URIs. Local
-              or unresolved tracks remain visible. Select an artist to inspect
-              listening details, or open their discovery journey. This is a
-              suggestion from your archive, not a Spotify recommendation.
+              or unresolved tracks remain visible. Select a track or artist to
+              inspect listening details. This is a suggestion from your archive,
+              not a Spotify recommendation.
             </p>
           </>
         )}

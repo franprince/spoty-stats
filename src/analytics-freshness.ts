@@ -111,8 +111,12 @@ export function installAnalyticsFreshness(
         });
       return;
     }
-    if (event.type === 'mutation') {
-      invalidate();
+    if (event.type === 'mutation' || event.type === 'catalog-mutation') {
+      invalidate(
+        event.type === 'catalog-mutation'
+          ? (query) => analytical(query) && decorated(query)
+          : analytical,
+      );
       void client.invalidateQueries(
         { queryKey: ['analytics-revision'] },
         { cancelRefetch: false },

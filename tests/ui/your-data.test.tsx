@@ -363,7 +363,7 @@ it('keeps PeriodControl and coverageBanner hidden while stepping across all four
   const adminSections: [string, string][] = [
     ['Import & backup', 'Add your listening history'],
     ['Library', 'Library management'],
-    ['Connections & artwork', 'Connections & artwork'],
+    ['Connections & artwork', 'Spotify connection'],
     ['Access & security', 'Public page'],
   ];
 

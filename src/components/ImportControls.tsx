@@ -24,6 +24,7 @@ import {
 } from './archive/import-tape';
 import { TapeDeck } from './motion/TapeDeck';
 import { TapeSpine } from './motion/TapeSpine';
+import { Button } from './ui';
 import './archive/import-tape.css';
 
 const jobsKey = ['import-jobs'] as const;
@@ -370,13 +371,14 @@ export function ImportControls({
           {job.error ? ` — ${job.error}` : ''}
         </span>
         {job.retryable && (
-          <button
+          <Button
+            variant="secondary"
             className="import-retry"
             disabled={disabled}
             onClick={() => void retryJob(job)}
           >
             Retry {job.name}
-          </button>
+          </Button>
         )}
       </>
     ) : (
@@ -419,13 +421,14 @@ export function ImportControls({
           reels={reading.reels}
           progress={reading.progress}
         >
-          <button
-            className="ui-button is-primary import-key"
+          <Button
+            variant="primary"
+            className="import-key"
             disabled={disabled}
             onClick={() => input.current?.click()}
           >
             <Upload size={18} aria-hidden="true" /> Import JSON files
-          </button>
+          </Button>
         </TapeDeck>
         <input
           ref={input}
@@ -466,12 +469,13 @@ export function ImportControls({
           </p>
         )}
         {jobsQuery.isError && (
-          <button
+          <Button
+            variant="secondary"
             disabled={jobsQuery.isFetching}
             onClick={() => void jobsQuery.refetch()}
           >
             Refresh import status
-          </button>
+          </Button>
         )}
         {!!jobs?.length && (
           <ul className="import-rack" aria-label="Import jobs">

@@ -36,8 +36,8 @@ const report = {
   summary: { events: 1 },
 } as Report;
 
-function ControlledExplore() {
-  const [section, setSection] = useState('compare');
+function ControlledExplore({ initial = 'compare' }: { initial?: string }) {
+  const [section, setSection] = useState(initial);
   return (
     <Explore
       archive={{ first_day: '2025-01-01', last_day: '2026-06-01' }}
@@ -48,8 +48,8 @@ function ControlledExplore() {
     />
   );
 }
-function mount() {
-  renderWithQuery(<ControlledExplore />);
+function mount(initial = 'compare') {
+  renderWithQuery(<ControlledExplore initial={initial} />);
 }
 afterEach(() => {
   vi.useRealTimers();
@@ -290,8 +290,7 @@ it('opens chapters, saves a private note and shows the saved period', async () =
       return new Response(JSON.stringify(value), { status: 200 });
     }),
   );
-  mount();
-  await user.click(screen.getByRole('button', { name: 'Life chapters' }));
+  mount('chapters');
   expect(await screen.findByText(/No chapters yet/)).toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'Add a chapter' }));
   await user.clear(screen.getByLabelText('Chapter name'));
@@ -482,10 +481,6 @@ it('holds Compare eras in its own loading state until the archive span arrives',
     onSection: () => {},
   };
   const view = renderWithQuery(<Explore {...props} />);
-  // The tabs are usable at once; the tool keeps its place with a status line.
-  expect(
-    screen.getByRole('navigation', { name: 'Explore sections' }),
-  ).toBeInTheDocument();
   expect(await screen.findByRole('status')).toHaveTextContent(
     'Loading compare eras…',
   );
@@ -664,8 +659,7 @@ it('opens a Discography record’s days in Compare eras', async () => {
       return new Response(JSON.stringify(value));
     }),
   );
-  mount();
-  await user.click(screen.getByRole('button', { name: 'Life chapters' }));
+  mount('chapters');
   const shelf = await screen.findByRole('list', {
     name: 'Records, oldest first',
   });

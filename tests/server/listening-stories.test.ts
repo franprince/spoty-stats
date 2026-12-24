@@ -337,8 +337,7 @@ test('Other genre contributors combine an artist’s fractional allocations acro
     const otherArtists = createListeningStoriesGenreArtists(db, analytics)(
       filter(),
       'other',
-      '2025-01',
-    ).artists!;
+    ).months['2025-01'];
     expect(otherArtists).toHaveLength(1);
     expect(otherArtists[0]).toMatchObject({
       key: 'alpha',
@@ -854,24 +853,22 @@ test('mixed solo and multi-credit tracks keep genre_artists and genre=other cons
     const genreArtists = createListeningStoriesGenreArtists(db, analytics);
 
     // Top 8 genres are top-genre-0..7; rock, dream pop, jazz, shoegaze all fold into Other.
-    const otherSingle = genreArtists(filter(), 'other', '2025-01');
     const otherAll = genreArtists(filter(), 'other');
-    expect(otherAll.months!['2025-01']).toEqual(otherSingle.artists!);
-    expect(otherSingle.artists).toEqual([
+    expect(otherAll.months['2025-01']).toEqual([
       { key: 'lead artist', name: 'Lead Artist', events: 6 },
     ]);
 
     // Named genre lookup for rock reflects 4 * 0.5 + 2 * 0.25 = 2.5.
-    const rockSingle = genreArtists(filter(), 'genre:rock', '2025-01');
-    expect(rockSingle.artists).toEqual([
+    const rockAll = genreArtists(filter(), 'genre:rock');
+    expect(rockAll.months['2025-01']).toEqual([
       { key: 'lead artist', name: 'Lead Artist', events: 2.5 },
     ]);
 
     // Collage genre_artists matches createListeningStoriesGenreArtists for every top visible genre.
     for (const [key, list] of Object.entries(stories.months[0].genre_artists)) {
-      expect(
-        genreArtists(filter(), key, '2025-01').artists!.slice(0, 3),
-      ).toEqual(list);
+      expect(genreArtists(filter(), key).months['2025-01'].slice(0, 3)).toEqual(
+        list,
+      );
     }
   } finally {
     db.close();

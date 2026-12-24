@@ -164,8 +164,8 @@ export function createCalculator(db: Database) {
         );
         break;
       case '/api/listening-stories/genre-artists': {
-        const { genre, month } = genreArtistsSelection(url.searchParams);
-        body = current.storiesGenreArtists(filters, genre, month);
+        const { genre } = genreArtistsSelection(url.searchParams);
+        body = current.storiesGenreArtists(filters, genre);
         break;
       }
       case '/api/listening-stories/favorites': {

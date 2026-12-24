@@ -51,7 +51,7 @@ export function homeGoal(
   const rules = MILESTONE_RULES;
   const threshold = nextMark(summary.events, rules.listens, rules.listensEvery);
   const remaining = threshold - summary.events;
-  const sorted = [...timeline.months].sort((a, b) =>
+  const sorted = timeline.months.toSorted((a, b) =>
     a.month.localeCompare(b.month),
   );
   const paced = sorted

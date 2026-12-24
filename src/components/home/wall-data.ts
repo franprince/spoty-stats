@@ -109,8 +109,8 @@ function bandsOf(months: WallMonth[]): WallBand[] {
 /** Year rows, newest first. */
 export function wallYears(months: HomeMonth[]): WallYear[] {
   const byYear = new Map<string, WallMonth[]>();
-  [...months]
-    .sort((a, b) => a.month.localeCompare(b.month))
+  months
+    .toSorted((a, b) => a.month.localeCompare(b.month))
     .forEach((data) => {
       const lead = leaderOf(data);
       const entry: WallMonth = {

@@ -170,6 +170,17 @@ function Workspace({
         )
       : readLocation(),
   );
+  const [exploreCompare, setExploreCompare] = useState<ComparePeriods | null>(
+    () =>
+      location.tab === 'explore' && location.section === 'compare'
+        ? location.compare
+        : null,
+  );
+  const [exploreArtist, setExploreArtist] = useState<string>(() =>
+    location.tab === 'explore' && location.section === 'journeys'
+      ? location.artist
+      : '',
+  );
   const [monthSyncVersion, setMonthSyncVersion] = useState(0);
   const { tab, section, rankingKind, month } = location;
   const [localFilters, setFilters] = useState<Filters>(() =>
@@ -214,6 +225,14 @@ function Workspace({
     const restore = () => {
       const next = readLocation();
       setLocation(next);
+      if (next.tab !== 'explore') {
+        setExploreCompare(null);
+        setExploreArtist('');
+      } else if (next.section === 'compare') {
+        setExploreCompare(next.compare);
+      } else if (next.section === 'journeys') {
+        setExploreArtist(next.artist);
+      }
       setMonthSyncVersion((v) => v + 1);
       setInvalidUrlPeriod(parseInvalidCustomPeriod(window.location.search));
       setFilters((old) => {
@@ -357,7 +376,16 @@ function Workspace({
       });
       if (search !== window.location.search)
         history.pushState(null, '', search);
-      setLocation(readLocation());
+      const nextLoc = readLocation();
+      setLocation(nextLoc);
+      if (nextLoc.tab !== 'explore') {
+        setExploreCompare(null);
+        setExploreArtist('');
+      } else if (nextLoc.section === 'compare') {
+        setExploreCompare(nextLoc.compare);
+      } else if (nextLoc.section === 'journeys') {
+        setExploreArtist(nextLoc.artist);
+      }
       setMonthSyncVersion((v) => v + 1);
       setOpenHeaderPanel(null);
       document.scrollingElement?.scrollTo?.({ top: 0, behavior: 'instant' });
@@ -388,6 +416,7 @@ function Workspace({
     });
     if (search !== window.location.search)
       history.replaceState(null, '', search);
+    setExploreArtist(normalized);
     setLocation((was) =>
       was.tab === 'explore' &&
       was.section === 'journeys' &&
@@ -408,6 +437,7 @@ function Workspace({
     });
     if (search !== window.location.search)
       history.replaceState(null, '', search);
+    setExploreCompare(periods);
     setLocation((was) =>
       was.tab === 'explore' &&
       was.section === 'compare' &&
@@ -746,7 +776,17 @@ function Workspace({
               section={section}
               open={openHeaderPanel === 'sections'}
               onOpenChange={handleSectionsOpenChange}
-              onSelect={(id) => navigate({ tab, section: id })}
+              onSelect={(id) => {
+                if (tab === 'explore' && id === 'compare' && exploreCompare) {
+                  navigate({ tab, section: id, compare: exploreCompare });
+                  return;
+                }
+                if (tab === 'explore' && id === 'journeys' && exploreArtist) {
+                  navigate({ tab, section: id, artist: exploreArtist });
+                  return;
+                }
+                navigate({ tab, section: id });
+              }}
             />
           )}
           <main

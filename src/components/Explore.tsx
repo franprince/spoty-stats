@@ -133,13 +133,33 @@ export function Explore({
   // A new month from Home re-seeds Stories; switching tabs keeps playback.
   const [storyMonth, setStoryMonth] = useState(month);
   if (month && month !== storyMonth) setStoryMonth(month);
+  const [prevSection, setPrevSection] = useState(section);
   const [journeyKey, setJourneyKey] = useState(() =>
     artist !== undefined ? artist : readUrlArtist(),
   );
   const [lastUrlArtist, setLastUrlArtist] = useState(artist ?? '');
-  if (artist !== undefined && artist !== lastUrlArtist) {
-    setLastUrlArtist(artist);
-    if (section === 'journeys') setJourneyKey(artist);
+  const [lastCompare, setLastCompare] = useState<ComparePeriods | null>(() => {
+    const initial = compare !== undefined ? compare : readUrlCompare();
+    return isValidComparePeriods(initial) ? initial : null;
+  });
+  const urlCompareKey = compareKey(compare);
+  const [lastUrlCompareKey, setLastUrlCompareKey] = useState(urlCompareKey);
+  if (
+    section !== prevSection ||
+    (artist !== undefined && artist !== lastUrlArtist) ||
+    (compare !== undefined && urlCompareKey !== lastUrlCompareKey)
+  ) {
+    if (section !== prevSection) setPrevSection(section);
+    if (artist !== undefined && artist !== lastUrlArtist)
+      setLastUrlArtist(artist);
+    if (compare !== undefined && urlCompareKey !== lastUrlCompareKey)
+      setLastUrlCompareKey(urlCompareKey);
+    if (artist !== undefined && section === 'journeys') {
+      setJourneyKey(artist);
+    }
+    if (compare !== undefined && section === 'compare') {
+      setLastCompare(isValidComparePeriods(compare) ? compare : null);
+    }
   }
   const [journeyRequest, setJourneyRequest] = useState(0);
   const [journeyContent, setJourneyContent] = useState<'music' | undefined>();
@@ -180,11 +200,15 @@ export function Explore({
       return;
     const syncFromUrl = () => {
       if (artist === undefined) setJourneyKey(readUrlArtist());
-      if (compare === undefined) setCompareSeed(readUrlCompare());
+      if (compare === undefined) {
+        const fromUrl = readUrlCompare();
+        setCompareSeed(fromUrl);
+        if (section === 'compare') setLastCompare(fromUrl);
+      }
     };
     window.addEventListener('popstate', syncFromUrl);
     return () => window.removeEventListener('popstate', syncFromUrl);
-  }, [artist, compare]);
+  }, [artist, compare, section]);
   const activeCompare = compare !== undefined ? compare : compareSeed;
   const handleSelectJourneyKey = (key: string) => {
     const normalized = key.trim();
@@ -205,6 +229,7 @@ export function Explore({
   };
   const handleCompareChange = (periods: ComparePeriods) => {
     if (!isValidComparePeriods(periods)) return;
+    setLastCompare(periods);
     if (onCompareChange) {
       onCompareChange(periods);
       return;
@@ -221,6 +246,7 @@ export function Explore({
       window.history.replaceState(null, '', nextUrl);
   };
   function openCompare(periods: ComparePeriods) {
+    if (isValidComparePeriods(periods)) setLastCompare(periods);
     setCompareSeed(periods);
     onSection('compare', { compare: periods });
     if (
@@ -260,6 +286,18 @@ export function Explore({
     }
   }
 
+  function selectSection(id: string) {
+    if (id === 'compare' && lastCompare) {
+      onSection('compare', { compare: lastCompare });
+      return;
+    }
+    if (id === 'journeys' && journeyKey) {
+      onSection('journeys', { artist: journeyKey });
+      return;
+    }
+    onSection(id);
+  }
+
   const activeTimezone = timezone ?? 'UTC';
   const currentSectionLabel =
     sections.find((item) => item.id === section)?.label ?? 'Explore';
@@ -288,7 +326,7 @@ export function Explore({
               setJourneyContent(undefined);
               setJourneyReturn(null);
             }
-            onSection(id);
+            selectSection(id);
           }}
         />
 
@@ -410,7 +448,7 @@ export function Explore({
                           section: target.section,
                         });
                       } else {
-                        onSection(target.section);
+                        selectSection(target.section);
                       }
                     }
                   : undefined

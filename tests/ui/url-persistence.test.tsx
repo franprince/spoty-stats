@@ -5,6 +5,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
@@ -248,6 +249,9 @@ function createFetchMock() {
         ],
       });
     }
+    if (parsed.pathname === '/api/chapters') {
+      return Response.json({ chapters: [] });
+    }
     return Response.json({});
   });
   vi.stubGlobal('fetch', mock);
@@ -450,4 +454,107 @@ it('pushes artist journey URL on cross-view drill-down and preserves search acro
   );
   expect(pushSpy).toHaveBeenCalled();
   pushSpy.mockRestore();
+});
+
+it('preserves edited Compare eras dates and active Discovery journeys artist across Explore section tabs and Back to Compare eras', async () => {
+  const user = userEvent.setup();
+  createFetchMock();
+  window.history.replaceState(null, '', '/?tab=explore&section=compare');
+
+  mountApp();
+
+  await screen.findByText('Artists that changed most');
+  const fromInputs = screen.getAllByLabelText('From');
+  fireEvent.change(fromInputs[0], { target: { value: '2024-03-01' } });
+  fireEvent.change(fromInputs[1], { target: { value: '2026-02-01' } });
+
+  const expectedCompareSearch =
+    '?tab=explore&section=compare&earlier_from=2024-03-01&earlier_to=2025-12-31&later_from=2026-02-01&later_to=2026-06-01';
+  await waitFor(() =>
+    expect(window.location.search).toBe(expectedCompareSearch),
+  );
+
+  // Leave Compare eras via Explore section tab (Life chapters) and return via Compare eras tab.
+  const exploreNav = screen.getByRole('navigation', {
+    name: 'Explore sections',
+  });
+  await user.click(
+    within(exploreNav).getByRole('button', { name: 'Life chapters' }),
+  );
+  await waitFor(() =>
+    expect(window.location.search).toBe('?tab=explore&section=chapters'),
+  );
+
+  await user.click(
+    within(exploreNav).getByRole('button', { name: 'Compare eras' }),
+  );
+  await waitFor(() =>
+    expect(window.location.search).toBe(expectedCompareSearch),
+  );
+  expect(screen.getAllByLabelText('From')[0]).toHaveValue('2024-03-01');
+  expect(screen.getAllByLabelText('From')[1]).toHaveValue('2026-02-01');
+
+  // Drill down to Discovery journeys, switch artist to Bjork, and return via Back to Compare eras.
+  await user.click(
+    await screen.findByRole('button', {
+      name: 'Discovery journey for Radiohead',
+    }),
+  );
+  await screen.findByRole('heading', { name: 'Radiohead' });
+  expect(window.location.search).toBe(
+    '?tab=explore&section=journeys&artist=artist-radiohead',
+  );
+
+  await user.selectOptions(screen.getByLabelText('Artist'), 'artist-bjork');
+  await screen.findByRole('heading', { name: 'Bjork' });
+  expect(window.location.search).toBe(
+    '?tab=explore&section=journeys&artist=artist-bjork',
+  );
+
+  await user.click(
+    screen.getByRole('button', { name: 'Back to Compare eras' }),
+  );
+  await waitFor(() =>
+    expect(window.location.search).toBe(expectedCompareSearch),
+  );
+  expect(screen.getAllByLabelText('From')[0]).toHaveValue('2024-03-01');
+  expect(screen.getAllByLabelText('From')[1]).toHaveValue('2026-02-01');
+
+  // Returning to Discovery journeys via the Explore section tab preserves Bjork and ?artist= in the URL.
+  await user.click(
+    within(exploreNav).getByRole('button', { name: 'Discovery journeys' }),
+  );
+  await screen.findByRole('heading', { name: 'Bjork' });
+  expect(window.location.search).toBe(
+    '?tab=explore&section=journeys&artist=artist-bjork',
+  );
+
+  // Entering an inverted draft in Compare eras keeps only the last valid periods in the URL across tab switches.
+  await user.click(
+    within(exploreNav).getByRole('button', { name: 'Compare eras' }),
+  );
+  await waitFor(() =>
+    expect(window.location.search).toBe(expectedCompareSearch),
+  );
+  fireEvent.change(screen.getAllByLabelText('From')[0], {
+    target: { value: '2026-01-01' },
+  });
+  expect(
+    screen.getByText(/Earlier era start date must be on or before/),
+  ).toBeInTheDocument();
+  expect(window.location.search).toBe(expectedCompareSearch);
+
+  await user.click(
+    within(exploreNav).getByRole('button', { name: 'Life chapters' }),
+  );
+  await user.click(
+    within(exploreNav).getByRole('button', { name: 'Compare eras' }),
+  );
+  await waitFor(() =>
+    expect(window.location.search).toBe(expectedCompareSearch),
+  );
+  expect(screen.getAllByLabelText('From')[0]).toHaveValue('2026-01-01');
+  expect(
+    screen.getByText(/Earlier era start date must be on or before/),
+  ).toBeInTheDocument();
 });

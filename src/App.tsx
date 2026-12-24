@@ -833,7 +833,7 @@ function Workspace({
         </Button>
       </div>
     </div>
-  ) : activeScope && !view.coverageBanner ? (
+  ) : activeScope?.railLabel && !view.coverageBanner ? (
     <div className="coverage-banner coverage-banner-scope-only">
       <span className="coverage-banner-scope">{activeScope.label}</span>
     </div>

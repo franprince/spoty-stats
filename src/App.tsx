@@ -52,12 +52,14 @@ import {
   hasAnyFilter,
   isPlainLeftClick,
   isValidComparePeriods,
+  isValidMonthDay,
   locationSearch,
   navigation,
   parseInvalidCustomPeriod,
   readLocation,
   parseLocation,
   type ComparePeriods,
+  type ContextView,
   type Destination,
   type InvalidCustomPeriod,
   type Location,
@@ -184,6 +186,12 @@ function Workspace({
       ? location.artist
       : '',
   );
+  const [exploreContextView, setExploreContextView] = useState<ContextView>(
+    () =>
+      location.tab === 'explore' && location.section === 'context'
+        ? location.contextView
+        : 'details',
+  );
   const [monthSyncVersion, setMonthSyncVersion] = useState(0);
   const { tab, section, rankingKind, month } = location;
   const [localFilters, setFilters] = useState<Filters>(() =>
@@ -231,10 +239,13 @@ function Workspace({
       if (next.tab !== 'explore') {
         setExploreCompare(null);
         setExploreArtist('');
+        setExploreContextView('details');
       } else if (next.section === 'compare') {
         setExploreCompare(next.compare);
       } else if (next.section === 'journeys') {
         setExploreArtist(next.artist);
+      } else if (next.section === 'context') {
+        setExploreContextView(next.contextView);
       }
       setMonthSyncVersion((v) => v + 1);
       setInvalidUrlPeriod(parseInvalidCustomPeriod(window.location.search));
@@ -395,6 +406,13 @@ function Workspace({
             ...(next.artist === undefined && currentLoc.artist
               ? { artist: currentLoc.artist }
               : {}),
+            ...(next.contextView === undefined &&
+            currentLoc.contextView !== 'details'
+              ? { contextView: currentLoc.contextView }
+              : {}),
+            ...(next.day === undefined && currentLoc.day
+              ? { day: currentLoc.day }
+              : {}),
           }
         : next;
       const search = locationSearch({
@@ -408,10 +426,13 @@ function Workspace({
       if (nextLoc.tab !== 'explore') {
         setExploreCompare(null);
         setExploreArtist('');
+        setExploreContextView('details');
       } else if (nextLoc.section === 'compare') {
         setExploreCompare(nextLoc.compare);
       } else if (nextLoc.section === 'journeys') {
         setExploreArtist(nextLoc.artist);
+      } else if (nextLoc.section === 'context') {
+        setExploreContextView(nextLoc.contextView);
       }
       setMonthSyncVersion((v) => v + 1);
       setOpenHeaderPanel(null);
@@ -482,6 +503,56 @@ function Workspace({
       comparePeriodsKey(was.compare) === comparePeriodsKey(periods)
         ? was
         : { ...was, compare: periods },
+    );
+  }, []);
+  const setContextView = useCallback((nextView: ContextView) => {
+    const currentLoc = readLocation();
+    if (currentLoc.tab !== 'explore' || currentLoc.section !== 'context')
+      return;
+    const search = locationSearch({
+      ...currentLoc,
+      contextView: nextView,
+      filters: localFiltersRef.current,
+    });
+    if (search !== window.location.search) {
+      if (nextView === 'details') {
+        history.replaceState(null, '', search);
+      } else {
+        history.pushState(null, '', search);
+      }
+    }
+    setExploreContextView(nextView);
+    setLocation((was) =>
+      was.tab === 'explore' &&
+      was.section === 'context' &&
+      was.contextView === nextView
+        ? was
+        : { ...was, contextView: nextView },
+    );
+  }, []);
+  const setOnThisDay = useCallback((nextDay: string | null) => {
+    const normalized = nextDay && isValidMonthDay(nextDay) ? nextDay : '';
+    const currentLoc = readLocation();
+    if (currentLoc.tab !== 'moments' || currentLoc.section !== 'on-this-day')
+      return;
+    const search = locationSearch({
+      ...currentLoc,
+      day: normalized,
+      filters: localFiltersRef.current,
+    });
+    if (search !== window.location.search) {
+      if (normalized) {
+        history.pushState(null, '', search);
+      } else {
+        history.replaceState(null, '', search);
+      }
+    }
+    setLocation((was) =>
+      was.tab === 'moments' &&
+      was.section === 'on-this-day' &&
+      was.day === normalized
+        ? was
+        : { ...was, day: normalized },
     );
   }, []);
   const readHomeMonth = useCallback(() => readLocation().month, []);
@@ -790,6 +861,13 @@ function Workspace({
                   exploreCompare
                     ? { compare: exploreCompare }
                     : {}),
+                  ...(n.id === 'moments' &&
+                  tab === 'moments' &&
+                  defaultSection[n.id] === 'on-this-day' &&
+                  section === 'on-this-day' &&
+                  location.day
+                    ? { day: location.day }
+                    : {}),
                   filters,
                 })}
                 aria-current={tab === n.id ? 'page' : undefined}
@@ -856,6 +934,17 @@ function Workspace({
                   ...(tab === 'explore' && id === 'journeys' && exploreArtist
                     ? { artist: exploreArtist }
                     : {}),
+                  ...(tab === 'explore' &&
+                  id === 'context' &&
+                  exploreContextView !== 'details'
+                    ? { contextView: exploreContextView }
+                    : {}),
+                  ...(tab === 'moments' &&
+                  id === 'on-this-day' &&
+                  section === 'on-this-day' &&
+                  location.day
+                    ? { day: location.day }
+                    : {}),
                   filters,
                 })
               }
@@ -866,6 +955,18 @@ function Workspace({
                 }
                 if (tab === 'explore' && id === 'journeys' && exploreArtist) {
                   navigate({ tab, section: id, artist: exploreArtist });
+                  return;
+                }
+                if (
+                  tab === 'explore' &&
+                  id === 'context' &&
+                  exploreContextView !== 'details'
+                ) {
+                  navigate({
+                    tab,
+                    section: id,
+                    contextView: exploreContextView,
+                  });
                   return;
                 }
                 navigate({ tab, section: id });
@@ -1086,6 +1187,8 @@ function Workspace({
                     archive={archiveSpan}
                     timezone={filters.timezone}
                     archiveEmpty={archiveEmpty}
+                    day={location.day}
+                    onDayChange={setOnThisDay}
                     recovery={filterRecovery}
                   />
                 )}
@@ -1131,8 +1234,10 @@ function Workspace({
                     month={month}
                     artist={location.artist}
                     compare={location.compare}
+                    contextView={location.contextView}
                     onArtistChange={setJourneyArtist}
                     onCompareChange={setComparePeriods}
+                    onContextViewChange={setContextView}
                     archiveEmpty={archiveEmpty}
                     journeyLaunch={journeyLaunch}
                     onReturnFromJourney={(from) => {
@@ -1141,7 +1246,14 @@ function Workspace({
                     }}
                     recovery={filterRecovery}
                     onSection={(id, params) =>
-                      navigate({ tab: 'explore', section: id, ...params })
+                      navigate({
+                        tab: 'explore',
+                        section: id,
+                        ...(id === 'context' && exploreContextView !== 'details'
+                          ? { contextView: exploreContextView }
+                          : {}),
+                        ...params,
+                      })
                     }
                   />
                 )}

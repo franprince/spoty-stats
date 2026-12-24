@@ -11,6 +11,7 @@ import {
   writeUrlCompare,
   writeUrlParam,
   type ComparePeriods,
+  type ContextView,
   type Destination,
 } from '../navigation';
 import { SectionShell } from './SectionShell';
@@ -87,8 +88,10 @@ export function Explore({
   month,
   artist,
   compare,
+  contextView,
   onArtistChange,
   onCompareChange,
+  onContextViewChange,
   archiveEmpty,
   journeyLaunch,
   onReturnFromJourney,
@@ -101,8 +104,10 @@ export function Explore({
   month: string;
   artist?: string;
   compare?: ComparePeriods | null;
+  contextView?: ContextView;
   onArtistChange?: (artist: string) => void;
   onCompareChange?: (periods: ComparePeriods) => void;
+  onContextViewChange?: (view: ContextView) => void;
   archiveEmpty?: boolean;
   journeyLaunch?: {
     key: string;
@@ -418,6 +423,8 @@ export function Explore({
               filters={filters}
               archive={archive}
               recovery={recovery}
+              view={contextView}
+              onViewChange={onContextViewChange}
             />
           </SectionShell>
         )}

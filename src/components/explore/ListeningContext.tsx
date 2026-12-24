@@ -2,6 +2,7 @@ import { Suspense, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { AnalyticsSkeleton, QueryFeedback } from '../QueryFeedback';
 import { api, number } from '../../api';
+import type { ContextView } from '../../navigation';
 import type { ContextField } from '../../shared/explore';
 import { contextFieldLabel } from '../../shared/explore-context';
 import { sentence } from './format';
@@ -28,12 +29,11 @@ const PlacesDevices = lazyWithRetry(
 );
 
 type Context = { eligible: number; fields: Record<string, ContextField> };
-const views = [
+const views: ReadonlyArray<{ id: ContextView; label: string }> = [
   { id: 'details', label: 'Recorded details' },
   { id: 'starts', label: 'How plays started' },
   { id: 'places', label: 'Places and devices' },
-] as const;
-type View = (typeof views)[number]['id'];
+];
 
 export function ListeningContext({
   active,
@@ -41,8 +41,18 @@ export function ListeningContext({
   filters,
   archive,
   recovery,
-}: ActiveFilteredViewProps) {
-  const [view, setView] = useState<View>('details');
+  view: controlledView,
+  onViewChange,
+}: ActiveFilteredViewProps & {
+  view?: ContextView;
+  onViewChange?: (view: ContextView) => void;
+}) {
+  const [localView, setLocalView] = useState<ContextView>('details');
+  const view = controlledView ?? localView;
+  const selectView = (next: ContextView) => {
+    if (controlledView === undefined) setLocalView(next);
+    onViewChange?.(next);
+  };
   const context = useQuery({
     queryKey: ['explore-context', query],
     queryFn: () =>
@@ -80,7 +90,7 @@ export function ListeningContext({
               type="button"
               aria-pressed={view === item.id}
               className="ui-chip"
-              onClick={() => setView(item.id)}
+              onClick={() => selectView(item.id)}
             >
               {item.label}
             </button>

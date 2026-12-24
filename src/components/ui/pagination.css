@@ -1,0 +1,35 @@
+@layer primitives {
+  .ui-pagination {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-12);
+    margin-top: var(--space-24);
+    color: var(--muted);
+    font-size: var(--fs-meta);
+  }
+  .ui-pagination-status {
+    min-width: 0;
+    color: var(--muted);
+    font-size: var(--fs-meta);
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+  }
+  @media (max-width: 750px) {
+    .ui-pagination {
+      gap: var(--space-8);
+    }
+    .ui-pagination .ui-button {
+      padding: 0 var(--space-12);
+    }
+  }
+  @media (max-width: 480px) {
+    .ui-pagination {
+      flex-wrap: wrap;
+      row-gap: var(--space-8);
+    }
+    .ui-pagination-status {
+      flex: 1 1 auto;
+    }
+  }
+}

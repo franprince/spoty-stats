@@ -1559,6 +1559,9 @@ it('renders nearest recorded date jump buttons on an empty All-history date and 
       name: 'Every December 21 since 2022',
     }),
   ).toBeInTheDocument();
+  expect(
+    within(region).getByRole('heading', { name: 'On this day' }),
+  ).toHaveFocus();
   expect(panelCalls(calls)).toEqual([
     '/api/on-this-day?' + query,
     '/api/on-this-day?' + query + '&day=2026-12-21',
@@ -1622,6 +1625,9 @@ it('deduplicates nearest jump buttons when previous and next are the same date a
       name: 'Every July 4 since 2023',
     }),
   ).toBeInTheDocument();
+  expect(
+    within(region).getByRole('heading', { name: 'On this day' }),
+  ).toHaveFocus();
   expect(panelCalls(calls).at(-1)).toBe(
     '/api/on-this-day?' + query + '&day=2026-07-04',
   );

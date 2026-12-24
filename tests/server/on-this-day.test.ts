@@ -1061,3 +1061,29 @@ test('nearest recorded month-days return the same date for previous and next whe
     next: '07-04',
   });
 });
+
+test('nearest recorded month-days cap cutoff at current year when requesting next leap year for 29 February', () => {
+  const db = memory();
+  importHistory(db, 'history.json', [
+    // Only listened in 2026 (current year): must never be offered when asking for 2028-02-29.
+    event('2026-02-28T10:00:00Z', 'Current year Feb 28', 'Gamma'),
+    event('2026-03-01T10:00:00Z', 'Current year Mar 1', 'Delta'),
+  ]);
+  const panel = createOnThisDay(
+    db,
+    createAnalytics(db),
+    at('2026-02-28T12:00:00Z'),
+  );
+  const onlyCurrentYear = panel(filters(), '2028-02-29');
+  expect(onlyCurrentYear.years).toEqual([]);
+  expect('nearest' in onlyCurrentYear).toBe(false);
+
+  // With earlier-year listens, 2028-02-29 must ignore closer 2026-only days and offer earlier-year dates.
+  importHistory(db, 'earlier.json', [
+    event('2025-02-25T10:00:00Z', 'Earlier Feb 25', 'Alpha'),
+    event('2025-03-05T10:00:00Z', 'Earlier Mar 5', 'Beta'),
+  ]);
+  const withEarlier = panel(filters(), '2028-02-29');
+  expect(withEarlier.years).toEqual([]);
+  expect(withEarlier.nearest).toEqual({ previous: '02-25', next: '03-05' });
+});

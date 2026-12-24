@@ -36,13 +36,14 @@ export function computeNearestRecordedMonthDays(
   rows: readonly Observation[],
   day: string,
   local: (timestamp: number) => { day: string },
+  beforeYear = Number(day.slice(0, 4)),
 ): OnThisDayNearest | undefined {
   if (rows.length === 0) return undefined;
-  const targetYear = Number(day.slice(0, 4));
+  const cutoffYear = Math.min(Number(day.slice(0, 4)), beforeYear);
   const firstYear = Number(local(rows[0].occurred_at).day.slice(0, 4));
-  if (firstYear >= targetYear) return undefined;
+  if (firstYear >= cutoffYear) return undefined;
   const targetIndex = leapDayIndex(day.slice(5));
-  const hi = upperBound(rows, Date.UTC(targetYear, 0, 1) + MS_PER_DAY);
+  const hi = upperBound(rows, Date.UTC(cutoffYear, 0, 1) + MS_PER_DAY);
   let prevDist = LEAP_YEAR_DAYS;
   let nextDist = LEAP_YEAR_DAYS;
   let previous: string | null = null;
@@ -52,7 +53,7 @@ export function computeNearestRecordedMonthDays(
     const localDay = local(rows[i].occurred_at).day;
     if (localDay === lastLocalDay) continue;
     lastLocalDay = localDay;
-    if (Number(localDay.slice(0, 4)) >= targetYear) break;
+    if (Number(localDay.slice(0, 4)) >= cutoffYear) break;
     const monthDay = localDay.slice(5);
     const index = leapDayIndex(monthDay);
     if (index === targetIndex) continue;
@@ -211,7 +212,8 @@ export function createOnThisDay(
   return (filters: Filters, requested: string | null = null): OnThisDay => {
     const data = analytics.exploreData(filters);
     const rows = data.rows;
-    const day = requested ?? data.local(clock()).day;
+    const todayDay = requested === null ? data.local(clock()).day : null;
+    const day = requested ?? todayDay!;
     const art = createStoryArtwork(catalog, artistProfileMap(db));
     const years = computeOnThisDayYears(
       rows,
@@ -223,7 +225,15 @@ export function createOnThisDay(
     );
     const nearest =
       years.length === 0
-        ? computeNearestRecordedMonthDays(rows, day, data.local)
+        ? computeNearestRecordedMonthDays(
+            rows,
+            day,
+            data.local,
+            Math.min(
+              Number(day.slice(0, 4)),
+              Number((todayDay ?? data.local(clock()).day).slice(0, 4)),
+            ),
+          )
         : undefined;
     const media: Record<string, StoryMedia> = {};
     const keep = (prefix: string, items: OnThisDayEntry[]) => {

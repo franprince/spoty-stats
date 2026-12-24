@@ -207,6 +207,12 @@ export function OnThisDay({
   const pickMonthDay = (next: string) => {
     setPicked(todayDay && next === todayDay.slice(5) ? null : next);
   };
+  // The empty-state jump button unmounts once another date is chosen: move
+  // focus to the panel heading so keyboard focus stays in this section.
+  const jumpToNearest = (next: string) => {
+    pickMonthDay(next);
+    headingRef.current?.focus();
+  };
   const jumpToDate = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     pickMonthDay(formatMonthDay(draftMonth, draftDay));
@@ -384,7 +390,7 @@ export function OnThisDay({
               <Empty
                 data={data}
                 period={wholeHistory ? null : period}
-                onJump={pickMonthDay}
+                onJump={jumpToNearest}
                 onAllHistory={
                   wholeHistory || !onAllHistory
                     ? undefined

@@ -1,4 +1,6 @@
 export { Button, ButtonLink, IconButton } from './Button';
+export { DateSwapButton, type DateSwapButtonProps } from './DateSwapButton';
+export { focusRecoveryTarget, useFocusOnTransition } from './recovery-focus';
 export { Chip, Chips } from './Chip';
 export { Dialog } from './Dialog';
 export { dialogOpen, insideDialog } from './dialog-layer';

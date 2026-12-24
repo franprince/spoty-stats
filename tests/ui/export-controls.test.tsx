@@ -487,6 +487,7 @@ it('blocks inverted UTC date ranges on the client and recovers via inline Swap',
 
   expect(fromInput).toHaveValue('2025-05-01');
   expect(toInput).toHaveValue('2025-06-15');
+  expect(fromInput).toHaveFocus();
   expect(fromInput).not.toHaveAttribute('aria-invalid');
   expect(fromInput).not.toHaveAttribute('aria-describedby');
   expect(toInput).not.toHaveAttribute('aria-invalid');

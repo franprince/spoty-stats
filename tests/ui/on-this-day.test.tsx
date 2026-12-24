@@ -1504,3 +1504,157 @@ it('type-checks on-this-day test mounts against current Moments props', () => {
     .map((d) => ts.flattenDiagnosticMessageText(d.messageText, '\n'));
   expect(diagnostics).toEqual([]);
 });
+
+it('renders nearest recorded date jump buttons on an empty All-history date and navigates on click', async () => {
+  reduceMotion();
+  const user = userEvent.setup();
+  const query = 'range=all&content=music&timezone=UTC';
+  const calls = mount((url) => {
+    if (!url.startsWith('/api/on-this-day')) return undefined;
+    const day = new URL(url, 'http://local').searchParams.get('day');
+    if (day === '2026-12-21') {
+      return response(
+        panel({
+          day,
+          today: false,
+          first_day: '2022-01-01',
+          years: [year(2024, { day: '2024-12-21' })],
+        }),
+      );
+    }
+    return response(
+      panel({
+        day: '2026-12-24',
+        today: true,
+        first_day: '2022-01-01',
+        years: [],
+        nearest: { previous: '12-21', next: '12-26' },
+      }),
+    );
+  }, query);
+
+  const region = await onThisDay();
+  expect(
+    await within(region).findByText(
+      'No records on this date in earlier years.',
+    ),
+  ).toBeInTheDocument();
+  expect(
+    within(region).getByText(/isn’t proof that nothing was played/),
+  ).toBeInTheDocument();
+
+  const prevBtn = within(region).getByRole('button', {
+    name: 'Previous · Dec 21',
+  });
+  const nextBtn = within(region).getByRole('button', {
+    name: 'Next · Dec 26',
+  });
+  expect(prevBtn).toBeVisible();
+  expect(nextBtn).toBeVisible();
+  expect(within(region).getByRole('button', { name: 'Today' })).toBeDisabled();
+
+  await user.click(prevBtn);
+  expect(
+    await within(region).findByRole('list', {
+      name: 'Every December 21 since 2022',
+    }),
+  ).toBeInTheDocument();
+  expect(
+    within(region).getByRole('heading', { name: 'On this day' }),
+  ).toHaveFocus();
+  expect(panelCalls(calls)).toEqual([
+    '/api/on-this-day?' + query,
+    '/api/on-this-day?' + query + '&day=2026-12-21',
+  ]);
+  expect(
+    within(region).getByRole('button', { name: 'Today' }),
+  ).not.toBeDisabled();
+});
+
+it('deduplicates nearest jump buttons when previous and next are the same date and keeps Switch to All history when scoped', async () => {
+  reduceMotion();
+  const user = userEvent.setup();
+  const onAllHistory = vi.fn();
+  const query = 'range=12m&content=music&timezone=UTC';
+  const calls = mount(
+    (url) => {
+      if (!url.startsWith('/api/on-this-day')) return undefined;
+      const day = new URL(url, 'http://local').searchParams.get('day');
+      if (day === '2026-07-04') {
+        return response(
+          panel({
+            day,
+            today: false,
+            first_day: '2023-07-04',
+            years: [year(2025, { day: '2025-07-04' })],
+          }),
+        );
+      }
+      return response(
+        panel({
+          day: '2026-12-24',
+          today: true,
+          first_day: '2023-07-04',
+          years: [],
+          nearest: { previous: '07-04', next: '07-04' },
+        }),
+      );
+    },
+    query,
+    onAllHistory,
+  );
+
+  const region = await onThisDay();
+  const jumpBtn = await within(region).findByRole('button', {
+    name: 'Jump to Jul 4',
+  });
+  expect(jumpBtn).toBeVisible();
+  expect(
+    within(region).queryByRole('button', { name: /Previous ·/ }),
+  ).not.toBeInTheDocument();
+  expect(
+    within(region).queryByRole('button', { name: /Next ·/ }),
+  ).not.toBeInTheDocument();
+  expect(
+    within(region).getByRole('button', { name: 'Switch to All history' }),
+  ).toBeVisible();
+
+  await user.click(jumpBtn);
+  expect(
+    await within(region).findByRole('list', {
+      name: 'Every July 4 since 2023',
+    }),
+  ).toBeInTheDocument();
+  expect(
+    within(region).getByRole('heading', { name: 'On this day' }),
+  ).toHaveFocus();
+  expect(panelCalls(calls).at(-1)).toBe(
+    '/api/on-this-day?' + query + '&day=2026-07-04',
+  );
+});
+
+it('hides nearest jump buttons when no earlier-year nearest dates exist', async () => {
+  mount(
+    (url) =>
+      url.startsWith('/api/on-this-day')
+        ? response(
+            panel({
+              day: '2026-12-24',
+              first_day: '2026-03-01',
+              years: [],
+              nearest: { previous: null, next: null },
+            }),
+          )
+        : undefined,
+    'range=all&content=music&timezone=UTC',
+  );
+  const region = await onThisDay();
+  expect(
+    await within(region).findByText(
+      /Your recorded history starts in 2026, so there are no earlier years/,
+    ),
+  ).toBeInTheDocument();
+  expect(
+    within(region).queryByRole('button', { name: /Previous ·|Next ·|Jump to/ }),
+  ).not.toBeInTheDocument();
+});

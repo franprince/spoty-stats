@@ -93,7 +93,7 @@ function mount(
       section="on-this-day"
       query={query}
       timezone="UTC"
-      onAllHistory={onAllHistory}
+      recovery={onAllHistory ? { onAllHistory } : undefined}
       onSection={vi.fn()}
     />,
   );
@@ -908,7 +908,7 @@ it('keeps the chosen day and focus in the panel when switching to All history, a
           section="on-this-day"
           query={query}
           timezone="UTC"
-          onAllHistory={() => set(all)}
+          recovery={{ onAllHistory: () => set(all) }}
           onSection={vi.fn()}
         />
       </>
@@ -1071,7 +1071,7 @@ it('preserves EmptyArchiveState when archiveEmpty is true on On this day', async
       query="range=all&content=unknown&timezone=UTC"
       timezone="UTC"
       archiveEmpty
-      onOpenImport={vi.fn()}
+      recovery={{ onOpenData: vi.fn() }}
       onSection={vi.fn()}
     />,
   );

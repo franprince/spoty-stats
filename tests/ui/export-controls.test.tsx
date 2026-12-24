@@ -565,3 +565,46 @@ it('allows single-bound UTC exports with only From or only To filled', async () 
     incremental: false,
   });
 });
+
+it('renders migrated UI primitives across normal and inverted UTC date states', async () => {
+  const user = userEvent.setup();
+  const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === '/api/exports') return json(prepared);
+    if (init?.method === 'DELETE') return json({ discarded: true });
+    return new Response(file);
+  });
+  vi.stubGlobal('fetch', fetcher);
+
+  render(<ExportControls />);
+  const sourceSelect = screen.getByLabelText('Export source');
+  const fromInput = screen.getByLabelText('From date (UTC)');
+  const toInput = screen.getByLabelText('To date (UTC)');
+  const submit = screen.getByRole('button', { name: 'Export selection' });
+
+  expect(sourceSelect).toHaveClass('ui-input');
+  expect(sourceSelect.closest('label')).toHaveClass('ui-field');
+  expect(fromInput).toHaveClass('ui-input');
+  expect(fromInput.closest('label')).toHaveClass('ui-field');
+  expect(toInput).toHaveClass('ui-input');
+  expect(toInput.closest('label')).toHaveClass('ui-field');
+  expect(submit).toHaveClass('ui-button', 'is-primary');
+
+  await user.type(fromInput, '2025-08-10');
+  await user.type(toInput, '2025-08-01');
+
+  const swap = screen.getByRole('button', { name: 'Swap' });
+  expect(swap).toHaveClass('ui-button', 'is-compact', 'archive-export-swap');
+  expect(fromInput).toHaveAttribute('aria-invalid', 'true');
+  expect(toInput).toHaveAttribute('aria-invalid', 'true');
+  expect(submit).toBeDisabled();
+
+  await user.click(swap);
+  expect(fromInput).toHaveValue('2025-08-01');
+  expect(toInput).toHaveValue('2025-08-10');
+  expect(submit).toBeEnabled();
+
+  await user.click(submit);
+  expect(
+    await screen.findByText(`Exported 3 observations (${file.length} bytes).`),
+  ).toBeInTheDocument();
+});

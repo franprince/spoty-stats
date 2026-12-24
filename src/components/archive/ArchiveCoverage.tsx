@@ -4,7 +4,7 @@ import type { Coverage } from '../../shared/types';
 import { formatSource } from '../../shared/labels';
 import type { ReviewData } from './types';
 import { api, number } from '../../api';
-import { InlineError } from '../ui';
+import { Button, InlineError } from '../ui';
 import './archive.css';
 
 export function ArchiveCoverage({ coverage: c }: { coverage: Coverage }) {
@@ -71,9 +71,9 @@ export function ArchiveCoverage({ coverage: c }: { coverage: Coverage }) {
         imported export interval are superseded by that export. A fresh extended
         export is the preferred way to reconcile gaps.
       </p>
-      <button onClick={() => setReview(!review)}>
+      <Button variant="secondary" onClick={() => setReview(!review)}>
         {review ? 'Hide' : 'Inspect'} review records
-      </button>
+      </Button>
       {review && (
         <div className="review-list">
           {reviewQuery.isPending && <p role="status">Loading…</p>}

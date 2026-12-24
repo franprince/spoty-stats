@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { ArtistOptions } from '../../src/components/ArtistOptions';
@@ -410,4 +410,81 @@ it('says one event for an entry recorded once', async () => {
   ).toBeInTheDocument();
   expect(screen.getByText('Alpha · 1 event')).toBeInTheDocument();
   expect(await screen.findByText('Alias · 1 event')).toBeInTheDocument();
+});
+
+it('uses SearchField with focus-returning inline clear and zero-match Clear search recovery in ArtistOptions', async () => {
+  const user = userEvent.setup();
+  const entries = [
+    config.members[0],
+    { key: 'alias', name: 'Alias', count: 50, group_key: null },
+  ];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (path: string) => {
+      const url = new URL(path, 'http://localhost');
+      const search = (url.searchParams.get('search') ?? '')
+        .trim()
+        .toLowerCase();
+      const filtered = search
+        ? entries.filter((entry) => entry.name.toLowerCase().includes(search))
+        : entries;
+      return new Response(
+        JSON.stringify({ total: filtered.length, entries: filtered }),
+      );
+    }),
+  );
+
+  mount();
+  await openGroup(user);
+  expect(await screen.findByText('Alias · 50 events')).toBeInTheDocument();
+
+  const searchInput = screen.getByRole('textbox', {
+    name: 'Find another artist entry',
+  });
+  expect(searchInput).toHaveAttribute(
+    'placeholder',
+    'Search credited artist names',
+  );
+
+  // Zero-match search shows Empty with primary Clear search button.
+  await user.type(searchInput, 'nomatch');
+  const emptyHeading = await screen.findByRole('heading', {
+    name: 'No artist entries match this search.',
+  });
+  const emptySection = emptyHeading.closest('section')!;
+  const emptyClear = within(emptySection).getByRole('button', {
+    name: 'Clear search',
+  });
+  expect(emptyClear).toHaveClass('is-primary');
+
+  await user.click(emptyClear);
+  expect(searchInput).toHaveValue('');
+  expect(await screen.findByText('Alias · 50 events')).toBeInTheDocument();
+
+  // Inline Clear search clears the input and restores focus to it.
+  await user.type(searchInput, 'alias');
+  const inlineClear = document.querySelector(
+    'button.ui-search-clear',
+  ) as HTMLButtonElement;
+  expect(inlineClear).toHaveAccessibleName('Clear search');
+  await user.click(inlineClear);
+  expect(searchInput).toHaveValue('');
+  expect(searchInput).toHaveFocus();
+});
+
+it('omits Clear search when artist archive is empty without an active search', async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response(JSON.stringify({ total: 0, entries: [] }))),
+  );
+
+  mount();
+  await openGroup(user);
+  expect(
+    await screen.findByText('No artist entries match this search.'),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: 'Clear search' }),
+  ).not.toBeInTheDocument();
 });

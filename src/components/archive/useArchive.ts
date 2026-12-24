@@ -38,7 +38,7 @@ export function useArchive() {
       setLastFailedAction({ kind: 'action', action });
     } finally {
       setBusy('');
-      await client.invalidateQueries();
+      await client.invalidateQueries({ queryKey: ['archive'] });
     }
   }
   async function togglePolling(enabled: boolean) {
@@ -50,7 +50,7 @@ export function useArchive() {
         method: 'POST',
         body: JSON.stringify({ enabled: !enabled }),
       });
-      await client.invalidateQueries();
+      await client.invalidateQueries({ queryKey: ['archive'] });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Polling update failed.');
       setLastFailedAction({ kind: 'polling', enabled });

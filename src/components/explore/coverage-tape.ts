@@ -1,15 +1,11 @@
+import type { CoverageDayRecord, CoverageGap } from '../../shared/explore';
+
 /**
  * Coverage as tape: a year of the archive cut into month tapes. The tape runs
  * from the archive's first local day with a record to its last. A day on the
  * tape with no record is part of a blank stretch (a gap); a day before the
  * first or after the last is not on the tape at all, so it is never a gap.
  */
-export type CoverageDay = {
-  day: string;
-  total: number;
-  sources: Record<string, number>;
-};
-export type Gap = { from: string; to: string; days: number };
 export type MonthTape = {
   /** 0–11. */
   month: number;
@@ -22,7 +18,7 @@ export type MonthTape = {
   /** The sum of the days' totals. */
   records: number;
   /** Blank stretches, clipped to the month. */
-  gaps: Gap[];
+  gaps: CoverageGap[];
 };
 export type YearTape = {
   year: number;
@@ -31,17 +27,7 @@ export type YearTape = {
   records: number;
   months: MonthTape[];
   /** Blank stretches, clipped to the year. */
-  gaps: Gap[];
-};
-export type YearSummary = {
-  year: number;
-  onTape: number;
-  recorded: number;
-  records: number;
-  monthOnTape: number[];
-  monthRecorded: number[];
-  gapCount: number;
-  longestGap: Gap | null;
+  gaps: CoverageGap[];
 };
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -64,9 +50,9 @@ export function dayState(
 }
 
 /** Runs of gap days in order, as gaps. */
-function runs(states: { day: string; gap: boolean }[]): Gap[] {
-  const gaps: Gap[] = [];
-  let open: Gap | null = null;
+function runs(states: { day: string; gap: boolean }[]): CoverageGap[] {
+  const gaps: CoverageGap[] = [];
+  let open: CoverageGap | null = null;
   for (const { day, gap } of states) {
     if (gap) {
       if (open) {
@@ -83,7 +69,7 @@ function runs(states: { day: string; gap: boolean }[]): Gap[] {
 
 export function yearTape(
   year: number,
-  days: CoverageDay[],
+  days: CoverageDayRecord[],
   first: string | null,
   last: string | null,
 ): YearTape {
@@ -134,7 +120,7 @@ const short = new Intl.DateTimeFormat('en', {
   timeZone: 'UTC',
 });
 const dayWords = (day: string) => short.format(new Date(day + 'T00:00:00Z'));
-const span = (gap: Gap) =>
+const span = (gap: CoverageGap) =>
   gap.days === 1
     ? `1 day, ${dayWords(gap.from)}`
     : `${gap.days} days, ${dayWords(gap.from)} – ${dayWords(gap.to)}`;
@@ -143,13 +129,13 @@ const span = (gap: Gap) =>
 export function gapWords(
   tape:
     | {
-        gaps: Gap[];
+        gaps: CoverageGap[];
         recorded: number;
         onTape: number;
       }
     | {
         gapCount: number;
-        longestGap: Gap | null;
+        longestGap: CoverageGap | null;
         recorded: number;
         onTape: number;
       },

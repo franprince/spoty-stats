@@ -1,4 +1,4 @@
-import type { CatalogListItem } from './types';
+import type { CatalogListItem, Source } from './types';
 import type { InsightEntity } from './insights';
 
 export interface LifeChapter {
@@ -172,3 +172,47 @@ export interface ExploreSessions {
   sessions: SessionSummary;
   album_runs: AlbumRunSummary;
 }
+
+export type CoverageDayRecord = {
+  day: string;
+  total: number;
+  sources: Record<Source, number>;
+};
+
+export type CoverageGap = {
+  from: string;
+  to: string;
+  days: number;
+};
+
+export type CoverageYearSummary = {
+  year: number;
+  onTape: number;
+  recorded: number;
+  records: number;
+  monthOnTape: number[];
+  monthRecorded: number[];
+  gapCount: number;
+  longestGap: CoverageGap | null;
+};
+
+export type YearCoverage = {
+  year: number;
+  days: CoverageDayRecord[];
+  first: string | null;
+  last: string | null;
+};
+
+export type ArchiveCoverage = {
+  first: string | null;
+  last: string | null;
+  years: Record<string, CoverageDayRecord[]>;
+};
+
+export type CompactArchiveCoverage = {
+  first: string | null;
+  last: string | null;
+  year: number | null;
+  days: CoverageDayRecord[];
+  yearSummaries: CoverageYearSummary[];
+};

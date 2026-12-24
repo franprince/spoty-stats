@@ -15,6 +15,10 @@ import {
 } from '../use-roving-grid';
 import { Play } from 'lucide-react';
 import { number } from '../../api';
+import type {
+  CoverageDayRecord,
+  CoverageYearSummary,
+} from '../../shared/explore';
 import type { Coverage, DashboardReport, Source } from '../../shared/types';
 import type { RecordedSpan } from '../filters/period-years';
 import { formatSource } from '../../shared/labels';
@@ -38,9 +42,7 @@ import {
   gapWords,
   monthShare,
   tapeLevel,
-  type CoverageDay,
   type MonthTape,
-  type YearSummary,
 } from './coverage-tape';
 import { sentence } from './format';
 import './coverage-tape.css';
@@ -138,7 +140,7 @@ export function CoverageCalendar({
     summaryError ? "Couldn't read this year" : 'Reading this year…';
   const loadedDays = loaded.data?.days;
   const daysByKey = useMemo(() => {
-    const map = new Map<string, CoverageDay>();
+    const map = new Map<string, CoverageDayRecord>();
     if (loadedDays) {
       for (const item of loadedDays) {
         map.set(item.day, item);
@@ -257,7 +259,7 @@ export function CoverageCalendar({
   const onTape = summaries.filter((item) => item && item.onTape > 0);
   const recordedYears = onTape.filter((item) => item!.recorded).length;
   const unreadYears = summaries.filter((item) => !item).length;
-  const said = (status: TapeYearState, item: YearSummary | null) =>
+  const said = (status: TapeYearState, item: CoverageYearSummary | null) =>
     status === 'unread'
       ? unread()
       : status === 'off'
@@ -604,6 +606,8 @@ export function CoverageCalendar({
   );
 }
 
+const COVERAGE_SOURCES: readonly Source[] = ['extended', 'standard', 'recent'];
+
 /** The picked day and its sources, worded as the calendar always has. */
 function Selection({
   day,
@@ -611,7 +615,7 @@ function Selection({
   near = false,
 }: {
   day: string;
-  details: CoverageDay | undefined;
+  details: CoverageDayRecord | undefined;
   /** The copy under the day's month, shown where the deck's is not. */
   near?: boolean;
 }) {
@@ -624,12 +628,11 @@ function Selection({
       <span className="ui-kicker is-accent">SELECTED DAY</span>
       <strong>{day}</strong>:{' '}
       {details
-        ? `${sentence(details.total, 'record')} (${Object.entries(
-            details.sources,
+        ? `${sentence(details.total, 'record')} (${COVERAGE_SOURCES.filter(
+            (source) => details.sources[source] > 0,
           )
-            .filter(([, count]) => count)
             .map(
-              ([source, count]) => `${formatSource(source as Source)} ${count}`,
+              (source) => `${formatSource(source)} ${details.sources[source]}`,
             )
             .join(', ')})`
         : 'No recorded effective events'}
@@ -652,7 +655,7 @@ const Month = memo(function Month({
 }: {
   year: number;
   month: MonthTape;
-  daysByKey: ReadonlyMap<string, CoverageDay>;
+  daysByKey: ReadonlyMap<string, CoverageDayRecord>;
   first: string | null;
   last: string | null;
   selectedDay: string;

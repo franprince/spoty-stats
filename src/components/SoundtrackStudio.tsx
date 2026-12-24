@@ -29,6 +29,7 @@ import {
   Button,
   ButtonLink,
   Checkbox,
+  DateSwapButton,
   DisclosureOverrideBadge,
   DisclosureResetFooter,
   ErrorBoundary,
@@ -426,12 +427,11 @@ export function SoundtrackStudio({
                   />
                 </Field>
                 {canSwapDates && (
-                  <Button
-                    type="button"
-                    size="compact"
+                  <DateSwapButton
                     className="soundtrack-date-swap"
                     title="Swap start and end dates"
-                    onClick={() =>
+                    focusTargetRef={fromInputRef}
+                    onSwap={() =>
                       setSettings((old) => ({
                         ...old,
                         from: options.to,
@@ -441,7 +441,7 @@ export function SoundtrackStudio({
                   >
                     <ArrowLeftRight size={14} aria-hidden="true" />
                     Swap
-                  </Button>
+                  </DateSwapButton>
                 )}
                 <Field
                   label="Video ends"

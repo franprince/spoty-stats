@@ -166,6 +166,15 @@
     display: grid;
     gap: var(--space-4);
   }
+  .moments-empty-actions {
+    display: flex;
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-8);
+    min-width: 0;
+    max-width: 100%;
+  }
   .moments-panel-empty {
     display: grid;
     gap: var(--space-4);

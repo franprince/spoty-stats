@@ -6,7 +6,7 @@ import {
   type ChangeEvent,
 } from 'react';
 import { Check, ImagePlus } from 'lucide-react';
-import { Button, Checkbox, Notice } from '../ui';
+import { Button, Checkbox, Notice, useFocusOnTransition } from '../ui';
 import { useMotionPreference } from '../motion/motion-preference';
 import { center, mats, styles, type FrameControl } from './frames';
 import './frame-editor.css';
@@ -22,6 +22,7 @@ export function FrameEditor({
   const { reducedMotion } = useMotionPreference();
   const editor = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const cancelButton = useRef<HTMLButtonElement>(null);
   const focusEditor = useEffectEvent(() => {
     heading.current?.focus({ preventScroll: true });
     const panel = editor.current;
@@ -52,6 +53,7 @@ export function FrameEditor({
   useEffect(() => {
     focusEditor();
   }, []);
+  useFocusOnTransition(control.pendingReset, cancelButton);
   const [pending, setPending] = useState<'idle' | 'saving' | 'loading'>('idle');
   const busy = pending !== 'idle';
   const [error, setError] = useState('');
@@ -148,6 +150,7 @@ export function FrameEditor({
         </div>
         <div className="artist-actions">
           <Button
+            ref={cancelButton}
             variant="quiet"
             size="compact"
             disabled={busy}

@@ -5,7 +5,7 @@ import {
   createListeningStories,
   createListeningStoriesGenreArtists,
   createListeningStoriesOrigins,
-  selectTurningPointCandidates,
+  selectTurningPointIndices,
 } from '../../src/server/listening-stories';
 import {
   createFavoriteStories,
@@ -884,28 +884,31 @@ test('turning-point distance guards zero-total maps, empty maps, and disjoint ke
     events: 0,
     measured_ms: 0,
     supported: true,
-    artists: [],
+    artists: new Map(),
   });
   const singleArtistMonth = (month: string, key: string, name: string) => ({
     month,
     events: 50,
     measured_ms: 50 * 120000,
     supported: true,
-    artists: [
-      {
+    artists: new Map([
+      [
         key,
-        name,
-        events: 50,
-        measured_ms: 50 * 120000,
-        share: 1,
-        time_share: 1,
-      },
-    ],
+        {
+          key,
+          name,
+          events: 50,
+          measured_ms: 50 * 120000,
+          share: 1,
+          time_share: 1,
+        },
+      ],
+    ]),
   });
 
   // All empty / zero-total months produce distance 0 (never NaN).
   expect(
-    selectTurningPointCandidates([
+    selectTurningPointIndices([
       emptyMonth('2025-01'),
       emptyMonth('2025-02'),
       emptyMonth('2025-03'),
@@ -914,7 +917,7 @@ test('turning-point distance guards zero-total maps, empty maps, and disjoint ke
   ).toEqual([]);
 
   // Zero-total preceding window vs populated month: TV distance = |1 - 0| / 2 = 0.5.
-  const fromEmpty = selectTurningPointCandidates([
+  const fromEmpty = selectTurningPointIndices([
     emptyMonth('2025-01'),
     emptyMonth('2025-02'),
     emptyMonth('2025-03'),
@@ -925,7 +928,7 @@ test('turning-point distance guards zero-total maps, empty maps, and disjoint ke
   expect(fromEmpty[0].distance).toBe(0.5);
 
   // Populated preceding window vs empty/zero-total month: TV distance = |0 - 1| / 2 = 0.5.
-  const toEmpty = selectTurningPointCandidates([
+  const toEmpty = selectTurningPointIndices([
     singleArtistMonth('2025-01', 'alpha', 'Alpha'),
     singleArtistMonth('2025-02', 'alpha', 'Alpha'),
     singleArtistMonth('2025-03', 'alpha', 'Alpha'),
@@ -936,7 +939,7 @@ test('turning-point distance guards zero-total maps, empty maps, and disjoint ke
   expect(toEmpty[0].distance).toBe(0.5);
 
   // Disjoint key sets: TV distance = (1 + 1) / 2 = 1.
-  const disjoint = selectTurningPointCandidates([
+  const disjoint = selectTurningPointIndices([
     singleArtistMonth('2025-01', 'alpha', 'Alpha'),
     singleArtistMonth('2025-02', 'alpha', 'Alpha'),
     singleArtistMonth('2025-03', 'alpha', 'Alpha'),

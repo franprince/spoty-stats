@@ -74,6 +74,21 @@ it('supports loading, unknown totals, pending disabled state, and single-page vi
   expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled();
   expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
 
+  // A later page without data (e.g. its request failed) can still go back
+  rerender(
+    <Pagination
+      ariaLabel="Activity pages"
+      offset={50}
+      pageSize={50}
+      total={undefined}
+      hideOnSinglePage={false}
+      onPageChange={onPageChange}
+    />,
+  );
+  expect(screen.getByText('—')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Previous' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+
   // Unknown total (report-seeded rankings): Next stays enabled
   rerender(
     <Pagination

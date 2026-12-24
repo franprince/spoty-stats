@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { api, hours, number } from '../api';
 import { useDebouncedValue, useRetainedQuery } from '../retained-query';
@@ -15,7 +15,6 @@ export function TrackGrouping({ uri }: { uri?: string }) {
   const [mode, setMode] = useState<'suggestions' | 'groups'>('suggestions');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
-  const listRef = useRef<HTMLDivElement>(null);
   const [selection, setSelection] = useState<{
     revision: number;
     groups: TrackGroupSet[];
@@ -270,7 +269,19 @@ export function TrackGrouping({ uri }: { uri?: string }) {
                   : 'No joined groups yet.'}
               </p>
             ))}
-          <div ref={listRef} className="group-cards">
+          {!switchingMode && filteredTotal > pageSize && (
+            <Pagination
+              ariaLabel="Duplicate song pages"
+              offset={currentPage * pageSize}
+              pageSize={pageSize}
+              total={filteredTotal}
+              disabled={busy}
+              onPageChange={(nextOffset) =>
+                setPage(Math.floor(nextOffset / pageSize))
+              }
+            />
+          )}
+          <div className="group-cards">
             {shown.map((group) => (
               <article key={group.key} className="group-card">
                 <div className="group-card-heading">
@@ -362,19 +373,6 @@ export function TrackGrouping({ uri }: { uri?: string }) {
               </article>
             ))}
           </div>
-          {!switchingMode && (
-            <Pagination
-              ariaLabel="Duplicate song pages"
-              offset={currentPage * pageSize}
-              pageSize={pageSize}
-              total={filteredTotal}
-              disabled={busy}
-              scrollTargetRef={listRef}
-              onPageChange={(nextOffset) =>
-                setPage(Math.floor(nextOffset / pageSize))
-              }
-            />
-          )}
         </>
       )}
     </section>

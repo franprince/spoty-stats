@@ -17,7 +17,8 @@ export interface PaginationProps {
    * Total matching items:
    * - `number`: known total
    * - `null`: unknown total (e.g. report-seeded first page); Next stays enabled
-   * - `undefined`: initial fetch pending; both controls stay disabled
+   * - `undefined`: no data yet or the page failed; Next stays disabled, while
+   *   Previous still leads back from a later page
    */
   total: number | null | undefined;
   /** Called with the next zero-based offset. */
@@ -59,7 +60,7 @@ export function Pagination({
   }
 
   const shownOffset = displayOffset ?? offset;
-  const previousDisabled = disabled || offset <= 0 || total === undefined;
+  const previousDisabled = disabled || offset <= 0;
   const nextDisabled =
     disabled ||
     total === undefined ||

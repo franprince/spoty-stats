@@ -172,14 +172,18 @@ it('selects the visible page only and retains explicit selections across pages/s
   ).toBeEnabled();
   const nav = screen.getByRole('navigation', { name: 'Duplicate song pages' });
   const cards = document.querySelector('.group-cards') as HTMLElement;
+  // Page navigation sits between page selection and the cards.
+  const selectPage = screen.getByRole('button', { name: 'Select this page' });
   expect(
-    cards.compareDocumentPosition(nav) & Node.DOCUMENT_POSITION_FOLLOWING,
+    selectPage.compareDocumentPosition(nav) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(
+    nav.compareDocumentPosition(cards) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
   const scrollIntoView = vi.fn();
   cards.scrollIntoView = scrollIntoView;
   expect(screen.getByText('1–20 of 21')).toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'Next' }));
-  expect(scrollIntoView).toHaveBeenCalledWith({ block: 'start' });
   expect(
     await screen.findByRole('checkbox', {
       name: 'Song 20 · Pearl Jam · Lost Dogs',
@@ -189,6 +193,16 @@ it('selects the visible page only and retains explicit selections across pages/s
   expect(
     screen.getByRole('button', { name: 'Join selected groups (21)' }),
   ).toBeEnabled();
+  await user.click(screen.getByRole('button', { name: 'Previous' }));
+  expect(
+    await screen.findByRole('checkbox', {
+      name: 'Song 0 · Pearl Jam · Lost Dogs',
+    }),
+  ).toBeChecked();
+  expect(
+    screen.getByRole('button', { name: 'Join selected groups (21)' }),
+  ).toBeEnabled();
+  expect(scrollIntoView).not.toHaveBeenCalled();
   const searchInput = screen.getByRole('textbox', {
     name: 'Find a song, artist or album',
   });

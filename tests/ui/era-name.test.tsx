@@ -3,19 +3,13 @@ import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { EraName } from '../../src/components/listening-stories/EraName';
-import type { ParsedChapter } from '../../src/shared/chapters';
 import { createQueryClient, renderWithQuery } from './fixtures/query-harness';
 
 afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function renderEraName(props: {
-  month: string;
-  endMonth?: string;
-  initial: string;
-  chapter?: ParsedChapter | null;
-}) {
+function renderEraName(props: { month: string; initial: string }) {
   const client = createQueryClient({
     defaultOptions: {
       queries: { retry: false },
@@ -27,16 +21,12 @@ function renderEraName(props: {
   return { ...view, invalidateSpy };
 }
 
-it('saves a trimmed era name as a chapter via POST /api/chapters, shows saved status, and invalidates queries', async () => {
+it('saves a trimmed era name with POST, shows saved status, and invalidates queries', async () => {
   const fetchMock = vi.fn().mockResolvedValue(
     new Response(
       JSON.stringify({
-        id: '00000000-0000-4000-8000-000000000001',
-        title: 'Spring discoveries',
-        note: '',
-        from_day: '2025-03-01',
-        to_day: '2025-05-31',
-        created_at: '2025-03-10T00:00:00.000Z',
+        month: '2025-03',
+        name: 'Spring discoveries',
         updated_at: '2025-03-10T00:00:00.000Z',
       }),
       { status: 200, headers: { 'Content-Type': 'application/json' } },
@@ -45,11 +35,7 @@ it('saves a trimmed era name as a chapter via POST /api/chapters, shows saved st
   vi.stubGlobal('fetch', fetchMock);
 
   const user = userEvent.setup();
-  const { invalidateSpy } = renderEraName({
-    month: '2025-03',
-    endMonth: '2025-05',
-    initial: '',
-  });
+  const { invalidateSpy } = renderEraName({ month: '2025-03', initial: '' });
 
   const input = screen.getByLabelText('Your name for this observed era');
   const button = screen.getByRole('button', { name: 'Save era name' });
@@ -66,16 +52,11 @@ it('saves a trimmed era name as a chapter via POST /api/chapters, shows saved st
   );
   expect(fetchMock).toHaveBeenCalledTimes(1);
   const [url, init] = fetchMock.mock.calls[0];
-  expect(url).toBe('/api/chapters');
+  expect(url).toBe('/api/listening-era-names');
   expect(init.method).toBe('POST');
   expect(JSON.parse(init.body)).toEqual({
-    title: 'Spring discoveries',
-    note: '',
-    from_day: '2025-03-01',
-    to_day: '2025-05-31',
-  });
-  expect(invalidateSpy).toHaveBeenCalledWith({
-    queryKey: ['chapters'],
+    month: '2025-03',
+    name: 'Spring discoveries',
   });
   expect(invalidateSpy).toHaveBeenCalledWith({
     queryKey: ['listening-stories'],
@@ -83,78 +64,12 @@ it('saves a trimmed era name as a chapter via POST /api/chapters, shows saved st
   expect(invalidateSpy).toHaveBeenCalledWith({
     queryKey: ['era-names'],
   });
+  expect(invalidateSpy).not.toHaveBeenCalledWith({
+    queryKey: ['chapters'],
+  });
 });
 
-it('updates and removes an existing chapter via /api/chapters while preserving its note and dates', async () => {
-  const existingChapter: ParsedChapter = {
-    id: '00000000-0000-4000-8000-000000000002',
-    title: 'Spring discoveries',
-    note: 'Kept liner note',
-    from_day: '2025-03-01',
-    to_day: '2025-04-30',
-  };
-  const fetchMock = vi
-    .fn()
-    .mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({
-          ...existingChapter,
-          title: 'Late spring',
-          created_at: '2025-03-10T00:00:00.000Z',
-          updated_at: '2025-03-11T00:00:00.000Z',
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } },
-      ),
-    )
-    .mockResolvedValueOnce(
-      new Response(JSON.stringify({ deleted: true }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      }),
-    );
-  vi.stubGlobal('fetch', fetchMock);
-
-  const user = userEvent.setup();
-  const { invalidateSpy } = renderEraName({
-    month: '2025-03',
-    endMonth: '2025-04',
-    initial: existingChapter.title,
-    chapter: existingChapter,
-  });
-
-  const input = screen.getByLabelText('Your name for this observed era');
-  await user.clear(input);
-  await user.type(input, 'Late spring');
-  await user.click(screen.getByRole('button', { name: 'Save era name' }));
-
-  expect(await screen.findByRole('status')).toHaveTextContent(
-    'Era name saved.',
-  );
-  const [postUrl, postInit] = fetchMock.mock.calls[0];
-  expect(postUrl).toBe('/api/chapters');
-  expect(postInit.method).toBe('POST');
-  expect(JSON.parse(postInit.body)).toEqual({
-    id: existingChapter.id,
-    title: 'Late spring',
-    note: 'Kept liner note',
-    from_day: '2025-03-01',
-    to_day: '2025-04-30',
-  });
-
-  await user.clear(input);
-  await user.click(screen.getByRole('button', { name: 'Remove era name' }));
-
-  expect(await screen.findByRole('status')).toHaveTextContent(
-    'Era name removed.',
-  );
-  const [deleteUrl, deleteInit] = fetchMock.mock.calls[1];
-  expect(deleteUrl).toBe('/api/chapters');
-  expect(deleteInit.method).toBe('DELETE');
-  expect(JSON.parse(deleteInit.body)).toEqual({ id: existingChapter.id });
-  expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['chapters'] });
-});
-
-it('switches to Remove era name when clearing a legacy-only saved era, sends DELETE to /api/listening-era-names, and shows removed status', async () => {
+it('switches to Remove era name when clearing a saved era, sends DELETE, clears whitespace, and shows removed status', async () => {
   const fetchMock = vi.fn().mockResolvedValue(
     new Response(JSON.stringify({ deleted: true }), {
       status: 200,
@@ -190,9 +105,6 @@ it('switches to Remove era name when clearing a legacy-only saved era, sends DEL
   expect(init.method).toBe('DELETE');
   expect(JSON.parse(init.body)).toMatchObject({ month: '2025-03' });
   expect(invalidateSpy).toHaveBeenCalledWith({
-    queryKey: ['chapters'],
-  });
-  expect(invalidateSpy).toHaveBeenCalledWith({
     queryKey: ['listening-stories'],
   });
   expect(invalidateSpy).toHaveBeenCalledWith({
@@ -212,12 +124,8 @@ it('resets stale success and error banners as soon as the input is edited', asyn
     .mockResolvedValueOnce(
       new Response(
         JSON.stringify({
-          id: '00000000-0000-4000-8000-000000000003',
-          title: 'Autumn folk',
-          note: '',
-          from_day: '2025-03-01',
-          to_day: '2025-03-31',
-          created_at: '2025-03-10T00:00:00.000Z',
+          month: '2025-03',
+          name: 'Autumn folk',
           updated_at: '2025-03-10T00:00:00.000Z',
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } },
@@ -268,99 +176,25 @@ it('blocks empty and whitespace-only submissions on unnamed eras including Enter
   expect(fetchMock).not.toHaveBeenCalled();
 });
 
-it('creates a new chapter instead of mutating or deleting a broader non-matching chapter', async () => {
-  const broaderChapter: ParsedChapter = {
-    id: '00000000-0000-4000-8000-000000000050',
-    title: 'Multi-year chapter',
-    note: 'Do not overwrite or delete',
-    from_day: '2023-01-01',
-    to_day: '2026-12-31',
-  };
-  const fetchMock = vi.fn().mockResolvedValue(
-    new Response(
-      JSON.stringify({
-        id: '00000000-0000-4000-8000-000000000051',
-        title: 'March shift',
-        note: '',
-        from_day: '2025-03-01',
-        to_day: '2025-05-31',
-        created_at: '2025-03-10T00:00:00.000Z',
-        updated_at: '2025-03-10T00:00:00.000Z',
-      }),
-      { status: 200, headers: { 'Content-Type': 'application/json' } },
-    ),
-  );
-  vi.stubGlobal('fetch', fetchMock);
-
-  const user = userEvent.setup();
-  renderEraName({
-    month: '2025-03',
-    endMonth: '2025-05',
-    initial: '',
-    chapter: broaderChapter,
-  });
-
-  const input = screen.getByLabelText('Your name for this observed era');
-  await user.type(input, 'March shift');
-  await user.click(screen.getByRole('button', { name: 'Save era name' }));
-
-  expect(await screen.findByRole('status')).toHaveTextContent(
-    'Era name saved.',
-  );
-  const [url, init] = fetchMock.mock.calls[0];
-  expect(url).toBe('/api/chapters');
-  expect(init.method).toBe('POST');
-  expect(JSON.parse(init.body)).toEqual({
-    title: 'March shift',
-    note: '',
-    from_day: '2025-03-01',
-    to_day: '2025-05-31',
-  });
-});
-
-it('syncs the input when initial updates on late chapter load unless the user already edited it', async () => {
+it('syncs the input when initial updates unless the user already edited it', async () => {
   const client = createQueryClient({
     defaultOptions: {
       queries: { retry: false },
       mutations: { retry: false },
     },
   });
-  const matchingChapter: ParsedChapter = {
-    id: '00000000-0000-4000-8000-000000000060',
-    title: 'Loaded era title',
-    note: '',
-    from_day: '2025-03-01',
-    to_day: '2025-05-31',
-  };
 
-  const view = renderWithQuery(
-    <EraName month="2025-03" endMonth="2025-05" initial="" chapter={null} />,
-    client,
-  );
+  const view = renderWithQuery(<EraName month="2025-03" initial="" />, client);
   const input = screen.getByLabelText('Your name for this observed era');
   expect(input).toHaveValue('');
 
-  view.rerender(
-    <EraName
-      month="2025-03"
-      endMonth="2025-05"
-      initial={matchingChapter.title}
-      chapter={matchingChapter}
-    />,
-  );
+  view.rerender(<EraName month="2025-03" initial="Loaded era title" />);
   expect(input).toHaveValue('Loaded era title');
 
   const user = userEvent.setup();
   await user.clear(input);
   await user.type(input, 'User draft');
 
-  view.rerender(
-    <EraName
-      month="2025-03"
-      endMonth="2025-05"
-      initial="Another server update"
-      chapter={{ ...matchingChapter, title: 'Another server update' }}
-    />,
-  );
+  view.rerender(<EraName month="2025-03" initial="Another server update" />);
   expect(input).toHaveValue('User draft');
 });

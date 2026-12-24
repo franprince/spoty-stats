@@ -1304,7 +1304,6 @@ it('requests one favorites timeline only when its stage is shown, and another wh
   expect(requested()).toEqual([]);
   expect(calls.map((call) => call.url)).toEqual([
     '/api/listening-stories?timezone=UTC&content=music',
-    '/api/chapters',
   ]);
   io.notify({ target: section, isIntersecting: true });
   await user.click(

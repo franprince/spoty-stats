@@ -24,12 +24,6 @@ import {
 import { api } from '../api';
 import { navigation } from '../navigation';
 import { lazyWithRetry } from '../lib/lazy-recovery';
-import {
-  chapterMatchesEra,
-  parseChapters,
-  type ParsedChapter,
-} from '../shared/chapters';
-import type { LifeChapter } from '../shared/explore';
 import { counted } from '../shared/labels';
 import type {
   ListeningStories as StoryData,
@@ -92,15 +86,6 @@ export function ListeningStories({
     queryFn: () => api<StoryData>('/api/listening-stories?' + query),
     enabled: active,
   });
-  const chaptersQuery = useQuery({
-    queryKey: ['chapters'],
-    queryFn: () => api<{ chapters: LifeChapter[] }>('/api/chapters'),
-    enabled: active,
-  });
-  const chapters = useMemo(
-    () => parseChapters(chaptersQuery.data),
-    [chaptersQuery.data],
-  );
   if (!active) return null;
   const openImport = onOpenImport ?? recovery?.onOpenData;
   if (archiveEmpty && !result.data?.months.length) {
@@ -137,18 +122,12 @@ export function ListeningStories({
           <StoryWorkspace
             key={query}
             data={result.data}
-            chapters={chapters}
             query={query}
             initialMonth={initialMonth}
           />
         ))}
     </>
   );
-}
-
-function prevMonth(month: string): string {
-  const [y, m] = month.split('-').map(Number);
-  return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
 }
 
 function buildLandscapePoints(
@@ -167,12 +146,10 @@ function buildLandscapePoints(
 
 function StoryWorkspace({
   data,
-  chapters,
   query,
   initialMonth,
 }: {
   data: StoryData;
-  chapters: ParsedChapter[];
   query: string;
   initialMonth?: string;
 }) {
@@ -273,31 +250,6 @@ function StoryWorkspace({
     }
     return map;
   }, [data.era_names]);
-  const sortedTurnMonths = useMemo(
-    () => [...new Set(data.turning_points.map((item) => item.month))].sort(),
-    [data.turning_points],
-  );
-  const eraEndMonth = useCallback(
-    (startMonth: string): string => {
-      const nextTurn = sortedTurnMonths.find((value) => value > startMonth);
-      if (nextTurn) {
-        const beforeNext = prevMonth(nextTurn);
-        return beforeNext >= startMonth ? beforeNext : startMonth;
-      }
-      const last = months[months.length - 1]?.month;
-      return last && last >= startMonth ? last : startMonth;
-    },
-    [sortedTurnMonths, months],
-  );
-  const chapterForEra = useCallback(
-    (startMonth: string): ParsedChapter | null => {
-      const endMonth = eraEndMonth(startMonth);
-      return (
-        chapters.find((c) => chapterMatchesEra(c, startMonth, endMonth)) ?? null
-      );
-    },
-    [chapters, eraEndMonth],
-  );
   // One request carries every month of the selected genre, so playback and
   // month changes read it at once; while another genre loads, the previous
   // chips hold the row's place.
@@ -544,8 +496,7 @@ function StoryWorkspace({
               <span>
                 <small>{item.month}</small>
                 <strong>
-                  {chapterForEra(item.month)?.title ||
-                    eraNameByMonth.get(item.month) ||
+                  {eraNameByMonth.get(item.month) ||
                     rising?.name ||
                     'A new direction'}
                 </strong>
@@ -571,14 +522,7 @@ function StoryWorkspace({
               <EraName
                 key={`name:${turn.id}`}
                 month={turn.month}
-                endMonth={eraEndMonth(turn.month)}
-                initial={
-                  chapterForEra(turn.month)?.title ||
-                  eraNameByMonth.get(turn.month) ||
-                  ''
-                }
-                chapter={chapterForEra(turn.month)}
-                hasLegacyName={Boolean(eraNameByMonth.get(turn.month))}
+                initial={eraNameByMonth.get(turn.month) || ''}
               />
             </details>
           </>

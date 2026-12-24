@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { navigation } from '../../src/navigation';
@@ -138,286 +138,91 @@ it('exposes working one-click cross-links from Habits to Sessions and Rediscover
   expect(onOpenSection).toHaveBeenLastCalledWith('sessions');
 });
 
-it('prefers unified /api/chapters titles in Stories while keeping legacy /api/listening-era-names fallback', async () => {
-  const storiesPayload = {
-    from: '2025-01-01',
-    to: '2025-04-30',
-    revision: 'rev-1',
-    mapping_revision: 'map-1',
-    truncated: false,
-    rules: [],
-    months: [
-      {
-        month: '2025-01',
-        events: 10,
-        measured_events: 10,
-        measured_ms: 600000,
-        active_days: 5,
-        partial: false,
-        genre_coverage: 1,
-        artists: [
-          {
-            key: 'a1',
-            name: 'Artist One',
-            events: 10,
-            share: 1,
-            measured_ms: 600000,
-          },
-        ],
-        genres: [
-          {
-            key: 'rock',
-            name: 'Rock',
-            events: 10,
-            share: 1,
-            measured_ms: 600000,
-          },
-        ],
-        genre_artists: {},
-      },
-      {
-        month: '2025-03',
-        events: 12,
-        measured_events: 12,
-        measured_ms: 720000,
-        active_days: 6,
-        partial: false,
-        genre_coverage: 1,
-        artists: [
-          {
-            key: 'a2',
-            name: 'Artist Two',
-            events: 12,
-            share: 1,
-            measured_ms: 720000,
-          },
-        ],
-        genres: [
-          {
-            key: 'jazz',
-            name: 'Jazz',
-            events: 12,
-            share: 1,
-            measured_ms: 720000,
-          },
-        ],
-        genre_artists: {},
-      },
-    ],
-    artist_categories: [],
-    genre_categories: [],
-    turning_points: [
-      {
-        id: 'tp-1',
-        month: '2025-01',
-        kind: 'artist',
-        score: 0.9,
-        persistence: 'Lasted 2 months',
-        contributors: [{ key: 'a1', name: 'Artist One', change: 0.8 }],
-        checkpoints: [],
-        genre_before: [],
-        genre_after: [],
-      },
-      {
-        id: 'tp-2',
-        month: '2025-03',
-        kind: 'artist',
-        score: 0.9,
-        persistence: 'Lasted 2 months',
-        contributors: [{ key: 'a2', name: 'Artist Two', change: 0.8 }],
-        checkpoints: [],
-        genre_before: [],
-        genre_after: [],
-      },
-    ],
-    era_names: [
-      {
-        month: '2025-01',
-        name: 'Legacy Winter Name',
-        updated_at: '2025-01-10T00:00:00Z',
-      },
-      {
-        month: '2025-03',
-        name: 'Legacy Spring Name',
-        updated_at: '2025-03-10T00:00:00Z',
-      },
-    ],
-    media: {},
-  };
-
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async (input: string) => {
-      if (input === '/api/chapters') {
-        return new Response(
-          JSON.stringify({
-            chapters: [
-              {
-                id: '00000000-0000-4000-8000-000000000010',
-                title: 'Unified Chapter Title',
-                note: '',
-                from_day: '2025-01-01',
-                to_day: '2025-02-28',
-                created_at: '2025-01-15T00:00:00Z',
-                updated_at: '2025-01-15T00:00:00Z',
-              },
-            ],
-          }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } },
-        );
-      }
-      return new Response(JSON.stringify(storiesPayload), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    }),
-  );
-
-  renderWithQuery(
-    <ListeningStories active query="timezone=UTC&content=music" />,
-  );
-
-  // 2025-01 is covered by a chapter, so it shows the unified chapter title.
-  expect(await screen.findByText('Unified Chapter Title')).toBeInTheDocument();
-  // 2025-03 has no chapter yet, so it falls back cleanly to the legacy era name.
-  expect(screen.getByText('Legacy Spring Name')).toBeInTheDocument();
-});
-
-it('does not hijack or delete a broader multi-year chapter with a note, deletes legacy names on removal, and syncs when chapters load late', async () => {
+it('keeps a saved name on the last era visible after a new month arrives and period changes, and renames without creating duplicates or chapters', async () => {
   const user = userEvent.setup();
-  const multiYearChapter = {
-    id: '00000000-0000-4000-8000-000000000099',
-    title: 'College years',
-    note: 'Important personal memories',
-    from_day: '2023-01-01',
-    to_day: '2026-12-31',
-    created_at: '2024-01-01T00:00:00Z',
-    updated_at: '2024-01-01T00:00:00Z',
-  };
-  let chaptersStore = [
-    multiYearChapter,
-    {
-      id: '00000000-0000-4000-8000-000000000020',
-      title: 'Winter Jazz Era',
-      note: 'Late-loaded era note',
-      from_day: '2025-01-01',
-      to_day: '2025-02-28',
-      created_at: '2025-01-15T00:00:00Z',
-      updated_at: '2025-01-15T00:00:00Z',
-    },
-  ];
-  let legacyEraNames = [
-    {
-      month: '2025-01',
-      name: 'Legacy Winter Name',
-      updated_at: '2025-01-10T00:00:00Z',
-    },
-    {
-      month: '2025-03',
-      name: 'Legacy Spring Name',
-      updated_at: '2025-03-10T00:00:00Z',
-    },
-  ];
+  let chaptersStore: {
+    id: string;
+    title: string;
+    note: string;
+    from_day: string;
+    to_day: string;
+    created_at: string;
+    updated_at: string;
+  }[] = [];
+  let eraNamesStore: { month: string; name: string; updated_at: string }[] = [];
+  let nextChapterId = 1;
 
-  const makeStoriesPayload = () => ({
-    from: '2025-01-01',
-    to: '2025-04-30',
-    revision: 'rev-1',
-    mapping_revision: 'map-1',
-    truncated: false,
-    rules: [],
-    months: [
+  const makeMonth = (month: string, artistKey: string, artistName: string) => ({
+    month,
+    events: 12,
+    measured_events: 12,
+    measured_ms: 720000,
+    active_days: 6,
+    partial: false,
+    genre_coverage: 1,
+    artists: [
       {
-        month: '2025-01',
-        events: 10,
-        measured_events: 10,
-        measured_ms: 600000,
-        active_days: 5,
-        partial: false,
-        genre_coverage: 1,
-        artists: [
-          {
-            key: 'a1',
-            name: 'Artist One',
-            events: 10,
-            share: 1,
-            measured_ms: 600000,
-          },
-        ],
-        genres: [
-          {
-            key: 'rock',
-            name: 'Rock',
-            events: 10,
-            share: 1,
-            measured_ms: 600000,
-          },
-        ],
-        genre_artists: {},
-      },
-      {
-        month: '2025-03',
+        key: artistKey,
+        name: artistName,
         events: 12,
-        measured_events: 12,
+        share: 1,
         measured_ms: 720000,
-        active_days: 6,
-        partial: false,
-        genre_coverage: 1,
-        artists: [
-          {
-            key: 'a2',
-            name: 'Artist Two',
-            events: 12,
-            share: 1,
-            measured_ms: 720000,
-          },
-        ],
-        genres: [
-          {
-            key: 'jazz',
-            name: 'Jazz',
-            events: 12,
-            share: 1,
-            measured_ms: 720000,
-          },
-        ],
-        genre_artists: {},
       },
     ],
-    artist_categories: [],
-    genre_categories: [],
-    turning_points: [
+    genres: [
       {
-        id: 'tp-1',
-        month: '2025-01',
-        kind: 'artist',
-        score: 0.9,
-        persistence: 'Lasted 2 months',
-        contributors: [{ key: 'a1', name: 'Artist One', change: 0.8 }],
-        checkpoints: [],
-        genre_before: [],
-        genre_after: [],
-      },
-      {
-        id: 'tp-2',
-        month: '2025-03',
-        kind: 'artist',
-        score: 0.9,
-        persistence: 'Lasted 2 months',
-        contributors: [{ key: 'a2', name: 'Artist Two', change: 0.8 }],
-        checkpoints: [],
-        genre_before: [],
-        genre_after: [],
+        key: 'jazz',
+        name: 'Jazz',
+        events: 12,
+        share: 1,
+        measured_ms: 720000,
       },
     ],
-    era_names: legacyEraNames,
-    media: {},
+    genre_artists: {},
   });
 
-  let resolveInitialChapters!: (response: Response) => void;
-  let chaptersGetCount = 0;
-  let nextId = 100;
-  const mutations: { url: string; method: string; body: unknown }[] = [];
+  let availableMonths = [
+    makeMonth('2025-01', 'a1', 'Artist One'),
+    makeMonth('2025-03', 'a2', 'Artist Two'),
+  ];
+
+  const makeStoriesPayload = (monthsList: typeof availableMonths) => ({
+    from: `${monthsList[0].month}-01`,
+    to: `${monthsList[monthsList.length - 1].month}-28`,
+    revision: `rev-${monthsList.length}`,
+    mapping_revision: 'map-1',
+    truncated: false,
+    rules: [],
+    months: monthsList,
+    artist_categories: [],
+    genre_categories: [],
+    turning_points: [
+      {
+        id: 'tp-1',
+        month: '2025-01',
+        kind: 'artist',
+        score: 0.9,
+        persistence: 'Lasted 2 months',
+        contributors: [{ key: 'a1', name: 'Artist One', change: 0.8 }],
+        checkpoints: [],
+        genre_before: [],
+        genre_after: [],
+      },
+      {
+        id: 'tp-2',
+        month: '2025-03',
+        kind: 'artist',
+        score: 0.9,
+        persistence: 'Lasted 2 months',
+        contributors: [{ key: 'a2', name: 'Artist Two', change: 0.8 }],
+        checkpoints: [],
+        genre_before: [],
+        genre_after: [],
+      },
+    ],
+    era_names: eraNamesStore,
+    media: {},
+  });
 
   vi.stubGlobal(
     'fetch',
@@ -437,12 +242,6 @@ it('does not hijack or delete a broader multi-year chapter with a note, deletes 
         );
       }
       if (input === '/api/chapters' && method === 'GET') {
-        chaptersGetCount += 1;
-        if (chaptersGetCount === 1) {
-          return new Promise<Response>((resolve) => {
-            resolveInitialChapters = resolve;
-          });
-        }
         return new Response(JSON.stringify({ chapters: chaptersStore }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
@@ -456,19 +255,17 @@ it('does not hijack or delete a broader multi-year chapter with a note, deletes 
           from_day: string;
           to_day: string;
         };
-        mutations.push({ url: input, method, body });
         if (body.id) {
           chaptersStore = chaptersStore.map((c) =>
             c.id === body.id ? { ...c, ...body } : c,
           );
-          const updated = chaptersStore.find((c) => c.id === body.id)!;
-          return new Response(JSON.stringify(updated), {
-            status: 200,
-            headers: { 'Content-Type': 'application/json' },
-          });
+          return new Response(
+            JSON.stringify(chaptersStore.find((c) => c.id === body.id)),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
         }
         const created = {
-          id: `00000000-0000-4000-8000-000000000${nextId++}`,
+          id: `00000000-0000-4000-8000-00000000000${nextChapterId++}`,
           ...body,
           created_at: '2025-03-15T00:00:00Z',
           updated_at: '2025-03-15T00:00:00Z',
@@ -479,11 +276,21 @@ it('does not hijack or delete a broader multi-year chapter with a note, deletes 
           headers: { 'Content-Type': 'application/json' },
         });
       }
-      if (input === '/api/chapters' && method === 'DELETE') {
-        const body = JSON.parse(String(init?.body ?? '{}')) as { id: string };
-        mutations.push({ url: input, method, body });
-        chaptersStore = chaptersStore.filter((c) => c.id !== body.id);
-        return new Response(JSON.stringify({ deleted: true }), {
+      if (input === '/api/listening-era-names' && method === 'POST') {
+        const body = JSON.parse(String(init?.body ?? '{}')) as {
+          month: string;
+          name: string;
+        };
+        const entry = {
+          month: body.month,
+          name: body.name,
+          updated_at: '2025-03-15T00:00:00Z',
+        };
+        eraNamesStore = [
+          ...eraNamesStore.filter((item) => item.month !== body.month),
+          entry,
+        ];
+        return new Response(JSON.stringify(entry), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         });
@@ -492,22 +299,23 @@ it('does not hijack or delete a broader multi-year chapter with a note, deletes 
         const body = JSON.parse(String(init?.body ?? '{}')) as {
           month: string;
         };
-        mutations.push({ url: input, method, body });
-        legacyEraNames = legacyEraNames.filter((e) => e.month !== body.month);
+        eraNamesStore = eraNamesStore.filter(
+          (item) => item.month !== body.month,
+        );
         return new Response(JSON.stringify({ deleted: true }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         });
       }
-      return new Response(JSON.stringify(makeStoriesPayload()), {
+      return new Response(JSON.stringify(makeStoriesPayload(availableMonths)), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
       });
     }),
   );
 
-  renderWithQuery(
-    <ListeningStories active query="timezone=UTC&content=music" />,
+  const view = renderWithQuery(
+    <ListeningStories active query="timezone=UTC&content=music&range=all" />,
     {
       defaultOptions: {
         queries: { retry: false, gcTime: 0 },
@@ -516,75 +324,67 @@ it('does not hijack or delete a broader multi-year chapter with a note, deletes 
     },
   );
 
-  // Stories loads first while /api/chapters is still pending: shows legacy name.
-  expect(await screen.findByText('Legacy Winter Name')).toBeInTheDocument();
+  // Select the last era (2025-03) and save its name.
+  await user.click(
+    await screen.findByRole('button', { name: /2025-03.*Artist Two/ }),
+  );
   await user.click(screen.getByText('Name this era'));
   const input = screen.getByLabelText('Your name for this observed era');
-  expect(input).toHaveValue('Legacy Winter Name');
-
-  // Now /api/chapters resolves late with BOTH the broad multi-year chapter and the exact era chapter.
-  resolveInitialChapters(
-    new Response(JSON.stringify({ chapters: chaptersStore }), {
-      status: 200,
-      headers: { 'Content-Type': 'application/json' },
-    }),
-  );
-
-  // Input and card sync to the exact era chapter title, NOT the broad multi-year chapter.
-  expect(await screen.findByText('Winter Jazz Era')).toBeInTheDocument();
-  expect(input).toHaveValue('Winter Jazz Era');
-  expect(screen.queryByText('College years')).not.toBeInTheDocument();
-
-  // Clearing and removing the 2025-01 era removes BOTH the matching chapter and the legacy era name
-  // so the legacy name does not reappear, while leaving the multi-year chapter untouched.
-  await user.clear(input);
-  await user.click(screen.getByRole('button', { name: 'Remove era name' }));
-  expect(await screen.findByText('Era name removed.')).toBeInTheDocument();
-
-  expect(
-    mutations.some(
-      (m) =>
-        m.url === '/api/chapters' &&
-        m.method === 'DELETE' &&
-        (m.body as { id: string }).id ===
-          '00000000-0000-4000-8000-000000000020',
-    ),
-  ).toBe(true);
-  expect(
-    mutations.some(
-      (m) =>
-        m.url === '/api/listening-era-names' &&
-        m.method === 'DELETE' &&
-        (m.body as { month: string }).month === '2025-01',
-    ),
-  ).toBe(true);
-  expect(screen.queryByText('Legacy Winter Name')).not.toBeInTheDocument();
-  expect(chaptersStore).toEqual([multiYearChapter]);
-
-  // Switch to the 2025-03 turning point, which is covered ONLY by the broad multi-year chapter
-  // plus a legacy era name. It must NOT hijack 'College years'.
-  await user.click(
-    screen.getByRole('button', { name: /2025-03.*Legacy Spring Name/ }),
-  );
-  const springInput = screen.getByLabelText('Your name for this observed era');
-  expect(springInput).toHaveValue('Legacy Spring Name');
-
-  // Renaming 2025-03 creates a NEW chapter for 2025-03-01..2025-03-31 without touching College years.
-  await user.clear(springInput);
-  await user.type(springInput, 'Spring Synth');
+  await user.type(input, 'Spring Synth');
   await user.click(screen.getByRole('button', { name: 'Save era name' }));
   expect(await screen.findByText('Era name saved.')).toBeInTheDocument();
-
-  const springCreate = mutations.find(
-    (m) => m.url === '/api/chapters' && m.method === 'POST',
-  );
-  expect(springCreate?.body).toEqual({
-    title: 'Spring Synth',
-    note: '',
-    from_day: '2025-03-01',
-    to_day: '2025-03-31',
-  });
   expect(
-    chaptersStore.find((c) => c.id === multiYearChapter.id),
-  ).toEqual(multiYearChapter);
+    await screen.findByRole('button', { name: /2025-03.*Spring Synth/ }),
+  ).toBeInTheDocument();
+
+  // Add a new month of data (2025-04) and wait until Stories renders all 3 months.
+  availableMonths = [
+    ...availableMonths,
+    makeMonth('2025-04', 'a3', 'Artist Three'),
+  ];
+  await view.client.invalidateQueries({ queryKey: ['listening-stories'] });
+  await waitFor(() =>
+    expect(
+      screen.getByRole('slider', { name: 'Shared era timeline' }),
+    ).toHaveAttribute('max', '2'),
+  );
+  expect(
+    screen.getByRole('button', { name: /2025-03.*Spring Synth/ }),
+  ).toBeInTheDocument();
+
+  // Change the global period filter (e.g. range=12m) with another month visible.
+  availableMonths = [
+    ...availableMonths,
+    makeMonth('2025-05', 'a4', 'Artist Four'),
+  ];
+  view.rerender(
+    <ListeningStories active query="timezone=UTC&content=music&range=12m" />,
+  );
+  await waitFor(() =>
+    expect(
+      screen.getByRole('slider', { name: 'Shared era timeline' }),
+    ).toHaveAttribute('max', '3'),
+  );
+  const eraAfterPeriodChange = screen.getByRole('button', {
+    name: /2025-03.*Spring Synth/,
+  });
+  expect(eraAfterPeriodChange).toBeInTheDocument();
+
+  // Rename the era after the period change: it must update in place with no duplicates and no chapters created.
+  await user.click(eraAfterPeriodChange);
+  await user.click(screen.getByText('Name this era'));
+  const renamedInput = screen.getByLabelText('Your name for this observed era');
+  expect(renamedInput).toHaveValue('Spring Synth');
+  await user.clear(renamedInput);
+  await user.type(renamedInput, 'Late Spring Synth');
+  await user.click(screen.getByRole('button', { name: 'Save era name' }));
+  expect(await screen.findByText('Era name saved.')).toBeInTheDocument();
+  expect(
+    await screen.findByRole('button', { name: /2025-03.*Late Spring Synth/ }),
+  ).toBeInTheDocument();
+
+  expect(chaptersStore).toHaveLength(0);
+  expect(eraNamesStore).toEqual([
+    expect.objectContaining({ month: '2025-03', name: 'Late Spring Synth' }),
+  ]);
 });

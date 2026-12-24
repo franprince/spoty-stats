@@ -55,6 +55,56 @@ export type CatalogSnapshot = {
   isEmpty: boolean;
 };
 
+function addRefcountedEntry(
+  countsByOuter: Map<string, Map<string, number>>,
+  companionByKey: Map<string, Set<string>>,
+  outerKey: string,
+  innerKey: string,
+  companionKey: string,
+  companionValue: string,
+) {
+  let counts = countsByOuter.get(outerKey);
+  if (!counts) {
+    counts = new Map();
+    countsByOuter.set(outerKey, counts);
+  }
+  const prev = counts.get(innerKey) ?? 0;
+  counts.set(innerKey, prev + 1);
+  if (prev === 0) {
+    let companion = companionByKey.get(companionKey);
+    if (!companion) {
+      companion = new Set();
+      companionByKey.set(companionKey, companion);
+    }
+    companion.add(companionValue);
+  }
+}
+
+function removeRefcountedEntry(
+  countsByOuter: Map<string, Map<string, number>>,
+  companionByKey: Map<string, Set<string>>,
+  outerKey: string,
+  innerKey: string,
+  companionKey: string,
+  companionValue: string,
+): boolean {
+  const counts = countsByOuter.get(outerKey);
+  if (!counts) return false;
+  const prev = counts.get(innerKey) ?? 0;
+  if (prev <= 1) {
+    counts.delete(innerKey);
+    if (counts.size === 0) countsByOuter.delete(outerKey);
+    const companion = companionByKey.get(companionKey);
+    if (companion) {
+      companion.delete(companionValue);
+      if (companion.size === 0) companionByKey.delete(companionKey);
+    }
+  } else {
+    counts.set(innerKey, prev - 1);
+  }
+  return true;
+}
+
 export function createCatalog(db: Database) {
   let revision: string | null = null;
   let loadedRev: number | null = null;
@@ -119,40 +169,30 @@ export function createCatalog(db: Database) {
   };
 
   const addAlias = (aliasKey: string, targetKey: string) => {
-    let targets = aliasContributors.get(aliasKey);
-    if (!targets) {
-      targets = new Map();
-      aliasContributors.set(aliasKey, targets);
-    }
-    const prev = targets.get(targetKey) ?? 0;
-    targets.set(targetKey, prev + 1);
-    if (prev === 0) {
-      let targetAliases = aliasesByTarget.get(targetKey);
-      if (!targetAliases) {
-        targetAliases = new Set();
-        aliasesByTarget.set(targetKey, targetAliases);
-      }
-      targetAliases.add(aliasKey);
-    }
+    addRefcountedEntry(
+      aliasContributors,
+      aliasesByTarget,
+      aliasKey,
+      targetKey,
+      targetKey,
+      aliasKey,
+    );
     recomputeAlias(aliasKey);
   };
 
   const removeAlias = (aliasKey: string, targetKey: string) => {
-    const targets = aliasContributors.get(aliasKey);
-    if (!targets) return;
-    const prev = targets.get(targetKey) ?? 0;
-    if (prev <= 1) {
-      targets.delete(targetKey);
-      if (targets.size === 0) aliasContributors.delete(aliasKey);
-      const targetAliases = aliasesByTarget.get(targetKey);
-      if (targetAliases) {
-        targetAliases.delete(aliasKey);
-        if (targetAliases.size === 0) aliasesByTarget.delete(targetKey);
-      }
-    } else {
-      targets.set(targetKey, prev - 1);
+    if (
+      removeRefcountedEntry(
+        aliasContributors,
+        aliasesByTarget,
+        aliasKey,
+        targetKey,
+        targetKey,
+        aliasKey,
+      )
+    ) {
+      recomputeAlias(aliasKey);
     }
-    recomputeAlias(aliasKey);
   };
 
   const refreshAliasesForTarget = (targetKey: string) => {
@@ -165,39 +205,12 @@ export function createCatalog(db: Database) {
 
   const addArtistName = (name: string, id: string) => {
     const key = candidateName(name);
-    let counts = artistNameCounts.get(key);
-    if (!counts) {
-      counts = new Map();
-      artistNameCounts.set(key, counts);
-    }
-    const prev = counts.get(id) ?? 0;
-    counts.set(id, prev + 1);
-    if (prev === 0) {
-      let ids = artistNames.get(key);
-      if (!ids) {
-        ids = new Set();
-        artistNames.set(key, ids);
-      }
-      ids.add(id);
-    }
+    addRefcountedEntry(artistNameCounts, artistNames, key, id, key, id);
   };
 
   const removeArtistName = (name: string, id: string) => {
     const key = candidateName(name);
-    const counts = artistNameCounts.get(key);
-    if (!counts) return;
-    const prev = counts.get(id) ?? 0;
-    if (prev <= 1) {
-      counts.delete(id);
-      if (counts.size === 0) artistNameCounts.delete(key);
-      const ids = artistNames.get(key);
-      if (ids) {
-        ids.delete(id);
-        if (ids.size === 0) artistNames.delete(key);
-      }
-    } else {
-      counts.set(id, prev - 1);
-    }
+    removeRefcountedEntry(artistNameCounts, artistNames, key, id, key, id);
   };
 
   const addAlbumTrack = (item: CatalogItem) => {

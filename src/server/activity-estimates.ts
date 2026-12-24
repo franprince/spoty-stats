@@ -3,6 +3,7 @@ import type { Observation } from '../shared/types';
 
 import { readReconciliationCounts } from './analytics/coverage';
 import { exclusionMatcher, listExclusions } from './exclusions';
+import { lowerBound } from './observation-bounds';
 
 type IntervalEvent = Pick<Observation, 'id' | 'timestamp_kind' | 'occurred_at'>;
 type StatisticalEvent = Pick<
@@ -114,20 +115,6 @@ export type NeighborIntervalCache = Partial<
 
 const MIXED_KIND_SCAN_LIMIT = 64;
 
-function lowerBoundEvents(
-  events: readonly Pick<Observation, 'occurred_at'>[],
-  target: number,
-): number {
-  let lo = 0;
-  let hi = events.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >>> 1;
-    if (events[mid].occurred_at < target) lo = mid + 1;
-    else hi = mid;
-  }
-  return lo;
-}
-
 function lowerBoundNumber(values: readonly number[], target: number): number {
   let lo = 0;
   let hi = values.length;
@@ -185,7 +172,7 @@ export function findNeighborInterval(
     return findNeighborIntervalInTimestamps(cached, row.occurred_at);
   }
   const ts = row.occurred_at;
-  const lo = lowerBoundEvents(events, ts);
+  const lo = lowerBound(events, ts);
   let sameTsCount = 0;
   let otherKindSeen = 0;
   for (let i = lo; i < events.length && events[i].occurred_at === ts; i++) {

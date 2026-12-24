@@ -10,7 +10,7 @@ import {
   type FilteredViewProps,
 } from './ui';
 import type { ActivityHistoryItem, EntityDetailItem } from '../shared/types';
-import { allFilters } from '../navigation';
+import { allFilters, readUrlParam, writeUrlParam } from '../navigation';
 import { createFormatterCache } from '../shared/intl-cache';
 import { useDebouncedValue, useRetainedQuery } from '../retained-query';
 import {
@@ -46,25 +46,14 @@ export function Activity({
   archiveEmpty?: boolean;
   onOpenImport?: () => void;
 }) {
-  const [search, setSearch] = useState(
-    () => new URLSearchParams(window.location.search).get('search') || '',
-  );
+  const [search, setSearch] = useState(() => readUrlParam('search'));
   const debouncedSearch = useDebouncedValue(search.trim());
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const current = (params.get('search') ?? '').trim();
-    if (debouncedSearch === current) return;
-    if (debouncedSearch) params.set('search', debouncedSearch);
-    else params.delete('search');
-    const nextSearch = params.toString();
-    const nextUrl = nextSearch ? '?' + nextSearch : window.location.pathname;
-    window.history.replaceState(null, '', nextUrl);
+    writeUrlParam('search', debouncedSearch, 'replace');
   }, [debouncedSearch]);
   useEffect(() => {
     const syncFromUrl = () => {
-      setSearch(
-        new URLSearchParams(window.location.search).get('search') || '',
-      );
+      setSearch(readUrlParam('search'));
     };
     window.addEventListener('popstate', syncFromUrl);
     return () => window.removeEventListener('popstate', syncFromUrl);

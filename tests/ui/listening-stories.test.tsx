@@ -2068,7 +2068,7 @@ it('shows inline override badge and summary text on Measures & recording details
   const details = document.querySelector('details.story-fine-print')!;
   const summary = details.querySelector(':scope > summary')! as HTMLElement;
   expect(summary).toHaveTextContent('Measures & recording details');
-  expect(summary.querySelector('.story-fine-print-badge')).toBeNull();
+  expect(summary.querySelector('.ui-disclosure-badge')).toBeNull();
   expect(summary.querySelector('.story-fine-print-overrides')).toBeNull();
   expect(within(summary).queryByRole('button')).toBeNull();
 
@@ -2085,7 +2085,7 @@ it('shows inline override badge and summary text on Measures & recording details
 
   // Collapse and check badge + summary line.
   await user.click(screen.getByText('Measures & recording details'));
-  expect(summary.querySelector('.story-fine-print-badge')).toHaveTextContent(
+  expect(summary.querySelector('.ui-disclosure-badge')).toHaveTextContent(
     '1 changed',
   );
   expect(
@@ -2100,7 +2100,7 @@ it('shows inline override badge and summary text on Measures & recording details
   await user.keyboard('{Enter}');
   expect(summary).toHaveFocus();
   expect((details as HTMLDetailsElement).open).toBe(true);
-  expect(summary.querySelector('.story-fine-print-badge')).toBeNull();
+  expect(summary.querySelector('.ui-disclosure-badge')).toBeNull();
   expect(summary.querySelector('.story-fine-print-overrides')).toBeNull();
   expect(
     screen.queryByRole('button', { name: 'Reset to defaults' }),

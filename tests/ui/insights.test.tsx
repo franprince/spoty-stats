@@ -3,7 +3,7 @@ import { screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import '@testing-library/jest-dom/vitest';
 import userEvent from '@testing-library/user-event';
-import type { Report } from '../../src/shared/types';
+import type { HabitsReport } from '../../src/shared/types';
 import type {
   InsightEntity,
   ListeningInsights,
@@ -94,7 +94,7 @@ const data: ListeningInsights = {
     },
   ],
 };
-const report: Report = {
+const report: HabitsReport = {
   insights: data,
   filters: {
     timezone: 'UTC',
@@ -129,12 +129,7 @@ const report: Report = {
     longest_observed_streak: 1,
     first_observed_artists: 1,
   },
-  tracks: [],
-  artists: [],
-  albums: [],
-  daily: [],
   hours: [],
-  weekly: [],
 };
 
 it('shows clear denominators, unknown measured duration and sparse relationship states', () => {

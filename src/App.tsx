@@ -46,6 +46,7 @@ import type { SessionStatus } from './shared/auth';
 import type { HomeTimeline } from './shared/home-timeline';
 import type { ListeningStories } from './shared/listening-stories';
 import {
+  comparePeriodsKey,
   defaultSection,
   hasAnyFilter,
   isPlainLeftClick,
@@ -307,11 +308,10 @@ function Workspace({
     (!!filters.from && !!filters.to && filters.from <= filters.to);
   const needsReport = view.report !== 'none';
   const showFilters = hasAnyFilter(view.filters);
-  const reportQuery = query + '&insights=0';
   const report = useQuery({
-    queryKey: ['report', reportQuery],
+    queryKey: ['report', query],
     queryFn: ({ signal }) =>
-      api<DashboardReport>('/api/report?' + reportQuery, { signal }),
+      api<DashboardReport>('/api/report?' + query, { signal }),
     enabled: !!session.data?.authenticated && customValid && needsReport,
     retry: retryGateway,
     retryDelay: GATEWAY_RETRY_DELAY,
@@ -478,10 +478,7 @@ function Workspace({
     setLocation((was) =>
       was.tab === 'explore' &&
       was.section === 'compare' &&
-      was.compare?.earlier_from === periods.earlier_from &&
-      was.compare?.earlier_to === periods.earlier_to &&
-      was.compare?.later_from === periods.later_from &&
-      was.compare?.later_to === periods.later_to
+      comparePeriodsKey(was.compare) === comparePeriodsKey(periods)
         ? was
         : { ...was, compare: periods },
     );

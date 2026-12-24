@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useId, useRef, type CSSProperties } from 'react';
+import { useId, type CSSProperties } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { hours, number } from '../../api';
 import { createFormatterCache } from '../../shared/intl-cache';
@@ -25,8 +25,10 @@ import { Waveform } from '../motion/Waveform';
 import { ArtistArt } from '../artwork/ArtistArt';
 import { useArtistFrame } from '../artwork/frames';
 import { FrameToggle } from '../artwork/FrameToggle';
-import { lazyWithRetry } from '../../lib/lazy-recovery';
-import { ErrorBoundary } from '../ui';
+import {
+  FrameEditorPanel,
+  useFrameFocusReturn,
+} from '../artwork/FrameEditorPanel';
 import {
   busiestMonth,
   certification,
@@ -43,14 +45,6 @@ const mediumDateFormat = createFormatterCache(
       timeZone,
       dateStyle: 'medium',
     }),
-);
-
-const FrameEditor = lazyWithRetry(
-  () =>
-    import('../artwork/FrameEditor').then((module) => ({
-      default: module.FrameEditor,
-    })),
-  { key: 'frame-editor' },
 );
 
 const KIND_NAME: Record<CatalogKind, string> = {
@@ -117,18 +111,10 @@ export function DetailsDeck({
   const color = identityColor(identity);
   const framing = useArtistFrame(kind === 'artist' ? identity : '');
   const isFraming = kind === 'artist' && framing.editing;
-  const frameTriggerRef = useRef<HTMLButtonElement>(null);
-  const framingKey = useRef<string | null>(null);
-  useEffect(() => {
-    if (
-      framingKey.current &&
-      framingKey.current === identity &&
-      !framing.editing
-    ) {
-      frameTriggerRef.current?.focus({ preventScroll: true });
-    }
-    framingKey.current = isFraming ? identity : null;
-  }, [framing.editing, identity, isFraming]);
+  const frameTriggerRef = useFrameFocusReturn(
+    kind === 'artist' ? identity : null,
+    isFraming,
+  );
   const fit = nameFit(name);
   const image =
     catalog?.overrides?.image === null
@@ -179,16 +165,11 @@ export function DetailsDeck({
               <h2 id="entity-title" className="sr-only" tabIndex={-1}>
                 {name}
               </h2>
-              <ErrorBoundary
-                tier="widget"
-                name="Artwork frame"
-                resetKey={identity}
-                onDismiss={framing.cancel}
-              >
-                <Suspense fallback={null}>
-                  <FrameEditor key={identity} name={name} control={framing} />
-                </Suspense>
-              </ErrorBoundary>
+              <FrameEditorPanel
+                artistKey={identity}
+                name={name}
+                control={framing}
+              />
             </>
           ) : (
             <>

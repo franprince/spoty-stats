@@ -232,14 +232,7 @@ it('lives in Your data → Import & backup only', async () => {
   );
   vi.stubGlobal('fetch', fetcher);
   const mountSection = (section: 'import' | 'library') =>
-    renderWithQuery(
-      <YourData
-        section={section}
-        query=""
-        timezone="UTC"
-        onSection={() => {}}
-      />,
-    );
+    renderWithQuery(<YourData section={section} query="" timezone="UTC" />);
   mountSection('import');
   expect(
     await screen.findByRole('heading', { name: 'Scheduled backups' }),

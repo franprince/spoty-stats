@@ -10,7 +10,6 @@ import {
   type Destination,
 } from '../navigation';
 import { SectionShell } from './SectionShell';
-import { SectionTabs } from './SectionTabs';
 import type { FilteredViewProps } from './ui';
 import { lazyWithRetry } from '../lib/lazy-recovery';
 import { EntityDetailsProvider } from './entity-details-context';
@@ -318,19 +317,6 @@ export function Explore({
       }
     >
       <div className="ui-panel-stack">
-        <SectionTabs
-          label="Explore sections"
-          sections={sections}
-          current={section}
-          onSelect={(id) => {
-            if (id === 'journeys') {
-              setJourneyContent(undefined);
-              setJourneyReturn(null);
-            }
-            selectSection(id);
-          }}
-        />
-
         {visited.has('habits') && (
           <SectionShell
             name="Habits"

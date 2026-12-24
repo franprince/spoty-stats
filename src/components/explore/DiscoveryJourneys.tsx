@@ -16,7 +16,6 @@ import {
   type ActiveFilteredViewProps,
 } from '../ui';
 import { useEntityDetails } from '../entity-details-context';
-import type { EntityDetailTarget } from '../EntityDetailsDialog';
 import type { Journey, JourneyChoice } from '../../shared/explore';
 import { ArtworkLookup } from './ArtworkLookup';
 import { measured } from './format';
@@ -37,16 +36,14 @@ export function DiscoveryJourneys({
   onSelectKey,
   returnLabel,
   onReturn,
-  onOpenEntity,
 }: ActiveFilteredViewProps & {
   selectedKey: string;
   onSelectKey: (key: string) => void;
   returnLabel?: string;
   onReturn?: () => void;
-  onOpenEntity?: (target: EntityDetailTarget) => void;
 }) {
   const details = useEntityDetails();
-  const openEntity = onOpenEntity ?? details?.openEntityDetails;
+  const openEntity = details?.openEntityDetails;
   const [journeySearch, setJourneySearch] = useState('');
   const debouncedSearch = useDebouncedValue(journeySearch.trim());
   const [searchForKey, setSearchForKey] = useState(debouncedSearch);

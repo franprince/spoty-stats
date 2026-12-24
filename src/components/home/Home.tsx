@@ -74,8 +74,6 @@ type Props = FilteredViewProps & {
   onOpenConnections?: () => void;
   onOpenChapters?: () => void;
   onOpenWeekly?: () => void;
-  /** Sets the period to All history, for a month chosen on the record wall. */
-  onAllHistory?: () => void;
   /** Makes local days, from and to, the period: a span dragged on the timeline. */
   onSelectPeriod?: (from: string, to: string) => void;
   /** The period held before a span was dragged, and the way back to it. */
@@ -201,7 +199,6 @@ function HomeView({
   onOpenConnections,
   onOpenChapters,
   onOpenWeekly,
-  onAllHistory,
   recovery,
   onSelectPeriod,
   periodBack,
@@ -356,11 +353,18 @@ function HomeView({
   // The wall's whole history: its query differs from the deck's in the
   // range only.
   const allQuery = wallQuery(query);
-  const allHistory = onAllHistory ?? recovery?.onAllHistory;
-  const chooseDeps = useRef({ onMonthChange, allHistory, reducedMotion });
+  const chooseDeps = useRef({
+    onMonthChange,
+    allHistory: recovery?.onAllHistory,
+    reducedMotion,
+  });
   useEffect(() => {
-    chooseDeps.current = { onMonthChange, allHistory, reducedMotion };
-  }, [onMonthChange, allHistory, reducedMotion]);
+    chooseDeps.current = {
+      onMonthChange,
+      allHistory: recovery?.onAllHistory,
+      reducedMotion,
+    };
+  }, [onMonthChange, recovery?.onAllHistory, reducedMotion]);
   const choose = useCallback(
     (nextMonth: string, whole: boolean) => {
       const {
@@ -447,10 +451,9 @@ function HomeView({
               }
               resolvedPeriod={data.period}
               recovery={
-                recovery || allHistory || (!readOnly && onOpenData)
+                recovery || (!readOnly && onOpenData)
                   ? {
                       ...recovery,
-                      onAllHistory: allHistory,
                       onOpenData: readOnly
                         ? undefined
                         : (recovery?.onOpenData ?? onOpenData),

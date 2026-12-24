@@ -2047,7 +2047,7 @@ it('preserves EmptyArchiveState when archiveEmpty is true on Stories', async () 
       active
       query="range=all&content=unknown&timezone=UTC"
       archiveEmpty
-      onOpenImport={vi.fn()}
+      recovery={{ onOpenData: vi.fn() }}
     />,
     { defaultOptions: { queries: { retry: false, gcTime: 0 } } },
   );

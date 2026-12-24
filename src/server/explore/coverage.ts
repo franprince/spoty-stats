@@ -1,52 +1,14 @@
 import { isLeapYear } from '../../shared/calendar';
-import type { Source } from '../../shared/types';
+import type {
+  ArchiveCoverage,
+  CompactArchiveCoverage,
+  CoverageDayRecord,
+  CoverageYearSummary,
+  YearCoverage,
+} from '../../shared/explore';
 import { parseFilters } from '../analytics';
 import { lowerBound, upperBound } from '../observation-bounds';
 import type { Analytics } from './shared';
-
-export type CoverageDayRecord = {
-  day: string;
-  total: number;
-  sources: Record<Source, number>;
-};
-
-export type CoverageGap = {
-  from: string;
-  to: string;
-  days: number;
-};
-
-export type CoverageYearSummary = {
-  year: number;
-  onTape: number;
-  recorded: number;
-  records: number;
-  monthOnTape: number[];
-  monthRecorded: number[];
-  gapCount: number;
-  longestGap: CoverageGap | null;
-};
-
-export type YearCoverage = {
-  year: number;
-  days: CoverageDayRecord[];
-  first: string | null;
-  last: string | null;
-};
-
-export type ArchiveCoverage = {
-  first: string | null;
-  last: string | null;
-  years: Record<string, CoverageDayRecord[]>;
-};
-
-export type CompactArchiveCoverage = {
-  first: string | null;
-  last: string | null;
-  year: number | null;
-  days: CoverageDayRecord[];
-  yearSummaries: CoverageYearSummary[];
-};
 
 const MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] as const;
 

@@ -498,8 +498,8 @@ function mountHome(body: HomeTimeline = timeline) {
 }
 
 /** Home opens on the selection's summary: open a month from the strip. */
-async function openMonth(name: string) {
-  await userEvent.click(
+async function openMonth(name: string, user = userEvent.setup()) {
+  await user.click(
     await screen.findByRole('button', { name: new RegExp(`^${name}`) }),
   );
   return screen.getByRole('region', { name });
@@ -781,7 +781,7 @@ it('scrolls the artwork frame editor into view when clipped, respects reduced mo
   try {
     localStorage.removeItem('spotystats-reduced-motion');
     mountHome();
-    const view = await openMonth('March 2025');
+    const view = await openMonth('March 2025', user);
 
     // When the mounted editor extends past the viewport, it scrolls to the top smoothly and focuses its heading.
     await user.click(within(view).getByRole('button', { name: 'Frame art' }));

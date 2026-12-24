@@ -496,25 +496,48 @@ it('allows clearing and validating the daily limit, syncs after save and refetch
   const saveButton = screen.getByRole('button', {
     name: 'Save request limit',
   });
+  const hint = screen.getByText('Whole numbers from 1 to 500.');
   expect(input).toHaveDisplayValue('50');
+  expect(input).not.toHaveAttribute('aria-invalid');
+  expect(input).toHaveAttribute('aria-describedby', hint.id);
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   expect(saveButton).toBeEnabled();
 
-  // Clearing keeps the input empty instead of snapping back and disables save.
+  // Clearing keeps the input empty instead of snapping back, marks it invalid, and disables save.
   await user.clear(input);
   expect(input).toHaveDisplayValue('');
+  expect(input).toHaveAttribute('aria-invalid', 'true');
+  const emptyAlert = screen.getByRole('alert');
+  expect(emptyAlert).toHaveTextContent('Enter a whole number from 1 to 500.');
+  expect(input).toHaveAttribute(
+    'aria-describedby',
+    `${hint.id} ${emptyAlert.id}`,
+  );
   expect(saveButton).toBeDisabled();
 
-  // Out-of-range and decimal values keep save disabled.
+  // Out-of-range and decimal values keep save disabled with inline validation.
   for (const invalid of ['0', '501', '-5', '12.5']) {
     await user.clear(input);
     await user.type(input, invalid);
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    const validationAlert = screen.getByRole('alert');
+    expect(validationAlert).toHaveTextContent(
+      'Enter a whole number from 1 to 500.',
+    );
+    expect(input).toHaveAttribute(
+      'aria-describedby',
+      `${hint.id} ${validationAlert.id}`,
+    );
     expect(saveButton).toBeDisabled();
   }
 
-  // Typing a valid limit enables save and sends the parsed integer.
+  // Typing a valid limit enables save, clears invalid state, and sends the parsed integer.
   await user.clear(input);
   await user.type(input, '120');
   expect(input).toHaveDisplayValue('120');
+  expect(input).not.toHaveAttribute('aria-invalid');
+  expect(input).toHaveAttribute('aria-describedby', hint.id);
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   expect(saveButton).toBeEnabled();
   await user.click(saveButton);
   expect(await screen.findByRole('status')).toHaveTextContent(
@@ -615,4 +638,106 @@ it('refreshes only metadata-status on settings and backlog actions without inval
     false,
   );
   expect(client.getQueryState(['archive'])?.isInvalidated).toBe(false);
+});
+
+it('renders empty state when recent metadata jobs is empty and shows resolved job names with raw-ID fallback', async () => {
+  const user = userEvent.setup();
+  let recent: Array<{
+    job_key: string;
+    kind: string;
+    entity_id: string;
+    display_name?: string | null;
+    status: string;
+    error: string | null;
+    next_attempt: number;
+  }> = [];
+
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (url === '/api/metadata') {
+        return new Response(
+          JSON.stringify({
+            enabled: false,
+            connected: false,
+            running: false,
+            pause_reason: 'Connect Spotify to fetch catalog details.',
+            cooldown_until: 0,
+            budget: { used: 0, limit: 50 },
+            jobs: [],
+            recent,
+            coverage: {
+              tracks: 106,
+              events: 2620,
+              tracks_with_artwork: 0,
+              events_with_artwork: 0,
+            },
+          }),
+        );
+      }
+      return new Response(JSON.stringify({}));
+    }),
+  );
+
+  const { client } = renderWithQuery(<MetadataPanel />);
+  const summary = await screen.findByText('Recent metadata jobs');
+  await user.click(summary);
+  expect(screen.getByText('No recent metadata jobs yet.')).toBeInTheDocument();
+  expect(screen.queryByRole('list')).not.toBeInTheDocument();
+
+  recent = [
+    {
+      job_key: 'spotify-api:track:1111111111111111111111',
+      kind: 'track',
+      entity_id: '1111111111111111111111',
+      display_name: 'Exit Music (For a Film) by Radiohead',
+      status: 'done',
+      error: null,
+      next_attempt: 0,
+    },
+    {
+      job_key: 'spotify-api:album:2222222222222222222222',
+      kind: 'album',
+      entity_id: '2222222222222222222222',
+      display_name: 'In Rainbows by Radiohead',
+      status: 'failed',
+      error: 'rate limited',
+      next_attempt: 0,
+    },
+    {
+      job_key: 'spotify-api:track:3333333333333333333333',
+      kind: 'track',
+      entity_id: '3333333333333333333333',
+      display_name: null,
+      status: 'queued',
+      error: null,
+      next_attempt: 0,
+    },
+  ];
+  await client.invalidateQueries({ queryKey: ['metadata-status'] });
+
+  const resolvedTrackLink = await screen.findByRole('link', {
+    name: 'Exit Music (For a Film) by Radiohead',
+  });
+  expect(resolvedTrackLink).toHaveAttribute(
+    'href',
+    'https://open.spotify.com/track/1111111111111111111111',
+  );
+  const resolvedAlbumLink = screen.getByRole('link', {
+    name: 'In Rainbows by Radiohead',
+  });
+  expect(resolvedAlbumLink).toHaveAttribute(
+    'href',
+    'https://open.spotify.com/album/2222222222222222222222',
+  );
+  const fallbackLink = screen.getByRole('link', {
+    name: 'track 3333333333333333333333',
+  });
+  expect(fallbackLink).toHaveAttribute(
+    'href',
+    'https://open.spotify.com/track/3333333333333333333333',
+  );
+  expect(
+    screen.queryByText('No recent metadata jobs yet.'),
+  ).not.toBeInTheDocument();
 });

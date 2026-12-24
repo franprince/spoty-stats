@@ -158,7 +158,19 @@
   .metadata-budget {
     gap: var(--space-8);
     max-width: 220px;
-    margin: var(--space-16) 0;
+    margin: var(--space-16) 0 var(--space-6);
+  }
+  .metadata-budget input[aria-invalid='true'] {
+    border-color: var(--danger);
+    background: var(--danger-soft);
+  }
+  .metadata-budget-hint {
+    margin: 0 0 var(--space-12);
+    font-size: var(--fs-meta);
+  }
+  .metadata-budget-error {
+    width: fit-content;
+    margin: 0 0 var(--space-12);
   }
 
   /* Access. */

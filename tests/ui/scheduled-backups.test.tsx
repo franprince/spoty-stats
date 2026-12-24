@@ -272,3 +272,23 @@ it('says a one-observation backup in the singular', async () => {
     `${new Date(enabled.last_success!.at).toLocaleString()} · archive revision ${number(1234)} · 1 observation · 3 MiB`,
   );
 });
+
+it('propagates session expiration when Back up now returns 401', async () => {
+  const user = userEvent.setup();
+  const events: string[] = [];
+  const stop = listenToApi((event) => {
+    events.push(event.type);
+  });
+  mount((url) =>
+    url === '/api/backups/run'
+      ? json({ error: 'Sign in to your archive.' }, 401)
+      : json(enabled),
+  );
+  await user.click(await screen.findByRole('button', { name: 'Back up now' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Sign in to your archive.',
+  );
+  expect(events).toContain('session-lost');
+  expect(events).not.toContain('mutation');
+  stop();
+});

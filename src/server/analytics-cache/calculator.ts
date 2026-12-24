@@ -1,6 +1,6 @@
 import type { Database } from 'bun:sqlite';
 import { pathPolicy } from '../../shared/analytics-cache';
-import type { TrackGroupSet } from '../../shared/types';
+import type { TrackGroupReview, TrackGroupSet } from '../../shared/types';
 import { createLibrary } from '../routes/library';
 import { createAnalytics, parseFilters } from '../analytics';
 import { createCatalog } from '../catalog';
@@ -46,6 +46,12 @@ export type Executor = (
   signal: AbortSignal,
 ) => Promise<CalculatedResult>;
 
+function trackGroupSearchText(group: TrackGroupSet): string {
+  return `${group.name} ${group.artist} ${group.album ?? ''} ${group.members.map((m) => m.uri ?? '').join(' ')}`
+    .normalize('NFC')
+    .toLowerCase();
+}
+
 /** All lazy catalog/context reads and synchronous JSON serialization share this snapshot. */
 export function createCalculator(db: Database) {
   let clock = Date.now();
@@ -88,10 +94,31 @@ export function createCalculator(db: Database) {
   }
   let current = services();
   let currentRevision = -1;
+  let trackGroupSearchIndex: {
+    review: TrackGroupReview;
+    suggestions?: string[];
+    groups?: string[];
+  } | null = null;
+  function getTrackGroupSearchTexts(
+    review: TrackGroupReview,
+    mode: 'suggestions' | 'groups',
+  ): string[] {
+    if (trackGroupSearchIndex?.review !== review) {
+      trackGroupSearchIndex = { review };
+    }
+    let texts = trackGroupSearchIndex[mode];
+    if (!texts) {
+      const list = mode === 'groups' ? review.groups : review.suggestions;
+      texts = list.map(trackGroupSearchText);
+      trackGroupSearchIndex[mode] = texts;
+    }
+    return texts;
+  }
   const calculate = db.transaction((request: Calculation) => {
     const stamp = readStamp(db);
     if (stamp.revision !== currentRevision) {
       current = services();
+      trackGroupSearchIndex = null;
       currentRevision = stamp.revision;
     }
     const url = new URL(
@@ -184,16 +211,24 @@ export function createCalculator(db: Database) {
           };
           break;
         }
-        const activeList =
-          parsed.mode === 'groups' ? uriGroups : uriSuggestions;
-        const filtered = parsed.search
-          ? activeList.filter((group) =>
-              `${group.name} ${group.artist} ${group.album ?? ''} ${group.members.map((m) => m.uri ?? '').join(' ')}`
-                .normalize('NFC')
-                .toLowerCase()
-                .includes(parsed.search),
-            )
-          : activeList;
+        let filtered: TrackGroupSet[];
+        if (parsed.search) {
+          const sourceList =
+            parsed.mode === 'groups' ? review.groups : review.suggestions;
+          const searchTexts = getTrackGroupSearchTexts(review, parsed.mode);
+          filtered = [];
+          for (let i = 0; i < sourceList.length; i++) {
+            const group = sourceList[i];
+            if (
+              (!parsed.uri || relevant(group)) &&
+              searchTexts[i].includes(parsed.search)
+            ) {
+              filtered.push(group);
+            }
+          }
+        } else {
+          filtered = parsed.mode === 'groups' ? uriGroups : uriSuggestions;
+        }
         const effectivePage = Math.min(
           parsed.page,
           Math.max(0, Math.ceil(filtered.length / parsed.limit) - 1),
@@ -241,6 +276,7 @@ export function createCalculator(db: Database) {
     } catch (error) {
       // No partially loaded lookup/snapshot survives a failed transaction.
       current = services();
+      trackGroupSearchIndex = null;
       throw error;
     }
   };

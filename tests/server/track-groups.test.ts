@@ -1211,6 +1211,56 @@ test('GET /api/track-groups paginates, filters with exact NFC semantics, validat
     const uriSearch = await uriSearchRes.json();
     expect(uriSearch.suggestions).toHaveLength(1);
     expect(uriSearch.suggestions[0].album).toBe('Special Album');
+    expect(Object.keys(uriSearch.suggestions[0]).sort()).toEqual([
+      'album',
+      'artist',
+      'key',
+      'members',
+      'name',
+    ]);
+    expect(Object.keys(nfdBody.groups[0]).sort()).toEqual([
+      'album',
+      'artist',
+      'key',
+      'members',
+      'name',
+    ]);
+
+    // Combined uri + search preserves URI-filtered totals and filters accurately.
+    const combinedMatchRes = await app.handle(
+      new Request(
+        `${base}/api/track-groups?mode=suggestions&uri=${encodeURIComponent(`spotify:track:${trackId(2, 'a')}`)}&search=special&page=0&limit=20`,
+      ),
+    );
+    const combinedMatch = await combinedMatchRes.json();
+    expect(combinedMatch.suggestions).toHaveLength(1);
+    expect(combinedMatch.suggestions[0].album).toBe('Special Album');
+    expect(combinedMatch.suggestions_total).toBe(1);
+    expect(combinedMatch.groups_total).toBe(0);
+    expect(combinedMatch.filtered_total).toBe(1);
+
+    const combinedMissRes = await app.handle(
+      new Request(
+        `${base}/api/track-groups?mode=suggestions&uri=${encodeURIComponent(`spotify:track:${trackId(2, 'a')}`)}&search=${encodeURIComponent('björk')}&page=0&limit=20`,
+      ),
+    );
+    const combinedMiss = await combinedMissRes.json();
+    expect(combinedMiss.suggestions).toHaveLength(0);
+    expect(combinedMiss.suggestions_total).toBe(1);
+    expect(combinedMiss.groups_total).toBe(0);
+    expect(combinedMiss.filtered_total).toBe(0);
+
+    const combinedGroupRes = await app.handle(
+      new Request(
+        `${base}/api/track-groups?mode=groups&uri=${encodeURIComponent(`spotify:track:${trackId(0, 'a')}`)}&search=${encodeURIComponent('café')}&page=0&limit=20`,
+      ),
+    );
+    const combinedGroup = await combinedGroupRes.json();
+    expect(combinedGroup.groups).toHaveLength(1);
+    expect(combinedGroup.groups[0].name).toBe('Café Del Mar');
+    expect(combinedGroup.suggestions_total).toBe(0);
+    expect(combinedGroup.groups_total).toBe(1);
+    expect(combinedGroup.filtered_total).toBe(1);
 
     // Limit clamping: 0 -> 1, 500 -> 100.
     const minLimitRes = await app.handle(
@@ -1355,6 +1405,218 @@ test('GET /api/track-groups slices before decorating so catalog.find and payload
     expect(paged.bytes.byteLength).toBeLessThan(full.bytes.byteLength / 2);
   } finally {
     catalogSpy.mockRestore();
+  }
+});
+
+test('createCalculator lazily precomputes and reuses track group search text per revision and mode', async () => {
+  const db = memory();
+  const trackId = (index: number, suffix: string) =>
+    `${suffix}${String(index).padStart(21, '0')}`;
+  const events: Record<string, unknown>[] = [];
+  for (let i = 0; i < 12; i++) {
+    const title =
+      i === 0 ? 'Café Del Mar' : `Track ${String(i).padStart(2, '0')}`;
+    const artist = i === 1 ? 'Björk' : 'Pearl Jam';
+    const album = i === 2 ? 'Special Album' : 'Lost Dogs';
+    const repeats = i === 0 ? 5 : i === 1 ? 4 : i === 2 ? 3 : 1;
+    for (let r = 0; r < repeats; r++) {
+      for (const suffix of ['a', 'b']) {
+        events.push({
+          ts: new Date(
+            Date.UTC(2026, 0, 1, 0, i * 10 + r * 2 + (suffix === 'b' ? 1 : 0)),
+          ).toISOString(),
+          ms_played: 60000,
+          master_metadata_track_name: title,
+          master_metadata_album_artist_name: artist,
+          master_metadata_album_album_name: album,
+          spotify_track_uri: `spotify:track:${trackId(i, suffix)}`,
+        });
+      }
+    }
+  }
+  importHistory(db, 'tracks.json', events);
+  const tg = createTrackGroups(db);
+  const initial = tg.review();
+  const cafeSuggestion = initial.suggestions.find(
+    (s) => s.name === 'Café Del Mar',
+  )!;
+  tg.join({
+    revision: initial.revision,
+    groups: [
+      {
+        key: cafeSuggestion.key,
+        members: cafeSuggestion.members.map((m) => m.key),
+      },
+    ],
+  });
+
+  const calculate = createCalculator(db);
+  const base = 'http://127.0.0.1:3005';
+  const decode = (bytes: Uint8Array) =>
+    JSON.parse(new TextDecoder().decode(bytes));
+  const query = async (path: string) => {
+    const result = await calculate(
+      calculationFor(new URL(path, base))!,
+      Date.now(),
+    );
+    expect(result.status).toBe(200);
+    return decode(result.bytes);
+  };
+
+  // Warm review() cache with a non-search paginated request.
+  const warm = await query(
+    '/api/track-groups?mode=suggestions&page=0&limit=20',
+  );
+  expect(warm.suggestions_total).toBe(11);
+  expect(warm.groups_total).toBe(1);
+
+  const originalNormalize = String.prototype.normalize;
+  let normalizeCalls = 0;
+  const normalizeSpy = spyOn(String.prototype, 'normalize').mockImplementation(
+    function (this: string, form?: string) {
+      normalizeCalls++;
+      return originalNormalize.call(this, form);
+    },
+  );
+  const measuredQuery = async (path: string) => {
+    const req = calculationFor(new URL(path, base))!;
+    normalizeCalls = 0;
+    const result = await calculate(req, Date.now());
+    expect(result.status).toBe(200);
+    return { body: decode(result.bytes), calls: normalizeCalls };
+  };
+  try {
+    // Non-search paginated requests do not build the search index (only parseTrackGroupsRequest normalizes '').
+    const noSearch = await measuredQuery(
+      '/api/track-groups?mode=suggestions&page=0&limit=5',
+    );
+    expect(noSearch.calls).toBe(1);
+
+    // First search in suggestions builds the suggestions index once (1 query + 11 suggestions).
+    const { body: firstSearch, calls: firstSearchCalls } = await measuredQuery(
+      '/api/track-groups?mode=suggestions&search=special&page=0&limit=20',
+    );
+    expect(firstSearch.suggestions).toHaveLength(1);
+    expect(firstSearch.suggestions[0].album).toBe('Special Album');
+    expect(Object.keys(firstSearch.suggestions[0]).sort()).toEqual([
+      'album',
+      'artist',
+      'key',
+      'members',
+      'name',
+    ]);
+    expect(firstSearchCalls).toBe(12);
+
+    // Subsequent searches in suggestions on the same revision reuse the cached index (only 1 query normalize).
+    const { body: secondSearch, calls: secondSearchCalls } =
+      await measuredQuery(
+        `/api/track-groups?mode=suggestions&search=${encodeURIComponent('BJÖRK')}&page=0&limit=20`,
+      );
+    expect(secondSearch.suggestions).toHaveLength(1);
+    expect(secondSearch.suggestions[0].artist).toBe('Björk');
+    expect(secondSearchCalls).toBe(1);
+
+    // Combined uri + search reuses the cached index without index misalignment.
+    const { body: combined, calls: combinedCalls } = await measuredQuery(
+      `/api/track-groups?mode=suggestions&uri=${encodeURIComponent(`spotify:track:${trackId(1, 'a')}`)}&search=${encodeURIComponent('björk')}&page=0&limit=20`,
+    );
+    expect(combined.suggestions).toHaveLength(1);
+    expect(combined.suggestions_total).toBe(1);
+    expect(combined.groups_total).toBe(0);
+    expect(combined.filtered_total).toBe(1);
+    expect(combinedCalls).toBe(1);
+
+    // First search in groups lazily builds the groups index (1 query + 1 group), then reuses it.
+    const { body: groupSearch1, calls: groupSearch1Calls } =
+      await measuredQuery(
+        `/api/track-groups?mode=groups&search=${encodeURIComponent('CAFE\u0301')}&page=0&limit=20`,
+      );
+    expect(groupSearch1.groups).toHaveLength(1);
+    expect(groupSearch1.groups[0].name).toBe('Café Del Mar');
+    expect(Object.keys(groupSearch1.groups[0]).sort()).toEqual([
+      'album',
+      'artist',
+      'key',
+      'members',
+      'name',
+    ]);
+    expect(groupSearch1Calls).toBe(2);
+
+    const { body: groupSearch2, calls: groupSearch2Calls } =
+      await measuredQuery(
+        '/api/track-groups?mode=groups&search=pearl&page=0&limit=20',
+      );
+    expect(groupSearch2.groups).toHaveLength(1);
+    expect(groupSearch2Calls).toBe(1);
+
+    // Joining another suggestion advances the revision and invalidates both cached search arrays.
+    const bjorkSuggestion = tg
+      .review()
+      .suggestions.find((s) => s.artist === 'Björk')!;
+    tg.join({
+      revision: Number(readState(db, 'revision')),
+      groups: [
+        {
+          key: bjorkSuggestion.key,
+          members: bjorkSuggestion.members.map((m) => m.key),
+        },
+      ],
+    });
+    // Warm review() for the new revision before measuring search index builds.
+    await query('/api/track-groups?mode=suggestions&page=0&limit=20');
+
+    const { body: afterJoinGroups, calls: afterJoinGroupsCalls } =
+      await measuredQuery(
+        `/api/track-groups?mode=groups&search=${encodeURIComponent('björk')}&page=0&limit=20`,
+      );
+    expect(afterJoinGroups.groups).toHaveLength(1);
+    expect(afterJoinGroups.groups_total).toBe(2);
+    expect(afterJoinGroups.filtered_total).toBe(1);
+    expect(afterJoinGroupsCalls).toBe(3);
+
+    const { body: afterJoinSuggestions, calls: afterJoinSuggestionsCalls } =
+      await measuredQuery(
+        `/api/track-groups?mode=suggestions&search=${encodeURIComponent('björk')}&page=0&limit=20`,
+      );
+    expect(afterJoinSuggestions.suggestions).toHaveLength(0);
+    expect(afterJoinSuggestions.suggestions_total).toBe(10);
+    expect(afterJoinSuggestionsCalls).toBe(11);
+
+    // Undoing the joined group invalidates the search index again.
+    tg.undo({
+      revision: Number(readState(db, 'revision')),
+      key: bjorkSuggestion.members[0].key,
+    });
+    await query('/api/track-groups?mode=suggestions&page=0&limit=20');
+
+    const { body: afterUndoGroups, calls: afterUndoGroupsCalls } =
+      await measuredQuery(
+        `/api/track-groups?mode=groups&search=${encodeURIComponent('björk')}&page=0&limit=20`,
+      );
+    expect(afterUndoGroups.groups).toHaveLength(0);
+    expect(afterUndoGroups.groups_total).toBe(1);
+    expect(afterUndoGroupsCalls).toBe(2);
+
+    const { body: afterUndoSuggestions, calls: afterUndoSuggestionsCalls } =
+      await measuredQuery(
+        `/api/track-groups?mode=suggestions&search=${encodeURIComponent('björk')}&page=0&limit=20`,
+      );
+    expect(afterUndoSuggestions.suggestions).toHaveLength(1);
+    expect(afterUndoSuggestions.suggestions_total).toBe(11);
+    expect(afterUndoSuggestionsCalls).toBe(12);
+
+    // Rotating revision_lineage without changing revision invalidates via review reference change.
+    writeState(db, 'revision_lineage', 'rotated-lineage-for-search-index');
+    await query('/api/track-groups?mode=suggestions&page=0&limit=20');
+
+    const { body: afterLineage, calls: afterLineageCalls } =
+      await measuredQuery(
+        `/api/track-groups?mode=groups&search=${encodeURIComponent('café')}&page=0&limit=20`,
+      );
+    expect(afterLineage.groups).toHaveLength(1);
+    expect(afterLineageCalls).toBe(2);
+  } finally {
+    normalizeSpy.mockRestore();
   }
 });
 

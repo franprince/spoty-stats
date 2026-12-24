@@ -22,6 +22,7 @@ import {
   soundtrackModeLabels,
   soundtrackThemes,
 } from '../shared/soundtrack';
+import { counted } from '../shared/labels';
 import { SoundtrackExclusions } from './SoundtrackExclusions';
 import { Button, ErrorBoundary, InlineError } from './ui';
 import { lazyWithRetry } from '../lib/lazy-recovery';
@@ -74,6 +75,7 @@ export function SoundtrackStudio({
   >({});
   const [attempted, setAttempted] = useState(false);
   const detailsRef = useRef<HTMLDetailsElement>(null);
+  const moreSummaryRef = useRef<HTMLElement>(null);
   const fromInputRef = useRef<HTMLInputElement>(null);
   const toInputRef = useRef<HTMLInputElement>(null);
   const secondsInputRef = useRef<HTMLInputElement>(null);
@@ -178,6 +180,45 @@ export function SoundtrackStudio({
   const titleShown = shown('title', titleError);
   const hasCollapsedError = Boolean(secondsShown || titleShown);
   const showMore = moreOpen || hasCollapsedError;
+  const moreOverrides: string[] = [];
+  if (settings.top !== 7) moreOverrides.push(`Top ${settings.top}`);
+  if (options.seconds !== 45) moreOverrides.push(`${options.seconds}s`);
+  if (settings.theme !== 'mixtape') {
+    moreOverrides.push(soundtrackThemes[settings.theme]);
+  }
+  if (settings.language !== 'en') {
+    moreOverrides.push(soundtrackLanguages[settings.language]);
+  }
+  if (options.title !== soundtrackDefaultTitles[settings.language]) {
+    moreOverrides.push('Custom title');
+  }
+  if (settings.exclude_genres.length > 0) {
+    moreOverrides.push(
+      `${counted(settings.exclude_genres.length, 'genre')} excluded`,
+    );
+  }
+  if (settings.exclude_artists.length > 0) {
+    moreOverrides.push(
+      `${counted(settings.exclude_artists.length, 'artist')} excluded`,
+    );
+  }
+  const moreOverrideCount = moreOverrides.length;
+  const moreOverrideSummary = moreOverrides.join(' · ');
+  const resetMoreOptions = () => {
+    setSettings((old) => ({
+      ...old,
+      top: 7,
+      seconds: 45,
+      theme: 'mixtape',
+      language: 'en',
+      title: soundtrackDefaultTitles.en,
+      exclude_genres: [],
+      exclude_artists: [],
+    }));
+    setSecondsDraft('45');
+    setTouched((old) => ({ ...old, seconds: undefined, title: undefined }));
+    moreSummaryRef.current?.focus();
+  };
   const genreChoices = useMemo(
     () =>
       (bounds.data?.genres ?? []).map((genre) => ({
@@ -437,13 +478,24 @@ export function SoundtrackStudio({
                 setMoreOpen(event.currentTarget.open);
               }}
             >
-              <summary className="soundtrack-more-summary">
+              <summary ref={moreSummaryRef} className="soundtrack-more-summary">
                 <span className="soundtrack-more-heading">
-                  <span className="soundtrack-more-title">
-                    More video options
+                  <span className="soundtrack-more-title-row">
+                    <span className="soundtrack-more-title">
+                      More video options
+                    </span>
+                    {moreOverrideCount > 0 && (
+                      <span className="soundtrack-more-badge">
+                        {moreOverrideCount} changed
+                      </span>
+                    )}
                   </span>
-                  <span className="soundtrack-more-subtitle">
-                    Artists, length, theme, language, title, exclusions
+                  <span
+                    className={`soundtrack-more-subtitle${moreOverrideCount > 0 ? ' is-active' : ''}`}
+                  >
+                    {moreOverrideCount > 0
+                      ? moreOverrideSummary
+                      : 'Artists, length, theme, language, title, exclusions'}
                   </span>
                 </span>
                 <ChevronDown
@@ -602,6 +654,17 @@ export function SoundtrackStudio({
                   All windows stay within your selected dates. Merged artist
                   names count together.
                 </p>
+                {moreOverrideCount > 0 && (
+                  <div className="soundtrack-more-footer">
+                    <Button
+                      variant="quiet"
+                      size="compact"
+                      onClick={resetMoreOptions}
+                    >
+                      Reset to defaults
+                    </Button>
+                  </div>
+                )}
               </div>
             </details>
           </form>

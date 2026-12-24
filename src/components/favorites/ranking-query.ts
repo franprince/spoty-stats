@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { RankingKind } from '../../shared/rankings';
 import { api } from '../../api';
+import { readUrlParam, writeUrlParam } from '../../navigation';
 
 export const pageSize = 50;
 export const searchDelayMs = 250;
@@ -12,20 +13,17 @@ export interface RankingQueryPage {
   offset: number;
 }
 
-const readUrlSearch = () =>
-  typeof window === 'undefined'
-    ? ''
-    : (new URLSearchParams(window.location.search).get('search') ?? '');
-
 export function useRankingQuery<T extends RankingQueryPage>(
   kind: RankingKind,
   query: string,
   shouldFetch: (params: { offset: number; term: string }) => boolean = () =>
     true,
 ) {
-  const [search, setSearch] = useState(() => readUrlSearch());
+  const [search, setSearch] = useState(() => readUrlParam('search'));
   // The search the server was last asked for; typing settles before it changes.
-  const [term, setTerm] = useState(() => readUrlSearch().trim());
+  const [term, setTerm] = useState(() =>
+    readUrlParam('search', { trim: true }),
+  );
   // A page belongs to the ranking it was opened in; another kind or filter starts over.
   const [page, setPage] = useState({ kind, offset: 0 });
   const [lastQuery, setLastQuery] = useState(query);
@@ -48,21 +46,13 @@ export function useRankingQuery<T extends RankingQueryPage>(
   }, [search, term]);
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const params = new URLSearchParams(window.location.search);
-    const current = (params.get('search') ?? '').trim();
-    if (term === current) return;
-    if (term) params.set('search', term);
-    else params.delete('search');
-    const nextSearch = params.toString();
-    const nextUrl = nextSearch ? '?' + nextSearch : window.location.pathname;
-    window.history.replaceState(null, '', nextUrl);
+    writeUrlParam('search', term, 'replace');
   }, [term]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const syncFromUrl = () => {
-      const next = readUrlSearch();
+      const next = readUrlParam('search');
       setSearch(next);
       setTerm(next.trim());
       setPage((current) =>

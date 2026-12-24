@@ -4,7 +4,12 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { ArrowRight, TrendingDown, TrendingUp } from 'lucide-react';
 import { api, number } from '../../api';
 import { isValidIsoDate } from '../../shared/calendar';
-import { isValidComparePeriods, parseComparePeriods } from '../../navigation';
+import {
+  comparePeriodsKey,
+  isValidComparePeriods,
+  readUrlCompare,
+  writeUrlCompare,
+} from '../../navigation';
 import { Artwork } from '../Artwork';
 import { ArtistThumbnail } from '../artwork/ArtistArt';
 import { Button } from '../ui';
@@ -29,31 +34,6 @@ const eraIssueOf = (from: string, to: string): EraIssue => {
   if (!isValidIsoDate(from) || !isValidIsoDate(to)) return 'incomplete';
   if (from > to) return 'inverted';
   return null;
-};
-
-const validComparePeriods = (periods: ComparePeriods) =>
-  isValidComparePeriods(periods);
-
-const comparePeriodsKey = (periods: ComparePeriods | null | undefined) =>
-  periods
-    ? `${periods.earlier_from}|${periods.earlier_to}|${periods.later_from}|${periods.later_to}`
-    : '';
-
-const readUrlCompare = () =>
-  typeof window === 'undefined'
-    ? null
-    : parseComparePeriods(new URLSearchParams(window.location.search));
-
-const replaceUrlCompare = (periods: ComparePeriods) => {
-  if (typeof window === 'undefined') return;
-  const params = new URLSearchParams(window.location.search);
-  params.set('earlier_from', periods.earlier_from);
-  params.set('earlier_to', periods.earlier_to);
-  params.set('later_from', periods.later_from);
-  params.set('later_to', periods.later_to);
-  const nextUrl = '?' + params.toString();
-  if (nextUrl !== window.location.search)
-    window.history.replaceState(null, '', nextUrl);
 };
 
 /**
@@ -147,10 +127,10 @@ export function CompareEras({
   }, [onPeriodsChange, archiveYear, last]);
   const updateDraft = (next: ComparePeriods) => {
     setDraftPeriods(next);
-    if (validComparePeriods(next)) {
+    if (isValidComparePeriods(next)) {
       setCommittedPeriods(next);
       if (onPeriodsChange) onPeriodsChange(next);
-      else replaceUrlCompare(next);
+      else writeUrlCompare(next, 'replace');
     }
   };
   const eraIssues: Record<Which, EraIssue> = {
@@ -160,7 +140,7 @@ export function CompareEras({
   const compareQuery = new URLSearchParams(query);
   for (const [key, value] of Object.entries(committedPeriods))
     compareQuery.set(key, value);
-  const validCommitted = validComparePeriods(committedPeriods);
+  const validCommitted = isValidComparePeriods(committedPeriods);
   const comparison = useQuery({
     queryKey: ['explore-compare', compareQuery.toString()],
     queryFn: () => api<EraSummary>('/api/explore/compare?' + compareQuery),

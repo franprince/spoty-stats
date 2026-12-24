@@ -1,12 +1,17 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import {
   allFilters,
+  comparePeriodsKey,
   defaultSection,
   hasAnyFilter,
   locationSearch,
   navigation,
   parseLocation,
+  readUrlCompare,
+  readUrlParam,
   viewFilterScope,
+  writeUrlCompare,
+  writeUrlParam,
 } from '../../src/navigation';
 
 it('registers loading, filtering and report requirements for every view', () => {
@@ -574,4 +579,119 @@ it('preserves two custom Compare eras periods across bare and repeated Explore n
   });
   expect(repeatedSearch).toBe(firstSearch);
   expect(parseLocation(repeatedSearch).compare).toEqual(customCompare);
+});
+
+it('reads and writes single URL parameters with replace/push modes and SSR guards', () => {
+  window.history.replaceState(null, '', '/?tab=data&search=%20radiohead%20');
+  expect(readUrlParam('search')).toBe(' radiohead ');
+  expect(readUrlParam('search', { trim: true })).toBe('radiohead');
+  expect(readUrlParam('missing')).toBe('');
+
+  const replaceSpy = vi.spyOn(window.history, 'replaceState');
+  const pushSpy = vi.spyOn(window.history, 'pushState');
+  try {
+    // replace mode no-ops when trimmed values already match.
+    writeUrlParam('search', 'radiohead', 'replace');
+    expect(replaceSpy).not.toHaveBeenCalled();
+
+    // replace mode updates and preserves sibling params.
+    writeUrlParam('search', '  bjork  ', 'replace');
+    expect(replaceSpy).toHaveBeenCalledTimes(1);
+    expect(window.location.search).toBe('?tab=data&search=bjork');
+
+    // replace mode deletes empty params and falls back to pathname when query is empty.
+    window.history.replaceState(null, '', '/archive?search=bjork');
+    replaceSpy.mockClear();
+    writeUrlParam('search', '   ', 'replace');
+    expect(replaceSpy).toHaveBeenCalledWith(null, '', '/archive');
+    expect(window.location.search).toBe('');
+
+    // push mode pushes new entries, deletes empty params to pathname, and guards unchanged URLs.
+    window.history.replaceState(null, '', '/archive');
+    pushSpy.mockClear();
+    writeUrlParam('artist', '', 'push');
+    expect(pushSpy).not.toHaveBeenCalled();
+
+    writeUrlParam('artist', '  artist-key  ', 'push');
+    expect(pushSpy).toHaveBeenCalledTimes(1);
+    expect(window.location.search).toBe('?artist=artist-key');
+
+    writeUrlParam('artist', 'artist-key', 'push');
+    expect(pushSpy).toHaveBeenCalledTimes(1);
+
+    writeUrlParam('artist', '', 'push');
+    expect(pushSpy).toHaveBeenCalledTimes(2);
+    expect(pushSpy).toHaveBeenLastCalledWith(null, '', '/archive');
+    expect(window.location.search).toBe('');
+
+    // SSR guard: no-ops and returns empty string when window is undefined.
+    vi.stubGlobal('window', undefined);
+    expect(readUrlParam('search')).toBe('');
+    expect(() => writeUrlParam('search', 'bjork', 'replace')).not.toThrow();
+    expect(() => writeUrlParam('artist', 'bjork', 'push')).not.toThrow();
+  } finally {
+    vi.unstubAllGlobals();
+    replaceSpy.mockRestore();
+    pushSpy.mockRestore();
+    window.history.replaceState(null, '', '/');
+  }
+});
+
+it('builds ComparePeriods keys and reads/writes ComparePeriods URLs with SSR guards', () => {
+  const validCompare = {
+    earlier_from: '2022-01-01',
+    earlier_to: '2022-12-31',
+    later_from: '2024-01-01',
+    later_to: '2024-06-30',
+  };
+  expect(comparePeriodsKey(validCompare)).toBe(
+    '2022-01-01|2022-12-31|2024-01-01|2024-06-30',
+  );
+  expect(comparePeriodsKey(null)).toBe('');
+  expect(comparePeriodsKey(undefined)).toBe('');
+
+  window.history.replaceState(null, '', '/?tab=explore&section=compare');
+  expect(readUrlCompare()).toBeNull();
+
+  const replaceSpy = vi.spyOn(window.history, 'replaceState');
+  const pushSpy = vi.spyOn(window.history, 'pushState');
+  try {
+    // Invalid periods are ignored.
+    writeUrlCompare({ ...validCompare, earlier_from: '2023-01-01' }, 'replace');
+    expect(replaceSpy).not.toHaveBeenCalled();
+
+    // replace mode writes all four params while preserving existing params.
+    writeUrlCompare(validCompare, 'replace');
+    expect(replaceSpy).toHaveBeenCalledTimes(1);
+    expect(window.location.search).toBe(
+      '?tab=explore&section=compare&earlier_from=2022-01-01&earlier_to=2022-12-31&later_from=2024-01-01&later_to=2024-06-30',
+    );
+    expect(readUrlCompare()).toEqual(validCompare);
+
+    // Unchanged URL is a no-op in both replace and push modes.
+    writeUrlCompare(validCompare, 'replace');
+    writeUrlCompare(validCompare, 'push');
+    expect(replaceSpy).toHaveBeenCalledTimes(1);
+    expect(pushSpy).not.toHaveBeenCalled();
+
+    // push mode pushes a history entry when periods change.
+    const nextCompare = {
+      ...validCompare,
+      later_to: '2024-12-31',
+    };
+    writeUrlCompare(nextCompare, 'push');
+    expect(pushSpy).toHaveBeenCalledTimes(1);
+    expect(readUrlCompare()).toEqual(nextCompare);
+
+    // SSR guard: returns null and no-ops when window is undefined.
+    vi.stubGlobal('window', undefined);
+    expect(readUrlCompare()).toBeNull();
+    expect(() => writeUrlCompare(validCompare, 'replace')).not.toThrow();
+    expect(() => writeUrlCompare(validCompare, 'push')).not.toThrow();
+  } finally {
+    vi.unstubAllGlobals();
+    replaceSpy.mockRestore();
+    pushSpy.mockRestore();
+    window.history.replaceState(null, '', '/');
+  }
 });

@@ -1,4 +1,12 @@
-import { type SubmitEvent, useEffect, useId, useRef, useState } from 'react';
+import {
+  type SubmitEvent,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   CalendarDays,
@@ -6,6 +14,7 @@ import {
   ChevronLeft,
   ChevronRight,
 } from 'lucide-react';
+import type { AnalyticsRevision } from '../../shared/analytics-cache';
 import type { OnThisDay as OnThisDayResult } from '../../shared/on-this-day';
 import { api } from '../../api';
 import { navigation } from '../../navigation';
@@ -100,8 +109,35 @@ export function OnThisDay({
   const monthSelectRef = useRef<HTMLSelectElement>(null);
   const prevOtherParamsRef = useRef<string | null>(null);
   const carriedTodayDay = carried?.todayDay ?? null;
+  const subscribeRevision = useCallback(
+    (onStoreChange: () => void) =>
+      queryClient.getQueryCache().subscribe((event) => {
+        if (
+          event.query.queryKey[0] === 'analytics-revision' &&
+          event.query.queryKey[1] === timezone
+        )
+          onStoreChange();
+      }),
+    [queryClient, timezone],
+  );
+  const getRevisionDay = useCallback(
+    () =>
+      queryClient.getQueryData<AnalyticsRevision>([
+        'analytics-revision',
+        timezone,
+      ])?.day || undefined,
+    [queryClient, timezone],
+  );
+  const revisionDay = useSyncExternalStore(
+    subscribeRevision,
+    getRevisionDay,
+    getRevisionDay,
+  );
   const needsToday =
-    !picked || !carriedTodayDay || picked === carriedTodayDay.slice(5);
+    !picked ||
+    !carriedTodayDay ||
+    picked === carriedTodayDay.slice(5) ||
+    (!!revisionDay && revisionDay !== carriedTodayDay);
   const today = useQuery({
     queryKey: ['on-this-day', query],
     queryFn: load(query),

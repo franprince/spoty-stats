@@ -23,7 +23,7 @@ import {
   homeReply,
   oneMonthTimeline as timeline,
 } from './fixtures/home-panels';
-import { renderWithQuery } from './fixtures/query-harness';
+import { createQueryClient, renderWithQuery } from './fixtures/query-harness';
 
 const year = (
   y: number,
@@ -1224,6 +1224,160 @@ it('preserves leap-year calculation and anchor year when carrying February 29 to
     '2020 Saturday, 6 years ago',
     '2016 Monday, 10 years ago',
   ]);
+});
+
+it('re-enables today query and updates anchor date and year when analytics-revision day advances on a carried date', async () => {
+  reduceMotion();
+  const user = userEvent.setup();
+  const scoped = 'range=12m&content=music&timezone=UTC';
+  const all = 'range=all&content=music&timezone=UTC';
+  const revision = (day: string) => ({
+    revision: 1,
+    catalog_revision: 0,
+    version: 'analytics-load-v7',
+    instance: 'server-a',
+    day,
+  });
+
+  // 1. Same-year rollover onto the carried day itself (2026-11-18 -> 2026-11-19).
+  let serverToday = '2026-11-18';
+  let calls: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      calls.push(url);
+      if (!url.startsWith('/api/on-this-day'))
+        return homeReply(url, { onThisDay: panel() });
+      const day = new URL(url, 'http://local').searchParams.get('day');
+      return response(panel({ day: day ?? serverToday, today: !day }));
+    }),
+  );
+  function Harness() {
+    const [query, setQuery] = useState(scoped);
+    return (
+      <Moments
+        section="on-this-day"
+        query={query}
+        timezone="UTC"
+        recovery={{ onAllHistory: () => setQuery(all) }}
+        onSection={vi.fn()}
+      />
+    );
+  }
+  let client = createQueryClient();
+  client.setQueryData(['analytics-revision', 'UTC'], revision(serverToday));
+  renderWithQuery(<Harness />, client);
+
+  let region = await onThisDay();
+  await tower(region);
+  await user.click(within(region).getByRole('button', { name: 'Next day' }));
+  expect(await within(region).findByText('November 19')).toBeInTheDocument();
+  let beforeSwitch = panelCalls(calls).length;
+  await user.click(
+    within(region).getByRole('button', { name: 'Switch to All history' }),
+  );
+
+  region = await onThisDay();
+  expect(await within(region).findByText('November 19')).toBeInTheDocument();
+  expect(
+    within(region).getByRole('button', { name: 'Today' }),
+  ).not.toBeDisabled();
+  // Without a day change, only the carried-date request fires.
+  expect(panelCalls(calls).slice(beforeSwitch)).toEqual([
+    '/api/on-this-day?' + all + '&day=2026-11-19',
+  ]);
+
+  // Advancing the local day in analytics-revision re-enables and fetches today.
+  serverToday = '2026-11-19';
+  act(() => {
+    client.setQueryData(['analytics-revision', 'UTC'], revision(serverToday));
+  });
+  await waitFor(() => {
+    expect(panelCalls(calls).slice(beforeSwitch)).toEqual([
+      '/api/on-this-day?' + all + '&day=2026-11-19',
+      '/api/on-this-day?' + all,
+    ]);
+  });
+  await waitFor(() => {
+    expect(
+      within(region).getByRole('button', { name: 'Today' }),
+    ).toBeDisabled();
+  });
+  expect(region.querySelector('.moments-panel-sub')).toHaveTextContent(
+    /November 19 · today/,
+  );
+  cleanup();
+
+  // 2. Year rollover (2026-12-31 -> 2027-01-01) updates anchor year and relative ages.
+  serverToday = '2026-12-31';
+  calls = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      calls.push(url);
+      if (!url.startsWith('/api/on-this-day'))
+        return homeReply(url, { onThisDay: panel() });
+      const day = new URL(url, 'http://local').searchParams.get('day');
+      return response(
+        panel({
+          day: day ?? serverToday,
+          today: !day,
+          first_day: '2024-01-01',
+          years: [year(2025, { day: '2025-11-19' })],
+        }),
+      );
+    }),
+  );
+  client = createQueryClient();
+  client.setQueryData(['analytics-revision', 'UTC'], revision(serverToday));
+  renderWithQuery(<Harness />, client);
+
+  region = await onThisDay();
+  await within(region).findByText('December 31');
+  await user.click(
+    within(region).getByRole('button', { name: 'Choose date, December 31' }),
+  );
+  await user.selectOptions(within(region).getByLabelText('Month'), '11');
+  await user.selectOptions(within(region).getByLabelText('Day'), '19');
+  await user.click(
+    within(region).getByRole('button', { name: 'Jump to date' }),
+  );
+  expect(await within(region).findByText('November 19')).toBeInTheDocument();
+  beforeSwitch = panelCalls(calls).length;
+  await user.click(
+    within(region).getByRole('button', { name: 'Switch to All history' }),
+  );
+
+  region = await onThisDay();
+  let list = await within(region).findByRole('list', {
+    name: 'Every November 19 since 2024',
+  });
+  expect(panelCalls(calls).slice(beforeSwitch)).toEqual([
+    '/api/on-this-day?' + all + '&day=2026-11-19',
+  ]);
+  expect(within(list).getAllByRole('listitem')[0]).toHaveTextContent(
+    '2025 Wednesday, a year ago',
+  );
+
+  serverToday = '2027-01-01';
+  act(() => {
+    client.setQueryData(['analytics-revision', 'UTC'], revision(serverToday));
+  });
+  await waitFor(() => {
+    expect(panelCalls(calls).slice(beforeSwitch)).toEqual([
+      '/api/on-this-day?' + all + '&day=2026-11-19',
+      '/api/on-this-day?' + all,
+      '/api/on-this-day?' + all + '&day=2027-11-19',
+    ]);
+  });
+  list = await within(region).findByRole('list', {
+    name: 'Every November 19 since 2024',
+  });
+  await waitFor(() => {
+    expect(within(list).getAllByRole('listitem')[1]).toHaveTextContent(
+      '2025 Wednesday, 2 years ago',
+    );
+  });
 });
 
 it('preserves EmptyArchiveState when archiveEmpty is true on On this day', async () => {

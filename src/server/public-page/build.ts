@@ -7,6 +7,7 @@ import { readPreferences } from '../preferences';
 import type { HomeTimeline } from '../../shared/home-timeline';
 import type { PublicHomeBootstrap } from '../../shared/public-page';
 import { shareCardData, type ShareCardData } from '../../shared/share-card';
+import { shareCardId, type RenderedShareCard } from './card';
 import { shareHead } from './meta';
 import type { Card, Copy } from './store';
 
@@ -18,7 +19,8 @@ export interface BuildOptions {
     handle(req: Request, url: URL): Promise<Response | null>;
   };
   template: (initial: PublicHomeBootstrap, head?: string) => string;
-  card?: (data: ShareCardData) => Promise<Uint8Array>;
+  card?: (data: ShareCardData) => Promise<Uint8Array | RenderedShareCard>;
+  cardFingerprint?: string;
   previous?: Pick<Copy, 'card' | 'oldCard'> | null;
   origin: string;
   build: string;
@@ -74,19 +76,37 @@ export async function buildCopy(
     },
   };
   const cardData = shareCardData(timeline, frames);
+  const cardId = shareCardId(cardData, options.cardFingerprint);
   // A CDN can hand out yesterday's page for an hour, so its picture stays up.
   let card: Card | null = options.previous?.card ?? null;
   let oldCard: Card | null = options.previous?.oldCard ?? null;
   if (options.card) {
-    try {
-      const image = await options.card(cardData);
-      oldCard = card ?? oldCard;
-      card = { id: randomBytes(16).toString('hex'), image };
-    } catch (error) {
-      console.warn(
-        'Share card rendering failed:',
-        error instanceof Error ? error.message : String(error),
-      );
+    if (card?.id === cardId) {
+      oldCard = null;
+    } else {
+      try {
+        const rendered = await options.card(cardData);
+        const image =
+          rendered instanceof Uint8Array ? rendered : rendered.image;
+        const degraded =
+          !(rendered instanceof Uint8Array) && Boolean(rendered.degraded);
+        oldCard = card ?? oldCard;
+        let id = cardId;
+        if (degraded) {
+          // Keep serving the initials fallback, but under a non-reusable ID so the
+          // next rebuild retries and CDNs do not pin it to the content-addressed URL.
+          do {
+            id = randomBytes(16).toString('hex');
+          } while (id === cardId);
+        }
+        card = { id, image };
+      } catch (error) {
+        oldCard = null;
+        console.warn(
+          'Share card rendering failed:',
+          error instanceof Error ? error.message : String(error),
+        );
+      }
     }
   }
   const head = shareHead(

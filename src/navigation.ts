@@ -26,7 +26,7 @@ import {
   Trophy,
   type LucideIcon,
 } from 'lucide-react';
-import { isValidIsoDate } from './shared/calendar';
+import { isValidIsoDate, isValidMonthDay } from './shared/calendar';
 import type { ComparePeriods } from './shared/explore';
 import { isRankingKind, type RankingKind } from './shared/rankings';
 import { homeMonthParam } from './shared/home-timeline';
@@ -35,6 +35,13 @@ import { defaultFilters } from './home-bootstrap';
 
 export type Destination = 'home' | 'moments' | 'favorites' | 'explore' | 'data';
 export type { ComparePeriods, RankingKind };
+export const contextViews = ['details', 'starts', 'places'] as const;
+export type ContextView = (typeof contextViews)[number];
+const allowedContextViews = new Set<string>(contextViews);
+export function isContextView(value: unknown): value is ContextView {
+  return typeof value === 'string' && allowedContextViews.has(value);
+}
+export { isValidMonthDay };
 export type UrlFilters = Omit<Filters, 'timezone'>;
 export interface Location {
   tab: Destination;
@@ -44,6 +51,8 @@ export interface Location {
   search: string;
   artist: string;
   compare: ComparePeriods | null;
+  contextView: ContextView;
+  day: string;
   filters: UrlFilters;
 }
 export type FilterCapabilities = {
@@ -667,6 +676,18 @@ export function parseLocation(search: string): Location {
     tab === 'explore' && section === 'compare'
       ? parseComparePeriods(params)
       : null;
+  const rawContextView =
+    tab === 'explore' && section === 'context'
+      ? (params.get('view') ?? '').trim()
+      : '';
+  const contextView: ContextView = isContextView(rawContextView)
+    ? rawContextView
+    : 'details';
+  const rawDay =
+    tab === 'moments' && section === 'on-this-day'
+      ? (params.get('day') ?? '').trim()
+      : '';
+  const day = isValidMonthDay(rawDay) ? rawDay : '';
   return {
     tab,
     section,
@@ -675,6 +696,8 @@ export function parseLocation(search: string): Location {
     search: searchParam,
     artist,
     compare,
+    contextView,
+    day,
     filters: parseUrlFilters(params),
   };
 }
@@ -708,6 +731,22 @@ export function locationSearch(
     isValidComparePeriods(next.compare)
   ) {
     setComparePeriodParams(params, next.compare);
+  }
+  if (
+    next.tab === 'explore' &&
+    next.section === 'context' &&
+    next.contextView &&
+    next.contextView !== 'details' &&
+    isContextView(next.contextView)
+  ) {
+    params.set('view', next.contextView);
+  }
+  if (
+    next.tab === 'moments' &&
+    next.section === 'on-this-day' &&
+    isValidMonthDay(next.day)
+  ) {
+    params.set('day', next.day);
   }
   const filters = next.filters;
   if (filters) {

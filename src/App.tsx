@@ -52,12 +52,14 @@ import {
   hasAnyFilter,
   isPlainLeftClick,
   isValidComparePeriods,
+  isValidMonthDay,
   locationSearch,
   navigation,
   parseInvalidCustomPeriod,
   readLocation,
   parseLocation,
   type ComparePeriods,
+  type ContextView,
   type Destination,
   type InvalidCustomPeriod,
   type Location,
@@ -395,6 +397,13 @@ function Workspace({
             ...(next.artist === undefined && currentLoc.artist
               ? { artist: currentLoc.artist }
               : {}),
+            ...(next.contextView === undefined &&
+            currentLoc.contextView !== 'details'
+              ? { contextView: currentLoc.contextView }
+              : {}),
+            ...(next.day === undefined && currentLoc.day
+              ? { day: currentLoc.day }
+              : {}),
           }
         : next;
       const search = locationSearch({
@@ -482,6 +491,55 @@ function Workspace({
       comparePeriodsKey(was.compare) === comparePeriodsKey(periods)
         ? was
         : { ...was, compare: periods },
+    );
+  }, []);
+  const setContextView = useCallback((nextView: ContextView) => {
+    const currentLoc = readLocation();
+    if (currentLoc.tab !== 'explore' || currentLoc.section !== 'context')
+      return;
+    const search = locationSearch({
+      ...currentLoc,
+      contextView: nextView,
+      filters: localFiltersRef.current,
+    });
+    if (search !== window.location.search) {
+      if (nextView === 'details') {
+        history.replaceState(null, '', search);
+      } else {
+        history.pushState(null, '', search);
+      }
+    }
+    setLocation((was) =>
+      was.tab === 'explore' &&
+      was.section === 'context' &&
+      was.contextView === nextView
+        ? was
+        : { ...was, contextView: nextView },
+    );
+  }, []);
+  const setOnThisDay = useCallback((nextDay: string | null) => {
+    const normalized = nextDay && isValidMonthDay(nextDay) ? nextDay : '';
+    const currentLoc = readLocation();
+    if (currentLoc.tab !== 'moments' || currentLoc.section !== 'on-this-day')
+      return;
+    const search = locationSearch({
+      ...currentLoc,
+      day: normalized,
+      filters: localFiltersRef.current,
+    });
+    if (search !== window.location.search) {
+      if (normalized) {
+        history.pushState(null, '', search);
+      } else {
+        history.replaceState(null, '', search);
+      }
+    }
+    setLocation((was) =>
+      was.tab === 'moments' &&
+      was.section === 'on-this-day' &&
+      was.day === normalized
+        ? was
+        : { ...was, day: normalized },
     );
   }, []);
   const readHomeMonth = useCallback(() => readLocation().month, []);
@@ -790,6 +848,13 @@ function Workspace({
                   exploreCompare
                     ? { compare: exploreCompare }
                     : {}),
+                  ...(n.id === 'moments' &&
+                  tab === 'moments' &&
+                  defaultSection[n.id] === 'on-this-day' &&
+                  section === 'on-this-day' &&
+                  location.day
+                    ? { day: location.day }
+                    : {}),
                   filters,
                 })}
                 aria-current={tab === n.id ? 'page' : undefined}
@@ -855,6 +920,18 @@ function Workspace({
                     : {}),
                   ...(tab === 'explore' && id === 'journeys' && exploreArtist
                     ? { artist: exploreArtist }
+                    : {}),
+                  ...(tab === 'explore' &&
+                  id === 'context' &&
+                  section === 'context' &&
+                  location.contextView !== 'details'
+                    ? { contextView: location.contextView }
+                    : {}),
+                  ...(tab === 'moments' &&
+                  id === 'on-this-day' &&
+                  section === 'on-this-day' &&
+                  location.day
+                    ? { day: location.day }
                     : {}),
                   filters,
                 })
@@ -1086,6 +1163,8 @@ function Workspace({
                     archive={archiveSpan}
                     timezone={filters.timezone}
                     archiveEmpty={archiveEmpty}
+                    day={location.day}
+                    onDayChange={setOnThisDay}
                     recovery={filterRecovery}
                   />
                 )}
@@ -1131,8 +1210,10 @@ function Workspace({
                     month={month}
                     artist={location.artist}
                     compare={location.compare}
+                    contextView={location.contextView}
                     onArtistChange={setJourneyArtist}
                     onCompareChange={setComparePeriods}
+                    onContextViewChange={setContextView}
                     archiveEmpty={archiveEmpty}
                     journeyLaunch={journeyLaunch}
                     onReturnFromJourney={(from) => {

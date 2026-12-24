@@ -748,3 +748,145 @@ it('builds ComparePeriods keys and reads/writes ComparePeriods URLs with SSR gua
     window.history.replaceState(null, '', '/');
   }
 });
+
+it('parses, scopes, validates, and canonically serializes Listening context view', () => {
+  // Default and valid views on explore/context.
+  expect(parseLocation('?tab=explore&section=context').contextView).toBe(
+    'details',
+  );
+  expect(
+    parseLocation('?tab=explore&section=context&view=details').contextView,
+  ).toBe('details');
+  expect(
+    parseLocation('?tab=explore&section=context&view=starts').contextView,
+  ).toBe('starts');
+  expect(
+    parseLocation('?tab=explore&section=context&view=places').contextView,
+  ).toBe('places');
+
+  // Invalid views fall back to details.
+  for (const invalid of ['unknown', 'DETAILS', 'starts ', '']) {
+    expect(
+      parseLocation(`?tab=explore&section=context&view=${invalid}`).contextView,
+    ).toBe(invalid === 'starts ' ? 'starts' : 'details');
+  }
+
+  // Scoped strictly to explore/context.
+  expect(
+    parseLocation('?tab=explore&section=habits&view=starts').contextView,
+  ).toBe('details');
+  expect(parseLocation('?tab=home&view=places').contextView).toBe('details');
+
+  // Canonical serialization omits default 'details' and out-of-scope views.
+  expect(
+    locationSearch({
+      tab: 'explore',
+      section: 'context',
+      contextView: 'details',
+    }),
+  ).toBe('?tab=explore&section=context');
+  expect(
+    locationSearch({
+      tab: 'explore',
+      section: 'context',
+      contextView: 'starts',
+      filters: { range: '12m' },
+    }),
+  ).toBe('?tab=explore&section=context&view=starts&range=12m');
+  expect(
+    locationSearch({
+      tab: 'explore',
+      section: 'context',
+      contextView: 'places',
+    }),
+  ).toBe('?tab=explore&section=context&view=places');
+  expect(
+    locationSearch({
+      tab: 'explore',
+      section: 'habits',
+      contextView: 'starts',
+    }),
+  ).toBe('?tab=explore&section=habits');
+});
+
+it('parses, scopes, validates, and canonically serializes On this day day including leap day 02-29', () => {
+  // Valid MM-DD dates on moments/on-this-day and bare ?tab=moments.
+  expect(parseLocation('?tab=moments&section=on-this-day').day).toBe('');
+  expect(
+    parseLocation('?tab=moments&section=on-this-day&day=07-04'),
+  ).toMatchObject({
+    tab: 'moments',
+    section: 'on-this-day',
+    day: '07-04',
+  });
+  expect(parseLocation('?tab=moments&section=on-this-day&day=02-29').day).toBe(
+    '02-29',
+  );
+  expect(parseLocation('?tab=moments&day=12-31')).toMatchObject({
+    tab: 'moments',
+    section: 'on-this-day',
+    day: '12-31',
+  });
+
+  // Malformed or impossible calendar dates fall back to ''.
+  for (const invalid of [
+    '13-45',
+    '00-10',
+    '02-30',
+    '04-31',
+    '06-31',
+    '09-31',
+    '11-31',
+    '7-4',
+    '2024-07-04',
+    'today',
+  ]) {
+    expect(
+      parseLocation(`?tab=moments&section=on-this-day&day=${invalid}`).day,
+    ).toBe('');
+  }
+
+  // Scoped strictly to moments/on-this-day.
+  expect(parseLocation('?tab=moments&section=milestones&day=07-04').day).toBe(
+    '',
+  );
+  expect(parseLocation('?tab=explore&section=context&day=07-04').day).toBe('');
+
+  // Canonical serialization emits valid MM-DD on moments/on-this-day and omits empty/invalid/out-of-scope values.
+  expect(
+    locationSearch({
+      tab: 'moments',
+      section: 'on-this-day',
+      day: '',
+    }),
+  ).toBe('?tab=moments&section=on-this-day');
+  expect(
+    locationSearch({
+      tab: 'moments',
+      section: 'on-this-day',
+      day: '07-04',
+      filters: { range: '12m' },
+    }),
+  ).toBe('?tab=moments&section=on-this-day&day=07-04&range=12m');
+  expect(
+    locationSearch({
+      tab: 'moments',
+      section: 'on-this-day',
+      day: '02-29',
+    }),
+  ).toBe('?tab=moments&section=on-this-day&day=02-29');
+  expect(
+    locationSearch({
+      tab: 'moments',
+      section: 'on-this-day',
+      day: '13-45',
+    }),
+  ).toBe('?tab=moments&section=on-this-day');
+  expect(
+    locationSearch({
+      tab: 'moments',
+      section: 'milestones',
+      day: '07-04',
+    }),
+  ).toBe('?tab=moments&section=milestones');
+});

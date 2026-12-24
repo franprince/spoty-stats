@@ -72,14 +72,20 @@ export function OnThisDay({
   archive,
   timezone,
   archiveEmpty,
+  day,
+  onDayChange,
   onAllHistory,
   recovery,
   carried,
 }: PanelProps & {
+  /** URL-persisted month-day (`MM-DD`), or `''` for today. */
+  day?: string;
+  /** Updates the selected month-day (`null` for today). */
+  onDayChange?: (day: string | null) => void;
   /** Switches to All history, keeping the shown day (null for today). */
   onAllHistory?: (day: string | null, todayDay: string | null) => void;
-  /** Set when this panel opens from that switch, with the day to keep. */
-  carried?: { day: string | null; todayDay: string | null } | null;
+  /** Set when this panel opens from that switch, with the day/anchor to keep. */
+  carried?: { day?: string | null; todayDay: string | null } | null;
 }) {
   const headingId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -97,8 +103,17 @@ export function OnThisDay({
   const period = selectionPhrase(query);
   const wholeHistory = isAllHistory(query);
   // A month-and-day other than today's, or null for today.
-  const [picked, setPicked] = useState<string | null>(
+  const isControlled = day !== undefined;
+  const [localPicked, setLocalPicked] = useState<string | null>(
     () => carried?.day ?? null,
+  );
+  const picked = isControlled ? day || null : localPicked;
+  const selectDay = useCallback(
+    (next: string | null) => {
+      if (!isControlled) setLocalPicked(next);
+      onDayChange?.(next);
+    },
+    [isControlled, onDayChange],
   );
   const [pickerOpen, setPickerOpen] = useState(false);
   const [draftMonth, setDraftMonth] = useState(1);
@@ -146,6 +161,11 @@ export function OnThisDay({
   const todayDay = needsToday
     ? (today.data?.day ?? carriedTodayDay)
     : carriedTodayDay;
+  useEffect(() => {
+    if (isControlled && picked && todayDay && picked === todayDay.slice(5)) {
+      onDayChange?.(null);
+    }
+  }, [isControlled, onDayChange, picked, todayDay]);
   const monthDay =
     picked && todayDay && picked !== todayDay.slice(5) ? picked : null;
   const params =
@@ -184,7 +204,8 @@ export function OnThisDay({
   const current = monthDay ?? todayDay?.slice(5);
   const step = (amount: number) => {
     if (!current) return;
-    setPicked(shiftMonthDay(current, amount));
+    const next = shiftMonthDay(current, amount);
+    selectDay(todayDay && next === todayDay.slice(5) ? null : next);
   };
   const closePicker = (returnFocus: boolean) => {
     setPickerOpen(false);
@@ -207,7 +228,7 @@ export function OnThisDay({
   const jumpToDate = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     const next = formatMonthDay(draftMonth, draftDay);
-    setPicked(todayDay && next === todayDay.slice(5) ? null : next);
+    selectDay(todayDay && next === todayDay.slice(5) ? null : next);
     closePicker(true);
   };
   const maxDay = daysInMonth(draftMonth);
@@ -338,7 +359,7 @@ export function OnThisDay({
             type="button"
             className="moments-step"
             disabled={!monthDay}
-            onClick={() => setPicked(null)}
+            onClick={() => selectDay(null)}
           >
             Today
           </button>

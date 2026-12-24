@@ -1928,3 +1928,34 @@ it('keeps the listening context view switcher on one scrollable mobile row', () 
   );
   expect(narrowChip.padding).toBe('var(--space-6) var(--space-4)');
 });
+
+it('gives selects in the Favorites horizontal field row auto width so labels stay on one line', () => {
+  const declarations = sheet(
+    'src/components/listening-stories/favorites-stage.css',
+  ).declarations;
+  const fieldDecls = Object.fromEntries(
+    declarations
+      .filter(
+        (d) =>
+          d.at.includes('@layer sections') &&
+          list
+            .comma(d.selector)
+            .includes('.favorites-panel > .story-fields > label'),
+      )
+      .map((d) => [d.name, d.value]),
+  );
+  expect(fieldDecls['flex-direction']).toBe('row');
+
+  const selectDecls = Object.fromEntries(
+    declarations
+      .filter(
+        (d) =>
+          d.at.includes('@layer sections') &&
+          list
+            .comma(d.selector)
+            .includes('.favorites-panel > .story-fields > label > select'),
+      )
+      .map((d) => [d.name, d.value]),
+  );
+  expect(selectDecls.width).toBe('auto');
+});

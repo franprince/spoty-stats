@@ -130,6 +130,11 @@ function initialFilters(hydrating: boolean): Filters {
   }
   return { ...defaults, ...urlFilters, timezone };
 }
+function routeLabel(tab: Destination, section: string): string {
+  const dest = navigation.find((item) => item.id === tab) ?? navigation[0];
+  const sec = dest.sections.find((item) => item.id === section);
+  return sec ? `${dest.label} · ${sec.label}` : dest.label;
+}
 function useSession() {
   return useQuery({
     queryKey: ['session'],
@@ -195,6 +200,9 @@ function Workspace({
   );
   const [monthSyncVersion, setMonthSyncVersion] = useState(0);
   const { tab, section, rankingKind, month } = location;
+  const mainRef = useRef<HTMLElement>(null);
+  const previousRouteRef = useRef({ tab, section });
+  const [routeAnnouncement, setRouteAnnouncement] = useState('');
   const [localFilters, setFilters] = useState<Filters>(() =>
     initialFilters(!!initialHome),
   );
@@ -249,6 +257,9 @@ function Workspace({
       history.replaceState(null, '', canonical);
     const restore = () => {
       const next = readLocation();
+      const prev = previousRouteRef.current;
+      if (next.tab !== prev.tab || next.section !== prev.section)
+        setRouteAnnouncement(routeLabel(next.tab, next.section));
       setLocation(next);
       syncExploreMemory(next);
       setMonthSyncVersion((v) => v + 1);
@@ -270,6 +281,12 @@ function Workspace({
       `Music Stats — ${current.label}` +
       (currentSection ? ` · ${currentSection.label}` : '');
   }, [current, currentSection]);
+  useEffect(() => {
+    const prev = previousRouteRef.current;
+    if (prev.tab === tab && prev.section === section) return;
+    previousRouteRef.current = { tab, section };
+    mainRef.current?.focus({ preventScroll: true });
+  }, [tab, section]);
   // The period held before a span was dragged on Home's timeline.
   const [beforeSpan, setBeforeSpan] = useState<Period | null>(null);
   const [journeyLaunch, setJourneyLaunch] = useState<{
@@ -426,6 +443,11 @@ function Workspace({
       if (search !== window.location.search)
         history.pushState(null, '', search);
       const nextLoc = readLocation();
+      if (
+        nextLoc.tab !== currentLoc.tab ||
+        nextLoc.section !== currentLoc.section
+      )
+        setRouteAnnouncement(routeLabel(nextLoc.tab, nextLoc.section));
       setLocation(nextLoc);
       syncExploreMemory(nextLoc);
       setMonthSyncVersion((v) => v + 1);
@@ -848,6 +870,14 @@ function Workspace({
         <a className="skip-link" href="#main-content">
           Skip to content
         </a>
+        <div
+          className="sr-only"
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+        >
+          {routeAnnouncement}
+        </div>
         <header className="app-bar">
           <Brand onNavigate={() => openDestination('home')} />
           <nav className="app-nav" aria-label="Main navigation">
@@ -976,6 +1006,7 @@ function Workspace({
             />
           )}
           <main
+            ref={mainRef}
             className="main"
             id="main-content"
             data-section={tab}

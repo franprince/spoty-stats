@@ -61,7 +61,6 @@ export function SectionRail({
   function collapse() {
     if (!open) return;
     setOpen(false);
-    toggle.current?.focus();
   }
 
   function renderSectionLink(item: SectionEntry) {

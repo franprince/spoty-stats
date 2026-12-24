@@ -476,13 +476,23 @@ describe('Explore sibling tool isolation', () => {
     function Harness() {
       const [section, setSection] = useState('chapters');
       return (
-        <Explore
-          archive={{ first_day: '2026-09-01', last_day: '2026-09-28' }}
-          query="timezone=UTC&range=all&content=music&minimum_ms=0"
-          section={section}
-          month=""
-          onSection={setSection}
-        />
+        <>
+          <nav aria-label="Explore sections">
+            <button type="button" onClick={() => setSection('chapters')}>
+              Life chapters
+            </button>
+            <button type="button" onClick={() => setSection('compare')}>
+              Compare eras
+            </button>
+          </nav>
+          <Explore
+            archive={{ first_day: '2026-09-01', last_day: '2026-09-28' }}
+            query="timezone=UTC&range=all&content=music&minimum_ms=0"
+            section={section}
+            month=""
+            onSection={setSection}
+          />
+        </>
       );
     }
 

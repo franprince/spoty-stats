@@ -94,7 +94,6 @@ function mount(
       query={query}
       timezone="UTC"
       recovery={onAllHistory ? { onAllHistory } : undefined}
-      onSection={vi.fn()}
     />,
   );
   return calls;
@@ -629,12 +628,7 @@ it('shows a failed section again when the selection changes', async () => {
     ),
   );
   const tree = (query: string) => (
-    <Moments
-      section="on-this-day"
-      query={query}
-      timezone="UTC"
-      onSection={vi.fn()}
-    />
+    <Moments section="on-this-day" query={query} timezone="UTC" />
   );
   const { rerender } = renderWithQuery(
     tree('range=28d&content=music&timezone=UTC'),
@@ -814,7 +808,6 @@ it('cancels superseded in-flight /api/on-this-day requests during rapid stepping
       section="on-this-day"
       query="range=all&content=music&timezone=UTC"
       timezone="UTC"
-      onSection={vi.fn()}
     />,
   );
   const region = await onThisDay();
@@ -909,7 +902,6 @@ it('keeps the chosen day and focus in the panel when switching to All history, a
           query={query}
           timezone="UTC"
           recovery={{ onAllHistory: () => set(all) }}
-          onSection={vi.fn()}
         />
       </>
     );
@@ -977,7 +969,6 @@ it('renders EmptySelectionState with recovery actions when populated archive has
       }}
       archiveEmpty={false}
       recovery={{ onShowAllMusic, onOpenData: onOpenImport }}
-      onSection={vi.fn()}
     />,
   );
 
@@ -1034,7 +1025,6 @@ it('carries the picked day when switching to All history from OnThisDay EmptySel
           onAllHistory: () => setQuery(all),
           onResetFilters: vi.fn(),
         }}
-        onSection={vi.fn()}
       />
     );
   }
@@ -1480,7 +1470,6 @@ it('preserves EmptyArchiveState when archiveEmpty is true on On this day', async
       timezone="UTC"
       archiveEmpty
       recovery={{ onOpenData: vi.fn() }}
-      onSection={vi.fn()}
     />,
   );
 

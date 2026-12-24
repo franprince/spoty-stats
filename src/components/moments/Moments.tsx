@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { navigation } from '../../navigation';
-import { SectionTabs } from '../SectionTabs';
 import { Milestones } from './Milestones';
 import { OnThisDay } from './OnThisDay';
 import type { PanelProps } from './panel-query';
@@ -18,10 +17,8 @@ export function Moments({
   timezone,
   archiveEmpty,
   recovery,
-  onSection,
 }: PanelProps & {
   section: string;
-  onSection: (id: string) => void;
 }) {
   const current = sections.find((item) => item.id === section) ?? sections[0];
   const props = {
@@ -56,12 +53,6 @@ export function Moments({
     });
   return (
     <div className="moments">
-      <SectionTabs
-        label="Moments sections"
-        sections={sections}
-        current={current.id}
-        onSelect={onSection}
-      />
       <div className="moments-body">
         {/* Keyed so each section or selection starts afresh: a picked day, an
             open detail or a failure never carries over to the next one. */}

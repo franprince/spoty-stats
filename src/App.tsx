@@ -965,7 +965,9 @@ function Workspace({
                   description={
                     tab === 'favorites'
                       ? 'Import your Spotify listening history to unlock your top artists, songs, albums, and shareable cards.'
-                      : 'Import your Spotify listening history to compare eras, explore listening habits, and trace discovery journeys.'
+                      : tab === 'data'
+                        ? 'Import your Spotify listening history to see your archive coverage calendar and recorded days.'
+                        : 'Import your Spotify listening history to compare eras, explore listening habits, and trace discovery journeys.'
                   }
                   onImport={openImport}
                 />

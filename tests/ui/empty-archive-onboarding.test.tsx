@@ -326,6 +326,127 @@ describe('empty-archive onboarding and import routing', () => {
   });
 
   it.each([
+    [
+      'Soundtrack video',
+      '/?tab=favorites&section=video',
+      '/api/soundtrack',
+      'Import your Spotify listening history to unlock your top artists, songs, albums, and shareable cards.',
+      /Import music history to create your video/,
+    ],
+    [
+      'Podcasts & audiobooks',
+      '/?tab=favorites&section=spoken',
+      '/api/spoken',
+      'Import your Spotify listening history to unlock your top artists, songs, albums, and shareable cards.',
+      /No podcast or audiobook records in this selection/,
+    ],
+    [
+      'Coverage calendar',
+      '/?tab=data&section=coverage',
+      '/api/explore/coverage',
+      'Import your Spotify listening history to see your archive coverage calendar and recorded days.',
+      /Nothing is on the tape yet/,
+    ],
+  ])(
+    'opens the empty-archive onboarding on report-free %s without /api/report',
+    async (_label, url, sectionEndpoint, expectedCopy, forbidden) => {
+      const user = userEvent.setup();
+      const archiveApi = mockApi();
+      const fetcher = vi.fn((input: string) =>
+        input.startsWith(sectionEndpoint)
+          ? new Promise<Response>(() => {})
+          : archiveApi(input),
+      );
+      vi.stubGlobal('fetch', fetcher);
+      mountApp(url);
+
+      expect(
+        await screen.findByRole('heading', { name: 'Your archive is empty' }),
+      ).toBeInTheDocument();
+      expect(screen.getByText(expectedCopy)).toBeInTheDocument();
+      expect(screen.queryByText(forbidden)).toBeNull();
+      if (url.includes('tab=data')) {
+        expect(
+          screen.queryByText(
+            /compare eras, explore listening habits, and trace discovery journeys/,
+          ),
+        ).toBeNull();
+      }
+      expect(
+        fetcher.mock.calls.some(([calledUrl]) =>
+          calledUrl.startsWith('/api/report'),
+        ),
+      ).toBe(false);
+      expect(
+        screen.queryByText(
+          'Your archive is empty. Import history to get started.',
+        ),
+      ).toBeNull();
+
+      await user.click(
+        screen.getByRole('button', { name: 'Import listening history' }),
+      );
+      await waitFor(() =>
+        expect(window.location.search).toBe('?tab=data&section=import'),
+      );
+    },
+  );
+
+  it('keeps spoken filter-mismatch copy on a populated archive with no spoken events', async () => {
+    const archiveApi = mockApi({ populated: true });
+    const fetcher = vi.fn(async (input: string) => {
+      if (input.startsWith('/api/spoken')) {
+        return new Response(
+          JSON.stringify({
+            timezone: 'UTC',
+            period: { from: '2024-01-01', to: '2024-06-01' },
+            minimum_ms: 0,
+            podcast: {
+              shows: [],
+              episodes: [],
+              total_ms: 0,
+              events: 0,
+              measured_events: 0,
+              estimated_events: 0,
+              unique_shows: 0,
+              unique_episodes: 0,
+            },
+            audiobook: {
+              books: [],
+              chapters: [],
+              total_ms: 0,
+              events: 0,
+              measured_events: 0,
+              estimated_events: 0,
+              unique_books: 0,
+              unique_chapters: 0,
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return archiveApi(input);
+    });
+    vi.stubGlobal('fetch', fetcher);
+    mountApp('/?tab=favorites&section=spoken');
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'No podcast or audiobook records in this selection',
+      }),
+    ).toBeInTheDocument();
+    expect(await screen.findByText(/Archive records span/)).toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: 'Your archive is empty' }),
+    ).toBeNull();
+    expect(
+      fetcher.mock.calls.some(([calledUrl]) =>
+        calledUrl.startsWith('/api/report'),
+      ),
+    ).toBe(false);
+  });
+
+  it.each([
     'compare',
     'chapters',
     'rediscovery',

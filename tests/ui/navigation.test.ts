@@ -113,7 +113,9 @@ it('registers loading, filtering and report requirements for every view', () => 
     sections.filter((s) => s.view.emptyArchiveOnboarding).map((s) => s.id),
   ).toEqual([
     'on-repeat',
+    'video',
     'weekly',
+    'spoken',
     'compare',
     'habits',
     'chapters',
@@ -121,7 +123,12 @@ it('registers loading, filtering and report requirements for every view', () => 
     'journeys',
     'context',
     'sessions',
+    'coverage',
   ]);
+  for (const id of ['video', 'spoken', 'coverage'])
+    expect(byId(id).emptyArchiveOnboarding).toBe(true);
+  for (const id of ['import', 'library', 'connections', 'access'])
+    expect(byId(id).emptyArchiveOnboarding).toBeFalsy();
   for (const id of ['habits', 'chapters', 'context', 'sessions'])
     expect(byId(id)).toMatchObject({
       report: 'none',

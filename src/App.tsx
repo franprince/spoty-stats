@@ -115,6 +115,7 @@ const defaults = defaultFilters(
 );
 const PERIOD_KEYS = ['range', 'anchor', 'from', 'to'] as const;
 type Period = Pick<Filters, (typeof PERIOD_KEYS)[number]>;
+type SectionParamKey = 'artist' | 'compare' | 'contextView' | 'day';
 // A hydrating page keeps the server's default filters for its first render
 // and reads the link's filters after hydration.
 function initialFilters(hydrating: boolean): Filters {
@@ -220,6 +221,19 @@ function Workspace({
       open ? 'sections' : current === 'sections' ? null : current,
     );
   }, []);
+  const syncExploreMemory = useCallback((next: Location) => {
+    if (next.tab !== 'explore') {
+      setExploreCompare(null);
+      setExploreArtist('');
+      setExploreContextView('details');
+    } else if (next.section === 'compare') {
+      setExploreCompare(next.compare);
+    } else if (next.section === 'journeys') {
+      setExploreArtist(next.artist);
+    } else if (next.section === 'context') {
+      setExploreContextView(next.contextView);
+    }
+  }, []);
   useEffect(() => {
     if (hydratedFromServer.current) {
       const was = localFiltersRef.current;
@@ -236,17 +250,7 @@ function Workspace({
     const restore = () => {
       const next = readLocation();
       setLocation(next);
-      if (next.tab !== 'explore') {
-        setExploreCompare(null);
-        setExploreArtist('');
-        setExploreContextView('details');
-      } else if (next.section === 'compare') {
-        setExploreCompare(next.compare);
-      } else if (next.section === 'journeys') {
-        setExploreArtist(next.artist);
-      } else if (next.section === 'context') {
-        setExploreContextView(next.contextView);
-      }
+      syncExploreMemory(next);
       setMonthSyncVersion((v) => v + 1);
       setInvalidUrlPeriod(parseInvalidCustomPeriod(window.location.search));
       setFilters((old) => {
@@ -258,7 +262,7 @@ function Workspace({
     };
     window.addEventListener('popstate', restore);
     return () => window.removeEventListener('popstate', restore);
-  }, []);
+  }, [syncExploreMemory]);
   const current = navigation.find((item) => item.id === tab) || navigation[0];
   const currentSection = current.sections.find((item) => item.id === section);
   useEffect(() => {
@@ -423,22 +427,12 @@ function Workspace({
         history.pushState(null, '', search);
       const nextLoc = readLocation();
       setLocation(nextLoc);
-      if (nextLoc.tab !== 'explore') {
-        setExploreCompare(null);
-        setExploreArtist('');
-        setExploreContextView('details');
-      } else if (nextLoc.section === 'compare') {
-        setExploreCompare(nextLoc.compare);
-      } else if (nextLoc.section === 'journeys') {
-        setExploreArtist(nextLoc.artist);
-      } else if (nextLoc.section === 'context') {
-        setExploreContextView(nextLoc.contextView);
-      }
+      syncExploreMemory(nextLoc);
       setMonthSyncVersion((v) => v + 1);
       setOpenHeaderPanel(null);
       document.scrollingElement?.scrollTo?.({ top: 0, behavior: 'instant' });
     },
-    [],
+    [syncExploreMemory],
   );
   const openDestination = (id: Destination) => {
     const targetSection = defaultSection[id];
@@ -463,98 +457,106 @@ function Workspace({
     if (search !== window.location.search)
       history.replaceState(null, '', search);
   }, []);
-  const setJourneyArtist = useCallback((artistKey: string) => {
-    const normalized = artistKey.trim();
-    const currentLoc = readLocation();
-    if (currentLoc.tab !== 'explore' || currentLoc.section !== 'journeys')
-      return;
-    const search = locationSearch({
-      ...currentLoc,
-      artist: normalized,
-      filters: localFiltersRef.current,
-    });
-    if (search !== window.location.search)
-      history.replaceState(null, '', search);
-    setExploreArtist(normalized);
-    setLocation((was) =>
-      was.tab === 'explore' &&
-      was.section === 'journeys' &&
-      was.artist === normalized
-        ? was
-        : { ...was, artist: normalized },
-    );
-  }, []);
-  const setComparePeriods = useCallback((periods: ComparePeriods) => {
-    if (!isValidComparePeriods(periods)) return;
-    const currentLoc = readLocation();
-    if (currentLoc.tab !== 'explore' || currentLoc.section !== 'compare')
-      return;
-    const search = locationSearch({
-      ...currentLoc,
-      compare: periods,
-      filters: localFiltersRef.current,
-    });
-    if (search !== window.location.search)
-      history.replaceState(null, '', search);
-    setExploreCompare(periods);
-    setLocation((was) =>
-      was.tab === 'explore' &&
-      was.section === 'compare' &&
-      comparePeriodsKey(was.compare) === comparePeriodsKey(periods)
-        ? was
-        : { ...was, compare: periods },
-    );
-  }, []);
-  const setContextView = useCallback((nextView: ContextView) => {
-    const currentLoc = readLocation();
-    if (currentLoc.tab !== 'explore' || currentLoc.section !== 'context')
-      return;
-    const search = locationSearch({
-      ...currentLoc,
-      contextView: nextView,
-      filters: localFiltersRef.current,
-    });
-    if (search !== window.location.search) {
-      if (nextView === 'details') {
-        history.replaceState(null, '', search);
-      } else {
-        history.pushState(null, '', search);
+  const updateSectionParam = useCallback(
+    <K extends SectionParamKey>({
+      tab: targetTab,
+      section: targetSection,
+      key,
+      value,
+      historyMode,
+      onMemorySync,
+      isEqual = Object.is,
+    }: {
+      tab: Destination;
+      section: string;
+      key: K;
+      value: Location[K];
+      historyMode: 'push' | 'replace';
+      onMemorySync?: (value: Location[K]) => void;
+      isEqual?: (current: Location[K], next: Location[K]) => boolean;
+    }) => {
+      const currentLoc = readLocation();
+      if (currentLoc.tab !== targetTab || currentLoc.section !== targetSection)
+        return;
+      const search = locationSearch({
+        ...currentLoc,
+        [key]: value,
+        filters: localFiltersRef.current,
+      });
+      if (search !== window.location.search) {
+        if (historyMode === 'push') {
+          history.pushState(null, '', search);
+        } else {
+          history.replaceState(null, '', search);
+        }
       }
-    }
-    setExploreContextView(nextView);
-    setLocation((was) =>
-      was.tab === 'explore' &&
-      was.section === 'context' &&
-      was.contextView === nextView
-        ? was
-        : { ...was, contextView: nextView },
-    );
-  }, []);
-  const setOnThisDay = useCallback((nextDay: string | null) => {
-    const normalized = nextDay && isValidMonthDay(nextDay) ? nextDay : '';
-    const currentLoc = readLocation();
-    if (currentLoc.tab !== 'moments' || currentLoc.section !== 'on-this-day')
-      return;
-    const search = locationSearch({
-      ...currentLoc,
-      day: normalized,
-      filters: localFiltersRef.current,
-    });
-    if (search !== window.location.search) {
-      if (normalized) {
-        history.pushState(null, '', search);
-      } else {
-        history.replaceState(null, '', search);
-      }
-    }
-    setLocation((was) =>
-      was.tab === 'moments' &&
-      was.section === 'on-this-day' &&
-      was.day === normalized
-        ? was
-        : { ...was, day: normalized },
-    );
-  }, []);
+      onMemorySync?.(value);
+      setLocation((was) =>
+        was.tab === targetTab &&
+        was.section === targetSection &&
+        isEqual(was[key], value)
+          ? was
+          : { ...was, [key]: value },
+      );
+    },
+    [],
+  );
+  const setJourneyArtist = useCallback(
+    (artistKey: string) => {
+      const normalized = artistKey.trim();
+      updateSectionParam({
+        tab: 'explore',
+        section: 'journeys',
+        key: 'artist',
+        value: normalized,
+        historyMode: 'replace',
+        onMemorySync: setExploreArtist,
+      });
+    },
+    [updateSectionParam],
+  );
+  const setComparePeriods = useCallback(
+    (periods: ComparePeriods) => {
+      if (!isValidComparePeriods(periods)) return;
+      updateSectionParam({
+        tab: 'explore',
+        section: 'compare',
+        key: 'compare',
+        value: periods,
+        historyMode: 'replace',
+        onMemorySync: setExploreCompare,
+        isEqual: (was, next) =>
+          comparePeriodsKey(was) === comparePeriodsKey(next),
+      });
+    },
+    [updateSectionParam],
+  );
+  const setContextView = useCallback(
+    (nextView: ContextView) => {
+      updateSectionParam({
+        tab: 'explore',
+        section: 'context',
+        key: 'contextView',
+        value: nextView,
+        historyMode: nextView === 'details' ? 'replace' : 'push',
+        onMemorySync: setExploreContextView,
+      });
+    },
+    [updateSectionParam],
+  );
+  const setOnThisDay = useCallback(
+    (nextDay: string | null) => {
+      const normalized = nextDay && isValidMonthDay(nextDay) ? nextDay : '';
+      updateSectionParam({
+        tab: 'moments',
+        section: 'on-this-day',
+        key: 'day',
+        value: normalized,
+        historyMode: normalized ? 'push' : 'replace',
+      });
+    },
+    [updateSectionParam],
+  );
   const readHomeMonth = useCallback(() => readLocation().month, []);
   const homeMonth =
     typeof window === 'undefined' ? month : readLocation().month;

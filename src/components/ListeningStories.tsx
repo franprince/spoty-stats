@@ -14,6 +14,8 @@ import {
   EmptyArchiveState,
   EmptySelectionState,
   ErrorBoundary,
+  Field,
+  Select,
   filtersFromQuery,
   formatDisclosureOverrides,
   type ActiveFilteredViewProps,
@@ -320,17 +322,16 @@ function StoryWorkspace({
             )}
           </summary>
           <div className="story-fields">
-            <label>
-              Landscape measure
-              <select
+            <Field label="Landscape measure">
+              <Select
                 value={metric}
                 onChange={(event) => setMetric(event.target.value as Metric)}
               >
                 <option value="share">Recorded event share</option>
                 <option value="events">Recorded events</option>
                 <option value="hours">Measured listening hours</option>
-              </select>
-            </label>
+              </Select>
+            </Field>
             <MotionPreference />
           </div>
           <p>

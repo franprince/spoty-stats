@@ -56,10 +56,6 @@
     border-top-color: var(--c);
     background: var(--surface);
   }
-  .duo-period-input[aria-invalid='true'] {
-    border-color: var(--accent);
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent);
-  }
   .duo-period-validation {
     display: flex;
     flex-wrap: wrap;

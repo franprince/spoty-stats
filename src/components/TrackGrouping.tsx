@@ -5,7 +5,14 @@ import { useDebouncedValue, useRetainedQuery } from '../retained-query';
 import type { TrackGroupReview, TrackGroupSet } from '../shared/types';
 import { Artwork, SpotifyLink } from './Artwork';
 import { sentence } from './explore/format';
-import { Button, Empty, InlineConfirm, Pagination, SearchField } from './ui';
+import {
+  Button,
+  Checkbox,
+  Empty,
+  InlineConfirm,
+  Pagination,
+  SearchField,
+} from './ui';
 import './catalog-controls.css';
 
 const PAGE_SIZE = 20;
@@ -295,20 +302,17 @@ export function TrackGrouping({ uri }: { uri?: string }) {
               <article key={group.key} className="group-card">
                 <div className="group-card-heading">
                   {mode === 'suggestions' ? (
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={selected.some(
-                          (item) => item.key === group.key,
-                        )}
-                        disabled={busy}
-                        onChange={() => toggle(group)}
-                      />
-                      <span>
-                        <strong>{group.name}</strong> · {group.artist} ·{' '}
-                        {group.album}
-                      </span>
-                    </label>
+                    <Checkbox
+                      checked={selected.some((item) => item.key === group.key)}
+                      disabled={busy}
+                      onChange={() => toggle(group)}
+                      label={
+                        <>
+                          <strong>{group.name}</strong> · {group.artist} ·{' '}
+                          {group.album}
+                        </>
+                      }
+                    />
                   ) : (
                     <h3>
                       {group.name} · {group.artist}

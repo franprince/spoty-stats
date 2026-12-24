@@ -12,6 +12,7 @@ import {
   fitPosterLines,
 } from '../share-poster-chrome';
 import { useCardDownload } from '../useCardDownload';
+import { Button, Field, Select } from '../ui';
 import { posterLines } from '../weekly-favorites';
 import { monthName, shareText } from './format';
 import { cardEvidence, cardMeasured } from './month-card';
@@ -350,9 +351,8 @@ export function MonthCard({
         />
       </svg>
       <div className="repeat-actions month-card-actions">
-        <label>
-          Palette
-          <select
+        <Field label="Palette">
+          <Select
             aria-label={`${name} card palette`}
             value={color}
             onChange={(event) => setColor(event.target.value as CardPalette)}
@@ -360,17 +360,16 @@ export function MonthCard({
             {names.map((option) => (
               <option key={option}>{option}</option>
             ))}
-          </select>
-        </label>
+          </Select>
+        </Field>
         <small>Portrait PNG · 1080 × 1350</small>
-        <button
-          type="button"
+        <Button
           onClick={() => void save()}
           disabled={saving}
           aria-label={`Download the ${name} card as a PNG`}
         >
           <SaveSpinner saving={saving} label="Download PNG" />
-        </button>
+        </Button>
       </div>
       <p className="weekly-export-status" role="status">
         {message}

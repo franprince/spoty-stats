@@ -27,13 +27,14 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { isValidIsoDate } from './shared/calendar';
+import type { ComparePeriods } from './shared/explore';
 import { isRankingKind, type RankingKind } from './shared/rankings';
 import { homeMonthParam } from './shared/home-timeline';
 import { rollingRanges, type Filters } from './shared/types';
 import { defaultFilters } from './home-bootstrap';
 
 export type Destination = 'home' | 'moments' | 'favorites' | 'explore' | 'data';
-export type { RankingKind };
+export type { ComparePeriods, RankingKind };
 export type UrlFilters = Omit<Filters, 'timezone'>;
 export interface Location {
   tab: Destination;
@@ -41,6 +42,8 @@ export interface Location {
   rankingKind: RankingKind;
   month: string;
   search: string;
+  artist: string;
+  compare: ComparePeriods | null;
   filters: UrlFilters;
 }
 export type FilterCapabilities = {
@@ -405,6 +408,33 @@ export type InvalidCustomPeriod = {
   inverted: boolean;
 };
 
+export function isValidComparePeriods(
+  periods: Partial<ComparePeriods> | null | undefined,
+): periods is ComparePeriods {
+  if (!periods) return false;
+  const { earlier_from, earlier_to, later_from, later_to } = periods;
+  return (
+    isValidIsoDate(earlier_from) &&
+    isValidIsoDate(earlier_to) &&
+    earlier_from <= earlier_to &&
+    isValidIsoDate(later_from) &&
+    isValidIsoDate(later_to) &&
+    later_from <= later_to
+  );
+}
+
+export function parseComparePeriods(
+  params: URLSearchParams,
+): ComparePeriods | null {
+  const candidate: ComparePeriods = {
+    earlier_from: params.get('earlier_from') ?? '',
+    earlier_to: params.get('earlier_to') ?? '',
+    later_from: params.get('later_from') ?? '',
+    later_to: params.get('later_to') ?? '',
+  };
+  return isValidComparePeriods(candidate) ? candidate : null;
+}
+
 /**
  * Detects a deep-linked URL whose `range=custom` parameters are missing,
  * malformed, or inverted so the UI can offer actionable recovery controls.
@@ -478,16 +508,27 @@ export function parseLocation(search: string): Location {
       ? wanted!
       : defaultSection[tab];
   } else if (legacy[requested]) [tab, section] = legacy[requested];
-  const activitySearch =
-    tab === 'data' && section === 'activity'
+  const searchParam =
+    (tab === 'data' && section === 'activity') ||
+    (tab === 'favorites' && section === 'top')
       ? (params.get('search') ?? '').trim()
       : '';
+  const artist =
+    tab === 'explore' && section === 'journeys'
+      ? (params.get('artist') ?? '').trim()
+      : '';
+  const compare =
+    tab === 'explore' && section === 'compare'
+      ? parseComparePeriods(params)
+      : null;
   return {
     tab,
     section,
     rankingKind: isRankingKind(kind) ? kind : 'tracks',
     month: homeMonthParam(params.get('month')),
-    search: activitySearch,
+    search: searchParam,
+    artist,
+    compare,
     filters: parseUrlFilters(params),
   };
 }
@@ -504,9 +545,26 @@ export function locationSearch(
   if (next.tab === 'favorites' && next.section === 'top' && next.rankingKind)
     params.set('kind', next.rankingKind);
   if (next.month) params.set('month', next.month);
-  if (next.tab === 'data' && next.section === 'activity') {
+  if (
+    (next.tab === 'data' && next.section === 'activity') ||
+    (next.tab === 'favorites' && next.section === 'top')
+  ) {
     const trimmed = next.search?.trim();
     if (trimmed) params.set('search', trimmed);
+  }
+  if (next.tab === 'explore' && next.section === 'journeys') {
+    const trimmed = next.artist?.trim();
+    if (trimmed) params.set('artist', trimmed);
+  }
+  if (
+    next.tab === 'explore' &&
+    next.section === 'compare' &&
+    isValidComparePeriods(next.compare)
+  ) {
+    params.set('earlier_from', next.compare.earlier_from);
+    params.set('earlier_to', next.compare.earlier_to);
+    params.set('later_from', next.compare.later_from);
+    params.set('later_to', next.compare.later_to);
   }
   const filters = next.filters;
   if (filters) {

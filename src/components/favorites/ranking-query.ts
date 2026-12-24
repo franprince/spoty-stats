@@ -12,22 +12,25 @@ export interface RankingQueryPage {
   offset: number;
 }
 
+const readUrlSearch = () =>
+  typeof window === 'undefined'
+    ? ''
+    : (new URLSearchParams(window.location.search).get('search') ?? '');
+
 export function useRankingQuery<T extends RankingQueryPage>(
   kind: RankingKind,
   query: string,
   shouldFetch: (params: { offset: number; term: string }) => boolean = () =>
     true,
 ) {
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(() => readUrlSearch());
   // The search the server was last asked for; typing settles before it changes.
-  const [term, setTerm] = useState('');
+  const [term, setTerm] = useState(() => readUrlSearch().trim());
   // A page belongs to the ranking it was opened in; another kind or filter starts over.
   const [page, setPage] = useState({ kind, offset: 0 });
   const [lastQuery, setLastQuery] = useState(query);
   if (query !== lastQuery) {
     setLastQuery(query);
-    setSearch('');
-    setTerm('');
     setPage({ kind, offset: 0 });
   }
   const offset = page.kind === kind ? page.offset : 0;
@@ -43,6 +46,32 @@ export function useRankingQuery<T extends RankingQueryPage>(
     }, searchDelayMs);
     return () => clearTimeout(timer);
   }, [search, term]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const current = (params.get('search') ?? '').trim();
+    if (term === current) return;
+    if (term) params.set('search', term);
+    else params.delete('search');
+    const nextSearch = params.toString();
+    const nextUrl = nextSearch ? '?' + nextSearch : window.location.pathname;
+    window.history.replaceState(null, '', nextUrl);
+  }, [term]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const syncFromUrl = () => {
+      const next = readUrlSearch();
+      setSearch(next);
+      setTerm(next.trim());
+      setPage((current) =>
+        current.offset === 0 ? current : { ...current, offset: 0 },
+      );
+    };
+    window.addEventListener('popstate', syncFromUrl);
+    return () => window.removeEventListener('popstate', syncFromUrl);
+  }, []);
 
   const rankings = useQuery({
     queryKey: ['rankings', query, kind, offset, term],

@@ -357,7 +357,9 @@ it('starts a Discovery Journey from an artist details dialog on Home and returns
 
   // Navigates to Explore -> Discovery journeys with a working return control to Home.
   await waitFor(() =>
-    expect(window.location.search).toBe('?tab=explore&section=journeys'),
+    expect(window.location.search).toBe(
+      '?tab=explore&section=journeys&artist=alpha',
+    ),
   );
   const backToHome = await screen.findByRole('button', {
     name: /Back to Home/,
@@ -448,9 +450,7 @@ it('preserves the scrubbed month across session expiration and sign-in, then cle
 
   // Changing the period afterwards must switch to the new period summary and clear ?month=.
   clearRenderSpies();
-  await user.click(
-    screen.getByRole('button', { name: /^Period and filters/ }),
-  );
+  await user.click(screen.getByRole('button', { name: /^Period and filters/ }));
   await user.click(screen.getByRole('button', { name: 'Last 12 months' }));
 
   await waitFor(() =>

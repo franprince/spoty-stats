@@ -64,6 +64,12 @@ const oneDecimal = new Intl.NumberFormat(undefined, {
   maximumFractionDigits: 1,
 });
 
+const monthYearFormat = new Intl.DateTimeFormat(undefined, {
+  month: 'long',
+  year: 'numeric',
+  timeZone: 'UTC',
+});
+
 const storiesCapabilities = navigation
   .find((item) => item.id === 'explore')!
   .sections.find((item) => item.id === 'stories')!.view.filters;
@@ -179,13 +185,35 @@ function StoryWorkspace({
     durationMs: Math.max(18000, months.length * 650),
   });
   const { seek } = playback;
+  const monthIndexByMonth = useMemo(() => {
+    const map = new Map<string, number>();
+    months.forEach((value, index) => {
+      if (!map.has(value.month)) map.set(value.month, index);
+    });
+    return map;
+  }, [months]);
+  const turningPointsByMonth = useMemo(() => {
+    const map = new Map<
+      string,
+      { first: TurningPoint; byId: Map<string, TurningPoint> }
+    >();
+    for (const item of data.turning_points) {
+      let entry = map.get(item.month);
+      if (!entry) {
+        entry = { first: item, byId: new Map() };
+        map.set(item.month, entry);
+      }
+      if (!entry.byId.has(item.id)) entry.byId.set(item.id, item);
+    }
+    return map;
+  }, [data.turning_points]);
   const seeded = useRef(false);
   useEffect(() => {
     if (seeded.current || !initialMonth) return;
     seeded.current = true;
-    const index = months.findIndex((m) => m.month === initialMonth);
-    if (index >= 0) seek(index);
-  }, [initialMonth, months, seek]);
+    const index = monthIndexByMonth.get(initialMonth);
+    if (index !== undefined) seek(index);
+  }, [initialMonth, monthIndexByMonth, seek]);
   const month = months[playback.index];
   const monthGenres = month?.genres;
   const topGenres = useMemo(
@@ -196,10 +224,9 @@ function StoryWorkspace({
         .slice(0, 3),
     [monthGenres],
   );
+  const monthTurns = month ? turningPointsByMonth.get(month.month) : undefined;
   const turn =
-    data.turning_points.find(
-      (item) => item.id === turnId && item.month === month?.month,
-    ) || data.turning_points.find((item) => item.month === month?.month);
+    (turnId ? monthTurns?.byId.get(turnId) : undefined) ?? monthTurns?.first;
   const unit =
     metric === 'share'
       ? '% of recorded events'
@@ -221,22 +248,26 @@ function StoryWorkspace({
     },
     [seek],
   );
-  function selectTurn(item: TurningPoint) {
-    setTurnId(item.id);
-    const index = months.findIndex((value) => value.month === item.month);
-    if (index >= 0) seek(index);
-  }
-  const visibleTurns = useMemo(() => {
-    const visibleMonths = new Set(months.map((value) => value.month));
-    return data.turning_points
-      .filter((item) => visibleMonths.has(item.month))
-      .map((item) => ({
-        item,
-        rising: item.contributors
-          .toSorted((a, b) => b.change - a.change)
-          .find((value) => value.change > 0 && value.key !== 'other'),
-      }));
-  }, [data.turning_points, months]);
+  const selectTurn = useCallback(
+    (item: TurningPoint) => {
+      setTurnId(item.id);
+      const index = monthIndexByMonth.get(item.month);
+      if (index !== undefined) seek(index);
+    },
+    [monthIndexByMonth, seek],
+  );
+  const visibleTurns = useMemo(
+    () =>
+      data.turning_points
+        .filter((item) => monthIndexByMonth.has(item.month))
+        .map((item) => ({
+          item,
+          rising: item.contributors
+            .toSorted((a, b) => b.change - a.change)
+            .find((value) => value.change > 0 && value.key !== 'other'),
+        })),
+    [data.turning_points, monthIndexByMonth],
+  );
   const eraNameByMonth = useMemo(() => {
     const map = new Map<string, string>();
     for (const entry of data.era_names) {
@@ -279,9 +310,8 @@ function StoryWorkspace({
           <div className="story-premiere-date">
             <strong>
               {month
-                ? new Date(`${month.month}-15T12:00:00Z`).toLocaleDateString(
-                    undefined,
-                    { month: 'long', year: 'numeric', timeZone: 'UTC' },
+                ? monthYearFormat.format(
+                    new Date(`${month.month}-15T12:00:00Z`),
                   )
                 : 'Your archive'}
             </strong>
@@ -488,32 +518,13 @@ function StoryWorkspace({
           </div>
           <span>Turning points & what followed</span>
         </div>
-        <div className="turning-art-cards">
-          {visibleTurns.map(({ item, rising }) => (
-            <button
-              key={item.id}
-              aria-pressed={turn?.id === item.id}
-              onClick={() => selectTurn(item)}
-            >
-              <StoryArtwork
-                media={
-                  rising ? data.media?.[`artist:${rising.key}`] : undefined
-                }
-                name={rising?.name || 'Listening change'}
-                identity={rising?.key}
-              />
-              <span>
-                <small>{item.month}</small>
-                <strong>
-                  {eraNameByMonth.get(item.month) ||
-                    rising?.name ||
-                    'A new direction'}
-                </strong>
-                <em>{item.persistence}</em>
-              </span>
-            </button>
-          ))}
-        </div>
+        <TurningPointCards
+          visibleTurns={visibleTurns}
+          activeTurnId={turn?.id}
+          media={data.media}
+          eraNameByMonth={eraNameByMonth}
+          onSelect={selectTurn}
+        />
         {!visibleTurns.length && (
           <p>No supported turning points in this date range yet.</p>
         )}
@@ -589,6 +600,52 @@ function StoryWorkspace({
     </div>
   );
 }
+
+type VisibleTurn = {
+  item: TurningPoint;
+  rising: TurningPoint['contributors'][number] | undefined;
+};
+
+const TurningPointCards = memo(function TurningPointCards({
+  visibleTurns,
+  activeTurnId,
+  media,
+  eraNameByMonth,
+  onSelect,
+}: {
+  visibleTurns: VisibleTurn[];
+  activeTurnId?: string;
+  media?: StoryData['media'];
+  eraNameByMonth: Map<string, string>;
+  onSelect: (item: TurningPoint) => void;
+}) {
+  return (
+    <div className="turning-art-cards">
+      {visibleTurns.map(({ item, rising }) => (
+        <button
+          key={item.id}
+          aria-pressed={activeTurnId === item.id}
+          onClick={() => onSelect(item)}
+        >
+          <StoryArtwork
+            media={rising ? media?.[`artist:${rising.key}`] : undefined}
+            name={rising?.name || 'Listening change'}
+            identity={rising?.key}
+          />
+          <span>
+            <small>{item.month}</small>
+            <strong>
+              {eraNameByMonth.get(item.month) ||
+                rising?.name ||
+                'A new direction'}
+            </strong>
+            <em>{item.persistence}</em>
+          </span>
+        </button>
+      ))}
+    </div>
+  );
+});
 
 /** Starts the geography with the map's chunk instead of after it. */
 const PrefetchOrigins = memo(function PrefetchOrigins({

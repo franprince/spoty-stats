@@ -610,3 +610,154 @@ it('keeps URL-selected artist when remounting Explore via Back after launching a
   );
   expect(screen.getByLabelText('Artist')).toHaveValue('artist-bjork');
 });
+
+it('preserves active Top lists search when re-clicking Favorites or Top lists, then switching to genres, going Back, and reloading', async () => {
+  const user = userEvent.setup();
+  const { requests } = createFetchMock();
+  window.history.replaceState(
+    null,
+    '',
+    '/?tab=favorites&section=top&kind=tracks&search=radiohead',
+  );
+
+  const firstMount = mountApp();
+
+  const searchInput = await screen.findByLabelText('Search these rankings');
+  expect(searchInput).toHaveValue('radiohead');
+  expect(window.location.search).toBe(
+    '?tab=favorites&section=top&kind=tracks&search=radiohead',
+  );
+
+  const mainNav = screen.getByRole('navigation', { name: 'Main navigation' });
+  const sectionNavs = screen.getAllByRole('navigation', {
+    name: 'Favorites sections',
+  });
+
+  const pushSpy = vi.spyOn(window.history, 'pushState');
+
+  // Re-clicking Favorites in Main navigation preserves search and kind in URL and input.
+  await user.click(within(mainNav).getByRole('button', { name: 'Favorites' }));
+  expect(window.location.search).toBe(
+    '?tab=favorites&section=top&kind=tracks&search=radiohead',
+  );
+  expect(screen.getByLabelText('Search these rankings')).toHaveValue(
+    'radiohead',
+  );
+
+  // Re-clicking Top lists in Favorites sections preserves search and kind in URL and input.
+  for (const nav of sectionNavs) {
+    await user.click(within(nav).getByRole('button', { name: 'Top lists' }));
+    expect(window.location.search).toBe(
+      '?tab=favorites&section=top&kind=tracks&search=radiohead',
+    );
+    expect(screen.getByLabelText('Search these rankings')).toHaveValue(
+      'radiohead',
+    );
+  }
+  expect(pushSpy).not.toHaveBeenCalled();
+  pushSpy.mockRestore();
+
+  // Switching to genres keeps the active search in both the URL and genre search field.
+  await user.click(screen.getByRole('button', { name: 'genres', exact: true }));
+  const genreSearch = await screen.findByLabelText('Search genres');
+  expect(genreSearch).toHaveValue('radiohead');
+  expect(window.location.search).toBe(
+    '?tab=favorites&section=top&kind=genres&search=radiohead',
+  );
+  await waitFor(() =>
+    expect(
+      requests.some(
+        (url) =>
+          url.includes('/api/rankings?') &&
+          url.includes('kind=genres') &&
+          url.includes('search=radiohead'),
+      ),
+    ).toBe(true),
+  );
+
+  // Navigate away to Home and return via browser Back.
+  await user.click(within(mainNav).getByRole('button', { name: 'Home' }));
+  await waitFor(() => expect(window.location.search).toBe('?tab=home'));
+
+  window.history.back();
+
+  const restoredGenreSearch = await screen.findByLabelText('Search genres');
+  expect(restoredGenreSearch).toHaveValue('radiohead');
+  expect(window.location.search).toBe(
+    '?tab=favorites&section=top&kind=genres&search=radiohead',
+  );
+
+  // Simulate a full page reload on the current URL.
+  firstMount.unmount();
+  mountApp();
+
+  const reloadedGenreSearch = await screen.findByLabelText('Search genres');
+  expect(reloadedGenreSearch).toHaveValue('radiohead');
+  expect(window.location.search).toBe(
+    '?tab=favorites&section=top&kind=genres&search=radiohead',
+  );
+});
+
+it('preserves Compare eras periods when re-clicking Explore or Compare eras, and after Back and reload', async () => {
+  const user = userEvent.setup();
+  createFetchMock();
+  window.history.replaceState(null, '', '/?tab=explore&section=compare');
+
+  const firstMount = mountApp();
+
+  await screen.findByText('Artists that changed most');
+  const fromInputs = screen.getAllByLabelText('From');
+  fireEvent.change(fromInputs[0], { target: { value: '2024-03-01' } });
+  fireEvent.change(fromInputs[1], { target: { value: '2026-02-01' } });
+
+  const expectedCompareSearch =
+    '?tab=explore&section=compare&earlier_from=2024-03-01&earlier_to=2025-12-31&later_from=2026-02-01&later_to=2026-06-01';
+  await waitFor(() =>
+    expect(window.location.search).toBe(expectedCompareSearch),
+  );
+
+  const mainNav = screen.getByRole('navigation', { name: 'Main navigation' });
+  const exploreNavs = screen.getAllByRole('navigation', {
+    name: 'Explore sections',
+  });
+
+  const pushSpy = vi.spyOn(window.history, 'pushState');
+
+  // Re-clicking Explore in Main navigation preserves Compare eras periods in URL and inputs.
+  await user.click(within(mainNav).getByRole('button', { name: 'Explore' }));
+  expect(window.location.search).toBe(expectedCompareSearch);
+  expect(screen.getAllByLabelText('From')[0]).toHaveValue('2024-03-01');
+  expect(screen.getAllByLabelText('From')[1]).toHaveValue('2026-02-01');
+
+  // Re-clicking Compare eras in Explore sections preserves periods in URL and inputs.
+  for (const nav of exploreNavs) {
+    await user.click(within(nav).getByRole('button', { name: 'Compare eras' }));
+    expect(window.location.search).toBe(expectedCompareSearch);
+    expect(screen.getAllByLabelText('From')[0]).toHaveValue('2024-03-01');
+    expect(screen.getAllByLabelText('From')[1]).toHaveValue('2026-02-01');
+  }
+  expect(pushSpy).not.toHaveBeenCalled();
+  pushSpy.mockRestore();
+
+  // Navigate away to Home and return via browser Back.
+  await user.click(within(mainNav).getByRole('button', { name: 'Home' }));
+  await waitFor(() => expect(window.location.search).toBe('?tab=home'));
+
+  window.history.back();
+
+  await screen.findByText('Artists that changed most');
+  await waitFor(() =>
+    expect(window.location.search).toBe(expectedCompareSearch),
+  );
+  expect(screen.getAllByLabelText('From')[0]).toHaveValue('2024-03-01');
+  expect(screen.getAllByLabelText('From')[1]).toHaveValue('2026-02-01');
+
+  // Simulate a full page reload on the current URL.
+  firstMount.unmount();
+  mountApp();
+
+  await screen.findByText('Artists that changed most');
+  expect(window.location.search).toBe(expectedCompareSearch);
+  expect(screen.getAllByLabelText('From')[0]).toHaveValue('2024-03-01');
+  expect(screen.getAllByLabelText('From')[1]).toHaveValue('2026-02-01');
+});

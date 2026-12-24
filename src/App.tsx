@@ -370,8 +370,33 @@ function Workspace({
   }, []);
   const navigate = useCallback(
     (next: Partial<Location> & { tab: Destination }) => {
+      const currentLoc = readLocation();
+      const targetSection = next.section ?? defaultSection[next.tab];
+      const sameView =
+        next.tab === currentLoc.tab && targetSection === currentLoc.section;
+      const merged: Partial<Location> & { tab: Destination } = sameView
+        ? {
+            ...next,
+            section: targetSection,
+            ...(next.rankingKind === undefined &&
+            next.tab === 'favorites' &&
+            targetSection === 'top' &&
+            new URLSearchParams(window.location.search).has('kind')
+              ? { rankingKind: currentLoc.rankingKind }
+              : {}),
+            ...(next.search === undefined && currentLoc.search
+              ? { search: currentLoc.search }
+              : {}),
+            ...(next.compare === undefined && currentLoc.compare
+              ? { compare: currentLoc.compare }
+              : {}),
+            ...(next.artist === undefined && currentLoc.artist
+              ? { artist: currentLoc.artist }
+              : {}),
+          }
+        : next;
       const search = locationSearch({
-        ...next,
+        ...merged,
         filters: localFiltersRef.current,
       });
       if (search !== window.location.search)
@@ -392,8 +417,19 @@ function Workspace({
     },
     [],
   );
-  const openDestination = (id: Destination) =>
-    navigate({ tab: id, section: defaultSection[id] });
+  const openDestination = (id: Destination) => {
+    const targetSection = defaultSection[id];
+    if (
+      id === 'explore' &&
+      tab === 'explore' &&
+      targetSection === 'compare' &&
+      exploreCompare
+    ) {
+      navigate({ tab: id, section: targetSection, compare: exploreCompare });
+      return;
+    }
+    navigate({ tab: id, section: targetSection });
+  };
   const setHomeMonth = useCallback((nextMonth: string | null) => {
     const normalized = nextMonth ?? '';
     const search = locationSearch({

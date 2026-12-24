@@ -103,6 +103,8 @@ type ViewPolicy = {
   emptyArchiveOnboarding?: boolean;
   /** True when the view ignores the header Period filter in favor of its own date pickers. */
   ownDates?: boolean;
+  /** Short cue when a period-following view excludes a header filter dimension (e.g. spoken-only). */
+  scopeCue?: string;
 };
 
 export type ViewFilterScope = {
@@ -111,12 +113,13 @@ export type ViewFilterScope = {
   railLabel: string | null;
 };
 
-export function viewFilterScope(view: ViewPolicy): ViewFilterScope {
+export function viewFilterScope(view: ViewPolicy): ViewFilterScope | null {
   if (view.filters.period) {
+    const cue = view.scopeCue ?? null;
     return {
       kind: 'period',
-      label: 'Follows header period',
-      railLabel: null,
+      label: cue ? `Follows header period · ${cue}` : 'Follows header period',
+      railLabel: cue,
     };
   }
   if (view.ownDates) {
@@ -126,11 +129,31 @@ export function viewFilterScope(view: ViewPolicy): ViewFilterScope {
       railLabel: 'Own dates',
     };
   }
+  if (!hasAnyFilter(view.filters) && !view.coverageBanner) {
+    return null;
+  }
   return {
     kind: 'full-archive',
     label: 'Full archive',
     railLabel: 'Full archive',
   };
+}
+
+/**
+ * True when a destination's sections diverge in how header filters apply,
+ * so rail and banner scope cues add clarity without noise on uniform tabs.
+ */
+export function destinationHasMixedFilterScopes(
+  destination: Pick<(typeof navigation)[number], 'sections'>,
+): boolean {
+  if (destination.sections.length < 2) return false;
+  const scopes = new Set(
+    destination.sections.map((section) => {
+      const scope = viewFilterScope(section.view);
+      return scope ? `${scope.kind}:${scope.railLabel ?? ''}` : 'none';
+    }),
+  );
+  return scopes.size > 1;
 }
 const independent: ViewPolicy = {
   filters: allFilters,
@@ -164,7 +187,7 @@ const views = {
   stories: { ...independent, prefetch: 'stories', layout: 'story' },
   topLists: { ...dashboard, layout: 'table' },
   // Soundtrack video manages its own period and always uses music.
-  video: { ...reportFree, filters: noFilters },
+  video: { ...reportFree, ownDates: true, filters: noFilters },
   // On repeat reads /api/on-repeat directly instead of /api/report.
   onRepeat: reportFree,
   // Weekly favorites reads /api/weekly-favorites directly instead of /api/report.
@@ -172,6 +195,7 @@ const views = {
   // Spoken content ignores the dashboard's Content filter.
   spoken: {
     ...reportFree,
+    scopeCue: 'Spoken only',
     filters: { period: true, content: false, count: true, timezone: true },
   },
   // Compare eras uses its own date pickers and follows Content, Count, Timezone.

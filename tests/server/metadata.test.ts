@@ -121,7 +121,8 @@ test('exact-ID oEmbed fills a partial record, preserves history, rejects unsafe 
   expect(a.catalog?.name).toBe('Song');
   expect(a.catalog?.image).toBe(image);
   expect(a.catalog?.album_id).toBeNull();
-  expect(a.embed_url).toBe('https://open.spotify.com/embed/track/' + id);
+  expect('embed_url' in a).toBe(false);
+  expect('oembed_budget' in metadata.status()).toBe(false);
   await metadata.resolve('track', id, 'spotify-oembed');
   expect(calls).toBe(1);
   expect(getCoverage(d)).toEqual(before);

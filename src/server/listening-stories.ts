@@ -48,93 +48,26 @@ function shareMap(items: StoryValue[]): Map<string, number> {
   }
   return map;
 }
-function distanceShareMaps(
-  a: Map<string, number>,
-  b: Map<string, number>,
-): number {
-  let sum = 0;
-  for (const [key, aShare] of a) {
-    sum += Math.abs(aShare - (b.get(key) ?? 0));
-  }
-  for (const [key, bShare] of b) {
-    if (!a.has(key)) sum += Math.abs(bShare);
-  }
-  return sum / 2;
-}
-function distanceShareMapToCountMap(
-  a: Map<string, number>,
-  bCounts: Map<string, number>,
-  totalB: number,
-): number {
-  let sum = 0;
-  for (const [key, aShare] of a) {
-    const bCount = bCounts.get(key);
-    const bShare = bCount && totalB ? bCount / totalB : 0;
-    sum += Math.abs(aShare - bShare);
-  }
-  if (totalB) {
-    for (const [key, bCount] of bCounts) {
-      if (!a.has(key)) sum += Math.abs(bCount / totalB);
-    }
-  }
-  return sum / 2;
-}
-function distanceCountMapToValues(
-  aCounts: Map<string, number>,
-  totalA: number,
-  b: Values,
-  totalB: number,
-): number {
-  let sum = 0;
-  for (const [key, aCount] of aCounts) {
-    const aShare = totalA ? aCount / totalA : 0;
-    const bv = b.get(key);
-    const bShare = bv && totalB ? bv.events / totalB : 0;
-    sum += Math.abs(aShare - bShare);
-  }
-  if (totalB) {
-    for (const [key, bv] of b) {
-      if (!aCounts.has(key)) sum += Math.abs(bv.events / totalB);
-    }
-  }
-  return sum / 2;
-}
-function distanceValuesToCountMap(
-  a: Values,
-  totalA: number,
-  bCounts: Map<string, number>,
-  totalB: number,
-): number {
-  let sum = 0;
-  for (const [key, v] of a) {
-    const aShare = totalA ? v.events / totalA : 0;
-    const bCount = bCounts.get(key);
-    const bShare = bCount && totalB ? bCount / totalB : 0;
-    sum += Math.abs(aShare - bShare);
-  }
-  if (totalB) {
-    for (const [key, bCount] of bCounts) {
-      if (!a.has(key)) sum += Math.abs(bCount / totalB);
-    }
-  }
-  return sum / 2;
-}
-function distanceValuesMaps(
-  a: Values,
-  totalA: number,
-  b: Values,
-  totalB: number,
+const identityShare = (share: number) => share;
+const countShare = (total: number) => (count: number) =>
+  total ? count / total : 0;
+const valueShare = (total: number) => (v: StoryValue) =>
+  total ? v.events / total : 0;
+function totalVariationDistance<A, B>(
+  a: Map<string, A>,
+  shareA: (value: A) => number,
+  b: Map<string, B>,
+  shareB: (value: B) => number,
+  includeB = true,
 ): number {
   let sum = 0;
   for (const [key, av] of a) {
-    const aShare = totalA ? av.events / totalA : 0;
     const bv = b.get(key);
-    const bShare = bv && totalB ? bv.events / totalB : 0;
-    sum += Math.abs(aShare - bShare);
+    sum += Math.abs(shareA(av) - (bv !== undefined ? shareB(bv) : 0));
   }
-  if (totalB) {
+  if (includeB) {
     for (const [key, bv] of b) {
-      if (!a.has(key)) sum += Math.abs(bv.events / totalB);
+      if (!a.has(key)) sum += Math.abs(shareB(bv));
     }
   }
   return sum / 2;
@@ -274,11 +207,12 @@ function selectTurningPointIndices(
       months[i - 2].supported &&
       months[i - 1].supported
     ) {
-      const d = distanceCountMapToValues(
+      const d = totalVariationDistance(
         windowCounts,
-        windowEvents,
+        countShare(windowEvents),
         afterMonth.artists,
-        afterMonth.events,
+        valueShare(afterMonth.events),
+        Boolean(afterMonth.events),
       );
       if (d >= 0.35) {
         candidates.push({
@@ -332,10 +266,12 @@ export function selectTurningPointCandidates(
       months[i - 2].supported &&
       months[i - 1].supported
     ) {
-      const d = distanceShareMapToCountMap(
+      const d = totalVariationDistance(
         shareMap(afterMonth.artists),
+        identityShare,
         windowCounts,
-        windowEvents,
+        countShare(windowEvents),
+        Boolean(windowEvents),
       );
       if (d >= 0.35) {
         candidates.push({
@@ -357,7 +293,12 @@ export function selectTurningPointCandidates(
     return {
       index,
       month,
-      distance: distanceShareMaps(shareMap(before), shareMap(after)),
+      distance: totalVariationDistance(
+        shareMap(before),
+        identityShare,
+        shareMap(after),
+        identityShare,
+      ),
       before,
       after,
     };
@@ -405,17 +346,19 @@ function turningPoints(months: InternalStoryMonth[]): TurningPoint[] {
             months_after: step,
             month: nextMonth(afterMonth.month, step),
             supported: true,
-            distance_from_before: distanceValuesToCountMap(
+            distance_from_before: totalVariationDistance(
               beforeMap,
-              beforeEvents,
+              valueShare(beforeEvents),
               followCounts,
-              followTotal,
+              countShare(followTotal),
+              Boolean(followTotal),
             ),
-            distance_from_after: distanceValuesToCountMap(
+            distance_from_after: totalVariationDistance(
               afterMonth.artists,
-              afterMonth.events,
+              valueShare(afterMonth.events),
               followCounts,
-              followTotal,
+              countShare(followTotal),
+              Boolean(followTotal),
             ),
           });
         }
@@ -428,12 +371,19 @@ function turningPoints(months: InternalStoryMonth[]): TurningPoint[] {
     let persistence: TurningPoint['persistence'] = 'not enough later history';
     if (adequate) {
       const ds = later.map((m) => ({
-        old: distanceValuesMaps(beforeMap, beforeEvents, m.artists, m.events),
-        fresh: distanceValuesMaps(
-          afterMonth.artists,
-          afterMonth.events,
+        old: totalVariationDistance(
+          beforeMap,
+          valueShare(beforeEvents),
           m.artists,
-          m.events,
+          valueShare(m.events),
+          Boolean(m.events),
+        ),
+        fresh: totalVariationDistance(
+          afterMonth.artists,
+          valueShare(afterMonth.events),
+          m.artists,
+          valueShare(m.events),
+          Boolean(m.events),
         ),
       }));
       persistence = 'mixed evidence';
@@ -453,17 +403,19 @@ function turningPoints(months: InternalStoryMonth[]): TurningPoint[] {
       for (let j = i + 4; j < months.length; j++) {
         if (!months[j].supported) break;
         if (
-          distanceValuesMaps(
+          totalVariationDistance(
             afterMonth.artists,
-            afterMonth.events,
+            valueShare(afterMonth.events),
             months[j].artists,
-            months[j].events,
+            valueShare(months[j].events),
+            Boolean(months[j].events),
           ) > 0.25 ||
-          distanceValuesMaps(
+          totalVariationDistance(
             beforeMap,
-            beforeEvents,
+            valueShare(beforeEvents),
             months[j].artists,
-            months[j].events,
+            valueShare(months[j].events),
+            Boolean(months[j].events),
           ) < 0.3
         )
           break;
@@ -483,7 +435,12 @@ function turningPoints(months: InternalStoryMonth[]): TurningPoint[] {
     );
     const beforeGenres = genreEnough ? aggregateGenres(beforeMonths) : null;
     const gd = beforeGenres
-      ? distanceShareMaps(shareMap(beforeGenres), shareMap(afterMonth.genres))
+      ? totalVariationDistance(
+          shareMap(beforeGenres),
+          identityShare,
+          shareMap(afterMonth.genres),
+          identityShare,
+        )
       : null;
     const [alignedBefore, alignedAfter] = alignedDistributions(before, after);
     const [genreBefore, genreAfter] = beforeGenres
@@ -496,11 +453,12 @@ function turningPoints(months: InternalStoryMonth[]): TurningPoint[] {
       onset_to: nextMonth(afterMonth.month) + '-01',
       distance: d,
       kind:
-        distanceValuesMaps(
+        totalVariationDistance(
           months[i - 1].artists,
-          months[i - 1].events,
+          valueShare(months[i - 1].events),
           afterMonth.artists,
-          afterMonth.events,
+          valueShare(afterMonth.events),
+          Boolean(afterMonth.events),
         ) >= 0.35
           ? 'abrupt'
           : 'gradual',

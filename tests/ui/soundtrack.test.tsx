@@ -1573,3 +1573,67 @@ it('shows inline override badge and summary text on More video options and reset
   );
   expect(screen.getByLabelText('Ranking window')).toHaveValue('year');
 });
+
+it('shows an inline Swap button for in-bounds inverted dates and hides it when dates fall outside archive bounds', async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (url.startsWith('/api/soundtrack?')) return json(bounds);
+      return json({ jobs: [] });
+    }),
+  );
+  await mount();
+  const start = await screen.findByLabelText('Video starts');
+  const end = screen.getByLabelText('Video ends');
+
+  await user.click(screen.getByLabelText(/Full history/));
+
+  // Out-of-archive start date after bounds.to must not display Swap.
+  await user.clear(start);
+  await user.type(start, '2030-01-01');
+  await user.clear(end);
+  await user.type(end, '2024-01-01');
+  expect(
+    screen.queryByRole('button', { name: 'Swap' }),
+  ).not.toBeInTheDocument();
+
+  // Out-of-archive end date before bounds.from must not display Swap.
+  await user.clear(start);
+  await user.type(start, '2024-01-01');
+  await user.clear(end);
+  await user.type(end, '2010-01-01');
+  expect(
+    screen.queryByRole('button', { name: 'Swap' }),
+  ).not.toBeInTheDocument();
+
+  // Both dates within archive bounds and inverted -> Swap appears between fields.
+  await user.clear(end);
+  await user.type(end, '2022-01-01');
+  await user.tab();
+  expect(end).toHaveAttribute('aria-invalid', 'true');
+  expect(end).toHaveAccessibleDescription(
+    'End date must be on or after the start date.',
+  );
+
+  const swapButton = screen.getByRole('button', { name: 'Swap' });
+  expect(
+    start.compareDocumentPosition(swapButton) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(
+    swapButton.compareDocumentPosition(end) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+
+  await user.click(swapButton);
+
+  expect(start).toHaveValue('2022-01-01');
+  expect(end).toHaveValue('2024-01-01');
+  expect(end).not.toHaveAttribute('aria-invalid');
+  expect(
+    screen.queryByText('End date must be on or after the start date.'),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: 'Swap' }),
+  ).not.toBeInTheDocument();
+});

@@ -26,3 +26,7 @@ export function isValidIsoDate(value: unknown): value is string {
     new Date(parsed).toISOString().slice(0, 10) === value
   );
 }
+
+export function isInvertedDateRange(from: string, to: string): boolean {
+  return Boolean(from && to && from > to);
+}

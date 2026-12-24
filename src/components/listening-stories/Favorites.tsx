@@ -1,7 +1,14 @@
-import { memo, useMemo, useState, type CSSProperties } from 'react';
+import {
+  memo,
+  useCallback,
+  useMemo,
+  useState,
+  type CSSProperties,
+} from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../api';
 import type {
+  FavoriteMoment,
   FavoriteTimeline,
   FavoriteRank,
   StoryMedia,
@@ -20,6 +27,143 @@ import { QueryFeedback } from '../QueryFeedback';
 import { useShown } from '../use-shown';
 import { responsiveImage } from '../spotify-image';
 import './favorites-stage.css';
+
+const CHART_WIDTH = 720;
+const CHART_HEIGHT = 180;
+const EMPTY_MOMENTS: FavoriteMoment[] = [];
+
+const headingDateFormatter = new Intl.DateTimeFormat(undefined, {
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+  timeZone: 'UTC',
+});
+const integerFormatter = new Intl.NumberFormat(undefined, {
+  maximumFractionDigits: 0,
+});
+const oneDecimalFormatter = new Intl.NumberFormat(undefined, {
+  maximumFractionDigits: 1,
+});
+
+const rankY = (rank: number) => ((rank - 1) * CHART_HEIGHT) / 9;
+
+type SeriesGeometry = Map<
+  string,
+  { d: string; points: { key: string; x: number; y: number }[] }
+>;
+
+const FavoriteRankChartLayers = memo(function FavoriteRankChartLayers({
+  featured,
+  seriesGeometry,
+  firstDay,
+  lastDay,
+}: {
+  featured: FavoriteRank[];
+  seriesGeometry: SeriesGeometry;
+  firstDay?: string;
+  lastDay?: string;
+}) {
+  return (
+    <>
+      {[1, 3, 5, 10].map((rank) => (
+        <g key={rank}>
+          <line
+            x1={0}
+            x2={CHART_WIDTH}
+            y1={rankY(rank)}
+            y2={rankY(rank)}
+            className="story-grid"
+          />
+          <text
+            x={-8}
+            y={rankY(rank) + 4}
+            textAnchor="end"
+            className="story-axis"
+          >
+            {rank}
+          </text>
+        </g>
+      ))}
+      {featured.map((item) => {
+        const geometry = seriesGeometry.get(item.key);
+        if (!geometry) return null;
+        const color = identityColor(item.key);
+        return (
+          <g key={item.key}>
+            {geometry.d && (
+              <path d={geometry.d} fill="none" stroke={color} strokeWidth={2}>
+                <title>{item.name}</title>
+              </path>
+            )}
+            {geometry.points.map((point) => (
+              <circle
+                key={point.key}
+                cx={point.x}
+                cy={point.y}
+                r={3}
+                fill={color}
+              >
+                <title>{item.name}</title>
+              </circle>
+            ))}
+          </g>
+        );
+      })}
+      <text x={0} y={CHART_HEIGHT + 26} className="story-axis">
+        {firstDay}
+      </text>
+      <text
+        x={CHART_WIDTH}
+        y={CHART_HEIGHT + 26}
+        textAnchor="end"
+        className="story-axis"
+      >
+        {lastDay}
+      </text>
+    </>
+  );
+});
+
+const FavoriteLegend = memo(function FavoriteLegend({
+  featured,
+}: {
+  featured: FavoriteRank[];
+}) {
+  return (
+    <div className="story-legend">
+      {featured.map((item) => (
+        <span key={item.key}>
+          <i style={{ background: identityColor(item.key) }} />
+          {item.name}
+        </span>
+      ))}
+    </div>
+  );
+});
+
+const FavoriteMomentsList = memo(function FavoriteMomentsList({
+  moments,
+  selectedMomentId,
+  onSelectMoment,
+}: {
+  moments: FavoriteMoment[];
+  selectedMomentId: string;
+  onSelectMoment: (moment: FavoriteMoment) => void;
+}) {
+  return (
+    <div className="story-moments">
+      {moments.map((moment) => (
+        <button
+          key={moment.id}
+          aria-pressed={moment.id === selectedMomentId}
+          onClick={() => onSelectMoment(moment)}
+        >
+          {moment.day} · {moment.type}
+        </button>
+      ))}
+    </div>
+  );
+});
 
 export const Favorites = memo(function Favorites({ query }: { query: string }) {
   const [kind, setKind] = useState<FavoriteKind>('artist');
@@ -114,10 +258,37 @@ function FavoriteStory({
   const [analysisOpen, setAnalysisOpen] = useState(false);
   const [momentsOpen, setMomentsOpen] = useState(false);
   const window = timeline.windows[playback.index];
-  const selectedMoment = timeline.moments.find((item) => item.id === momentId);
-  const currentMoments = timeline.moments.filter(
-    (item) => item.day === window?.to,
-  );
+  const { momentsById, momentsByDay, windowIndexByDay, windowX } =
+    useMemo(() => {
+      const byId = new Map<string, FavoriteMoment>();
+      const byDay = new Map<string, FavoriteMoment[]>();
+      for (const moment of timeline.moments) {
+        if (!byId.has(moment.id)) byId.set(moment.id, moment);
+        const list = byDay.get(moment.day);
+        if (list) list.push(moment);
+        else byDay.set(moment.day, [moment]);
+      }
+      const indexByDay = new Map<string, number>();
+      const parsedDays = timeline.windows.map((period, index) => {
+        if (!indexByDay.has(period.to)) indexByDay.set(period.to, index);
+        return Date.parse(period.to);
+      });
+      const firstDay = parsedDays[0] ?? 0;
+      const lastDay = parsedDays.at(-1) ?? firstDay;
+      const span = lastDay - firstDay;
+      const xCoords = parsedDays.map((day) =>
+        span === 0 ? CHART_WIDTH / 2 : ((day - firstDay) * CHART_WIDTH) / span,
+      );
+      return {
+        momentsById: byId,
+        momentsByDay: byDay,
+        windowIndexByDay: indexByDay,
+        windowX: xCoords,
+      };
+    }, [timeline]);
+  const selectedMoment = momentId ? momentsById.get(momentId) : undefined;
+  const currentMoments =
+    (window ? momentsByDay.get(window.to) : undefined) ?? EMPTY_MOMENTS;
   const names = useMemo(
     () =>
       new Map(
@@ -180,34 +351,12 @@ function FavoriteStory({
   const unit = timeline.metric === 'events' ? 'events' : 'hours';
   const stageValue = (item: FavoriteRank) =>
     timeline.metric === 'events' ? item.events : item.measured_ms / 3600000;
-  const displayValue = (item: FavoriteRank) =>
-    stageValue(item).toLocaleString(undefined, {
-      maximumFractionDigits: timeline.metric === 'events' ? 0 : 1,
-    });
+  const valueFormatter =
+    timeline.metric === 'events' ? integerFormatter : oneDecimalFormatter;
   const shownWindows = timeline.windows;
-  const width = 720,
-    height = 180;
-  const firstDay = Date.parse(shownWindows[0]?.to || '1970-01-01');
-  const lastDay = Date.parse(shownWindows.at(-1)?.to || '1970-01-01');
-  const x = (index: number) =>
-    lastDay === firstDay
-      ? width / 2
-      : ((Date.parse(shownWindows[index].to) - firstDay) * width) /
-        (lastDay - firstDay);
-  const y = (rank: number) => ((rank - 1) * height) / 9;
-  const seriesGeometry = useMemo(() => {
-    if (!analysisOpen)
-      return new Map<
-        string,
-        { d: string; points: { key: string; x: number; y: number }[] }
-      >();
-    const first = Date.parse(timeline.windows[0]?.to || '1970-01-01');
-    const last = Date.parse(timeline.windows.at(-1)?.to || '1970-01-01');
-    const xAt = (day: string) =>
-      last === first
-        ? width / 2
-        : ((Date.parse(day) - first) * width) / (last - first);
-    const yAt = (rank: number) => ((rank - 1) * height) / 9;
+  const cursorX = windowX[playback.index] ?? CHART_WIDTH / 2;
+  const seriesGeometry = useMemo<SeriesGeometry>(() => {
+    if (!analysisOpen) return new Map();
 
     return new Map(
       featured.map((item) => {
@@ -239,8 +388,8 @@ function FavoriteStory({
           }
           run.push({
             key: `${windowIndex}:${period.to}`,
-            x: xAt(period.to),
-            y: yAt(rank.rank),
+            x: windowX[windowIndex] ?? CHART_WIDTH / 2,
+            y: rankY(rank.rank),
           });
         });
         flushRun();
@@ -248,7 +397,36 @@ function FavoriteStory({
         return [item.key, { d: segments.join(' '), points }] as const;
       }),
     );
-  }, [analysisOpen, timeline, featured, width, height]);
+  }, [analysisOpen, timeline, featured, windowX]);
+
+  const seek = playback.seek;
+  const handleSelectMoment = useCallback(
+    (moment: FavoriteMoment) => {
+      setMomentId(moment.id);
+      const index = windowIndexByDay.get(moment.day);
+      if (index !== undefined) seek(index);
+    },
+    [windowIndexByDay, seek],
+  );
+  const timezone = useMemo(
+    () => new URLSearchParams(query).get('timezone') || 'UTC',
+    [query],
+  );
+  const detailTarget = useMemo(
+    () =>
+      detail
+        ? {
+            kind: timeline.kind,
+            item: {
+              key: detail.key,
+              name: detail.name,
+              artist: timeline.kind === 'artist' ? detail.name : '',
+            },
+          }
+        : null,
+    [detail, timeline.kind],
+  );
+  const handleCloseDetail = useCallback(() => setDetail(null), []);
 
   return (
     <article ref={attachRef}>
@@ -266,14 +444,8 @@ function FavoriteStory({
                   {timeline.kind === 'artist' ? 'ARTIST' : 'TRACK'} CHART
                 </span>
                 <strong>
-                  {new Date(`${window.to}T12:00:00Z`).toLocaleDateString(
-                    undefined,
-                    {
-                      month: 'short',
-                      day: 'numeric',
-                      year: 'numeric',
-                      timeZone: 'UTC',
-                    },
+                  {headingDateFormatter.format(
+                    new Date(`${window.to}T12:00:00Z`),
                   )}
                 </strong>
               </div>
@@ -297,13 +469,15 @@ function FavoriteStory({
                 );
                 const current = currentRows[place] ?? item;
                 const artwork = media[`${timeline.kind}:${item.key}`];
+                const value = stageValue(current);
+                const formattedValue = valueFormatter.format(value);
                 return (
                   <button
                     key={item.key}
                     className={`favorites-racer${current.rank === 1 ? ' is-leading' : ''}`}
                     aria-hidden={place < 0}
                     tabIndex={place < 0 ? -1 : 0}
-                    aria-label={`${current.name}, rank ${current.rank}, ${displayValue(current)} ${unit}. Open details`}
+                    aria-label={`${current.name}, rank ${current.rank}, ${formattedValue} ${unit}. Open details`}
                     onClick={() => setDetail(current)}
                     style={
                       {
@@ -322,7 +496,7 @@ function FavoriteStory({
                       <span className="favorites-racer-title">
                         <strong>{current.name}</strong>
                         <span className="favorites-racer-value">
-                          {displayValue(current)}
+                          {formattedValue}
                           <small>{unit}</small>
                         </span>
                       </span>
@@ -338,7 +512,7 @@ function FavoriteStory({
                         <span
                           className="favorites-bar"
                           style={{
-                            transform: `scaleX(${stageValue(current) / stageMaximum})`,
+                            transform: `scaleX(${value / stageMaximum})`,
                           }}
                         />
                       </span>
@@ -395,7 +569,7 @@ function FavoriteStory({
                   across the timeline.
                 </p>
                 <p>
-                  {window.events.toLocaleString()} events over{' '}
+                  {integerFormatter.format(window.events)} events over{' '}
                   {window.active_days} recorded days.{' '}
                   {window.supported
                     ? 'Adequately observed ranking window.'
@@ -418,87 +592,26 @@ function FavoriteStory({
                   aria-label="Favorite rank histories, rank 1 at top through rank 10. Current values follow in the table."
                 >
                   <svg viewBox="-28 -14 765 228">
-                    {[1, 3, 5, 10].map((rank) => (
-                      <g key={rank}>
-                        <line
-                          x1={0}
-                          x2={width}
-                          y1={y(rank)}
-                          y2={y(rank)}
-                          className="story-grid"
-                        />
-                        <text
-                          x={-8}
-                          y={y(rank) + 4}
-                          textAnchor="end"
-                          className="story-axis"
-                        >
-                          {rank}
-                        </text>
-                      </g>
-                    ))}
-                    {featured.map((item) => {
-                      const geometry = seriesGeometry.get(item.key);
-                      if (!geometry) return null;
-                      const color = identityColor(item.key);
-                      return (
-                        <g key={item.key}>
-                          {geometry.d && (
-                            <path
-                              d={geometry.d}
-                              fill="none"
-                              stroke={color}
-                              strokeWidth={2}
-                            >
-                              <title>{item.name}</title>
-                            </path>
-                          )}
-                          {geometry.points.map((point) => (
-                            <circle
-                              key={point.key}
-                              cx={point.x}
-                              cy={point.y}
-                              r={3}
-                              fill={color}
-                            >
-                              <title>{item.name}</title>
-                            </circle>
-                          ))}
-                        </g>
-                      );
-                    })}
+                    <FavoriteRankChartLayers
+                      featured={featured}
+                      seriesGeometry={seriesGeometry}
+                      firstDay={shownWindows[0]?.to}
+                      lastDay={shownWindows.at(-1)?.to}
+                    />
                     <line
-                      x1={x(playback.index)}
-                      x2={x(playback.index)}
+                      x1={cursorX}
+                      x2={cursorX}
                       y1={0}
-                      y2={height}
+                      y2={CHART_HEIGHT}
                       className="story-cursor"
                     />
-                    <text x={0} y={height + 26} className="story-axis">
-                      {shownWindows[0]?.to}
-                    </text>
-                    <text
-                      x={width}
-                      y={height + 26}
-                      textAnchor="end"
-                      className="story-axis"
-                    >
-                      {shownWindows.at(-1)?.to}
-                    </text>
                   </svg>
                 </div>
                 <p className="story-scroll-hint">
                   Scroll the rank chart sideways. Names and current values are
                   also listed below.
                 </p>
-                <div className="story-legend">
-                  {featured.map((item) => (
-                    <span key={item.key}>
-                      <i style={{ background: identityColor(item.key) }} />
-                      {item.name}
-                    </span>
-                  ))}
-                </div>
+                <FavoriteLegend featured={featured} />
                 {currentMoments.map((moment) => (
                   <p className="story-callout" key={moment.id}>
                     <strong>
@@ -532,12 +645,7 @@ function FavoriteStory({
                             </button>
                           </th>
                           <td>
-                            {(timeline.metric === 'events'
-                              ? item.events
-                              : item.measured_ms / 3600000
-                            ).toLocaleString(undefined, {
-                              maximumFractionDigits: 1,
-                            })}
+                            {oneDecimalFormatter.format(stageValue(item))}
                           </td>
                           <td>
                             {(
@@ -559,23 +667,11 @@ function FavoriteStory({
                   </summary>
                   {momentsOpen && (
                     <>
-                      <div className="story-moments">
-                        {timeline.moments.map((moment) => (
-                          <button
-                            key={moment.id}
-                            aria-pressed={moment.id === momentId}
-                            onClick={() => {
-                              setMomentId(moment.id);
-                              const index = timeline.windows.findIndex(
-                                (item) => item.to === moment.day,
-                              );
-                              if (index >= 0) playback.seek(index);
-                            }}
-                          >
-                            {moment.day} · {moment.type}
-                          </button>
-                        ))}
-                      </div>
+                      <FavoriteMomentsList
+                        moments={timeline.moments}
+                        selectedMomentId={momentId}
+                        onSelectMoment={handleSelectMoment}
+                      />
                       {selectedMoment && (
                         <div className="story-callout">
                           <strong>
@@ -602,21 +698,10 @@ function FavoriteStory({
         </>
       )}
       <EntityDetailsDialog
-        detail={
-          detail
-            ? {
-                kind: timeline.kind,
-                item: {
-                  key: detail.key,
-                  name: detail.name,
-                  artist: timeline.kind === 'artist' ? detail.name : '',
-                },
-              }
-            : null
-        }
+        detail={detailTarget}
         query={query}
-        timezone={new URLSearchParams(query).get('timezone') || 'UTC'}
-        onClose={() => setDetail(null)}
+        timezone={timezone}
+        onClose={handleCloseDetail}
       />
     </article>
   );

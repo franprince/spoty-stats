@@ -116,7 +116,7 @@ export const Origins = memo(
       [values],
     );
     const sortedValues = useMemo(
-      () => [...values].sort((a, b) => b.value - a.value),
+      () => values.toSorted((a, b) => b.value - a.value),
       [values],
     );
     const contributors = useMemo(

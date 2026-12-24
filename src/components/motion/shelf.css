@@ -113,7 +113,7 @@
     width: 70%;
     height: 3px;
     margin: 0 0 var(--space-8);
-    background: var(--accent);
+    background: var(--object-paper-accent);
   }
   .kit-shelf-cat,
   .kit-shelf-years {

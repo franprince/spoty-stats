@@ -31,7 +31,7 @@ export function TimelineChapters({
   months: string[];
 }) {
   const headingId = useId();
-  const ordered = [...months].sort();
+  const ordered = months.toSorted();
   const years = [...new Set(ordered.map((month) => month.slice(0, 4)))]
     .map((year) => ({
       year,

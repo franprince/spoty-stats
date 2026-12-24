@@ -172,6 +172,7 @@
     grid-template-columns: minmax(0, 220px) minmax(0, 1fr);
     gap: var(--space-24);
     align-items: center;
+    scroll-margin-top: var(--space-16);
     animation: details-rise var(--motion-base) var(--ease-out) both;
   }
   /* The picture fills its column, square, glowing in the colour beneath. */
@@ -521,8 +522,15 @@
       grid-template-columns: minmax(0, 1fr);
       gap: var(--space-24);
     }
+    .details-deck-top[data-framing] {
+      gap: var(--space-16);
+    }
     .details-art {
       max-width: 420px;
+    }
+    .details-deck-top[data-framing] > .details-art {
+      width: min(52%, 210px);
+      justify-self: center;
     }
     .details-meta {
       padding-right: 0;

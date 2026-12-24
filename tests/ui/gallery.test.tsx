@@ -23,6 +23,7 @@ import { SectionTabsSlot } from '../../src/components/section-tabs-slot';
 import { Frame } from '../../src/components/home/Frame';
 import { Home } from '../../src/components/home/Home';
 import { leadRun } from '../../src/components/home/lead-run';
+import { PreferenceContext } from '../../src/preferences';
 import { spotifySrcSet } from '../../src/components/spotify-image';
 import type { HomeMonth, HomeTimeline } from '../../src/shared/home-timeline';
 import type { Filters } from '../../src/shared/types';
@@ -477,7 +478,10 @@ const timeline: HomeTimeline = {
     },
   },
 };
-function mountHome(body: HomeTimeline = timeline) {
+function mountHome(
+  body: HomeTimeline = timeline,
+  options?: { savePreferences?: () => Promise<void> },
+) {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string) =>
@@ -487,12 +491,23 @@ function mountHome(body: HomeTimeline = timeline) {
     ),
   );
   const onPlayStory = vi.fn();
-  renderWithQuery(
+  const content = (
     <Home
       query="range=all&timezone=UTC"
       timezone="UTC"
       onPlayStory={onPlayStory}
-    />,
+    />
+  );
+  renderWithQuery(
+    options?.savePreferences ? (
+      <PreferenceContext.Provider
+        value={{ values: {}, save: options.savePreferences, failed: false }}
+      >
+        {content}
+      </PreferenceContext.Provider>
+    ) : (
+      content
+    ),
   );
   return onPlayStory;
 }
@@ -766,50 +781,64 @@ it('brings the deck’s words back on a click only when they are above the scree
   delete Element.prototype.scrollIntoView;
 });
 
-it('scrolls the artwork frame editor into view when clipped, respects reduced motion, and focuses its heading', async () => {
+it('embeds the artwork frame editor inside the hero deck, scrolls the deck with block nearest only when clipped, and manages focus', async () => {
   const user = userEvent.setup();
   const scroll = vi.fn();
   Element.prototype.scrollIntoView = scroll;
-  let editorRect = { top: 702, bottom: 1432 } as DOMRect;
+  let deckRect = { top: -120, bottom: 380, height: 500 } as DOMRect;
   const origRect = HTMLElement.prototype.getBoundingClientRect;
   const rectSpy = vi
     .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
     .mockImplementation(function (this: HTMLElement) {
-      if (this.classList.contains('artist-editor')) return editorRect;
+      if (this.classList.contains('home-deck-top')) return deckRect;
       return origRect.call(this);
     });
   try {
     localStorage.removeItem('spotystats-reduced-motion');
-    mountHome();
+    const save = vi.fn().mockResolvedValue(undefined);
+    mountHome(timeline, { savePreferences: save });
     const view = await openMonth('March 2025', user);
 
-    // When the mounted editor extends past the viewport, it scrolls to the top smoothly and focuses its heading.
+    // When the hero deck is clipped above the viewport, opening Frame art embeds the
+    // editor inside .home-deck-top, removes the thumbnail preview, focuses its heading,
+    // and scrolls the parent deck with block: 'nearest'.
     await user.click(within(view).getByRole('button', { name: 'Frame art' }));
     const heading = await within(view).findByRole('heading', {
       name: 'Artwork frame',
     });
-    const editor = view.querySelector('.artist-editor')!;
+    const deckTop = view.querySelector('.home-deck-top')!;
+    const editor = deckTop.querySelector('.home-deck-meta .artist-editor');
+    expect(editor).not.toBeNull();
+    expect(deckTop.querySelector('.artist-preview')).toBeNull();
+    expect(
+      deckTop.querySelector('.home-deck-art > .artist-art'),
+    ).not.toBeNull();
     expect(heading).toHaveFocus();
     expect(scroll).toHaveBeenCalledTimes(1);
-    expect(scroll.mock.contexts[0]).toBe(editor);
+    expect(scroll.mock.contexts[0]).toBe(deckTop);
     expect(scroll).toHaveBeenLastCalledWith({
-      block: 'start',
+      block: 'nearest',
       behavior: 'smooth',
     });
 
-    // Closing and reopening when the editor fits in view focuses the heading without scrolling.
+    // Closing with Cancel returns focus to the Frame art trigger, and reopening when
+    // the hero deck fits in view focuses the heading without scrolling.
     await user.click(within(view).getByRole('button', { name: 'Cancel' }));
-    editorRect = { top: 120, bottom: 520 } as DOMRect;
-    await user.click(within(view).getByRole('button', { name: 'Frame art' }));
+    const frameTrigger = within(view).getByRole('button', {
+      name: 'Frame art',
+    });
+    expect(frameTrigger).toHaveFocus();
+    deckRect = { top: 80, bottom: 560, height: 480 } as DOMRect;
+    await user.click(frameTrigger);
     const fittedHeading = await within(view).findByRole('heading', {
       name: 'Artwork frame',
     });
     expect(fittedHeading).toHaveFocus();
     expect(scroll).toHaveBeenCalledTimes(1);
 
-    // Under reduced motion, a clipped editor jumps with behavior: 'auto'.
+    // Under reduced motion, a clipped hero deck jumps with behavior: 'auto'.
     await user.click(within(view).getByRole('button', { name: 'Cancel' }));
-    editorRect = { top: 702, bottom: 1432 } as DOMRect;
+    deckRect = { top: -120, bottom: 380, height: 500 } as DOMRect;
     localStorage.setItem('spotystats-reduced-motion', 'true');
     act(() => {
       window.dispatchEvent(new Event('spotystats-motion-change'));
@@ -820,11 +849,18 @@ it('scrolls the artwork frame editor into view when clipped, respects reduced mo
     });
     expect(reducedHeading).toHaveFocus();
     expect(scroll).toHaveBeenCalledTimes(2);
-    expect(scroll.mock.contexts[1]).toBe(view.querySelector('.artist-editor'));
+    expect(scroll.mock.contexts[1]).toBe(deckTop);
     expect(scroll).toHaveBeenLastCalledWith({
-      block: 'start',
+      block: 'nearest',
       behavior: 'auto',
     });
+
+    // Saving with Done also closes the editor and returns focus to Frame art.
+    await user.click(within(view).getByRole('button', { name: 'Done' }));
+    expect(view.querySelector('.artist-editor')).toBeNull();
+    expect(
+      within(view).getByRole('button', { name: 'Frame art' }),
+    ).toHaveFocus();
   } finally {
     rectSpy.mockRestore();
     localStorage.removeItem('spotystats-reduced-motion');

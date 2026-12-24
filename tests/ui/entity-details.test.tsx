@@ -1206,3 +1206,35 @@ it('scrolls a non-sticky anchor above the tab bar into view on tab selection whi
     document.documentElement.removeAttribute('data-reduce-motion');
   }
 });
+
+it('embeds the artwork frame editor inside the details hero deck while keeping the live artwork mounted', async () => {
+  const user = userEvent.setup();
+  serve({ '/api/entity': ARTIST });
+  open();
+  expect(await screen.findByText('6,200')).toBeInTheDocument();
+
+  const dialog = screen.getByRole('dialog', { name: 'Beta' });
+  const deckTop = dialog.querySelector('.details-deck-top')!;
+  const art = deckTop.querySelector('.details-art > .artist-art')!;
+  expect(art).toHaveAttribute('data-finish', 'Sleeve');
+
+  await user.click(within(dialog).getByRole('button', { name: 'Frame art' }));
+  const heading = await within(dialog).findByRole('heading', {
+    name: 'Artwork frame',
+  });
+  expect(heading).toHaveFocus();
+  expect(deckTop.querySelector('.details-meta .artist-editor')).not.toBeNull();
+  expect(deckTop.querySelector('.artist-preview')).toBeNull();
+  expect(deckTop.querySelector('.details-art > .artist-art')).toBe(art);
+  expect(screen.getByRole('dialog', { name: 'Beta' })).toBe(dialog);
+
+  await user.click(within(dialog).getByRole('button', { name: 'Gallery' }));
+  expect(art).toHaveAttribute('data-finish', 'Gallery');
+
+  await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+  expect(art).toHaveAttribute('data-finish', 'Sleeve');
+  expect(deckTop.querySelector('.artist-editor')).toBeNull();
+  expect(
+    within(dialog).getByRole('button', { name: 'Frame art' }),
+  ).toHaveFocus();
+});

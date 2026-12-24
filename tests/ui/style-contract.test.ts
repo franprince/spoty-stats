@@ -1357,11 +1357,15 @@ it('clamps discography sleeve titles to two lines with descender-safe line heigh
   expect(Number(name['line-height'])).toBeLessThanOrEqual(1.3);
 });
 
-it('gives the frame editor tokenized top and mobile bottom-bar scroll margins', () => {
-  const declarations = sheet(
+it('gives the embedded frame editor and hero decks tokenized scroll margins without a thumbnail preview', () => {
+  const editorDecls = sheet(
     'src/components/artwork/frame-editor.css',
   ).declarations;
-  const topMargin = declarations.find(
+  expect(editorDecls.some((d) => d.selector.includes('.artist-preview'))).toBe(
+    false,
+  );
+
+  const topMargin = editorDecls.find(
     (d) =>
       d.selector === '.artist-editor' &&
       d.name === 'scroll-margin-top' &&
@@ -1369,7 +1373,30 @@ it('gives the frame editor tokenized top and mobile bottom-bar scroll margins', 
   );
   expect(topMargin?.value).toBe('var(--space-16)');
 
-  const mobileBottom = (selector: string) =>
+  const homeDeckTopMargin = sheet(
+    'src/components/home/deck.css',
+  ).declarations.find(
+    (d) =>
+      d.selector === '.home-deck-top' &&
+      d.name === 'scroll-margin-top' &&
+      !d.at.some((rule) => rule.startsWith('@media')),
+  );
+  expect(homeDeckTopMargin?.value).toBe('var(--space-16)');
+
+  const detailsDeckTopMargin = sheet(
+    'src/components/details/details.css',
+  ).declarations.find(
+    (d) =>
+      d.selector === '.details-deck-top' &&
+      d.name === 'scroll-margin-top' &&
+      !d.at.some((rule) => rule.startsWith('@media')),
+  );
+  expect(detailsDeckTopMargin?.value).toBe('var(--space-16)');
+
+  const mobileBottom = (
+    declarations: ReturnType<typeof sheet>['declarations'],
+    selector: string,
+  ) =>
     declarations.find(
       (d) =>
         list.comma(d.selector).includes(selector) &&
@@ -1378,16 +1405,25 @@ it('gives the frame editor tokenized top and mobile bottom-bar scroll margins', 
     );
   const expectedBottom =
     'calc(var(--tabbar-height) + var(--space-16) + env(safe-area-inset-bottom))';
-  const normalize = (value?: string) => value?.replace(/\s+/g, ' ').trim();
+  const normalize = (value?: string) =>
+    value
+      ?.replace(/\s+/g, ' ')
+      .trim()
+      .replace(/\(\s+/g, '(')
+      .replace(/\s+\)/g, ')');
+  expect(normalize(mobileBottom(editorDecls, '.artist-editor')?.value)).toBe(
+    expectedBottom,
+  );
+  expect(normalize(mobileBottom(editorDecls, '.artist-tools')?.value)).toBe(
+    expectedBottom,
+  );
   expect(
-    normalize(mobileBottom('.artist-editor')?.value)
-      ?.replace(/\(\s+/g, '(')
-      .replace(/\s+\)/g, ')'),
-  ).toBe(expectedBottom);
-  expect(
-    normalize(mobileBottom('.artist-tools')?.value)
-      ?.replace(/\(\s+/g, '(')
-      .replace(/\s+\)/g, ')'),
+    normalize(
+      mobileBottom(
+        sheet('src/components/home/deck.css').declarations,
+        '.home-deck-top[data-framing]',
+      )?.value,
+    ),
   ).toBe(expectedBottom);
 });
 

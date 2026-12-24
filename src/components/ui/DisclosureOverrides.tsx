@@ -1,17 +1,6 @@
 import type { RefObject } from 'react';
 import { Button } from './Button';
 
-// eslint-disable-next-line react-refresh/only-export-components -- shared disclosure override formatter
-export function formatDisclosureOverrides(overrides: readonly string[]): {
-  count: number;
-  summary: string;
-} {
-  return {
-    count: overrides.length,
-    summary: overrides.join(' · '),
-  };
-}
-
 /** Inline count badge for active disclosure overrides. */
 export function DisclosureOverrideBadge({ count }: { count: number }) {
   if (count <= 0) return null;

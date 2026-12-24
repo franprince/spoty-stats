@@ -1,8 +1,4 @@
-import {
-  includeReportInsights,
-  parseEntityRequest,
-  parseHistoryRequest,
-} from '../analytics/filters';
+import { parseEntityRequest, parseHistoryRequest } from '../analytics/filters';
 import type { Database } from 'bun:sqlite';
 import { parseFilters } from '../analytics';
 import { parseRankingRequest } from '../analytics/rankings';
@@ -175,8 +171,6 @@ export function calculationFor(url: URL): Calculation | null {
   const params = new URLSearchParams(
     Object.entries(filters).map(([k, v]) => [k, String(v)]),
   );
-  if (kind === '/api/report' && !includeReportInsights(url.searchParams))
-    params.set('insights', '0');
   if (kind === '/api/weekly-favorites') {
     const { limit, fullFirst } = parseWeeklyFavoritesRequest(url.searchParams);
     params.set('limit', String(limit));

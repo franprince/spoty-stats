@@ -51,13 +51,6 @@ export function parseFilters(params: URLSearchParams): Filters {
   };
 }
 
-export function includeReportInsights(params: URLSearchParams) {
-  const value = params.get('insights') ?? '1';
-  if (value !== '0' && value !== '1')
-    throw new Error('Invalid report insights option.');
-  return value === '1';
-}
-
 export function parsePagination(
   params: URLSearchParams,
   defaultLimit: number,

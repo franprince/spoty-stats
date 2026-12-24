@@ -144,13 +144,13 @@ test('legacy catalog recovery is read-only and idempotent, and does not change h
   importHistory(db, 'history.json', [event()]);
   const analytics = createAnalytics(db);
   const filters = parseFilters(new URLSearchParams());
-  const before = JSON.stringify(analytics.report(filters));
+  const before = JSON.stringify(analytics.dashboard(filters));
   const resolver = createCatalog(db);
   expect(resolver.find('artist', 'Artist', 'Artist')).toBeNull();
   expect(importLegacyCatalog(db, path).inserted).toBe(3);
   expect(importLegacyCatalog(db, path).inserted).toBe(0);
   expect(readFileSync(path).equals(bytes)).toBe(true);
-  expect(JSON.stringify(analytics.report(filters))).toBe(before);
+  expect(JSON.stringify(analytics.dashboard(filters))).toBe(before);
   expect(resolver.find('artist', 'Artist', 'Artist')?.genres).toEqual(['rock']);
   expect(resolver.find('album', 'Album', 'Artist')?.image).toBe(image);
   expect(JSON.stringify(exportBackup(db))).not.toContain('must-not-copy');
@@ -242,9 +242,9 @@ test('entity details use full filtered history even when tracks are outside the 
   const filters = parseFilters(
     new URLSearchParams('range=custom&from=2026-01-01&to=2026-01-31'),
   );
-  expect(analytics.report(filters).tracks.some((t) => t.name === 'Song')).toBe(
-    false,
-  );
+  expect(
+    analytics.dashboard(filters).tracks.some((t) => t.name === 'Song'),
+  ).toBe(false);
   const detail = analytics.details(filters, 'artist', 'artist');
   expect(detail?.events).toBe(1);
   expect(detail?.measured_ms).toBe(60000);

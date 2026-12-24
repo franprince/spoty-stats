@@ -198,3 +198,84 @@ it('syncs the input when initial updates unless the user already edited it', asy
   view.rerender(<EraName month="2025-03" initial="Another server update" />);
   expect(input).toHaveValue('User draft');
 });
+
+it('preserves a draft typed while a save request is pending even after initial updates', async () => {
+  let resolveRequest!: (response: Response) => void;
+  const fetchMock = vi.fn().mockImplementation(
+    () =>
+      new Promise<Response>((resolve) => {
+        resolveRequest = resolve;
+      }),
+  );
+  vi.stubGlobal('fetch', fetchMock);
+
+  const user = userEvent.setup();
+  const view = renderEraName({ month: '2025-03', initial: '' });
+  const input = screen.getByLabelText('Your name for this observed era');
+
+  await user.type(input, 'First draft');
+  await user.click(screen.getByRole('button', { name: 'Save era name' }));
+
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+
+  await user.type(input, ' revised');
+  expect(input).toHaveValue('First draft revised');
+
+  resolveRequest(
+    new Response(
+      JSON.stringify({
+        month: '2025-03',
+        name: 'First draft',
+        updated_at: '2025-03-10T00:00:00.000Z',
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    ),
+  );
+
+  expect(await screen.findByRole('status')).toHaveTextContent(
+    'Era name saved.',
+  );
+
+  view.rerender(<EraName month="2025-03" initial="First draft" />);
+  expect(input).toHaveValue('First draft revised');
+});
+
+it('preserves a draft typed while a delete request is pending even after initial clears', async () => {
+  let resolveRequest!: (response: Response) => void;
+  const fetchMock = vi.fn().mockImplementation(
+    () =>
+      new Promise<Response>((resolve) => {
+        resolveRequest = resolve;
+      }),
+  );
+  vi.stubGlobal('fetch', fetchMock);
+
+  const user = userEvent.setup();
+  const view = renderEraName({
+    month: '2025-03',
+    initial: 'Spring discoveries',
+  });
+  const input = screen.getByLabelText('Your name for this observed era');
+
+  await user.clear(input);
+  await user.click(screen.getByRole('button', { name: 'Remove era name' }));
+
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+
+  await user.type(input, 'Replacement draft');
+  expect(input).toHaveValue('Replacement draft');
+
+  resolveRequest(
+    new Response(JSON.stringify({ deleted: true }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    }),
+  );
+
+  expect(await screen.findByRole('status')).toHaveTextContent(
+    'Era name removed.',
+  );
+
+  view.rerender(<EraName month="2025-03" initial="" />);
+  expect(input).toHaveValue('Replacement draft');
+});

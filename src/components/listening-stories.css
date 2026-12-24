@@ -865,8 +865,40 @@
   .turning-art-cards {
     display: flex;
     overflow-x: auto;
+    overscroll-behavior-x: contain;
     gap: var(--space-16);
     padding: var(--space-24) 0 var(--space-12);
+  }
+  :is(
+    .genre-art-cards,
+    .turning-art-cards,
+    .month-album-shelf
+  )[data-more-start] {
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      var(--text) var(--space-32)
+    );
+  }
+  :is(.genre-art-cards, .turning-art-cards, .month-album-shelf)[data-more-end] {
+    mask-image: linear-gradient(
+      to left,
+      transparent,
+      var(--text) var(--space-32)
+    );
+  }
+  :is(
+      .genre-art-cards,
+      .turning-art-cards,
+      .month-album-shelf
+    )[data-more-start][data-more-end] {
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      var(--text) var(--space-32),
+      var(--text) calc(100% - var(--space-32)),
+      transparent
+    );
   }
   .turning-art-cards > button {
     display: flex;
@@ -1079,6 +1111,7 @@
     .month-album-shelf {
       display: flex;
       overflow-x: auto;
+      overscroll-behavior-x: contain;
       padding-bottom: var(--space-12);
     }
     .month-album-shelf > button {
@@ -1094,6 +1127,7 @@
     .genre-art-cards {
       gap: var(--space-12);
       overflow-x: auto;
+      overscroll-behavior-x: contain;
       display: flex;
     }
     .genre-art-cards > button {

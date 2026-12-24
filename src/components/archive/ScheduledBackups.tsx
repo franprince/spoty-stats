@@ -47,18 +47,9 @@ export function ScheduledBackups() {
     setStarting(true);
     setError('');
     try {
-      // A backup changes nothing in the archive, so it is not announced as a
-      // mutation that would make every statistic reload.
-      const response = await fetch('/api/backups/run', {
+      const body = await api<BackupStatus>('/api/backups/run', {
         method: 'POST',
-        credentials: 'same-origin',
       });
-      const body = (await response.json().catch(() => null)) as
-        (BackupStatus & { error?: string }) | null;
-      if (!response.ok || !body)
-        throw new Error(
-          body?.error || `The backup could not start (${response.status}).`,
-        );
       client.setQueryData(queryKey, body);
       setRequested(true);
     } catch (e) {

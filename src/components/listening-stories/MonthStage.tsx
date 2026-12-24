@@ -171,6 +171,7 @@ export function MonthStage({
                     media={media[`artist:${artist.key}`]}
                     name={artist.name}
                     identity={artist.key}
+                    compact
                   />
                   <span className="month-rank-content">
                     <span className="month-rank-copy">

@@ -20,7 +20,7 @@ import {
   parseObservation,
 } from './observations';
 import { reconcile, reconcileRecent } from './reconciliation';
-import { hash, stable } from './values';
+import { fingerprintImport } from './values';
 
 export function importHistory(
   db: Database,
@@ -37,7 +37,7 @@ export function importHistory(
   const source = forcedSource || detectSource(input);
   onProgress?.({ stage: 'validating', processed: 0, total: input.length });
   // Sorting canonical records makes whitespace, key ordering and row ordering immaterial.
-  const id = hash(source + '\n' + input.map(stable).sort().join('\n'));
+  const id = fingerprintImport(source, input);
   const previous = db
     .query<{ rejected: number }, [string]>(
       'SELECT rejected FROM imports WHERE id=?',

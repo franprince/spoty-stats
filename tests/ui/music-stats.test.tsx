@@ -132,27 +132,27 @@ it('loads Explore tools only when selected and preserves a chapter draft across 
   function ControlledExplore() {
     const [section, setSection] = useState('compare');
     return (
-      <Explore
-        archive={{ first_day: '2026-09-01', last_day: '2026-09-28' }}
-        query="timezone=UTC"
-        section={section}
-        month=""
-        onSection={setSection}
-      />
+      <>
+        <button type="button" onClick={() => setSection('compare')}>
+          Compare eras
+        </button>
+        <button type="button" onClick={() => setSection('chapters')}>
+          Life chapters
+        </button>
+        <Explore
+          archive={{ first_day: '2026-09-01', last_day: '2026-09-28' }}
+          query="timezone=UTC"
+          section={section}
+          month=""
+          onSection={setSection}
+        />
+      </>
     );
   }
   mount(<ControlledExplore />);
   await screen.findByText('Artists that changed most');
-  expect(
-    screen.queryByRole('button', { name: 'Coverage calendar' }),
-  ).not.toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Habits' })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Stories' })).toBeInTheDocument();
   expect(calls.some((url) => url.includes('listening-stories'))).toBe(false);
   expect(calls.some((url) => url.includes('chapters'))).toBe(false);
-  expect(
-    screen.queryByRole('button', { name: 'Listening stories' }),
-  ).not.toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'Life chapters' }));
   await screen.findByText(/No chapters yet/);
   await user.click(screen.getByRole('button', { name: 'Add a chapter' }));

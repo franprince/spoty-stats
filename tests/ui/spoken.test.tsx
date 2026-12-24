@@ -413,40 +413,21 @@ it('explains an empty selection, its sources and the active Count filter', async
   ).not.toBeInTheDocument();
 });
 
-it('is a Favorites section after Weekly favorites', async () => {
-  const user = userEvent.setup();
+it('renders Podcasts & audiobooks as a Favorites section', async () => {
   serve(both);
-  const onSection = vi.fn();
   mount(
     <Favorites
       report={report}
       query={query}
       section="spoken"
       rankingKind="tracks"
-      onSection={onSection}
+      onSection={vi.fn()}
       onKindChange={vi.fn()}
     />,
   );
-  const nav = screen.getByRole('navigation', { name: 'Favorites sections' });
-  expect(
-    within(nav)
-      .getAllByRole('button')
-      .map((button) => button.getAttribute('aria-label')),
-  ).toEqual([
-    'Top lists',
-    'On repeat',
-    'Soundtrack video',
-    'Weekly favorites',
-    'Podcasts & audiobooks',
-  ]);
-  expect(
-    within(nav).getByRole('button', { name: 'Podcasts & audiobooks' }),
-  ).toHaveAttribute('aria-current', 'page');
   expect(
     await screen.findByRole('heading', { name: 'Podcasts & audiobooks' }),
   ).toBeInTheDocument();
-  await user.click(within(nav).getByRole('button', { name: 'Top lists' }));
-  expect(onSection).toHaveBeenCalledWith('top');
 });
 
 it('opens from a deep link even when the Content filter selects no music', async () => {

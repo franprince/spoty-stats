@@ -1,6 +1,10 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { api } from '../../src/api';
 import { installAnalyticsFreshness } from '../../src/analytics-freshness';
+import {
+  analyticsQueryNames,
+  queryPolicy,
+} from '../../src/shared/analytics-cache';
 import { createQueryClient, json } from './fixtures/app-harness';
 
 const stops: (() => void)[] = [];
@@ -322,4 +326,144 @@ test('soundtrack query uses registered policy for catalog and revision invalidat
   await api('/api/analytics/revision?timezone=UTC');
   await settle();
   expect(client.getQueryState(soundtrack)?.isInvalidated).toBe(true);
+});
+
+test('non-archive mutations preserve all 24 analytical query families and allow concurrent analytical GETs', async () => {
+  const client = setup();
+  const nonArchiveMutations: [string, string][] = [
+    ['/api/chapters', 'POST'],
+    ['/api/chapters', 'DELETE'],
+    ['/api/metadata/settings', 'POST'],
+    ['/api/metadata/backlog', 'POST'],
+    ['/api/spotify/polling', 'POST'],
+    ['/api/spotify/connect', 'POST'],
+    ['/api/spotify/disconnect', 'POST'],
+    ['/api/soundtrack/previews', 'POST'],
+    ['/api/soundtrack/jobs', 'POST'],
+    ['/api/soundtrack/jobs/11111111-1111-1111-1111-111111111111', 'DELETE'],
+    ['/api/exports', 'POST'],
+    ['/api/exports/11111111-1111-1111-1111-111111111111', 'DELETE'],
+    ['/api/exports/11111111-1111-1111-1111-111111111111/confirm', 'POST'],
+    ['/api/backups/run', 'POST'],
+  ];
+
+  for (const name of analyticsQueryNames)
+    client.setQueryData([name, 'range=all'], { ok: true });
+  client.setQueryData(['analytics-revision', 'UTC'], revision());
+
+  let releaseReport!: (response: Response) => void;
+  const deferredReport = new Promise<Response>((resolve) => {
+    releaseReport = resolve;
+  });
+
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (path: string) =>
+      path === '/api/report' ? deferredReport : json({ ok: true }),
+    ),
+  );
+
+  const inFlightReport = api<{ events: number }>('/api/report');
+
+  for (const [path, method] of nonArchiveMutations) {
+    await api(path, { method, body: method === 'POST' ? '{}' : undefined });
+  }
+  await settle();
+
+  for (const name of analyticsQueryNames) {
+    expect(
+      client.getQueryState([name, 'range=all'])?.isInvalidated,
+      `${name} should remain fresh`,
+    ).toBe(false);
+  }
+  expect(
+    client.getQueryState(['analytics-revision', 'UTC'])?.isInvalidated,
+  ).toBe(false);
+
+  releaseReport(analytical({ events: 42 }));
+  await expect(inFlightReport).resolves.toEqual({ events: 42 });
+});
+
+test('archive mutations reject concurrent analytical GETs and invalidate all 24 analytical query families', async () => {
+  const client = setup();
+  const archiveMutations: [string, string][] = [
+    ['/api/listening-era-names', 'POST'],
+    ['/api/spotify/sync', 'POST'],
+    ['/api/import-jobs?name=history.json', 'POST'],
+    ['/api/import-jobs/11111111-1111-1111-1111-111111111111/retry', 'POST'],
+    ['/api/exclusions', 'POST'],
+  ];
+
+  for (const [mutationPath, method] of archiveMutations) {
+    for (const name of analyticsQueryNames)
+      client.setQueryData([name, 'range=all'], { ok: true });
+    client.setQueryData(['analytics-revision', 'UTC'], revision());
+
+    let releaseReport!: (response: Response) => void;
+    const deferredReport = new Promise<Response>((resolve) => {
+      releaseReport = resolve;
+    });
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (path: string) =>
+        path === '/api/report' ? deferredReport : json({ ok: true }),
+      ),
+    );
+
+    const inFlightReport = api('/api/report');
+    await api(mutationPath, { method, body: '{}' });
+    await settle();
+
+    releaseReport(analytical({ old: true }));
+    await expect(inFlightReport).rejects.toThrow(
+      'Your archive changed. Retrying this view.',
+    );
+
+    for (const name of analyticsQueryNames) {
+      expect(
+        client.getQueryState([name, 'range=all'])?.isInvalidated,
+        `${name} should be invalidated by ${mutationPath}`,
+      ).toBe(true);
+    }
+    expect(
+      client.getQueryState(['analytics-revision', 'UTC'])?.isInvalidated,
+    ).toBe(true);
+  }
+});
+
+test('catalog mutations invalidate decorated analytical queries and revision without wiping non-decorated queries', async () => {
+  const client = setup();
+  const catalogMutations: [string, string][] = [
+    ['/api/metadata/resolve', 'POST'],
+    ['/api/metadata/artwork', 'POST'],
+    ['/api/metadata/artwork', 'DELETE'],
+    ['/api/metadata/association', 'POST'],
+    ['/api/metadata/association', 'DELETE'],
+  ];
+
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => json({ updated: true })),
+  );
+
+  for (const [path, method] of catalogMutations) {
+    for (const name of analyticsQueryNames)
+      client.setQueryData([name, 'range=all'], { ok: true });
+    client.setQueryData(['analytics-revision', 'UTC'], revision());
+
+    await api(path, { method, body: '{}' });
+    await settle();
+
+    for (const name of analyticsQueryNames) {
+      const expected = Boolean(queryPolicy(name)?.catalog);
+      expect(
+        client.getQueryState([name, 'range=all'])?.isInvalidated,
+        `${name} invalidation for ${method} ${path}`,
+      ).toBe(expected);
+    }
+    expect(
+      client.getQueryState(['analytics-revision', 'UTC'])?.isInvalidated,
+    ).toBe(true);
+  }
 });

@@ -79,9 +79,7 @@ export interface ListeningStoriesOrigins {
 }
 export interface ListeningStoriesGenreArtists {
   genre: string;
-  month?: string;
-  artists?: StoryGenreArtist[];
-  months?: Record<string, StoryGenreArtist[]>;
+  months: Record<string, StoryGenreArtist[]>;
   media: Record<string, StoryMedia>;
 }
 export interface ArtistOrigin {

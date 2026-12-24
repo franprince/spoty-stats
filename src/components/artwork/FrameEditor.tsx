@@ -6,7 +6,6 @@ import {
   type ChangeEvent,
 } from 'react';
 import { Check, ImagePlus } from 'lucide-react';
-import { ArtistArt } from './ArtistArt';
 import { Button, Checkbox, Notice } from '../ui';
 import { useMotionPreference } from '../motion/motion-preference';
 import { center, mats, styles, type FrameControl } from './frames';
@@ -15,13 +14,9 @@ import './frame-editor.css';
 export function FrameEditor({
   control,
   name,
-  artistKey,
-  image,
 }: {
   control: FrameControl;
   name: string;
-  artistKey: string;
-  image?: string | null;
 }) {
   const { frame, update } = control;
   const { reducedMotion } = useMotionPreference();
@@ -30,10 +25,26 @@ export function FrameEditor({
   const focusEditor = useEffectEvent(() => {
     heading.current?.focus({ preventScroll: true });
     const panel = editor.current;
-    const box = panel?.getBoundingClientRect();
-    if (panel && box && (box.top < 0 || box.bottom > window.innerHeight)) {
-      panel.scrollIntoView?.({
-        block: 'start',
+    const target = panel?.closest<HTMLElement>('[data-framing]') ?? panel;
+    const box = target?.getBoundingClientRect();
+    if (!target || !box) return;
+    const dialog = target.closest<HTMLElement>('dialog');
+    const containerBox = dialog?.getBoundingClientRect();
+    const headerHeight =
+      dialog
+        ?.querySelector<HTMLElement>('.ui-dialog-header')
+        ?.getBoundingClientRect().height ?? 0;
+    const topBound = (containerBox?.top ?? 0) + headerHeight;
+    const bottomBound = containerBox?.bottom ?? window.innerHeight;
+    const viewportHeight = Math.max(0, bottomBound - topBound);
+    const height = box.height || Math.max(0, box.bottom - box.top);
+    const fitsViewport = height <= viewportHeight;
+    const clipped =
+      box.top < topBound ||
+      (box.bottom > bottomBound && (fitsViewport || box.top >= bottomBound));
+    if (clipped) {
+      target.scrollIntoView?.({
+        block: !fitsViewport ? 'start' : 'nearest',
         behavior: reducedMotion ? 'auto' : 'smooth',
       });
     }
@@ -110,21 +121,24 @@ export function FrameEditor({
   return (
     <section ref={editor} className="artist-editor" aria-label="Artwork frame">
       <div className="artist-tools">
-        <div className="artist-preview" aria-hidden>
-          <ArtistArt
-            control={control}
-            artistKey={artistKey}
-            name={name}
-            image={image}
-            alt=""
-          />
-        </div>
-        <div className="artist-actions">
+        <div className="artist-heading">
+          <p className="artist-eyebrow">{name}</p>
           <h3 ref={heading} tabIndex={-1}>
             Artwork frame
           </h3>
+        </div>
+        <div className="artist-actions">
           <Button
             variant="quiet"
+            size="compact"
+            disabled={busy}
+            onClick={control.cancel}
+          >
+            Cancel
+          </Button>
+          <Button
+            variant="quiet"
+            size="compact"
             disabled={busy}
             onClick={() => {
               control.reset();
@@ -134,7 +148,12 @@ export function FrameEditor({
           >
             Reset
           </Button>
-          <Button variant="primary" disabled={busy} onClick={() => void save()}>
+          <Button
+            variant="primary"
+            size="compact"
+            disabled={busy}
+            onClick={() => void save()}
+          >
             <Check size={16} aria-hidden />
             Done
           </Button>
@@ -183,6 +202,8 @@ export function FrameEditor({
             ))}
           </div>
         </div>
+        {slider('size', 'Artwork size', 20, 32)}
+        {slider('pad', 'Mat width', 0, 15, frame.style === 'Bare')}
         <div>
           <div className="artist-label">Mat color</div>
           <div className="artist-paints">
@@ -202,8 +223,6 @@ export function FrameEditor({
             ))}
           </div>
         </div>
-        {slider('size', 'Artwork size', 20, 32)}
-        {slider('pad', 'Mat width', 0, 15, frame.style === 'Bare')}
         {frame.source === 'Photo' && (
           <>
             <div>
@@ -235,32 +254,34 @@ export function FrameEditor({
           </>
         )}
       </fieldset>
-      <div className="artist-save-options">
-        {frame.photo && (
-          <Button
-            variant="link"
-            disabled={busy}
-            onClick={() =>
-              update({ source: 'Catalog', photo: undefined, ...center })
-            }
-          >
-            Remove local photo
-          </Button>
-        )}
-        <Checkbox
-          label="Use this frame, size and mat as the default for other artists"
-          checked={makeDefault}
-          onChange={(e) => setDefault(e.target.checked)}
-        />
+      <div className="artist-footer">
+        <div className="artist-save-options">
+          {frame.photo && (
+            <Button
+              variant="link"
+              disabled={busy}
+              onClick={() =>
+                update({ source: 'Catalog', photo: undefined, ...center })
+              }
+            >
+              Remove local photo
+            </Button>
+          )}
+          <Checkbox
+            label="Use this frame, size and mat as the default for other artists"
+            checked={makeDefault}
+            onChange={(e) => setDefault(e.target.checked)}
+          />
+        </div>
+        <p className="artist-note">
+          {frame.source === 'Photo' && frame.fill
+            ? 'Drag the photo to reposition it. '
+            : ''}
+          Frame settings for {name} follow your archive. Photos and their crop
+          stay in this browser, including after sign-out. Choose Reset and then
+          Done to remove this artist’s custom frame and photo.
+        </p>
       </div>
-      <p>
-        {frame.source === 'Photo' && frame.fill
-          ? 'Drag the photo to reposition it. '
-          : ''}
-        Frame settings for {name} follow your archive. Photos and their crop
-        stay in this browser, including after sign-out. Choose Reset and then
-        Done to remove this artist’s custom frame and photo.
-      </p>
       {error && (
         <Notice tone="error" role="alert">
           {error}

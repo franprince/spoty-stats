@@ -4,7 +4,6 @@ import type { DashboardReport } from '../shared/types';
 import type { ArchiveData } from './archive/types';
 import { navigation } from '../navigation';
 import { SectionShell } from './SectionShell';
-import { SectionTabs } from './SectionTabs';
 import { AnalyticsSkeleton } from './QueryFeedback';
 import { InlineError, type FilteredViewProps } from './ui';
 import { lazyWithRetry } from '../lib/lazy-recovery';
@@ -46,7 +45,6 @@ export function YourData({
   archiveEmpty,
   recovery,
   onOpenImport,
-  onSection,
 }: FilteredViewProps & {
   section: string;
   timezone: string;
@@ -54,7 +52,6 @@ export function YourData({
   archiveSettled?: boolean;
   archiveEmpty?: boolean;
   onOpenImport?: () => void;
-  onSection: (id: string) => void;
 }) {
   const currentLabel =
     sections.find((item) => item.id === section)?.label ?? 'Your data';
@@ -66,14 +63,7 @@ export function YourData({
   });
   const archiveCoverage = report?.coverage ?? archiveQuery.data?.coverage;
   return (
-    // `explore-layout` scopes the shared tab styles, as Favorites does.
     <div className="ui-panel-stack">
-      <SectionTabs
-        label="Your data sections"
-        sections={sections}
-        current={section}
-        onSelect={onSection}
-      />
       <SectionShell
         name={currentLabel}
         subject="this section"

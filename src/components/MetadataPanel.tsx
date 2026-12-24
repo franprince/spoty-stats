@@ -66,7 +66,7 @@ export function MetadataPanel() {
           ? `${number(result.selected)} tracks selected. Completion runs while enabled and connected.`
           : 'Metadata settings saved.',
       );
-      await client.invalidateQueries();
+      await client.invalidateQueries({ queryKey: ['metadata-status'] });
       if (
         path === '/api/metadata/settings' &&
         typeof body === 'object' &&

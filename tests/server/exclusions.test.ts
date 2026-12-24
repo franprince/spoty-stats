@@ -78,12 +78,13 @@ test('artist exclusions invalidate every analytical surface and removal restores
     explore = createExplore(db, analytics);
   const stories = createListeningStories(db, analytics);
   const before = exportBackup(db);
-  expect(analytics.report(filters).summary.events).toBe(5);
+  expect(analytics.dashboard(filters).summary.events).toBe(5);
   expect(
     stories(filters).months.reduce((n, month) => n + month.events, 0),
   ).toBe(5);
   const rule = addExclusion(db, { kind: 'artist', key: 'alpha' });
-  const report = analytics.report(filters);
+  const report = analytics.dashboard(filters);
+  const habits = analytics.habits(filters);
   expect(report.summary).toMatchObject({
     events: 2,
     measured_ms: 360000,
@@ -92,8 +93,8 @@ test('artist exclusions invalidate every analytical surface and removal restores
   expect(report.tracks.map((r) => r.key)).toEqual([uri('b')]);
   expect(report.artists.map((r) => r.name)).toEqual(['Beta']);
   expect(report.albums[0].count).toBe(2);
-  expect(report.insights.totals.events).toBe(2);
-  expect(report.insights.heatmap.reduce((n, cell) => n + cell.count, 0)).toBe(
+  expect(habits.insights.totals.events).toBe(2);
+  expect(habits.insights.heatmap.reduce((n, cell) => n + cell.count, 0)).toBe(
     2,
   );
   expect(analytics.history(filters, 0, 50).total).toBe(2);
@@ -142,7 +143,7 @@ test('artist exclusions invalidate every analytical surface and removal restores
   ] as const)
     expect(after[key]).toEqual(before[key]);
   removeExclusion(db, { id: rule.id });
-  expect(analytics.report(filters).summary.events).toBe(5);
+  expect(analytics.dashboard(filters).summary.events).toBe(5);
   expect(
     stories(filters).months.reduce((n, month) => n + month.events, 0),
   ).toBe(5);
@@ -173,23 +174,23 @@ test('track exclusions retain other songs, exact name-only identities and non-mu
   ]);
   const analytics = createAnalytics(db);
   addExclusion(db, { kind: 'track', key: uri('a') });
-  expect(analytics.report(filters).summary.events).toBe(2);
+  expect(analytics.dashboard(filters).summary.events).toBe(2);
   expect(
     analytics
-      .report(filters)
+      .dashboard(filters)
       .tracks.some((r) => r.key === 'local:music:alpha:song a'),
   ).toBe(true);
   addExclusion(db, { kind: 'track', key: 'local:music:alpha:song a' });
-  expect(analytics.report(filters).tracks.map((r) => r.key)).toEqual([
+  expect(analytics.dashboard(filters).tracks.map((r) => r.key)).toEqual([
     uri('b'),
   ]);
   addExclusion(db, { kind: 'artist', key: 'alpha' });
-  expect(analytics.report({ ...filters, content: 'all' }).summary.events).toBe(
-    1,
-  );
-  expect(analytics.report({ ...filters, content: 'all' }).tracks[0].name).toBe(
-    'Song a',
-  );
+  expect(
+    analytics.dashboard({ ...filters, content: 'all' }).summary.events,
+  ).toBe(1);
+  expect(
+    analytics.dashboard({ ...filters, content: 'all' }).tracks[0].name,
+  ).toBe('Song a');
 });
 
 test('overlapping rules, exact artist names, future imports and no-op mutations are stable', () => {
@@ -209,11 +210,11 @@ test('overlapping rules, exact artist names, future imports and no-op mutations 
   expect(readState(db, 'revision')).toBe(afterRemove);
   importHistory(db, 'later.json', [event('2026-02-01', 'c', ' ALPHA ')]);
   const analytics = createAnalytics(db);
-  expect(analytics.report(filters).artists.map((r) => r.name)).toEqual([
+  expect(analytics.dashboard(filters).artists.map((r) => r.name)).toEqual([
     'Alpha & Beta',
   ]);
   removeExclusion(db, { id: artist.id });
-  expect(analytics.report(filters).summary.events).toBe(3);
+  expect(analytics.dashboard(filters).summary.events).toBe(3);
 });
 
 test('excluded timing anchors do not inflate intervals or fabricate adjacent/repeated plays', () => {
@@ -226,10 +227,10 @@ test('excluded timing anchors do not inflate intervals or fabricate adjacent/rep
   ]);
   const analytics = createAnalytics(db);
   addExclusion(db, { kind: 'track', key: uri('b') });
-  const report = analytics.report(filters);
-  expect(report.insights.repeat_runs).toEqual([]);
-  expect(report.insights.connected_transitions).toBe(1);
-  expect(report.insights.patterns.boomerangs).toEqual([]);
+  const habits = analytics.habits(filters);
+  expect(habits.insights.repeat_runs).toEqual([]);
+  expect(habits.insights.connected_transitions).toBe(1);
+  expect(habits.insights.patterns.boomerangs).toEqual([]);
   const items = analytics.history(filters, 0, 50).items;
   expect(
     items.find((row) => row.occurred_at === Date.parse('2026-01-01T12:06:00Z'))
@@ -244,14 +245,14 @@ test('excluded tracks do not establish an artist first-listen baseline', () => {
     event('2026-01-01', 'b'),
   ]);
   addExclusion(db, { kind: 'track', key: uri('a') });
-  const report = createAnalytics(db).report({
+  const habits = createAnalytics(db).habits({
     ...filters,
     range: 'custom',
     from: '2026-01-01',
     to: '2026-01-31',
   });
-  expect(report.summary.first_observed_artists).toBe(1);
-  expect(report.insights.months[0].first_observed_artists).toBe(1);
+  expect(habits.summary.first_observed_artists).toBe(1);
+  expect(habits.insights.months[0].first_observed_artists).toBe(1);
 });
 
 test('group exclusions capture current members and remain reversible after ungrouping', () => {
@@ -272,7 +273,7 @@ test('group exclusions capture current members and remain reversible after ungro
   expect(track.members).toEqual([uri('a'), uri('b')]);
   const groups = createTrackGroups(db);
   groups.undo({ key: uri('a'), revision: groups.review().revision });
-  expect(createAnalytics(db).report(filters).summary.events).toBe(1);
+  expect(createAnalytics(db).dashboard(filters).summary.events).toBe(1);
   removeExclusion(db, { id: track.id });
   const artists = createArtists(db);
   const group = artists.group({
@@ -287,9 +288,9 @@ test('group exclusions capture current members and remain reversible after ungro
     key: group.key,
     revision: artists.configuration(group.key).revision,
   });
-  expect(createAnalytics(db).report(filters).summary.events).toBe(0);
+  expect(createAnalytics(db).dashboard(filters).summary.events).toBe(0);
   removeExclusion(db, { id: artist.id });
-  expect(createAnalytics(db).report(filters).summary.events).toBe(3);
+  expect(createAnalytics(db).dashboard(filters).summary.events).toBe(3);
 });
 
 test('backups round-trip exclusions, accept older versions and roll back malformed rules', () => {
@@ -303,7 +304,7 @@ test('backups round-trip exclusions, accept older versions and roll back malform
     false,
   );
   expect(listExclusions(target)).toEqual(backup.exclusions);
-  expect(createAnalytics(target).report(filters).summary.events).toBe(0);
+  expect(createAnalytics(target).dashboard(filters).summary.events).toBe(0);
   expect(exportBackup(target).observations).toEqual(backup.observations);
   expect(importHistory(target, 'again.json', backup).already_imported).toBe(
     true,
@@ -313,7 +314,7 @@ test('backups round-trip exclusions, accept older versions and roll back malform
   void _rules;
   importHistory(older, 'v8.json', { ...old, version: 8 });
   expect(listExclusions(older)).toEqual([]);
-  expect(createAnalytics(older).report(filters).summary.events).toBe(1);
+  expect(createAnalytics(older).dashboard(filters).summary.events).toBe(1);
   const broken = memory();
   expect(() =>
     importHistory(broken, 'broken.json', {
@@ -343,7 +344,7 @@ test('exclusions survive a database reopen', () => {
   }
   const reopened = trackDatabase(openDatabase(path));
   expect(listExclusions(reopened)).toHaveLength(1);
-  expect(createAnalytics(reopened).report(filters).summary.events).toBe(0);
+  expect(createAnalytics(reopened).dashboard(filters).summary.events).toBe(0);
 });
 
 test('exclusion routes enforce authentication, origin and input validation', async () => {

@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { Rankings } from '../../src/components/Rankings';
 import { locationSearch, parseLocation } from '../../src/navigation';
-import type { Report, Ranking } from '../../src/shared/types';
+import type { DashboardReport, Ranking } from '../../src/shared/types';
 import type {
   DecadeRankedItem,
   GenreRankedItem,
@@ -129,7 +129,7 @@ const report = (content = 'music') =>
     albums: [],
     summary: { unique_tracks: 1, unique_artists: 0 },
     filters: { timezone: 'UTC', content },
-  }) as unknown as Report;
+  }) as unknown as DashboardReport;
 
 /** Answers /api/rankings for the catalog-based kinds like the server does. */
 function serve(

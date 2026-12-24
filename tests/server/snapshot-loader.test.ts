@@ -158,7 +158,7 @@ describe('snapshot loader optimization', () => {
     const { queries, restore } = spyArchiveQueries(db);
     try {
       const analytics = createAnalytics(db);
-      const report = analytics.report(defaultFilters);
+      const report = analytics.dashboard(defaultFilters);
       const explore = analytics.exploreData(defaultFilters);
       const statEvents = analytics.statisticalEvents();
 
@@ -264,20 +264,16 @@ describe('snapshot loader optimization', () => {
     }
   });
 
-  test('produces identical Coverage, dashboard, report, exploreData, and statisticalEvents across empty, non-reconciled, reconciled, skipped, and excluded archives', () => {
+  test('produces identical Coverage, dashboard, exploreData, and statisticalEvents across empty, non-reconciled, reconciled, skipped, and excluded archives', () => {
     const assertMatchesReference = (db: Database, label: string) => {
       const analytics = createAnalytics(db);
       const dashboard = analytics.dashboard(defaultFilters);
-      const report = analytics.report(defaultFilters);
       const explore = analytics.exploreData(defaultFilters);
       const statEvents = analytics.statisticalEvents();
       const expectedCoverage = uncachedCoverage(db);
       const ref = referenceFilterSets(db);
 
       expect(dashboard.coverage, `${label}: dashboard.coverage`).toEqual(
-        expectedCoverage,
-      );
-      expect(report.coverage, `${label}: report.coverage`).toEqual(
         expectedCoverage,
       );
       expect(getCoverage(db), `${label}: getCoverage`).toEqual(
@@ -295,9 +291,6 @@ describe('snapshot loader optimization', () => {
         dashboard.summary.events,
         `${label}: dashboard.summary.events`,
       ).toBe(ref.statisticalAll.length);
-      expect(report.summary.events, `${label}: report.summary.events`).toBe(
-        ref.statisticalAll.length,
-      );
       expect(
         statEvents.map((row) => row.id),
         `${label}: matches standalone statisticalEvents`,
@@ -424,7 +417,7 @@ describe('snapshot loader optimization', () => {
     }) as typeof reader.query);
     try {
       const analytics = createAnalytics(reader);
-      const first = analytics.report(defaultFilters).coverage;
+      const first = analytics.dashboard(defaultFilters).coverage;
       expect(committed).toBe(true);
       // The first load saw one consistent snapshot: the archive before the import.
       expect(first).toMatchObject({ observations: 3, effective: 3, review: 0 });
@@ -432,7 +425,7 @@ describe('snapshot loader optimization', () => {
       // The next request sees the new revision and reloads everything.
       const truth = uncachedCoverage(writer);
       expect(truth.observations).toBeGreaterThan(truth.effective);
-      expect(analytics.report(defaultFilters).coverage).toEqual(truth);
+      expect(analytics.dashboard(defaultFilters).coverage).toEqual(truth);
       expect(analytics.exploreData(defaultFilters).all).toHaveLength(
         truth.effective,
       );

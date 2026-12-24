@@ -101,9 +101,9 @@ for (const count of [25000, 100000, 250000]) {
             expect(result.inserted).toBe(result.records);
           }
           for (const endpoint of [
-            '/api/report?insights=0',
-            '/api/home-timeline',
             '/api/report',
+            '/api/home-timeline',
+            '/api/explore/habits',
           ]) {
             await profile(db, path, count, endpoint);
           }

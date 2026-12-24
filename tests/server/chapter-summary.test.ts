@@ -48,7 +48,7 @@ function expectedFromReport(report: DashboardReport): ChapterSummary {
   };
 }
 
-test('/api/chapter-summary matches /api/report?insights=0 across filters, ties, artist groups, non-music artists, catalog overrides, and empty chapters', async () => {
+test('/api/chapter-summary matches /api/report across filters, ties, artist groups, non-music artists, catalog overrides, and empty chapters', async () => {
   const db = memory();
   importHistory(db, 'chapters.json', [
     // Grouped artist: Alpha + アルファ (3 plays total)
@@ -147,7 +147,7 @@ test('/api/chapter-summary matches /api/report?insights=0 across filters, ties, 
 
   for (const query of queries) {
     const { data: report } = await fetchJson<DashboardReport>(
-      `/api/report?${query}&insights=0`,
+      `/api/report?${query}`,
     );
     const { data: summary } = await fetchJson<ChapterSummary>(
       `/api/chapter-summary?${query}`,
@@ -200,7 +200,7 @@ test('/api/chapter-summary matches /api/report?insights=0 across filters, ties, 
 
   setImageOverride(db, 'artist', alphaId, null);
   const { data: reportAfterOverride } = await fetchJson<DashboardReport>(
-    `/api/report?${customQuery}&insights=0`,
+    `/api/report?${customQuery}`,
   );
   const { data: summaryAfterOverride, res: invalidatedRes } =
     await fetchJson<ChapterSummary>(`/api/chapter-summary?${customQuery}`);

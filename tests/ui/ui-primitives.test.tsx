@@ -864,7 +864,9 @@ it('DateSwapButton moves focus to the start input on swap unmount, but not on di
     </StrictMode>,
   );
   const fromInput = screen.getByLabelText('From');
-  await user.click(screen.getByRole('button', { name: 'Swap dates' }));
+  const swapButton = screen.getByRole('button', { name: 'Swap dates' });
+  expect(swapButton).toHaveClass('ui-button', 'is-compact', 'ui-date-swap');
+  await user.click(swapButton);
   expect(
     screen.queryByRole('button', { name: 'Swap dates' }),
   ).not.toBeInTheDocument();

@@ -33,3 +33,27 @@ export function parseChapters(body: unknown): ParsedChapter[] {
       to_day: item.to_day!,
     }));
 }
+
+function lastDayOf(month: string): string {
+  const [y, m] = month.split('-').map(Number);
+  return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+}
+
+/** Exact calendar-day span used when storing an observed era as a chapter. */
+export function eraDateRange(month: string, endMonth?: string) {
+  return {
+    from_day: `${month}-01`,
+    to_day: lastDayOf(endMonth ?? month),
+  };
+}
+
+/** True only when a chapter's boundaries match the observed era span exactly. */
+export function chapterMatchesEra(
+  chapter: ParsedChapter | null | undefined,
+  month: string,
+  endMonth?: string,
+): chapter is ParsedChapter {
+  if (!chapter) return false;
+  const { from_day, to_day } = eraDateRange(month, endMonth);
+  return chapter.from_day === from_day && chapter.to_day === to_day;
+}

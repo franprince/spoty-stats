@@ -24,7 +24,11 @@ import {
 import { api } from '../api';
 import { navigation } from '../navigation';
 import { lazyWithRetry } from '../lib/lazy-recovery';
-import { parseChapters, type ParsedChapter } from '../shared/chapters';
+import {
+  chapterMatchesEra,
+  parseChapters,
+  type ParsedChapter,
+} from '../shared/chapters';
 import type { LifeChapter } from '../shared/explore';
 import { counted } from '../shared/labels';
 import type {
@@ -269,21 +273,6 @@ function StoryWorkspace({
     }
     return map;
   }, [data.era_names]);
-  const chapterForMonth = useCallback(
-    (targetMonth: string): ParsedChapter | null => {
-      const covering = chapters.filter(
-        (c) =>
-          c.from_day.slice(0, 7) <= targetMonth &&
-          targetMonth <= c.to_day.slice(0, 7),
-      );
-      if (!covering.length) return null;
-      return (
-        covering.find((c) => c.from_day.slice(0, 7) === targetMonth) ??
-        covering[0]
-      );
-    },
-    [chapters],
-  );
   const sortedTurnMonths = useMemo(
     () => [...new Set(data.turning_points.map((item) => item.month))].sort(),
     [data.turning_points],
@@ -299,6 +288,15 @@ function StoryWorkspace({
       return last && last >= startMonth ? last : startMonth;
     },
     [sortedTurnMonths, months],
+  );
+  const chapterForEra = useCallback(
+    (startMonth: string): ParsedChapter | null => {
+      const endMonth = eraEndMonth(startMonth);
+      return (
+        chapters.find((c) => chapterMatchesEra(c, startMonth, endMonth)) ?? null
+      );
+    },
+    [chapters, eraEndMonth],
   );
   // One request carries every month of the selected genre, so playback and
   // month changes read it at once; while another genre loads, the previous
@@ -546,7 +544,7 @@ function StoryWorkspace({
               <span>
                 <small>{item.month}</small>
                 <strong>
-                  {chapterForMonth(item.month)?.title ||
+                  {chapterForEra(item.month)?.title ||
                     eraNameByMonth.get(item.month) ||
                     rising?.name ||
                     'A new direction'}
@@ -575,11 +573,12 @@ function StoryWorkspace({
                 month={turn.month}
                 endMonth={eraEndMonth(turn.month)}
                 initial={
-                  chapterForMonth(turn.month)?.title ||
+                  chapterForEra(turn.month)?.title ||
                   eraNameByMonth.get(turn.month) ||
                   ''
                 }
-                chapter={chapterForMonth(turn.month)}
+                chapter={chapterForEra(turn.month)}
+                hasLegacyName={Boolean(eraNameByMonth.get(turn.month))}
               />
             </details>
           </>

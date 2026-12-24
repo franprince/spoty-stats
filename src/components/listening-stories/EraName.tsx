@@ -1,39 +1,56 @@
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api';
-import type { ParsedChapter } from '../../shared/chapters';
+import {
+  chapterMatchesEra,
+  eraDateRange,
+  type ParsedChapter,
+} from '../../shared/chapters';
 import type { LifeChapter } from '../../shared/explore';
 
 type EraNameAction = { kind: 'save'; name: string } | { kind: 'delete' };
-
-function lastDayOf(month: string): string {
-  const [y, m] = month.split('-').map(Number);
-  return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
-}
 
 export function EraName({
   month,
   endMonth,
   initial,
   chapter,
+  hasLegacyName = false,
 }: {
   month: string;
   endMonth?: string;
   initial: string;
   chapter?: ParsedChapter | null;
+  hasLegacyName?: boolean;
 }) {
   const [name, setName] = useState(initial);
+  const [dirty, setDirty] = useState(false);
+  const [prevInitial, setPrevInitial] = useState(initial);
   const [savedChapter, setSavedChapter] = useState<ParsedChapter | null>(null);
-  const [deletedChapter, setDeletedChapter] = useState(false);
+  const [deletedChapterId, setDeletedChapterId] = useState<string | null>(null);
   const client = useQueryClient();
-  const activeChapter = deletedChapter
-    ? null
-    : (savedChapter ?? chapter ?? null);
+
+  if (initial !== prevInitial) {
+    setPrevInitial(initial);
+    if (!dirty) {
+      setName(initial);
+    }
+  }
+
+  const matchingPropChapter = chapterMatchesEra(chapter, month, endMonth)
+    ? chapter
+    : null;
+  const activeChapter =
+    savedChapter ??
+    (matchingPropChapter && matchingPropChapter.id !== deletedChapterId
+      ? matchingPropChapter
+      : null);
   const trimmedName = name.trim();
   const hasInitial =
     initial.trim().length > 0 || Boolean(activeChapter?.title.trim());
   const isRemoving = hasInitial && !trimmedName;
   const canSubmit = Boolean(trimmedName) || hasInitial;
+  const { from_day, to_day } = eraDateRange(month, endMonth);
   const save = useMutation({
     mutationFn: async (action: EraNameAction) => {
       if (action.kind === 'save') {
@@ -43,8 +60,8 @@ export function EraName({
             ...(activeChapter ? { id: activeChapter.id } : {}),
             title: action.name,
             note: activeChapter?.note ?? '',
-            from_day: activeChapter?.from_day ?? `${month}-01`,
-            to_day: activeChapter?.to_day ?? lastDayOf(endMonth ?? month),
+            from_day: activeChapter?.from_day ?? from_day,
+            to_day: activeChapter?.to_day ?? to_day,
           }),
         });
         return { kind: 'save' as const, saved };
@@ -54,13 +71,22 @@ export function EraName({
           method: 'DELETE',
           body: JSON.stringify({ id: activeChapter.id }),
         });
+        if (hasLegacyName) {
+          await api('/api/listening-era-names', {
+            method: 'DELETE',
+            body: JSON.stringify({ month, name: '' }),
+          });
+        }
       } else {
         await api('/api/listening-era-names', {
           method: 'DELETE',
           body: JSON.stringify({ month, name: '' }),
         });
       }
-      return { kind: 'delete' as const, saved: null };
+      return {
+        kind: 'delete' as const,
+        deletedId: activeChapter?.id ?? null,
+      };
     },
     onSuccess: (result) => {
       if (result.kind === 'save' && result.saved?.id) {
@@ -71,10 +97,12 @@ export function EraName({
           from_day: result.saved.from_day,
           to_day: result.saved.to_day,
         });
-        setDeletedChapter(false);
+        setDeletedChapterId(null);
+        setDirty(false);
       } else if (result.kind === 'delete') {
         setSavedChapter(null);
-        setDeletedChapter(true);
+        setDeletedChapterId(result.deletedId);
+        setDirty(false);
         setName((current) => (current.trim() ? current : ''));
       }
       return Promise.all([
@@ -106,6 +134,7 @@ export function EraName({
           placeholder="Optional personal title"
           onChange={(event) => {
             if (save.isSuccess || save.isError) save.reset();
+            setDirty(true);
             setName(event.target.value);
           }}
         />

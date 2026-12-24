@@ -2062,6 +2062,81 @@ it('preserves EmptyArchiveState when archiveEmpty is true on Stories', async () 
   ).toBeNull();
 });
 
+it('shows inline override badge and summary text on Date range, measures & recording details and resets to defaults', async () => {
+  const user = userEvent.setup();
+  mount();
+  await screen.findByRole('heading', { name: /Your soundtrack/ });
+
+  const details = document.querySelector('details.story-fine-print')!;
+  const summary = details.querySelector(':scope > summary')! as HTMLElement;
+  expect(summary).toHaveTextContent('Date range, measures & recording details');
+  expect(summary.querySelector('.story-fine-print-badge')).toBeNull();
+  expect(summary.querySelector('.story-fine-print-overrides')).toBeNull();
+  expect(within(summary).queryByRole('button')).toBeNull();
+
+  // Expand with no overrides: Reset to defaults is not rendered.
+  await user.click(
+    screen.getByText('Date range, measures & recording details'),
+  );
+  expect(
+    screen.queryByRole('button', { name: 'Reset to defaults' }),
+  ).not.toBeInTheDocument();
+
+  // Narrow From month and switch Landscape measure.
+  await user.selectOptions(screen.getByLabelText('From month'), '1');
+  await user.selectOptions(screen.getByLabelText('Landscape measure'), 'hours');
+
+  // Collapse and check badge + summary line.
+  await user.click(
+    screen.getByText('Date range, measures & recording details'),
+  );
+  expect(summary.querySelector('.story-fine-print-badge')).toHaveTextContent(
+    '2 changed',
+  );
+  expect(
+    summary.querySelector('.story-fine-print-overrides'),
+  ).toHaveTextContent('From 2025-02 · Measured listening hours');
+
+  // Re-open, narrow Through month as well, then restore From month to default boundary.
+  await user.click(
+    screen.getByText('Date range, measures & recording details'),
+  );
+  await user.selectOptions(screen.getByLabelText('Through month'), '1');
+  expect(summary.querySelector('.story-fine-print-badge')).toHaveTextContent(
+    '3 changed',
+  );
+  expect(
+    summary.querySelector('.story-fine-print-overrides'),
+  ).toHaveTextContent(
+    'From 2025-02 · Through 2025-02 · Measured listening hours',
+  );
+
+  await user.selectOptions(screen.getByLabelText('From month'), '0');
+  expect(summary.querySelector('.story-fine-print-badge')).toHaveTextContent(
+    '2 changed',
+  );
+  expect(
+    summary.querySelector('.story-fine-print-overrides'),
+  ).toHaveTextContent('Through 2025-02 · Measured listening hours');
+
+  // Reset to defaults via keyboard restores full bounds and share measure,
+  // moves focus to the summary, keeps the panel open, and clears badge and summary.
+  const resetButton = screen.getByRole('button', { name: 'Reset to defaults' });
+  resetButton.focus();
+  expect(resetButton).toHaveFocus();
+  await user.keyboard('{Enter}');
+  expect(summary).toHaveFocus();
+  expect((details as HTMLDetailsElement).open).toBe(true);
+  expect(summary.querySelector('.story-fine-print-badge')).toBeNull();
+  expect(summary.querySelector('.story-fine-print-overrides')).toBeNull();
+  expect(
+    screen.queryByRole('button', { name: 'Reset to defaults' }),
+  ).not.toBeInTheDocument();
+  expect(screen.getByLabelText('From month')).toHaveValue('0');
+  expect(screen.getByLabelText('Through month')).toHaveValue('2');
+  expect(screen.getByLabelText('Landscape measure')).toHaveValue('share');
+});
+
 it('uses SearchField with focus-returning inline clear for Public artist search in Origins', async () => {
   const user = userEvent.setup();
   mount(async (url) => {

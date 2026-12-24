@@ -1676,3 +1676,87 @@ it('maintains single primary emphasis across preview, edit, render, and download
   expect(downloadLink).not.toHaveClass('is-primary');
   expect(container.querySelectorAll('.ui-button.is-primary')).toHaveLength(1);
 });
+
+it('promotes Export MP4 as sole primary and keeps prior Download MP4 secondary when a new preview replaces an exported one', async () => {
+  const user = userEvent.setup();
+  let previewCount = 0;
+  let job: {
+    id: string;
+    preview_id: string;
+    status: string;
+    progress: number;
+    error: string | null;
+    expires_at: string;
+  } | null = null;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/soundtrack?')) return json(bounds);
+      if (url === '/api/soundtrack/jobs' && !init?.method)
+        return json({ jobs: [] });
+      if (url.endsWith('/previews')) {
+        previewCount += 1;
+        return json({
+          id: `preview-${previewCount}`,
+          expires_at: '2099-01-01',
+          data: { options: JSON.parse(init!.body as string), revision: 2 },
+        });
+      }
+      if (url === '/api/soundtrack/jobs' && init?.method === 'POST') {
+        const { preview_id } = JSON.parse(init.body as string) as {
+          preview_id: string;
+        };
+        job = {
+          id: 'job-1',
+          preview_id,
+          status: 'done',
+          progress: 1,
+          error: null,
+          expires_at: '2099-01-01',
+        };
+        return json(job);
+      }
+      return json(job);
+    }),
+  );
+
+  const { container } = await mount();
+
+  // Build preview-1 and finish exporting it.
+  await user.click(
+    await screen.findByRole('button', { name: 'Create video preview' }),
+  );
+  const exportBtn = await screen.findByRole('button', { name: 'Export MP4' });
+  await user.click(exportBtn);
+
+  const downloadLink = await screen.findByRole('link', {
+    name: 'Download MP4',
+  });
+  expect(downloadLink).toHaveAttribute(
+    'href',
+    '/api/soundtrack/jobs/job-1/download',
+  );
+  expect(downloadLink).toHaveClass('ui-button', 'is-primary');
+  expect(exportBtn).not.toHaveClass('is-primary');
+  expect(container.querySelectorAll('.ui-button.is-primary')).toHaveLength(1);
+
+  // Change settings and build preview-2 with a different id.
+  await user.selectOptions(screen.getByLabelText('Rank artists by'), 'events');
+  const updateBtn = screen.getByRole('button', {
+    name: 'Update video preview',
+  });
+  await user.click(updateBtn);
+  await waitFor(() => expect(exportBtn).toBeEnabled());
+
+  // Export MP4 must be the sole primary action; Download MP4 for preview-1 stays visible as secondary.
+  expect(exportBtn).toHaveClass('ui-button', 'is-primary');
+  expect(updateBtn).not.toHaveClass('is-primary');
+  expect(downloadLink).toBeInTheDocument();
+  expect(downloadLink).toHaveAttribute(
+    'href',
+    '/api/soundtrack/jobs/job-1/download',
+  );
+  expect(downloadLink).toHaveClass('ui-button');
+  expect(downloadLink).not.toHaveClass('is-primary');
+  expect(container.querySelectorAll('.ui-button.is-primary')).toHaveLength(1);
+});

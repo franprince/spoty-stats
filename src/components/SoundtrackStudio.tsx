@@ -267,12 +267,14 @@ export function SoundtrackStudio({
   const rendering = currentJob?.status === 'rendering' && !status.error;
   const previewReady = Boolean(preview && same && !stale && !expired);
   const downloadReady = currentJob?.status === 'done' && !status.error;
+  const downloadMatchesPreview = Boolean(
+    previewReady && downloadReady && currentJob?.preview_id === preview?.id,
+  );
   const exportDisabled = pending || rendering || !previewReady;
   const previewButtonVariant = previewReady ? 'secondary' : 'primary';
   const exportButtonVariant =
-    !exportDisabled && !downloadReady ? 'primary' : 'secondary';
-  const downloadLinkVariant =
-    previewReady && downloadReady ? 'primary' : 'secondary';
+    !exportDisabled && !downloadMatchesPreview ? 'primary' : 'secondary';
+  const downloadLinkVariant = downloadMatchesPreview ? 'primary' : 'secondary';
   function update<K extends keyof typeof settings>(
     key: K,
     value: (typeof settings)[K],

@@ -27,6 +27,15 @@
     --accent: var(--orbit-coral);
     --deck-color: var(--orbit-coral);
     --on-accent: var(--orbit-ink);
+    scroll-margin-top: var(--space-16);
+  }
+  .home-deck-top[data-framing] {
+    --bg: var(--orbit-ink);
+    --surface: var(--orbit-ink);
+    --surface-soft: color-mix(in srgb, var(--orbit-cream) 8%, transparent);
+    --hover: color-mix(in srgb, var(--orbit-cream) 10%, transparent);
+    --line-strong: var(--orbit-rule);
+    padding: var(--space-24) 6% var(--space-24) 4%;
   }
   .home-deck-amb {
     position: absolute;
@@ -376,6 +385,25 @@
     .home .home-view-artist {
       padding-inline: var(--space-12);
       font-size: var(--fs-meta);
+    }
+    .home-deck-top[data-framing] {
+      padding: var(--space-16);
+      row-gap: var(--space-12);
+      text-align: left;
+    }
+    .home-deck-top[data-framing] > .home-deck-art {
+      width: min(50%, 210px);
+    }
+    .home-deck-top[data-framing] > .home-deck-meta {
+      align-items: stretch;
+      padding-bottom: 0;
+    }
+  }
+  @media (max-width: 750px) {
+    .home-deck-top[data-framing] {
+      scroll-margin-bottom: calc(
+        var(--tabbar-height) + var(--space-16) + env(safe-area-inset-bottom)
+      );
     }
   }
   @media (prefers-reduced-motion: reduce) {

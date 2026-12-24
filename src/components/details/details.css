@@ -172,7 +172,11 @@
     grid-template-columns: minmax(0, 220px) minmax(0, 1fr);
     gap: var(--space-24);
     align-items: center;
+    scroll-margin-top: var(--space-16);
     animation: details-rise var(--motion-base) var(--ease-out) both;
+  }
+  .details-dialog:has(.ui-dialog-header) .details-deck-top {
+    scroll-margin-top: var(--space-56);
   }
   /* The picture fills its column, square, glowing in the colour beneath. */
   .details-art .artwork {
@@ -521,8 +525,15 @@
       grid-template-columns: minmax(0, 1fr);
       gap: var(--space-24);
     }
+    .details-deck-top[data-framing] {
+      gap: var(--space-16);
+    }
     .details-art {
       max-width: 420px;
+    }
+    .details-deck-top[data-framing] > .details-art {
+      width: min(52%, 210px);
+      justify-self: center;
     }
     .details-meta {
       padding-right: 0;
@@ -680,6 +691,9 @@
      the docked tabs and their scroll target clear its full height. */
   @media (max-width: 750px), (pointer: coarse) {
     .details-dialog:has(.ui-dialog-header) .details-tabs-anchor {
+      scroll-margin-top: calc(var(--space-56) + var(--space-8));
+    }
+    .details-dialog:has(.ui-dialog-header) .details-deck-top {
       scroll-margin-top: calc(var(--space-56) + var(--space-8));
     }
     .details-dialog:has(.ui-dialog-header) .details-tabs {

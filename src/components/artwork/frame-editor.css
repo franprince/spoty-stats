@@ -1,10 +1,13 @@
 @layer sections {
   .artist-editor {
     container: editor / inline-size;
-    padding: var(--space-24);
+    padding: var(--space-20) var(--space-24);
+    border: 1px solid var(--line);
     border-radius: var(--radius-panel);
-    background: var(--surface);
-    margin-top: var(--space-16);
+    background: color-mix(in srgb, var(--surface) 82%, transparent);
+    backdrop-filter: blur(12px);
+    box-shadow: var(--shadow-raised);
+    margin: 0;
     scroll-margin-top: var(--space-16);
     color: var(--text);
   }
@@ -21,52 +24,61 @@
     gap: var(--space-8);
   }
   .artist-tools {
-    position: sticky;
-    top: 0;
-    z-index: 2;
-    background: var(--surface);
-    padding: var(--space-12) 0;
+    justify-content: space-between;
+    align-items: flex-start;
+    flex-wrap: wrap;
     margin-bottom: var(--space-16);
-    gap: var(--space-24);
+    gap: var(--space-12) var(--space-16);
   }
-  .artist-preview {
-    flex: 0 0 clamp(74px, 15cqi, 116px);
-    aspect-ratio: 1;
-    display: grid;
-    align-items: center;
+  .artist-heading {
+    min-width: 0;
   }
-  .artist-preview .artist-art {
-    border-radius: var(--radius-art);
+  .artist-eyebrow {
+    margin: 0 0 var(--space-2);
+    color: var(--muted);
+    font-size: var(--fs-meta);
+    font-weight: 500;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
   }
   .artist-actions,
   .artist-save-options {
     flex-wrap: wrap;
-    flex: 1;
+  }
+  .artist-actions {
+    gap: var(--space-6);
   }
   .artist-save-options {
-    gap: var(--space-8) var(--space-24);
+    gap: var(--space-8) var(--space-20);
   }
   .artist-tools h3 {
-    font: 700 var(--fs-h2)/1.15 var(--font-display);
+    margin: 0;
+    font: 700 var(--fs-h3)/1.15 var(--font-display);
     letter-spacing: var(--tracking-heading);
-    margin-right: auto;
+  }
+  .artist-tools h3:focus {
+    outline: none;
   }
   .artist-options-grid {
     margin: 0 0 var(--space-16);
     padding: 0;
     border: 0;
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--space-20) var(--space-32);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-16) var(--space-24);
     min-width: 0;
   }
   .artist-label,
   .artist-adjust > span {
     justify-content: space-between;
-    font-size: var(--fs-body);
-    color: var(--muted);
-    margin-bottom: var(--space-8);
+    font-size: var(--fs-meta);
+    color: var(--text);
+    margin-bottom: var(--space-6);
     font-weight: 500;
+  }
+  .artist-adjust > span > span {
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
   }
   .artist-adjust {
     display: block;
@@ -76,20 +88,24 @@
     margin: 0;
     padding: 0;
     min-height: var(--control-s);
+    accent-color: var(--accent);
     cursor: pointer;
   }
   .artist-segment {
     gap: var(--space-2);
     border: 1px solid var(--line);
     border-radius: var(--radius-control);
-    padding: var(--space-4);
+    background: var(--surface-soft);
+    padding: var(--space-2);
   }
   .artist-segment > button {
     flex: 1;
     padding: var(--space-6) var(--space-4);
+    font-size: var(--fs-meta);
     font-weight: 500;
     border: none;
     border-radius: var(--space-6);
+    background: transparent;
     color: var(--muted);
   }
   .artist-segment > button[aria-pressed='true'] {
@@ -99,12 +115,12 @@
   }
   .artist-paints {
     gap: var(--space-12);
-    min-height: var(--control-l);
+    min-height: var(--control-s);
     padding-left: var(--space-4);
   }
   .artist-paints > button {
-    width: 30px;
-    min-height: 30px;
+    width: 28px;
+    min-height: 28px;
     padding: 0;
     border: 1px solid var(--line);
     color: var(--orbit-ink);
@@ -127,8 +143,8 @@
   }
   .artist-paints > [aria-pressed='true'] {
     box-shadow:
-      0 0 0 2px var(--surface),
-      0 0 0 4px var(--text);
+      0 0 0 2px var(--bg),
+      0 0 0 4px var(--accent);
   }
   .artist-upload {
     position: relative;
@@ -136,6 +152,7 @@
     overflow: hidden;
     color: var(--accent);
     font-size: var(--fs-meta);
+    gap: var(--space-4);
   }
   .artist-upload:focus-within {
     outline: 2px solid var(--accent);
@@ -147,30 +164,29 @@
     cursor: pointer;
     opacity: 0;
   }
+  .artist-footer {
+    padding-top: var(--space-12);
+    border-top: 1px solid var(--line);
+  }
   .artist-save-options > .ui-check {
     margin: 0;
   }
-  .artist-editor > p {
-    margin-bottom: 0;
+  .artist-note {
+    margin: var(--space-8) 0 0;
+    color: var(--muted);
+    font-size: var(--fs-meta);
+    line-height: 1.45;
   }
-  @container editor (max-width:800px) {
-    .artist-options-grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
-  @container editor (max-width:480px) {
+  @container editor (max-width: 480px) {
     .artist-options-grid {
       grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-12);
     }
     .artist-tools {
-      gap: var(--space-16);
+      gap: var(--space-8);
     }
     .artist-actions > .ui-button {
       padding-inline: var(--space-8);
-    }
-    .artist-tools h3 {
-      width: 100%;
-      font-size: var(--fs-h3);
     }
   }
   @media (max-width: 750px) {

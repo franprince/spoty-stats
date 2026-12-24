@@ -1206,3 +1206,83 @@ it('scrolls a non-sticky anchor above the tab bar into view on tab selection whi
     document.documentElement.removeAttribute('data-reduce-motion');
   }
 });
+
+it('embeds the artwork frame editor inside the details hero deck while keeping the live artwork mounted', async () => {
+  const user = userEvent.setup();
+  serve({ '/api/entity': ARTIST });
+  open();
+  expect(await screen.findByText('6,200')).toBeInTheDocument();
+
+  const dialog = screen.getByRole('dialog', { name: 'Beta' });
+  const deckTop = dialog.querySelector('.details-deck-top')!;
+  const art = deckTop.querySelector('.details-art > .artist-art')!;
+  expect(art).toHaveAttribute('data-finish', 'Sleeve');
+
+  await user.click(within(dialog).getByRole('button', { name: 'Frame art' }));
+  const heading = await within(dialog).findByRole('heading', {
+    name: 'Artwork frame',
+  });
+  expect(heading).toHaveFocus();
+  expect(deckTop.querySelector('.details-meta .artist-editor')).not.toBeNull();
+  expect(deckTop.querySelector('.artist-preview')).toBeNull();
+  expect(deckTop.querySelector('.details-art > .artist-art')).toBe(art);
+  expect(screen.getByRole('dialog', { name: 'Beta' })).toBe(dialog);
+
+  await user.click(within(dialog).getByRole('button', { name: 'Gallery' }));
+  expect(art).toHaveAttribute('data-finish', 'Gallery');
+
+  await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+  expect(art).toHaveAttribute('data-finish', 'Sleeve');
+  expect(deckTop.querySelector('.artist-editor')).toBeNull();
+  expect(
+    within(dialog).getByRole('button', { name: 'Frame art' }),
+  ).toHaveFocus();
+});
+
+it('scrolls a tall details deck clipped behind the sticky dialog header to start when opening the frame editor', async () => {
+  const user = userEvent.setup();
+  const scroll = vi.fn();
+  Element.prototype.scrollIntoView = scroll;
+  const origRect = HTMLElement.prototype.getBoundingClientRect;
+  const rectSpy = vi
+    .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockImplementation(function (this: HTMLElement) {
+      if (this.tagName === 'DIALOG') {
+        return { top: 0, bottom: 800, height: 800 } as DOMRect;
+      }
+      if (this.classList.contains('ui-dialog-header')) {
+        return { top: 0, bottom: 64, height: 64 } as DOMRect;
+      }
+      if (this.classList.contains('details-deck-top')) {
+        return { top: 24, bottom: 860, height: 836 } as DOMRect;
+      }
+      return origRect.call(this);
+    });
+  try {
+    serve({ '/api/entity': ARTIST });
+    open();
+    expect(await screen.findByText('6,200')).toBeInTheDocument();
+
+    const dialog = screen.getByRole('dialog', { name: 'Beta' });
+    const deckTop = dialog.querySelector('.details-deck-top')!;
+    expect(dialog.querySelector('.ui-dialog-header')).not.toBeNull();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Frame art' }));
+    const heading = await within(dialog).findByRole('heading', {
+      name: 'Artwork frame',
+    });
+    await vi.waitFor(() => {
+      expect(heading).toHaveFocus();
+      expect(scroll).toHaveBeenCalledTimes(1);
+    });
+    expect(scroll.mock.contexts[0]).toBe(deckTop);
+    expect(scroll).toHaveBeenLastCalledWith({
+      block: 'start',
+      behavior: 'smooth',
+    });
+  } finally {
+    rectSpy.mockRestore();
+    // @ts-expect-error jsdom has no scrollIntoView of its own to restore.
+    delete Element.prototype.scrollIntoView;
+  }
+});

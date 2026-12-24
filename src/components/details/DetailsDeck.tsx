@@ -1,4 +1,4 @@
-import { Suspense, useId, type CSSProperties } from 'react';
+import { Suspense, useEffect, useId, useRef, type CSSProperties } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { hours, number } from '../../api';
 import { createFormatterCache } from '../../shared/intl-cache';
@@ -116,6 +116,19 @@ export function DetailsDeck({
   });
   const color = identityColor(identity);
   const framing = useArtistFrame(kind === 'artist' ? identity : '');
+  const isFraming = kind === 'artist' && framing.editing;
+  const frameTriggerRef = useRef<HTMLButtonElement>(null);
+  const framingKey = useRef<string | null>(null);
+  useEffect(() => {
+    if (
+      framingKey.current &&
+      framingKey.current === identity &&
+      !framing.editing
+    ) {
+      frameTriggerRef.current?.focus({ preventScroll: true });
+    }
+    framingKey.current = isFraming ? identity : null;
+  }, [framing.editing, identity, isFraming]);
   const fit = nameFit(name);
   const image =
     catalog?.overrides?.image === null
@@ -136,7 +149,10 @@ export function DetailsDeck({
       className="details-deck"
       style={{ '--deck-color': color } as CSSProperties}
     >
-      <div className="details-deck-top">
+      <div
+        className="details-deck-top"
+        data-framing={isFraming ? '' : undefined}
+      >
         <div className="details-art">
           {kind === 'artist' ? (
             <ArtistArt
@@ -150,7 +166,6 @@ export function DetailsDeck({
               item={catalog}
               fallbackImage={albumArtwork?.image}
               name={name}
-
               large
             />
           ) : (
@@ -159,173 +174,181 @@ export function DetailsDeck({
           )}
         </div>
         <div className="details-meta">
-          <p className="details-kicker">
-            <Equalizer share={1} bars={4} /> <strong>{KIND_NAME[kind]}</strong>{' '}
-            · <span>{selectionLabel(query)}</span>
-          </p>
-          <h2
-            id="entity-title"
-            className="details-name"
-            // Focus lands here when going Back removes the control that had it.
-            tabIndex={-1}
-            data-cjk={fit.cjk ? '' : undefined}
-            data-long={fit.long ? '' : undefined}
-          >
-            {name}
-          </h2>
-          {kind === 'artist' && (
-            <div className="details-actions">
-              <FrameToggle control={framing} />
-              {onOpenJourney && (
-                <button
-                  type="button"
-                  className="details-journey-pill"
-                  onClick={onOpenJourney}
-                >
-                  <span>Discovery journey</span>
-                  <ArrowRight size={14} aria-hidden="true" />
-                </button>
-              )}
-            </div>
-          )}
-          {kind !== 'artist' && (
-            <p className="details-by">
-              {artist}
-              {kind === 'track' && album && (
-                <>
-                  {' '}
-                  · <span>{album}</span>
-                </>
-              )}
-            </p>
-          )}
-          {data && (
-            <dl className="details-figs">
-              {!!data.selection_events && (
-                <div className="details-share">
-                  <dt>
-                    of your {sentence(data.selection_events, 'counted listen')}
-                  </dt>
-                  <dd>
-                    <Odometer
-                      value={shareText(data.events / data.selection_events)}
-                    />
-                  </dd>
+          {isFraming ? (
+            <>
+              <h2 id="entity-title" className="sr-only" tabIndex={-1}>
+                {name}
+              </h2>
+              <ErrorBoundary
+                tier="widget"
+                name="Artwork frame"
+                resetKey={identity}
+                onDismiss={framing.cancel}
+              >
+                <Suspense fallback={null}>
+                  <FrameEditor key={identity} name={name} control={framing} />
+                </Suspense>
+              </ErrorBoundary>
+            </>
+          ) : (
+            <>
+              <p className="details-kicker">
+                <Equalizer share={1} bars={4} />{' '}
+                <strong>{KIND_NAME[kind]}</strong> ·{' '}
+                <span>{selectionLabel(query)}</span>
+              </p>
+              <h2
+                id="entity-title"
+                className="details-name"
+                // Focus lands here when going Back removes the control that had it.
+                tabIndex={-1}
+                data-cjk={fit.cjk ? '' : undefined}
+                data-long={fit.long ? '' : undefined}
+              >
+                {name}
+              </h2>
+              {kind === 'artist' && (
+                <div className="details-actions">
+                  <FrameToggle control={framing} buttonRef={frameTriggerRef} />
+                  {onOpenJourney && (
+                    <button
+                      type="button"
+                      className="details-journey-pill"
+                      onClick={onOpenJourney}
+                    >
+                      <span>Discovery journey</span>
+                      <ArrowRight size={14} aria-hidden="true" />
+                    </button>
+                  )}
                 </div>
               )}
-              <div>
-                <dt>counted listens</dt>
-                <dd>{number(data.events)}</dd>
-              </div>
-              <div>
-                <dt>
-                  measured hours
-                  {data.measured_events > 0 &&
-                    ` over ${sentence(data.measured_events, 'timed listen')}`}
-                </dt>
-                <dd>
-                  {data.measured_events
-                    ? measuredHours(data.measured_ms)
-                    : 'unknown'}
-                </dd>
-              </div>
-            </dl>
-          )}
-          {data && cert && (
-            <div className="details-cert">
-              {/* The record repeats the picture: the words beside it are read. */}
-              <span className="details-vinyl" aria-hidden="true">
-                <Vinyl
-                  size="60px"
-                  tier={cert.tier ?? undefined}
-                  progress={cert.progress}
-                  spin={cert.tier !== null}
-                  turn="4800ms"
-                  label={
-                    kind === 'artist' ? (
-                      <ArtistArt
-                        control={framing}
-                        artistKey={identity}
-                        name={name}
-                        image={image}
-                        compact
-                        width="32px"
-                      />
-                    ) : (
-                      <Frame
-                        image={image}
-                        name={name}
-                        identity={identity}
-                        width="32px"
-                      />
-                    )
-                  }
-                />
-              </span>
-              <p className="details-cert-words">
-                {cert.tier && cert.mark !== null ? (
-                  <>
-                    <TierPill
-                      tier={cert.tier}
-                      text={pillText({ kind: cert.rule, threshold: cert.mark })}
-                      spoken={`Certified ${TIER_NAME[cert.tier].toLowerCase()} at ${number(cert.mark)} counted listens`}
-                    />{' '}
-                    <b aria-hidden="true">{TIER_NAME[cert.tier]}</b>
-                  </>
-                ) : (
-                  <b>
-                    {cert.next === null
-                      ? 'Not certified in this selection'
-                      : 'Not certified yet'}
-                  </b>
-                )}
-                {cert.next !== null && (
-                  <span>
-                    <span aria-hidden="true">
-                      {number(cert.next - data.events)} more to{' '}
-                      {pillText({ kind: cert.rule, threshold: cert.next })}
-                    </span>
-                    <span className="sr-only">
-                      {number(cert.next - data.events)} more to{' '}
-                      {number(cert.next)} counted listens
-                    </span>
+              {kind !== 'artist' && (
+                <p className="details-by">
+                  {artist}
+                  {kind === 'track' && album && (
+                    <>
+                      {' '}
+                      · <span>{album}</span>
+                    </>
+                  )}
+                </p>
+              )}
+              {data && (
+                <dl className="details-figs">
+                  {!!data.selection_events && (
+                    <div className="details-share">
+                      <dt>
+                        of your{' '}
+                        {sentence(data.selection_events, 'counted listen')}
+                      </dt>
+                      <dd>
+                        <Odometer
+                          value={shareText(data.events / data.selection_events)}
+                        />
+                      </dd>
+                    </div>
+                  )}
+                  <div>
+                    <dt>counted listens</dt>
+                    <dd>{number(data.events)}</dd>
+                  </div>
+                  <div>
+                    <dt>
+                      measured hours
+                      {data.measured_events > 0 &&
+                        ` over ${sentence(data.measured_events, 'timed listen')}`}
+                    </dt>
+                    <dd>
+                      {data.measured_events
+                        ? measuredHours(data.measured_ms)
+                        : 'unknown'}
+                    </dd>
+                  </div>
+                </dl>
+              )}
+              {data && cert && (
+                <div className="details-cert">
+                  {/* The record repeats the picture: the words beside it are read. */}
+                  <span className="details-vinyl" aria-hidden="true">
+                    <Vinyl
+                      size="60px"
+                      tier={cert.tier ?? undefined}
+                      progress={cert.progress}
+                      spin={cert.tier !== null}
+                      turn="4800ms"
+                      label={
+                        kind === 'artist' ? (
+                          <ArtistArt
+                            control={framing}
+                            artistKey={identity}
+                            name={name}
+                            image={image}
+                            compact
+                            width="32px"
+                          />
+                        ) : (
+                          <Frame
+                            image={image}
+                            name={name}
+                            identity={identity}
+                            width="32px"
+                          />
+                        )
+                      }
+                    />
                   </span>
-                )}
-                <span className="details-cert-rule">
-                  {kind === 'track' ? 'A song' : `An ${kind}`} is certified at{' '}
-                  {kind === 'track'
-                    ? '250, 500 and 1,000'
-                    : '1,000, 5,000 and 10,000'}{' '}
-                  counted listens.
-                </span>
-              </p>
-            </div>
+                  <p className="details-cert-words">
+                    {cert.tier && cert.mark !== null ? (
+                      <>
+                        <TierPill
+                          tier={cert.tier}
+                          text={pillText({
+                            kind: cert.rule,
+                            threshold: cert.mark,
+                          })}
+                          spoken={`Certified ${TIER_NAME[cert.tier].toLowerCase()} at ${number(cert.mark)} counted listens`}
+                        />{' '}
+                        <b aria-hidden="true">{TIER_NAME[cert.tier]}</b>
+                      </>
+                    ) : (
+                      <b>
+                        {cert.next === null
+                          ? 'Not certified in this selection'
+                          : 'Not certified yet'}
+                      </b>
+                    )}
+                    {cert.next !== null && (
+                      <span>
+                        <span aria-hidden="true">
+                          {number(cert.next - data.events)} more to{' '}
+                          {pillText({ kind: cert.rule, threshold: cert.next })}
+                        </span>
+                        <span className="sr-only">
+                          {number(cert.next - data.events)} more to{' '}
+                          {number(cert.next)} counted listens
+                        </span>
+                      </span>
+                    )}
+                    <span className="details-cert-rule">
+                      {kind === 'track' ? 'A song' : `An ${kind}`} is certified
+                      at{' '}
+                      {kind === 'track'
+                        ? '250, 500 and 1,000'
+                        : '1,000, 5,000 and 10,000'}{' '}
+                      counted listens.
+                    </span>
+                  </p>
+                </div>
+              )}
+              <SpotifyLink
+                item={catalog}
+                uri={kind === 'track' ? (item.uri ?? null) : null}
+                name={name}
+              />
+            </>
           )}
-          <SpotifyLink
-            item={catalog}
-            uri={kind === 'track' ? (item.uri ?? null) : null}
-            name={name}
-          />
         </div>
       </div>
-      {kind === 'artist' && framing.editing && (
-        <ErrorBoundary
-          tier="widget"
-          name="Artwork frame"
-          resetKey={identity}
-          onDismiss={framing.cancel}
-        >
-          <Suspense fallback={null}>
-            <FrameEditor
-              key={identity}
-              name={name}
-              control={framing}
-              artistKey={identity}
-              image={image}
-            />
-          </Suspense>
-        </ErrorBoundary>
-      )}
       {data && (
         <div className="details-wave">
           {months.length >= WAVE_MONTHS && (

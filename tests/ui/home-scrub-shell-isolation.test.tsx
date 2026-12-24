@@ -322,7 +322,7 @@ it('resets Home to All history when clicking Home nav or Brand after scrubbing a
 
   // Clicking the top-level Home nav button returns to All history and pushes '?tab=home'.
   const nav = screen.getByRole('navigation', { name: 'Main navigation' });
-  await user.click(within(nav).getByRole('button', { name: 'Home' }));
+  await user.click(within(nav).getByRole('link', { name: 'Home' }));
   expect(window.location.search).toBe('?tab=home');
   expect(
     screen.getByRole('region', { name: 'All history' }),

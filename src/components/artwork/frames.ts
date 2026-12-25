@@ -107,12 +107,13 @@ function useStored<T>(key: string, enabled = true) {
     enabled: enabled && typeof indexedDB !== 'undefined',
   });
 }
-function useResolvedArtistFrame(artistKey: string) {
+function useResolvedArtistFrame(artistKey: string, useKeyIndex: boolean) {
   const key = 'artist:' + artistKey;
   const readOnly = useReadOnly();
-  const keys = useFrameKeys(!readOnly);
-  const hasDefault = Boolean(keys.data?.has('default'));
-  const hasOwn = Boolean(artistKey && keys.data?.has(key));
+  const keys = useFrameKeys(useKeyIndex && !readOnly);
+  const hasDefault = !useKeyIndex || Boolean(keys.data?.has('default'));
+  const hasOwn =
+    Boolean(artistKey) && (!useKeyIndex || Boolean(keys.data?.has(key)));
   const defaults = useStored<Finish>('default', !readOnly && hasDefault);
   const own = useStored<ArtistFrame>(key, !readOnly && hasOwn);
   const preferences = usePreferences();
@@ -140,16 +141,19 @@ function useResolvedArtistFrame(artistKey: string) {
     local,
     saved,
     ready:
-      !readOnly && !keys.isLoading && !own.isLoading && !defaults.isLoading,
+      !readOnly &&
+      (!useKeyIndex || !keys.isLoading) &&
+      !own.isLoading &&
+      !defaults.isLoading,
   };
 }
 export function useArtistFrameValue(artistKey: string): ArtistFrame {
-  return useResolvedArtistFrame(artistKey).saved;
+  return useResolvedArtistFrame(artistKey, true).saved;
 }
 export function useArtistFrame(artistKey: string) {
   const client = useQueryClient();
   const { key, readOnly, preferences, finish, local, saved, ready } =
-    useResolvedArtistFrame(artistKey);
+    useResolvedArtistFrame(artistKey, false);
   const [edit, setEdit] = useState<{
     key: string;
     frame: ArtistFrame | null;
@@ -190,6 +194,7 @@ export function useArtistFrame(artistKey: string) {
       });
     if (wroteLocal) {
       client.setQueryData<Set<string>>(['frame-keys'], (prev) => {
+        if (!prev) return prev;
         const updated = new Set(prev);
         if (edit.frame) updated.add(key);
         else updated.delete(key);

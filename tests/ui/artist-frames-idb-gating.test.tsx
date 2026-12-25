@@ -553,4 +553,127 @@ describe('Artist frame IndexedDB key-index gating', () => {
 
     client.clear();
   });
+
+  it('reads a local photo written after the key index was cached when opening the editor and deletes it on reset', async () => {
+    const mock = createMockIndexedDB();
+    vi.stubGlobal('indexedDB', mock.factory);
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:other-tab-photo');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+
+    const client = makeQueryClient();
+    const user = userEvent.setup();
+    let prefs: Preferences = { frames: {} };
+    const save = vi.fn(async (change: PreferenceChange) => {
+      prefs = applyPreference(prefs, change);
+    });
+
+    function EditorHarness({ artistKey }: { artistKey: string }) {
+      const control = useArtistFrame(artistKey);
+      return (
+        <div>
+          <div data-testid="editor-art">
+            <ArtistArt
+              control={control}
+              artistKey={artistKey}
+              name="Target Artist"
+            />
+          </div>
+          <button
+            type="button"
+            disabled={!control.ready}
+            onClick={control.open}
+          >
+            Open editor
+          </button>
+          {control.editing && (
+            <FrameEditor control={control} name="Target Artist" />
+          )}
+        </div>
+      );
+    }
+
+    function Harness({ showEditor }: { showEditor: boolean }) {
+      return (
+        <QueryClientProvider client={client}>
+          <PreferenceContext.Provider
+            value={{ values: prefs, save, failed: false }}
+          >
+            <div data-testid="target-thumb">
+              <ArtistThumbnail artistKey="target" name="Target Artist" />
+            </div>
+            {showEditor && <EditorHarness artistKey="target" />}
+          </PreferenceContext.Provider>
+        </QueryClientProvider>
+      );
+    }
+
+    // 1. Load and cache the key index via thumbnails before any local photo exists.
+    const { rerender } = render(<Harness showEditor={false} />);
+
+    await waitFor(() => {
+      expect(mock.stats.getAllKeysCalls).toBe(1);
+    });
+    expect(client.getQueryData<Set<string>>(['frame-keys'])).toEqual(new Set());
+
+    // 2. Simulate another tab saving a local photo to IndexedDB after the index was cached.
+    const otherTabPhoto = new Blob(['other-tab-photo'], { type: 'image/png' });
+    mock.store.set('artist:target', {
+      style: 'Sleeve',
+      mat: 'Ivory',
+      size: 28,
+      pad: 7,
+      source: 'Photo',
+      photo: otherTabPhoto,
+      fill: true,
+      zoom: 125,
+      x: 40,
+      y: 60,
+    } satisfies ArtistFrame);
+
+    // 3. Mount the editor for this artist; it must read its own key before enabling.
+    rerender(<Harness showEditor />);
+
+    const openButton = screen.getByRole('button', { name: 'Open editor' });
+    expect(openButton).toBeDisabled();
+    await waitFor(() => expect(openButton).toBeEnabled());
+    expect(mock.stats.getKeys).toContain('artist:target');
+
+    // 4. Open the editor and verify the local photo is visible.
+    await user.click(openButton);
+    const editor = screen.getByRole('region', { name: 'Artwork frame' });
+    expect(
+      screen.getByTestId('editor-art').querySelector('img[alt*="local photo"]'),
+    ).not.toBeNull();
+    expect(
+      within(editor).getByRole('button', { name: 'Photo' }),
+    ).toHaveAttribute('aria-pressed', 'true');
+    expect(
+      within(editor).getByRole('button', { name: 'Remove local photo' }),
+    ).toBeInTheDocument();
+
+    // 5. Reset and confirm; the local photo must be deleted from IndexedDB.
+    await user.click(within(editor).getByRole('button', { name: 'Reset' }));
+    await user.click(
+      within(editor).getByRole('button', { name: 'Confirm reset' }),
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('region', { name: 'Artwork frame' }),
+      ).not.toBeInTheDocument();
+    });
+
+    expect(mock.stats.deleteKeys).toContain('artist:target');
+    expect(mock.store.has('artist:target')).toBe(false);
+    expect(
+      screen.getByTestId('editor-art').querySelector('img[alt*="local photo"]'),
+    ).toBeNull();
+    expect(
+      screen
+        .getByTestId('target-thumb')
+        .querySelector('img[alt*="local photo"]'),
+    ).toBeNull();
+
+    client.clear();
+  });
 });

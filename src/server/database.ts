@@ -4,11 +4,11 @@ import { basename, dirname, resolve, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import { allowedLabels, contextFields } from './context-fields';
 
-const BACKFILL_OBSERVATION_ARRIVALS_SQL = `
+export const BACKFILL_OBSERVATION_ARRIVALS_SQL = `
   INSERT OR IGNORE INTO observation_arrivals(observation_id)
     SELECT o.id FROM observations o
     WHERE NOT EXISTS (SELECT 1 FROM observation_arrivals a WHERE a.observation_id=o.id)
-    ORDER BY o.rowid;
+    ORDER BY +o.rowid;
 `;
 
 const CREATE_RECORD_OBSERVATION_ARRIVAL_TRIGGER_SQL = `
@@ -277,7 +277,8 @@ export function openDatabase(
     CREATE INDEX IF NOT EXISTS observations_uri ON observations(uri) WHERE uri IS NOT NULL;
     CREATE INDEX IF NOT EXISTS observations_music_artist ON observations(artist) WHERE content_type = 'music';
     CREATE INDEX IF NOT EXISTS observations_music_local ON observations(artist, title, uri) WHERE content_type = 'music' AND (uri IS NULL OR uri = '');
-    CREATE INDEX IF NOT EXISTS observations_content_uri ON observations(content_type, uri) WHERE uri IS NOT NULL;
+    DROP INDEX IF EXISTS observations_content_uri;
+    CREATE INDEX IF NOT EXISTS observations_content_uri_id ON observations(content_type, uri, id) WHERE uri IS NOT NULL;
     CREATE TABLE IF NOT EXISTS observation_arrivals (
       seq INTEGER PRIMARY KEY AUTOINCREMENT,
       observation_id TEXT NOT NULL UNIQUE REFERENCES observations(id)

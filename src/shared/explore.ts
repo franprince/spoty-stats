@@ -1,4 +1,4 @@
-import type { CatalogListItem } from './types';
+import type { CatalogListItem, Source } from './types';
 import type { InsightEntity } from './insights';
 
 export interface LifeChapter {
@@ -97,9 +97,20 @@ export interface ContextBucket {
   name: string;
   count: number;
 }
+export interface ContextRawValue {
+  name: string;
+  label: string;
+  count: number;
+}
+export interface ContextRawOverflow {
+  values: number;
+  events: number;
+}
 export interface ContextField {
   supplied: number;
   values: ContextBucket[];
+  raw?: ContextRawValue[];
+  raw_more?: ContextRawOverflow;
 }
 
 export interface SessionOpener {
@@ -145,9 +156,10 @@ export interface AlbumRunAlbum {
   /** Entity-details album identity: one credited artist and album name. */
   key: string;
   name: string;
-  /** Credited artist text; `artist_name` is the name after artist grouping. */
+  /** Credited artist text; `artist_name` and `artist_key` reflect artist grouping. */
   artist: string;
   artist_name: string;
+  artist_key: string;
   runs: number;
   /** Different track identities in this album's longest run. */
   longest_run_tracks: number;
@@ -172,3 +184,47 @@ export interface ExploreSessions {
   sessions: SessionSummary;
   album_runs: AlbumRunSummary;
 }
+
+export type CoverageDayRecord = {
+  day: string;
+  total: number;
+  sources: Record<Source, number>;
+};
+
+export type CoverageGap = {
+  from: string;
+  to: string;
+  days: number;
+};
+
+export type CoverageYearSummary = {
+  year: number;
+  onTape: number;
+  recorded: number;
+  records: number;
+  monthOnTape: number[];
+  monthRecorded: number[];
+  gapCount: number;
+  longestGap: CoverageGap | null;
+};
+
+export type YearCoverage = {
+  year: number;
+  days: CoverageDayRecord[];
+  first: string | null;
+  last: string | null;
+};
+
+export type ArchiveCoverage = {
+  first: string | null;
+  last: string | null;
+  years: Record<string, CoverageDayRecord[]>;
+};
+
+export type CompactArchiveCoverage = {
+  first: string | null;
+  last: string | null;
+  year: number | null;
+  days: CoverageDayRecord[];
+  yearSummaries: CoverageYearSummary[];
+};

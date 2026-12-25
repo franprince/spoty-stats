@@ -110,7 +110,18 @@ export function AlbumRuns({
                       'album',
                     )}
                   </h4>
-                  <p>{item.artist_name}</p>
+                  <p>
+                    {name(
+                      {
+                        key: item.artist_key,
+                        name: item.artist_name,
+                        artist: item.artist_name,
+                        uri: null,
+                        content_type: 'music',
+                      },
+                      'artist',
+                    )}
+                  </p>
                   <p>
                     <strong>{sentence(item.runs, 'run')}</strong> · longest{' '}
                     {number(item.longest_run_tracks)} different songs
@@ -152,7 +163,7 @@ export function AlbumRuns({
           <p className="explore-footnote">
             Saved cover art is shown for {number(covers)} of{' '}
             {sentence(data.top.length, 'listed album')}. Counts never depend on
-            it. Select an album for its details.
+            it. Select an album or artist for its details.
           </p>
         </>
       )}

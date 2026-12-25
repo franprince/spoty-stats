@@ -590,7 +590,7 @@ test('coverage splits archive and catalog caches, matches original SQL across ar
   expect(afterSecondImport).toEqual(originalCoverage());
   expect(effectiveEventQueries()).toBe(3);
 
-  // 7. Confirm EXPLAIN QUERY PLAN uses sargable index bounds on observations_content_uri
+  // 7. Confirm EXPLAIN QUERY PLAN uses a covering index scan with sargable bounds on observations_content_uri_id
   const plan = rawQuery(
     `EXPLAIN QUERY PLAN
      SELECT substr(uri,15) AS id,COUNT(*) AS n FROM effective_events
@@ -600,8 +600,193 @@ test('coverage splits archive and catalog caches, matches original SQL across ar
   expect(
     plan.some((row) =>
       row.detail.includes(
-        'observations_content_uri (content_type=? AND uri>? AND uri<?)',
+        'USING COVERING INDEX observations_content_uri_id (content_type=? AND uri>? AND uri<?)',
       ),
     ),
   ).toBe(true);
+
+  // 8. Confirm restoreTrackGroups DISTINCT uri query remains a covering index scan
+  const distinctUriPlan = rawQuery(
+    `EXPLAIN QUERY PLAN
+     SELECT DISTINCT uri FROM observations WHERE content_type='music' AND uri IS NOT NULL`,
+  ).all() as Array<{ detail: string }>;
+  expect(
+    distinctUriPlan.some((row) =>
+      row.detail.includes('USING COVERING INDEX observations_content_uri_id'),
+    ),
+  ).toBe(true);
+});
+
+test('status().recent resolves display_name from catalog, falls back to observations for uncached tracks, and returns null when uncached', () => {
+  const d = db();
+  const trackWithCatalog = '1'.repeat(22);
+  const albumWithArtist = '2'.repeat(22);
+  const albumNoArtist = '3'.repeat(22);
+  const artistCached = '4'.repeat(22);
+  const trackFromObs = '5'.repeat(22);
+  const trackFromObsNoArtist = '6'.repeat(22);
+  const trackUncached = '7'.repeat(22);
+  const albumUncached = '8'.repeat(22);
+
+  mergeCatalog(
+    d,
+    'track',
+    trackWithCatalog,
+    { name: 'Exit Music (For a Film)', artist: 'Radiohead' },
+    'spotify-api',
+  );
+  mergeCatalog(
+    d,
+    'album',
+    albumWithArtist,
+    { name: 'In Rainbows', artist: 'Radiohead' },
+    'spotify-api',
+  );
+  mergeCatalog(
+    d,
+    'album',
+    albumNoArtist,
+    { name: 'Solo Album', artist: '' },
+    'spotify-api',
+  );
+  mergeCatalog(
+    d,
+    'artist',
+    artistCached,
+    { name: 'Radiohead', artist: 'Ignored' },
+    'spotify-api',
+  );
+
+  importHistory(d, 'history.json', [
+    {
+      ...history,
+      ts: '2026-01-01T12:00:00Z',
+      master_metadata_track_name: 'Paranoid Android',
+      master_metadata_album_artist_name: 'Radiohead',
+      spotify_track_uri: 'spotify:track:' + trackFromObs,
+    },
+    {
+      ...history,
+      ts: '2026-01-01T12:05:00Z',
+      master_metadata_track_name: 'Untitled Track',
+      master_metadata_album_artist_name: 'Placeholder',
+      spotify_track_uri: 'spotify:track:' + trackFromObsNoArtist,
+    },
+  ]);
+  d.query('UPDATE observations SET artist=? WHERE uri=?').run(
+    '',
+    'spotify:track:' + trackFromObsNoArtist,
+  );
+
+  const insertJob = d.query(
+    `INSERT INTO metadata_jobs(job_key, kind, entity_id, provider, status, priority, attempts, next_attempt, lease_until, error, updated_at)
+     VALUES (?, ?, ?, 'spotify-api', 'done', 10, 1, 0, 0, NULL, ?)`,
+  );
+  const jobs: Array<[string, string, string]> = [
+    ['track', trackWithCatalog, '2026-01-02T00:08:00Z'],
+    ['album', albumWithArtist, '2026-01-02T00:07:00Z'],
+    ['album', albumNoArtist, '2026-01-02T00:06:00Z'],
+    ['artist', artistCached, '2026-01-02T00:05:00Z'],
+    ['track', trackFromObs, '2026-01-02T00:04:00Z'],
+    ['track', trackFromObsNoArtist, '2026-01-02T00:03:00Z'],
+    ['track', trackUncached, '2026-01-02T00:02:00Z'],
+    ['album', albumUncached, '2026-01-02T00:01:00Z'],
+  ];
+  for (const [kind, entityId, updatedAt] of jobs) {
+    insertJob.run(`spotify-api:${kind}:${entityId}`, kind, entityId, updatedAt);
+  }
+
+  const metadata = createMetadata(
+    d,
+    createSpotify(d, { redirectUri: 'http://localhost/callback' }),
+  );
+  const recent = metadata.status().recent;
+  expect(recent.map((j) => [j.kind, j.entity_id, j.display_name])).toEqual([
+    ['track', trackWithCatalog, 'Exit Music (For a Film) by Radiohead'],
+    ['album', albumWithArtist, 'In Rainbows by Radiohead'],
+    ['album', albumNoArtist, 'Solo Album'],
+    ['artist', artistCached, 'Radiohead'],
+    ['track', trackFromObs, 'Paranoid Android by Radiohead'],
+    ['track', trackFromObsNoArtist, 'Untitled Track'],
+    ['track', trackUncached, null],
+    ['album', albumUncached, null],
+  ]);
+
+  const obsPlan = d
+    .query<{ detail: string }, [string]>(
+      'EXPLAIN QUERY PLAN SELECT title, artist FROM observations WHERE uri=? AND uri IS NOT NULL LIMIT 1',
+    )
+    .all('spotify:track:' + trackFromObs);
+  expect(obsPlan.some((row) => row.detail.includes('observations_uri'))).toBe(
+    true,
+  );
+});
+
+test('status().recent treats invalid catalog rows as unavailable and falls back to observations or null', () => {
+  const d = db();
+  const invalidTrackWithObs = '9'.repeat(22);
+  const invalidTrackNoObs = 'e'.repeat(22);
+  const invalidAlbumMalformed = 'f'.repeat(22);
+
+  importHistory(d, 'history.json', [
+    {
+      ...history,
+      ts: '2026-01-01T12:00:00Z',
+      master_metadata_track_name: 'Karma Police',
+      master_metadata_album_artist_name: 'Radiohead',
+      spotify_track_uri: 'spotify:track:' + invalidTrackWithObs,
+    },
+  ]);
+
+  // Insert catalog rows that fail catalog validation (missing required fields) or JSON parsing.
+  const insertCatalog = d.query(
+    'INSERT INTO catalog (kind, id, data_json, has_image) VALUES (?, ?, ?, ?)',
+  );
+  insertCatalog.run(
+    'track',
+    invalidTrackWithObs,
+    JSON.stringify({ id: invalidTrackWithObs, name: 'Partial Row', image }),
+    1,
+  );
+  insertCatalog.run(
+    'track',
+    invalidTrackNoObs,
+    JSON.stringify({ id: invalidTrackNoObs, name: 'Partial Row No History' }),
+    0,
+  );
+  insertCatalog.run('album', invalidAlbumMalformed, '{not-valid-json', 0);
+
+  const insertJob = d.query(
+    `INSERT INTO metadata_jobs(job_key, kind, entity_id, provider, status, priority, attempts, next_attempt, lease_until, error, updated_at)
+     VALUES (?, ?, ?, 'spotify-api', 'queued', 10, 0, 0, 0, NULL, ?)`,
+  );
+  insertJob.run(
+    `spotify-api:track:${invalidTrackWithObs}`,
+    'track',
+    invalidTrackWithObs,
+    '2026-01-02T00:03:00Z',
+  );
+  insertJob.run(
+    `spotify-api:track:${invalidTrackNoObs}`,
+    'track',
+    invalidTrackNoObs,
+    '2026-01-02T00:02:00Z',
+  );
+  insertJob.run(
+    `spotify-api:album:${invalidAlbumMalformed}`,
+    'album',
+    invalidAlbumMalformed,
+    '2026-01-02T00:01:00Z',
+  );
+
+  const metadata = createMetadata(
+    d,
+    createSpotify(d, { redirectUri: 'http://localhost/callback' }),
+  );
+  const recent = metadata.status().recent;
+  expect(recent.map((j) => [j.kind, j.entity_id, j.display_name])).toEqual([
+    ['track', invalidTrackWithObs, 'Karma Police by Radiohead'],
+    ['track', invalidTrackNoObs, null],
+    ['album', invalidAlbumMalformed, null],
+  ]);
 });

@@ -1,0 +1,30 @@
+@layer primitives {
+  /* Shared disclosure override title row, badge, and reset footer. */
+  .ui-disclosure-title-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-8);
+  }
+  .ui-disclosure-title-row.is-inline {
+    display: inline-flex;
+  }
+  .ui-disclosure-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: var(--space-2) var(--space-8);
+    border-radius: var(--radius-pill);
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: var(--fs-meta);
+    font-weight: var(--weight-strong);
+    line-height: var(--leading-control);
+  }
+  .ui-disclosure-reset-footer {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: var(--space-12);
+    padding-top: var(--space-12);
+    border-top: 1px solid var(--line);
+  }
+}

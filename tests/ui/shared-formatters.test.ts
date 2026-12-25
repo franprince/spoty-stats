@@ -8,7 +8,20 @@ import {
 import { measured } from '../../src/components/explore/format';
 import { decimal } from '../../src/components/insights/format';
 import { favoriteWeekLabel } from '../../src/components/weekly-favorites';
-import { isLeapYear, isValidIsoDate, MONTHS } from '../../src/shared/calendar';
+import {
+  isInvertedDateRange,
+  isLeapYear,
+  isValidIsoDate,
+  MONTHS,
+} from '../../src/shared/calendar';
+import {
+  formatBytes,
+  formatCalendarDate,
+  formatCalendarMonth,
+  formatCalendarMonthDay,
+  formatDateRange,
+  formatUtcDateTime,
+} from '../../src/shared/format';
 import { createFormatterCache } from '../../src/shared/intl-cache';
 
 describe('shared calendar helpers', () => {
@@ -80,6 +93,15 @@ describe('shared calendar helpers', () => {
     expect(isValidIsoDate({})).toBe(false);
     expect(isValidIsoDate([])).toBe(false);
     expect(isValidIsoDate(true)).toBe(false);
+  });
+
+  it('detects inverted ISO date ranges while treating single-bound and equal dates as valid', () => {
+    expect(isInvertedDateRange('2025-06-15', '2025-05-01')).toBe(true);
+    expect(isInvertedDateRange('2025-05-01', '2025-06-15')).toBe(false);
+    expect(isInvertedDateRange('2025-05-01', '2025-05-01')).toBe(false);
+    expect(isInvertedDateRange('2025-06-15', '')).toBe(false);
+    expect(isInvertedDateRange('', '2025-05-01')).toBe(false);
+    expect(isInvertedDateRange('', '')).toBe(false);
   });
 });
 
@@ -250,5 +272,100 @@ describe('createFormatterCache', () => {
     const utc = cache.get('UTC');
     expect(cache.get('UTC')).toBe(utc);
     expect(cache.size).toBe(1);
+  });
+});
+
+describe('shared display formatters', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('formats UTC boundary calendar dates and falls back safely on invalid input', () => {
+    expect(formatCalendarDate('2025-01-01')).toBe('Jan 1, 2025');
+    expect(formatCalendarDate('2025-12-31')).toBe('Dec 31, 2025');
+    expect(formatCalendarDate('2024-02-29')).toBe('Feb 29, 2024');
+    expect(formatCalendarMonthDay('2025-01-01')).toBe('Jan 1');
+    expect(formatCalendarMonthDay('2025-12-31')).toBe('Dec 31');
+
+    expect(formatCalendarDate('2025-02-29')).toBe('2025-02-29');
+    expect(formatCalendarDate('not-a-date')).toBe('not-a-date');
+    expect(formatCalendarDate('')).toBe('');
+    expect(formatCalendarMonthDay('not-a-date')).toBe('not-a-date');
+  });
+
+  it('formats short and long UTC calendar months and falls back safely on invalid input', () => {
+    expect(formatCalendarMonth('2022-01')).toBe('Jan 2022');
+    expect(formatCalendarMonth('2025-12')).toBe('Dec 2025');
+    expect(formatCalendarMonth('2022-01', 'long')).toBe('January 2022');
+    expect(formatCalendarMonth('2025-12', 'long')).toBe('December 2025');
+
+    expect(formatCalendarMonth('2025-00')).toBe('2025-00');
+    expect(formatCalendarMonth('2025-13')).toBe('2025-13');
+    expect(formatCalendarMonth('bad-month')).toBe('bad-month');
+  });
+
+  it('formats bounded, single-day, cross-year, open-ended, and empty date ranges', () => {
+    expect(formatDateRange('2025-01-01', '2025-12-31')).toBe(
+      'Jan 1 – Dec 31, 2025',
+    );
+    expect(formatDateRange('2025-06-15', '2025-06-15')).toBe('Jun 15, 2025');
+    expect(formatDateRange('2024-11-01', '2025-02-15')).toBe(
+      'Nov 1, 2024 – Feb 15, 2025',
+    );
+    expect(formatDateRange('2025-01-01', null)).toBe('Since Jan 1, 2025');
+    expect(formatDateRange(null, '2025-12-31')).toBe('Through Dec 31, 2025');
+    expect(formatDateRange(null, null)).toBe('All recorded history');
+    expect(formatDateRange('', '', 'Custom fallback')).toBe('Custom fallback');
+  });
+
+  it('formats UTC timestamps including midnight and falls back safely on invalid input', () => {
+    expect(formatUtcDateTime('2099-01-01T12:00:00.000Z')).toBe(
+      'Jan 1, 2099, 12:00 UTC',
+    );
+    expect(formatUtcDateTime('2025-12-31T00:05:00.000Z')).toBe(
+      'Dec 31, 2025, 00:05 UTC',
+    );
+    expect(formatUtcDateTime('not-a-timestamp')).toBe('not-a-timestamp');
+  });
+
+  it('formats byte sizes across B, KB, MB, and GB units', () => {
+    expect(formatBytes(-5)).toBe('0 B');
+    expect(formatBytes(Number.NaN)).toBe('0 B');
+    expect(formatBytes(0)).toBe('0 B');
+    expect(formatBytes(46)).toBe('46 B');
+    expect(formatBytes(1023)).toBe('1,023 B');
+    expect(formatBytes(1024)).toBe('1 KB');
+    expect(formatBytes(1536)).toBe('1.5 KB');
+    expect(formatBytes(1024 * 1024 - 1)).toBe('1 MB');
+    expect(formatBytes(Math.round(1.4 * 1024 * 1024))).toBe('1.4 MB');
+    expect(formatBytes(2 * 1024 * 1024 * 1024)).toBe('2 GB');
+  });
+
+  it('reuses cached Intl formatters across repeated display formatter calls', () => {
+    // Warm up each formatter kind once.
+    formatCalendarDate('2025-01-01');
+    formatCalendarMonthDay('2025-01-01');
+    formatCalendarMonth('2025-01');
+    formatCalendarMonth('2025-01', 'long');
+    formatUtcDateTime('2025-01-01T00:00:00Z');
+    formatBytes(10);
+    formatBytes(2048);
+
+    const dateSpy = vi.spyOn(Intl, 'DateTimeFormat');
+    const numberSpy = vi.spyOn(Intl, 'NumberFormat');
+
+    for (let i = 0; i < 5; i++) {
+      formatCalendarDate('2025-12-31');
+      formatCalendarMonthDay('2025-12-31');
+      formatCalendarMonth('2025-12');
+      formatCalendarMonth('2025-12', 'long');
+      formatDateRange('2025-01-01', '2025-12-31');
+      formatUtcDateTime('2099-01-01T12:00:00.000Z');
+      formatBytes(46);
+      formatBytes(1_500_000);
+    }
+
+    expect(dateSpy).not.toHaveBeenCalled();
+    expect(numberSpy).not.toHaveBeenCalled();
   });
 });

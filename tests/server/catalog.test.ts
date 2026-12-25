@@ -144,13 +144,13 @@ test('legacy catalog recovery is read-only and idempotent, and does not change h
   importHistory(db, 'history.json', [event()]);
   const analytics = createAnalytics(db);
   const filters = parseFilters(new URLSearchParams());
-  const before = JSON.stringify(analytics.report(filters));
+  const before = JSON.stringify(analytics.dashboard(filters));
   const resolver = createCatalog(db);
   expect(resolver.find('artist', 'Artist', 'Artist')).toBeNull();
   expect(importLegacyCatalog(db, path).inserted).toBe(3);
   expect(importLegacyCatalog(db, path).inserted).toBe(0);
   expect(readFileSync(path).equals(bytes)).toBe(true);
-  expect(JSON.stringify(analytics.report(filters))).toBe(before);
+  expect(JSON.stringify(analytics.dashboard(filters))).toBe(before);
   expect(resolver.find('artist', 'Artist', 'Artist')?.genres).toEqual(['rock']);
   expect(resolver.find('album', 'Album', 'Artist')?.image).toBe(image);
   expect(JSON.stringify(exportBackup(db))).not.toContain('must-not-copy');
@@ -242,9 +242,9 @@ test('entity details use full filtered history even when tracks are outside the 
   const filters = parseFilters(
     new URLSearchParams('range=custom&from=2026-01-01&to=2026-01-31'),
   );
-  expect(analytics.report(filters).tracks.some((t) => t.name === 'Song')).toBe(
-    false,
-  );
+  expect(
+    analytics.dashboard(filters).tracks.some((t) => t.name === 'Song'),
+  ).toBe(false);
   const detail = analytics.details(filters, 'artist', 'artist');
   expect(detail?.events).toBe(1);
   expect(detail?.measured_ms).toBe(60000);
@@ -1237,4 +1237,130 @@ test('list and report endpoints serialize slim catalog items while /api/entity t
   expect(trackEntity.catalog.fields).toBeTruthy();
   expect(trackEntity.grouping.members.length).toBe(2);
   assertSlim(trackEntity.grouping.members[0].catalog);
+});
+
+test('candidates sorts by album then ID, isolates returned arrays, and avoids composite key collisions', () => {
+  const db = memory();
+  const idNullB = 'b'.repeat(22);
+  const idNullA = 'a'.repeat(22);
+  const idAlphaB = 'd'.repeat(22);
+  const idAlphaA = 'c'.repeat(22);
+  const idZeta = 'e'.repeat(22);
+  const idDelim1 = 'f'.repeat(22);
+  const idDelim2 = 'g'.repeat(22);
+
+  restoreCatalog(db, [
+    cached('track', { id: idZeta, album: 'Zeta' }),
+    cached('track', { id: idAlphaB, album: 'Alpha' }),
+    cached('track', { id: idNullB, album: null }),
+    cached('track', { id: idAlphaA, album: 'Alpha' }),
+    cached('track', { id: idNullA, album: null }),
+    cached('track', {
+      id: idDelim1,
+      name: 'Part:One',
+      artist: 'Two',
+      album: 'Album 1',
+    }),
+    cached('track', {
+      id: idDelim2,
+      name: 'Part',
+      artist: 'One:Two',
+      album: 'Album 2',
+    }),
+  ]);
+
+  const catalog = createCatalog(db);
+  const ordered = catalog.candidates('Song', 'Artist');
+  expect(ordered.map((c) => c.id)).toEqual([
+    idNullA,
+    idNullB,
+    idAlphaA,
+    idAlphaB,
+    idZeta,
+  ]);
+
+  // Mutating the returned array must not corrupt internal index state.
+  ordered.pop();
+  expect(catalog.candidates('Song', 'Artist').map((c) => c.id)).toEqual([
+    idNullA,
+    idNullB,
+    idAlphaA,
+    idAlphaB,
+    idZeta,
+  ]);
+
+  // Composite key must not collide across delimiter boundaries.
+  expect(catalog.candidates('Part:One', 'Two').map((c) => c.id)).toEqual([
+    idDelim1,
+  ]);
+  expect(catalog.candidates('Part', 'One:Two').map((c) => c.id)).toEqual([
+    idDelim2,
+  ]);
+  expect(catalog.candidates('Missing', 'Artist')).toEqual([]);
+});
+
+test('candidates updates cleanly across delta renames of track name, artist, and album', () => {
+  const db = memory();
+  const trackA = 'a'.repeat(22);
+  const trackB = 'b'.repeat(22);
+
+  // Seed enough records so single-item updates stay on the incremental delta path.
+  const seed: CatalogItem[] = [
+    cached('track', {
+      id: trackA,
+      name: 'Original Title',
+      artist: 'Original Artist',
+      album: 'Zeta Album',
+    }),
+    cached('track', {
+      id: trackB,
+      name: 'Original Title',
+      artist: 'Original Artist',
+      album: 'Beta Album',
+    }),
+  ];
+  for (let i = 0; i < 8; i++) {
+    seed.push(
+      cached('track', {
+        id: String(i + 1).padStart(22, '0'),
+        name: `Filler ${i}`,
+        artist: `Filler Artist ${i}`,
+        album: `Filler Album ${i}`,
+      }),
+    );
+  }
+  restoreCatalog(db, seed);
+
+  const catalog = createCatalog(db);
+  expect(
+    catalog.candidates('Original Title', 'Original Artist').map((c) => c.id),
+  ).toEqual([trackB, trackA]);
+
+  // 1. Update album label: trackA moves ahead of trackB in sort order.
+  mergeCatalog(db, 'track', trackA, { album: 'Alpha Album' }, 'spotify-api');
+  expect(
+    catalog.candidates('Original Title', 'Original Artist').map((c) => c.id),
+  ).toEqual([trackA, trackB]);
+
+  // 2. Rename track title: old key no longer includes trackA; new key does.
+  mergeCatalog(db, 'track', trackA, { name: 'Renamed Title' }, 'spotify-api');
+  expect(
+    catalog.candidates('Original Title', 'Original Artist').map((c) => c.id),
+  ).toEqual([trackB]);
+  expect(
+    catalog.candidates('Renamed Title', 'Original Artist').map((c) => c.id),
+  ).toEqual([trackA]);
+
+  // 3. Rename artist: old (name, artist) bucket is removed; new bucket matches.
+  mergeCatalog(
+    db,
+    'track',
+    trackA,
+    { artist: 'Renamed Artist' },
+    'spotify-api',
+  );
+  expect(catalog.candidates('Renamed Title', 'Original Artist')).toEqual([]);
+  expect(
+    catalog.candidates('Renamed Title', 'Renamed Artist').map((c) => c.id),
+  ).toEqual([trackA]);
 });

@@ -115,7 +115,7 @@ function fixture() {
 test('ambiguous profiles include embedded identities; exact selections and artwork work before fetching metadata', () => {
   const { db, artists, analytics } = fixture();
   const original = exportBackup(db);
-  const stats = analytics.report(filters);
+  const stats = analytics.dashboard(filters);
   expect(createCatalog(db).find('artist', 'Alpha', 'Alpha')).toBeNull();
   expect(artists.find('alpha')).toBeNull();
   const config = artists.configuration('alpha');
@@ -166,9 +166,9 @@ test('ambiguous profiles include embedded identities; exact selections and artwo
   );
   expect(artists.find('alpha')).toBeNull();
   expect(exportBackup(db).observations).toEqual(original.observations);
-  expect(analytics.report(filters).summary).toEqual(stats.summary);
-  expect(analytics.report(filters).tracks).toEqual(stats.tracks);
-  expect(analytics.report(filters).artists).toEqual(stats.artists);
+  expect(analytics.dashboard(filters).summary).toEqual(stats.summary);
+  expect(analytics.dashboard(filters).tracks).toEqual(stats.tracks);
+  expect(analytics.dashboard(filters).artists).toEqual(stats.artists);
 });
 
 test('a sole embedded artist ID supports manual artwork, validates URLs and never borrows an album cover', () => {
@@ -205,7 +205,8 @@ test('music grouping consistently resolves totals, first observations, Insights 
     },
   ]);
   const original = exportBackup(db);
-  const before = analytics.report(filters);
+  const before = analytics.dashboard(filters);
+  const beforeHabits = analytics.habits(filters);
   const history = analytics.history(filters, 0, 100);
   const grouped = artists.group({
     key: 'alpha',
@@ -213,7 +214,8 @@ test('music grouping consistently resolves totals, first observations, Insights 
     name: 'My artist',
     members: ['alpha', 'アルファ'],
   });
-  const report = analytics.report(filters);
+  const report = analytics.dashboard(filters);
+  const habits = analytics.habits(filters);
   expect(report.summary).toEqual({
     ...before.summary,
     unique_artists: 1,
@@ -228,11 +230,11 @@ test('music grouping consistently resolves totals, first observations, Insights 
   });
   expect(report.tracks).toEqual(before.tracks);
   expect(report.albums).toEqual(before.albums);
-  expect(report.insights.months[0]).toMatchObject({
+  expect(habits.insights.months[0]).toMatchObject({
     first_observed_artists: 1,
     leader: { count: 3, entity: { key: grouped.key, name: 'My artist' } },
   });
-  expect(report.insights.dayparts[2].artists).toHaveLength(1);
+  expect(habits.insights.dayparts[2].artists).toHaveLength(1);
   expect(analytics.details(filters, 'artist', 'alpha')).toMatchObject({
     key: grouped.key,
     name: 'My artist',
@@ -247,16 +249,16 @@ test('music grouping consistently resolves totals, first observations, Insights 
       'range=custom&from=2026-01-02&to=2026-01-03&minimum_ms=30000',
     ),
   );
-  expect(analytics.report(filtered).summary).toMatchObject({
+  expect(analytics.dashboard(filtered).summary).toMatchObject({
     events: 1,
     unique_artists: 1,
     first_observed_artists: 0,
   });
   expect(
-    analytics.report(filtered).insights.months[0].first_observed_artists,
+    analytics.habits(filtered).insights.months[0].first_observed_artists,
   ).toBe(0);
   expect(analytics.details(filtered, 'artist', grouped.key)?.events).toBe(1);
-  const all = analytics.report(
+  const all = analytics.dashboard(
     parseFilters(new URLSearchParams('content=all')),
   );
   expect(all.artists.map((a) => [a.name, a.count])).toEqual([
@@ -264,7 +266,7 @@ test('music grouping consistently resolves totals, first observations, Insights 
     ['Alpha', 1],
   ]);
   expect(
-    analytics.report(parseFilters(new URLSearchParams('content=podcast')))
+    analytics.dashboard(parseFilters(new URLSearchParams('content=podcast')))
       .artists[0],
   ).toMatchObject({
     key: 'alpha',
@@ -284,8 +286,8 @@ test('music grouping consistently resolves totals, first observations, Insights 
     key: grouped.key,
     revision: artists.configuration(grouped.key).revision,
   });
-  expect(analytics.report(filters).artists).toEqual(before.artists);
-  expect(analytics.report(filters).insights).toEqual(before.insights);
+  expect(analytics.dashboard(filters).artists).toEqual(before.artists);
+  expect(analytics.habits(filters).insights).toEqual(beforeHabits.insights);
 });
 
 test('group names do not collide with existing artists; edits support in-place member removal while preserving metadata and undo cleans up group origins', () => {
@@ -311,9 +313,9 @@ test('group names do not collide with existing artists; edits support in-place m
   };
   const group = artists.group(input);
   expect(artists.configuration(group.key).profile).toBeNull();
-  expect(analytics.report(filters).artists).toHaveLength(3);
+  expect(analytics.dashboard(filters).artists).toHaveLength(3);
   expect(
-    new Set(analytics.report(filters).artists.map((a) => a.key)).size,
+    new Set(analytics.dashboard(filters).artists.map((a) => a.key)).size,
   ).toBe(3);
   expect(() => artists.group(input)).toThrow('archive changed');
   const config = artists.configuration(group.key);
@@ -360,7 +362,7 @@ test('group names do not collide with existing artists; edits support in-place m
     name: 'Renamed',
     members: [...config.group!.members, 'other'],
   });
-  expect(analytics.report(filters).artists[0]).toMatchObject({
+  expect(analytics.dashboard(filters).artists[0]).toMatchObject({
     name: 'Renamed',
     count: 4,
   });
@@ -752,7 +754,7 @@ test('shared analytics statisticalEvents produces identical routeReports, rankin
   expect(shared.artists.has('alpha')).toBe(true);
   expect(shared.artists.has(group.key)).toBe(true);
 
-  const rawArtists = shared.analytics.report(filters).artists;
+  const rawArtists = shared.analytics.dashboard(filters).artists;
   expect(
     JSON.stringify(
       rankingDecorators(shared.catalog, shared.artists).artists(rawArtists),
@@ -849,7 +851,7 @@ test('cold /api/report decoration performs zero direct effective_events scans wh
     const shared = createLibrary(db, catalog, {
       statisticalEvents: analytics.statisticalEvents,
     });
-    const report = analytics.report(filters);
+    const report = analytics.dashboard(filters);
     expect(fullEventScans).toBe(1);
     const queriesBeforeDecoration = anyEffectiveEventQueries;
     rankingDecorators(catalog, shared.artists).artists(report.artists);
@@ -860,8 +862,8 @@ test('cold /api/report decoration performs zero direct effective_events scans wh
     importHistory(db, 'delta.json', [event('Delta', 4)]);
     expect(shared.artists.has('delta')).toBe(true);
     expect(fullEventScans).toBe(2);
-    // Subsequent analytics.report on the same revision reuses the snapshot
-    analytics.report(filters);
+    // Subsequent analytics.dashboard on the same revision reuses the snapshot
+    analytics.dashboard(filters);
     expect(fullEventScans).toBe(2);
   } finally {
     querySpy.mockRestore();
@@ -1202,7 +1204,7 @@ test('ArtistLookupSnapshot preserves decoration parity, skips artistCandidates, 
   });
 
   // 1. Output parity against direct per-item lookups (including group member sort order and non-music items).
-  const allArtists = analytics.report(
+  const allArtists = analytics.dashboard(
     parseFilters(new URLSearchParams('content=all')),
   ).artists;
   expect(allArtists.length).toBeGreaterThanOrEqual(30);

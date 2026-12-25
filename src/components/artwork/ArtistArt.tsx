@@ -6,7 +6,11 @@ import {
 } from 'react';
 import type { StoryMedia } from '../../shared/listening-stories';
 import { Frame } from '../home/Frame';
-import { useArtistFrame, type FrameControl } from './frames';
+import {
+  useArtistFrameValue,
+  type ArtistFrame,
+  type FrameControl,
+} from './frames';
 import './art.css';
 
 type Props = {
@@ -19,12 +23,28 @@ type Props = {
   width?: string;
 };
 export function ArtistThumbnail(props: Props) {
-  const control = useArtistFrame(props.artistKey);
-  return <ArtistArt {...props} control={control} compact />;
+  const frame = useArtistFrameValue(props.artistKey);
+  return <ArtistArtView {...props} frame={frame} compact />;
 }
 
 export function ArtistArt({
   control,
+  ...props
+}: Props & { control: FrameControl; compact?: boolean }) {
+  return (
+    <ArtistArtView
+      {...props}
+      frame={control.frame}
+      editing={control.editing}
+      update={control.update}
+    />
+  );
+}
+
+function ArtistArtView({
+  frame,
+  editing = false,
+  update,
   artistKey,
   name,
   alt,
@@ -33,8 +53,12 @@ export function ArtistArt({
   className = '',
   width,
   compact = false,
-}: Props & { control: FrameControl; compact?: boolean }) {
-  const { frame, editing, update } = control;
+}: Props & {
+  frame: ArtistFrame;
+  editing?: boolean;
+  update?: FrameControl['update'];
+  compact?: boolean;
+}) {
   const photo = frame.source === 'Photo' ? frame.photo : undefined;
   const attach = useCallback(
     (node: HTMLImageElement | null) => {
@@ -51,25 +75,28 @@ export function ArtistArt({
     y: number;
     left: number;
     top: number;
+    ratio: number;
+    width: number;
+    lastX: number;
+    lastY: number;
   } | null>(null);
   function move(event: PointerEvent<HTMLSpanElement>) {
+    if (!update) return;
     const el = event.currentTarget,
       start = drag.current;
     if (!start || !el.hasPointerCapture(event.pointerId)) return;
-    const img = el.querySelector('img');
-    if (!img?.naturalWidth) return;
-    const ratio = img.naturalWidth / img.naturalHeight;
     const shift = (pos: number, d: number, r: number) => {
-      const overflow =
-        el.clientWidth * ((frame.zoom / 100) * Math.max(1, r) - 1);
+      const overflow = start.width * ((frame.zoom / 100) * Math.max(1, r) - 1);
       return overflow < 1
         ? pos
         : Math.max(0, Math.min(100, Math.round(pos - (d * 100) / overflow)));
     };
-    update({
-      x: shift(start.left, event.clientX - start.x, ratio),
-      y: shift(start.top, event.clientY - start.y, 1 / ratio),
-    });
+    const nextX = shift(start.left, event.clientX - start.x, start.ratio);
+    const nextY = shift(start.top, event.clientY - start.y, 1 / start.ratio);
+    if (nextX === start.lastX && nextY === start.lastY) return;
+    start.lastX = nextX;
+    start.lastY = nextY;
+    update({ x: nextX, y: nextY });
   }
   const style = {
     '--art-mat': 'var(--mat-' + frame.mat.toLowerCase().replace(' ', '-') + ')',
@@ -89,17 +116,27 @@ export function ArtistArt({
       <span
         className="artist-window"
         data-fill={fill || undefined}
-        {...(editing && !compact && fill
+        {...(editing && !compact && fill && update
           ? {
               'data-draggable': '',
               onPointerDown: (event: PointerEvent<HTMLSpanElement>) => {
                 event.preventDefault();
-                event.currentTarget.setPointerCapture(event.pointerId);
+                const el = event.currentTarget;
+                el.setPointerCapture(event.pointerId);
+                const img = el.querySelector('img');
+                if (!img?.naturalWidth || !img.naturalHeight) {
+                  drag.current = null;
+                  return;
+                }
                 drag.current = {
                   x: event.clientX,
                   y: event.clientY,
                   left: frame.x,
                   top: frame.y,
+                  ratio: img.naturalWidth / img.naturalHeight,
+                  width: el.clientWidth,
+                  lastX: frame.x,
+                  lastY: frame.y,
                 };
               },
               onPointerMove: move,

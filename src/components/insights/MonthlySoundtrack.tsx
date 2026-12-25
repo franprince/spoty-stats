@@ -2,6 +2,7 @@ import type { ListeningInsights } from '../../shared/insights';
 import { number } from '../../api';
 import type { EntityName } from './types';
 import { useState } from 'react';
+import { Field, Select } from '../ui';
 import { percent } from './format';
 
 export function MonthlySoundtrack({
@@ -29,9 +30,8 @@ export function MonthlySoundtrack({
             familiar returns. Boundary months may be partial.
           </p>
         </div>
-        <label className="insight-year">
-          Year
-          <select
+        <Field label="Year" className="insight-year">
+          <Select
             aria-label="Insights year"
             value={year}
             onChange={(event) => setSelectedYear(event.target.value)}
@@ -39,8 +39,8 @@ export function MonthlySoundtrack({
             {years.map((value) => (
               <option key={value}>{value}</option>
             ))}
-          </select>
-        </label>
+          </Select>
+        </Field>
       </div>
       <div className="insight-legend">
         <span>

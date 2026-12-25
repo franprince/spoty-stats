@@ -135,9 +135,23 @@
   .insights-metrics .metric strong {
     font-size: var(--fs-panel);
   }
+  .heatmap-frame {
+    position: relative;
+  }
+  .heatmap-frame[data-more-end]::after {
+    content: '';
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: var(--space-32);
+    pointer-events: none;
+    z-index: 3;
+    background: linear-gradient(to left, var(--surface), transparent);
+  }
   .heatmap-scroll {
     overflow-x: auto;
-    padding: var(--space-8) var(--space-4);
+    overscroll-behavior-x: contain;
+    scroll-padding-inline-start: var(--space-56);
+    padding: var(--space-8) var(--space-4) var(--space-8) 0;
   }
   .listening-heatmap {
     display: grid;
@@ -153,6 +167,39 @@
     font-size: var(--fs-meta);
     color: var(--muted);
     align-self: center;
+  }
+  .heatmap-day,
+  .heatmap-corner {
+    position: sticky;
+    left: 0;
+    z-index: 2;
+    align-self: stretch;
+    background: var(--surface);
+    border-inline-end: 1px solid transparent;
+  }
+  .heatmap-day {
+    display: flex;
+    align-items: center;
+  }
+  .heatmap-frame[data-more-start] .heatmap-day,
+  .heatmap-frame[data-more-start] .heatmap-corner {
+    border-inline-end-color: var(--line);
+  }
+  .heatmap-legend {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-6);
+    font-size: var(--fs-meta);
+    color: var(--muted);
+  }
+  .heatmap-legend-swatch {
+    flex: 0 0 auto;
+    width: 12px;
+    height: 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-round);
+    background: rgb(var(--heatmap-rgb) / var(--cell-strength));
   }
   .heatmap-cell {
     display: block;

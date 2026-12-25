@@ -141,6 +141,7 @@ const album_runs: AlbumRunSummary = {
       name: 'First LP',
       artist: 'Alpha',
       artist_name: 'Combined',
+      artist_key: 'alpha',
       runs: 3,
       longest_run_tracks: 9,
       last_day: '2026-01-03',
@@ -155,6 +156,7 @@ const album_runs: AlbumRunSummary = {
       name: 'Second LP',
       artist: 'Beta',
       artist_name: 'Beta',
+      artist_key: 'beta',
       runs: 1,
       longest_run_tracks: 5,
       last_day: '2025-12-24',
@@ -180,13 +182,18 @@ const query = 'timezone=UTC&range=all&content=music&minimum_ms=0';
 function ControlledExplore({ initial }: { initial: string }) {
   const [section, setSection] = useState(initial);
   return (
-    <Explore
-      archive={{ first_day: '2026-09-01', last_day: '2026-09-28' }}
-      query={query}
-      section={section}
-      month=""
-      onSection={setSection}
-    />
+    <>
+      <button type="button" onClick={() => setSection('sessions')}>
+        Sessions
+      </button>
+      <Explore
+        archive={{ first_day: '2026-09-01', last_day: '2026-09-28' }}
+        query={query}
+        section={section}
+        month=""
+        onSection={setSection}
+      />
+    </>
   );
 }
 function mount(
@@ -322,7 +329,10 @@ it('drills down from session artists and openers with the entity content type', 
   expect(track).toHaveTextContent(query);
   await user.click(screen.getByRole('button', { name: 'Close details' }));
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-  await user.click(screen.getByRole('button', { name: 'Beta' }));
+  const sessionsPanel = screen.getByRole('region', {
+    name: 'Estimated sessions',
+  });
+  await user.click(within(sessionsPanel).getByRole('button', { name: 'Beta' }));
   expect(await screen.findByRole('dialog', { name: 'Beta' })).toHaveTextContent(
     'artist:beta',
   );
@@ -355,7 +365,7 @@ it('lists album runs with their denominator, saved covers, years and drill-down'
     screen.getByRole('img', { name: 'No saved artwork for Second LP' }),
   ).toBeInTheDocument();
   expect(panel).toHaveTextContent(
-    'Saved cover art is shown for 1 of 2 listed albums. Counts never depend on it.',
+    'Saved cover art is shown for 1 of 2 listed albums. Counts never depend on it. Select an album or artist for its details.',
   );
   // A year without album names is not presented as zero runs.
   expect(panel).toHaveTextContent('2024No album names recorded');
@@ -382,6 +392,13 @@ it('lists album runs with their denominator, saved covers, years and drill-down'
   const dialog = await screen.findByRole('dialog', { name: 'First LP' });
   expect(dialog).toHaveTextContent('album:alpha:first lp');
   expect(dialog).toHaveTextContent(query);
+  await user.click(
+    within(dialog).getByRole('button', { name: 'Close details' }),
+  );
+  await user.click(within(panel).getByRole('button', { name: 'Combined' }));
+  const artistDialog = await screen.findByRole('dialog', { name: 'Combined' });
+  expect(artistDialog).toHaveTextContent('artist:alpha');
+  expect(artistDialog).toHaveTextContent(query);
 });
 
 it('explains why a selection has no album runs', async () => {

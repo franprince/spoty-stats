@@ -685,6 +685,84 @@ test('falls back cleanly to full reload on bulk delta (>25%) and backwards catal
   expect(deltaScans).toBe(0);
 });
 
+test('incremental delta sync updates track candidate index on name, artist, and album renames with zero full scans', () => {
+  const db = memory();
+  const track1 = idOf('trk', 1);
+  const track2 = idOf('trk', 2);
+  for (let i = 1; i <= 12; i++) {
+    mergeCatalog(
+      db,
+      'track',
+      idOf('trk', i),
+      {
+        name: i <= 2 ? 'Shared Song' : `Other ${i}`,
+        artist: i <= 2 ? 'Shared Artist' : `Artist ${i}`,
+        album: i === 1 ? 'Zeta' : i === 2 ? 'Beta' : `Album ${i}`,
+      },
+      'spotify-api',
+    );
+  }
+
+  const inc = createCatalog(db);
+  expect(
+    inc.candidates('Shared Song', 'Shared Artist').map((c) => c.id),
+  ).toEqual([track2, track1]);
+
+  let fullScans = 0;
+  let deltaScans = 0;
+  const origQuery = db.query.bind(db);
+  (db as unknown as { query: typeof db.query }).query = ((
+    sql: string,
+    ...rest: unknown[]
+  ) => {
+    if (sql.includes('SELECT data_json FROM catalog WHERE updated_rev >'))
+      deltaScans++;
+    else if (sql.includes('SELECT data_json FROM catalog ORDER BY kind,id'))
+      fullScans++;
+    return origQuery(sql, ...(rest as []));
+  }) as typeof db.query;
+
+  // Album rename re-orders candidates incrementally.
+  mergeCatalog(db, 'track', track1, { album: 'Alpha' }, 'spotify-api');
+  expect(
+    inc.candidates('Shared Song', 'Shared Artist').map((c) => c.id),
+  ).toEqual([track1, track2]);
+  expect(fullScans).toBe(0);
+  expect(deltaScans).toBe(1);
+
+  // Track name rename moves track1 out of old bucket into new bucket.
+  mergeCatalog(db, 'track', track1, { name: 'New Song' }, 'spotify-api');
+  expect(
+    inc.candidates('Shared Song', 'Shared Artist').map((c) => c.id),
+  ).toEqual([track2]);
+  expect(inc.candidates('New Song', 'Shared Artist').map((c) => c.id)).toEqual([
+    track1,
+  ]);
+  expect(fullScans).toBe(0);
+  expect(deltaScans).toBe(2);
+
+  // Artist rename moves track1 out of old bucket (deleting empty bucket) into new bucket.
+  mergeCatalog(db, 'track', track1, { artist: 'New Artist' }, 'spotify-api');
+  expect(inc.candidates('New Song', 'Shared Artist')).toEqual([]);
+  expect(inc.candidates('New Song', 'New Artist').map((c) => c.id)).toEqual([
+    track1,
+  ]);
+  expect(fullScans).toBe(0);
+  expect(deltaScans).toBe(3);
+
+  // Verify parity with a fresh catalog load.
+  const fresh = createCatalog(db);
+  for (const [name, artist] of [
+    ['Shared Song', 'Shared Artist'],
+    ['New Song', 'Shared Artist'],
+    ['New Song', 'New Artist'],
+  ] as const) {
+    expect(inc.candidates(name, artist)).toEqual(
+      fresh.candidates(name, artist),
+    );
+  }
+});
+
 test('benchmark: single mergeCatalog + catalog.snapshot() completes in under 5 ms at 10k, 25k, and 50k tracks', () => {
   const sizes = [10_000, 25_000, 50_000];
   for (const trackCount of sizes) {

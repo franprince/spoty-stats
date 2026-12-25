@@ -98,3 +98,28 @@ test('lowerBound and upperBound handle arrays where all timestamps are identical
   expect(lowerBound(rows, 501)).toBe(3);
   expect(upperBound(rows, 501)).toBe(3);
 });
+
+test('lowerBound and upperBound accept partial rows with only occurred_at', () => {
+  const empty: readonly Pick<Observation, 'occurred_at'>[] = [];
+  expect(lowerBound(empty, 100)).toBe(0);
+  expect(upperBound(empty, 100)).toBe(0);
+
+  const partialRows: readonly Pick<Observation, 'occurred_at'>[] = [
+    { occurred_at: 100 },
+    { occurred_at: 200 },
+    { occurred_at: 200 },
+    { occurred_at: 300 },
+  ];
+
+  expect(lowerBound(partialRows, 50)).toBe(0);
+  expect(upperBound(partialRows, 50)).toBe(0);
+
+  expect(lowerBound(partialRows, 200)).toBe(1);
+  expect(upperBound(partialRows, 200)).toBe(3);
+
+  expect(lowerBound(partialRows, 250)).toBe(3);
+  expect(upperBound(partialRows, 250)).toBe(3);
+
+  expect(lowerBound(partialRows, 350)).toBe(4);
+  expect(upperBound(partialRows, 350)).toBe(4);
+});

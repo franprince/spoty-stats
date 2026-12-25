@@ -11,6 +11,8 @@ import {
   importHistory,
   parseObservation,
 } from '../../src/server/importer';
+import { fingerprintImport, hash } from '../../src/server/importer/values';
+import { isRecord } from '../../src/shared/guards';
 import {
   calendar,
   createAnalytics,
@@ -93,9 +95,9 @@ describe('lossless archive', () => {
       reported('2026-01-01T12:09:20Z', 'Kept at 90%'),
     ]);
     const analytics = createAnalytics(db);
-    const report = analytics.report(filters());
+    const report = analytics.dashboard(filters());
     expect(report.summary.events).toBe(3);
-    // The report's JSON keeps main's key order.
+    // The dashboard report's JSON keeps a stable key order.
     expect(Object.keys(report)).toEqual([
       'filters',
       'period',
@@ -104,10 +106,6 @@ describe('lossless archive', () => {
       'tracks',
       'artists',
       'albums',
-      'daily',
-      'hours',
-      'weekly',
-      'insights',
     ]);
     expect(report.tracks.map((row) => row.name).sort()).toEqual([
       'First',
@@ -386,7 +384,7 @@ describe('lossless archive', () => {
       { ...ext('2026-01-01T12:02:00Z', 1500), skipped: true },
     ]);
     expect(result.inserted).toBe(3);
-    const report = createAnalytics(db).report(filters());
+    const report = createAnalytics(db).dashboard(filters());
     expect(report.summary.measured_ms).toBe(180000);
     expect(report.summary.events).toBe(2);
     expect(createAnalytics(db).history(filters(), 0, 10).total).toBe(2);
@@ -480,7 +478,7 @@ describe('lossless archive', () => {
     ]);
     expect(getCoverage(db).review).toBe(1);
     expect(getCoverage(db).observations).toBe(3);
-    const report = createAnalytics(db).report(filters());
+    const report = createAnalytics(db).dashboard(filters());
     expect(report.summary.unique_artists).toBe(2);
     expect(report.summary.events).toBe(2);
   });
@@ -544,9 +542,9 @@ describe('lossless archive', () => {
       { ts: '2026-01-01T14:00:00Z', ms_played: 0 },
     ]);
     expect(getCoverage(db).effective).toBe(3);
-    expect(createAnalytics(db).report(filters()).summary.events).toBe(0);
+    expect(createAnalytics(db).dashboard(filters()).summary.events).toBe(0);
     expect(
-      createAnalytics(db).report(filters('content=all')).summary.events,
+      createAnalytics(db).dashboard(filters('content=all')).summary.events,
     ).toBe(3);
   });
   test('backup round trip preserves sources, raw records, rejects, counts and repeated imports', () => {
@@ -877,6 +875,90 @@ describe('lossless archive', () => {
     expect(
       target.query('SELECT COUNT(*) AS n FROM import_coverage').get(),
     ).toEqual({ n: 3 });
+  });
+  test('incremental history import and backup restore recover pre-existing arrival gaps without altering existing arrival order', () => {
+    const target = database();
+    importHistory(target, 'initial.json', [
+      ext('2026-01-01T10:00:00Z', 180000, 'First'),
+      ext('2026-01-02T10:00:00Z', 180000, 'Second'),
+    ]);
+    const initialIds = target
+      .query<{ id: string }, []>('SELECT id FROM observations ORDER BY rowid')
+      .all()
+      .map((r) => r.id);
+
+    // Simulate a pre-existing arrival gap on row 1.
+    target
+      .query('DELETE FROM observation_arrivals WHERE observation_id=?')
+      .run(initialIds[0]);
+    const keptBeforeInc = target
+      .query<{ seq: number; observation_id: string }, []>(
+        'SELECT seq, observation_id FROM observation_arrivals ORDER BY seq',
+      )
+      .all();
+    expect(keptBeforeInc.map((r) => r.observation_id)).toEqual([initialIds[1]]);
+
+    // Incremental history import must recover the earlier gap and append all missing rows in rowid order.
+    const incRes = importHistory(target, 'incremental.json', [
+      ext('2026-01-03T10:00:00Z', 180000, 'Third'),
+      ext('2026-01-04T10:00:00Z', 180000, 'Fourth'),
+    ]);
+    expect(incRes.inserted).toBe(2);
+
+    const afterInc = target
+      .query<{ seq: number; observation_id: string }, []>(
+        'SELECT seq, observation_id FROM observation_arrivals ORDER BY seq',
+      )
+      .all();
+    const allIdsAfterInc = target
+      .query<{ id: string }, []>('SELECT id FROM observations ORDER BY rowid')
+      .all()
+      .map((r) => r.id);
+    expect(afterInc.slice(0, keptBeforeInc.length)).toEqual(keptBeforeInc);
+    expect(
+      afterInc.slice(keptBeforeInc.length).map((r) => r.observation_id),
+    ).toEqual([initialIds[0], allIdsAfterInc[2], allIdsAfterInc[3]]);
+    expect(afterInc).toHaveLength(allIdsAfterInc.length);
+
+    // Simulate another pre-existing arrival gap before restoring a backup into the populated archive.
+    target
+      .query('DELETE FROM observation_arrivals WHERE observation_id=?')
+      .run(allIdsAfterInc[2]);
+    const keptBeforeRestore = target
+      .query<{ seq: number; observation_id: string }, []>(
+        'SELECT seq, observation_id FROM observation_arrivals ORDER BY seq',
+      )
+      .all();
+    expect(keptBeforeRestore.map((r) => r.observation_id)).toEqual([
+      initialIds[1],
+      initialIds[0],
+      allIdsAfterInc[3],
+    ]);
+
+    const sourceDb = database();
+    importHistory(sourceDb, 'backup-src.json', [
+      ext('2026-01-05T10:00:00Z', 180000, 'Fifth'),
+    ]);
+    const backup = exportBackup(sourceDb);
+    const restoreRes = importHistory(target, 'restore.json', backup);
+    expect(restoreRes.inserted).toBe(1);
+
+    const afterRestore = target
+      .query<{ seq: number; observation_id: string }, []>(
+        'SELECT seq, observation_id FROM observation_arrivals ORDER BY seq',
+      )
+      .all();
+    const allIdsAfterRestore = target
+      .query<{ id: string }, []>('SELECT id FROM observations ORDER BY rowid')
+      .all()
+      .map((r) => r.id);
+    expect(afterRestore.slice(0, keptBeforeRestore.length)).toEqual(
+      keptBeforeRestore,
+    );
+    expect(
+      afterRestore.slice(keptBeforeRestore.length).map((r) => r.observation_id),
+    ).toEqual([allIdsAfterInc[2], allIdsAfterRestore[4]]);
+    expect(afterRestore).toHaveLength(allIdsAfterRestore.length);
   });
   test('batched history import preserves arrivals, scoped coverage, rejected rows, and triggers on empty and populated archives', () => {
     const db = database();
@@ -1257,12 +1339,12 @@ describe('statistics semantics', () => {
         },
       },
     ]);
-    const report = createAnalytics(db).report(filters());
+    const report = createAnalytics(db).dashboard(filters());
     expect(report.summary.measured_events).toBe(0);
     expect(report.summary.measured_ms).toBe(0);
     expect(report.summary.estimated_ms).toBe(200000);
     expect(
-      createAnalytics(db).report(filters('minimum_ms=30000')).summary.events,
+      createAnalytics(db).dashboard(filters('minimum_ms=30000')).summary.events,
     ).toBe(0);
   });
   test('an export supersedes provisional events in its interval', () => {
@@ -1286,9 +1368,9 @@ describe('statistics semantics', () => {
     const db = database();
     const analytics = createAnalytics(db);
     importHistory(db, 'a', [ext()]);
-    expect(analytics.report(filters()).summary.events).toBe(1);
+    expect(analytics.dashboard(filters()).summary.events).toBe(1);
     importHistory(db, 'b', [ext('2026-01-01T12:05:00Z')]);
-    expect(analytics.report(filters()).summary.events).toBe(2);
+    expect(analytics.dashboard(filters()).summary.events).toBe(2);
   });
   test('timezone and DST apply consistently to report and activity filters', () => {
     const db = database();
@@ -1300,7 +1382,7 @@ describe('statistics semantics', () => {
     const f = filters(
       'range=custom&from=2026-03-07&to=2026-03-07&timezone=America/New_York',
     );
-    expect(analytics.report(f).summary.events).toBe(1);
+    expect(analytics.dashboard(f).summary.events).toBe(1);
     expect(analytics.history(f, 0, 50).total).toBe(1);
     expect(
       calendar('America/New_York')(Date.parse('2026-03-08T07:30:00Z')),
@@ -1503,11 +1585,11 @@ describe('statistics semantics', () => {
     importHistory(db, 'a', [ext()]);
     const analytics = createAnalytics(db);
     expect(
-      analytics.report(filters('range=28d'), Date.parse('2026-09-08')).summary
-        .events,
+      analytics.dashboard(filters('range=28d'), Date.parse('2026-09-08'))
+        .summary.events,
     ).toBe(1);
     expect(
-      analytics.report(
+      analytics.dashboard(
         filters('range=28d&anchor=today'),
         Date.parse('2026-09-08'),
       ).summary.events,
@@ -1521,10 +1603,10 @@ describe('statistics semantics', () => {
     ]);
     importHistory(db, 'b', [std('2026-02-01 12:00')]);
     const analytics = createAnalytics(db);
-    expect(analytics.report(filters('minimum_ms=30000')).summary.events).toBe(
-      2,
-    );
-    expect(analytics.report(filters()).summary.events).toBe(2);
+    expect(
+      analytics.dashboard(filters('minimum_ms=30000')).summary.events,
+    ).toBe(2);
+    expect(analytics.dashboard(filters()).summary.events).toBe(2);
   });
   test('validates filters and detects malformed timestamps', () => {
     expect(() => filters('timezone=invalid')).toThrow();
@@ -1689,5 +1771,137 @@ describe('statistics semantics', () => {
       normalizeSpy.mockRestore();
       toLowerCaseSpy.mockRestore();
     }
+  });
+
+  test('fingerprintImport matches legacy hash(source + stable.sort.join) across edge cases', () => {
+    const legacyStable = (value: unknown): string => {
+      if (Array.isArray(value))
+        return '[' + value.map(legacyStable).join(',') + ']';
+      if (isRecord(value))
+        return (
+          '{' +
+          Object.keys(value)
+            .sort()
+            .map((k) => JSON.stringify(k) + ':' + legacyStable(value[k]))
+            .join(',') +
+          '}'
+        );
+      return JSON.stringify(value);
+    };
+    const legacyFingerprint = (source: string, rows: unknown[]) =>
+      hash(source + '\n' + rows.map(legacyStable).sort().join('\n'));
+
+    // Empty and single-row inputs (preserves source + '\n' prefix)
+    expect(fingerprintImport('extended', [])).toBe(
+      legacyFingerprint('extended', []),
+    );
+    expect(fingerprintImport('extended', [])).toBe(
+      '098af94cd5a93a86c7851bc4d04d5a64adb7f4edb1bc8344ebb781722471a052',
+    );
+    expect(fingerprintImport('standard', [std()])).toBe(
+      legacyFingerprint('standard', [std()]),
+    );
+
+    // Reordered rows and reordered object keys produce identical digests
+    const rowA = ext('2026-01-01T12:00:00Z', 180000, 'Alpha', 'Artist A');
+    const rowB = ext('2026-01-01T12:05:00Z', 240000, 'Beta', 'Artist B');
+    const rowAReorderedKeys = Object.fromEntries(
+      Object.entries(rowA).reverse(),
+    );
+    const rowBReorderedKeys = Object.fromEntries(
+      Object.entries(rowB).reverse(),
+    );
+    const expectedOrderless = legacyFingerprint('extended', [rowA, rowB]);
+    expect(expectedOrderless).toBe(
+      'a23f50450743b8559341536a5d4e622eb2d8d6b318597db6ec25da03ca255290',
+    );
+    expect(fingerprintImport('extended', [rowA, rowB])).toBe(expectedOrderless);
+    expect(
+      fingerprintImport('extended', [rowBReorderedKeys, rowAReorderedKeys]),
+    ).toBe(expectedOrderless);
+
+    // Nested recent records with multiple distinct object shapes
+    const recentRows = [
+      {
+        played_at: '2026-01-01T12:00:00.000Z',
+        context: { type: 'playlist', uri: 'spotify:playlist:1' },
+        track: {
+          uri: 'spotify:track:1',
+          name: 'First',
+          duration_ms: 210000,
+          album: { name: 'Album 1', release_date: '2025-01-01' },
+          artists: [
+            { name: 'Artist 1', id: 'a1' },
+            { name: 'Artist 2', id: 'a2' },
+          ],
+        },
+      },
+      {
+        track: {
+          artists: [{ id: 'a3', name: 'Artist 3' }],
+          album: { release_date: '2025-02-01', name: 'Album 2' },
+          duration_ms: 195000,
+          name: 'Second',
+          uri: 'spotify:track:2',
+        },
+        context: null,
+        played_at: '2026-01-01T12:04:00.000Z',
+      },
+    ];
+    expect(fingerprintImport('recent', recentRows)).toBe(
+      legacyFingerprint('recent', recentRows),
+    );
+
+    // Arrays, primitives, empty objects, undefined values, and non-ASCII/Unicode keys & values
+    const edgeRows: unknown[] = [
+      null,
+      true,
+      false,
+      0,
+      -42.5,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      '',
+      'Caf\u00e9 \ud83c\udfb5',
+      undefined,
+      {},
+      [],
+      [1, null, undefined, 'x', [], {}],
+      [undefined, undefined],
+      { a: undefined, b: null, c: [1, undefined, { z: 1, a: 2 }] },
+      {
+        '\u00e9': 'accented',
+        'z\u0301': 'combining',
+        '\ud83c\udfb5': 'emoji-key',
+        'a"b\\c\n': 'escaped-key',
+        Z: 1,
+        a: 2,
+      },
+    ];
+    expect(fingerprintImport('extended', edgeRows)).toBe(
+      legacyFingerprint('extended', edgeRows),
+    );
+
+    // More than 16 distinct shapes to exercise bounded cache eviction
+    const manyShapes = Array.from({ length: 24 }, (_, i) => ({
+      [`k_${i}`]: i,
+      shared: `row-${i}`,
+      nested: { [`n_${i}`]: i % 2 === 0 ? null : i },
+    }));
+    expect(fingerprintImport('extended', manyShapes)).toBe(
+      legacyFingerprint('extended', manyShapes),
+    );
+
+    // importHistory stores the identical legacy digest in imports.id
+    const db = database();
+    importHistory(db, 'canonical.json', [rowA, rowB]);
+    const stored = db.query<{ id: string }, []>('SELECT id FROM imports').get();
+    expect(stored?.id).toBe(expectedOrderless);
+    expect(
+      importHistory(db, 'reordered-keys.json', [
+        rowBReorderedKeys,
+        rowAReorderedKeys,
+      ]).already_imported,
+    ).toBe(true);
   });
 });

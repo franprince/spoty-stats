@@ -1114,23 +1114,33 @@ it('never shows the last entity’s figures under the entity drilled into', asyn
   ).toBeInTheDocument();
 });
 
-it('opens with no header bar, and the round close button in its row', async () => {
+it('opens with a sticky header bar carrying the title and round close button, adding Back when drilled in', async () => {
   const user = userEvent.setup();
   const { release } = drillSetup();
   release();
   const dialog = await screen.findByRole('dialog', { name: 'Beta' });
-  expect(dialog.querySelector('.ui-dialog-header')).toBeNull();
-  const close = within(dialog).getByRole('button', { name: 'Close details' });
+  const header = dialog.querySelector<HTMLElement>('.ui-dialog-header')!;
+  expect(header).not.toBeNull();
+  expect(header.querySelector('.details-header-title')).toHaveTextContent(
+    'Beta',
+  );
+  expect(
+    within(header).queryByRole('button', { name: 'Back' }),
+  ).not.toBeInTheDocument();
+  const close = within(header).getByRole('button', { name: 'Close details' });
   expect(close).toHaveClass('ui-dialog-close-floating');
-  expect(close.parentElement).toHaveClass('ui-dialog-close-row');
   expect(close.querySelector('svg')).toHaveAttribute('width', '20');
 
-  // Drilled in, the header bar carries Back and the same close button.
+  // Drilled in, the header bar swaps the title for Back and the breadcrumb,
+  // keeping the same close button.
   await drillIntoFirstTrack(user, dialog);
-  const header = dialog.querySelector<HTMLElement>('.ui-dialog-header')!;
-  expect(within(header).getByRole('button', { name: 'Back' })).toBeVisible();
+  const drilledHeader = dialog.querySelector<HTMLElement>('.ui-dialog-header')!;
+  expect(drilledHeader.querySelector('.details-header-title')).toBeNull();
   expect(
-    within(header).getByRole('button', { name: 'Close details' }),
+    within(drilledHeader).getByRole('button', { name: 'Back' }),
+  ).toBeVisible();
+  expect(
+    within(drilledHeader).getByRole('button', { name: 'Close details' }),
   ).toHaveClass('ui-dialog-close-floating');
 });
 
@@ -1194,5 +1204,85 @@ it('scrolls a non-sticky anchor above the tab bar into view on tab selection whi
     expect(document.querySelector('.details-wave')).toBe(wave);
   } finally {
     document.documentElement.removeAttribute('data-reduce-motion');
+  }
+});
+
+it('embeds the artwork frame editor inside the details hero deck while keeping the live artwork mounted', async () => {
+  const user = userEvent.setup();
+  serve({ '/api/entity': ARTIST });
+  open();
+  expect(await screen.findByText('6,200')).toBeInTheDocument();
+
+  const dialog = screen.getByRole('dialog', { name: 'Beta' });
+  const deckTop = dialog.querySelector('.details-deck-top')!;
+  const art = deckTop.querySelector('.details-art > .artist-art')!;
+  expect(art).toHaveAttribute('data-finish', 'Sleeve');
+
+  await user.click(within(dialog).getByRole('button', { name: 'Frame art' }));
+  const heading = await within(dialog).findByRole('heading', {
+    name: 'Artwork frame',
+  });
+  expect(heading).toHaveFocus();
+  expect(deckTop.querySelector('.details-meta .artist-editor')).not.toBeNull();
+  expect(deckTop.querySelector('.artist-preview')).toBeNull();
+  expect(deckTop.querySelector('.details-art > .artist-art')).toBe(art);
+  expect(screen.getByRole('dialog', { name: 'Beta' })).toBe(dialog);
+
+  await user.click(within(dialog).getByRole('button', { name: 'Gallery' }));
+  expect(art).toHaveAttribute('data-finish', 'Gallery');
+
+  await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+  expect(art).toHaveAttribute('data-finish', 'Sleeve');
+  expect(deckTop.querySelector('.artist-editor')).toBeNull();
+  expect(
+    within(dialog).getByRole('button', { name: 'Frame art' }),
+  ).toHaveFocus();
+});
+
+it('scrolls a tall details deck clipped behind the sticky dialog header to start when opening the frame editor', async () => {
+  const user = userEvent.setup();
+  const scroll = vi.fn();
+  Element.prototype.scrollIntoView = scroll;
+  const origRect = HTMLElement.prototype.getBoundingClientRect;
+  const rectSpy = vi
+    .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockImplementation(function (this: HTMLElement) {
+      if (this.tagName === 'DIALOG') {
+        return { top: 0, bottom: 800, height: 800 } as DOMRect;
+      }
+      if (this.classList.contains('ui-dialog-header')) {
+        return { top: 0, bottom: 64, height: 64 } as DOMRect;
+      }
+      if (this.classList.contains('details-deck-top')) {
+        return { top: 24, bottom: 860, height: 836 } as DOMRect;
+      }
+      return origRect.call(this);
+    });
+  try {
+    serve({ '/api/entity': ARTIST });
+    open();
+    expect(await screen.findByText('6,200')).toBeInTheDocument();
+
+    const dialog = screen.getByRole('dialog', { name: 'Beta' });
+    const deckTop = dialog.querySelector('.details-deck-top')!;
+    expect(dialog.querySelector('.ui-dialog-header')).not.toBeNull();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Frame art' }));
+    const heading = await within(dialog).findByRole('heading', {
+      name: 'Artwork frame',
+    });
+    await vi.waitFor(() => {
+      expect(heading).toHaveFocus();
+      expect(scroll).toHaveBeenCalledTimes(1);
+    });
+    expect(scroll.mock.contexts[0]).toBe(deckTop);
+    expect(scroll).toHaveBeenLastCalledWith({
+      block: 'start',
+      behavior: 'smooth',
+    });
+  } finally {
+    rectSpy.mockRestore();
+    // @ts-expect-error jsdom has no scrollIntoView of its own to restore.
+    delete Element.prototype.scrollIntoView;
   }
 });

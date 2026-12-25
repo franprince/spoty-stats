@@ -875,4 +875,149 @@ describe('offline app', () => {
     await user.click(summary);
     expect(await screen.findByLabelText('Export source')).toBeInTheDocument();
   });
+
+  it('refreshes only archive on Spotify polling updates without invalidating cached analytics', async () => {
+    const user = userEvent.setup();
+    const connectedArchive = {
+      ...archive,
+      spotify: {
+        ...archive.spotify,
+        configured: true,
+        connected: true,
+        enabled: true,
+      },
+    };
+    const fetcher = vi.fn(async (input: string) => {
+      if (input === '/api/metadata') {
+        return new Response(
+          JSON.stringify({
+            enabled: false,
+            connected: true,
+            running: false,
+            pause_reason: null,
+            cooldown_until: 0,
+            budget: { used: 0, limit: 50 },
+            jobs: [],
+            recent: [],
+            coverage: {
+              tracks: 0,
+              events: 0,
+              tracks_with_artwork: 0,
+              events_with_artwork: 0,
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (input === '/api/spotify/polling') {
+        return new Response(JSON.stringify({ enabled: false }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify(connectedArchive), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    vi.stubGlobal('fetch', fetcher);
+
+    const { client } = renderWithQuery(<ConnectionsSection />);
+    client.setQueryData(['report', 'range=all'], { events: 50 });
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Pause history polling' }),
+    );
+    await waitFor(() =>
+      expect(
+        fetcher.mock.calls.filter(([url]) => url === '/api/archive').length,
+      ).toBeGreaterThanOrEqual(2),
+    );
+    expect(client.getQueryState(['report', 'range=all'])?.isInvalidated).toBe(
+      false,
+    );
+  });
+
+  it('refreshes metadata status and disables queueing after disconnecting Spotify without invalidating cached analytics', async () => {
+    const user = userEvent.setup();
+    let connected = true;
+    const fetcher = vi.fn(async (input: string, init?: RequestInit) => {
+      if (input === '/api/spotify/disconnect' && init?.method === 'POST') {
+        connected = false;
+        return new Response(JSON.stringify({ connected: false }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (input === '/api/metadata') {
+        return new Response(
+          JSON.stringify({
+            enabled: false,
+            connected,
+            running: false,
+            pause_reason: null,
+            cooldown_until: 0,
+            budget: { used: 0, limit: 50 },
+            jobs: [],
+            recent: [],
+            coverage: {
+              tracks: 0,
+              events: 0,
+              tracks_with_artwork: 0,
+              events_with_artwork: 0,
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          ...archive,
+          spotify: {
+            ...archive.spotify,
+            configured: true,
+            connected,
+            enabled: connected,
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+    vi.stubGlobal('fetch', fetcher);
+
+    const { client } = renderWithQuery(<ConnectionsSection />);
+    client.setQueryData(['report', 'range=all'], { events: 50 });
+
+    const queueButton = await screen.findByRole('button', {
+      name: 'Queue next 100 tracks',
+    });
+    expect(queueButton).toBeEnabled();
+    expect(
+      fetcher.mock.calls.filter(([url]) => url === '/api/metadata').length,
+    ).toBe(1);
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Disconnect Spotify' }),
+    );
+    await user.click(
+      screen.getByRole('button', { name: 'Disconnect Spotify' }),
+    );
+
+    await waitFor(() =>
+      expect(
+        fetcher.mock.calls.filter(([url]) => url === '/api/metadata').length,
+      ).toBeGreaterThanOrEqual(2),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'Queue next 100 tracks' }),
+      ).toBeDisabled(),
+    );
+    expect(
+      fetcher.mock.calls.filter(([url]) => url === '/api/archive').length,
+    ).toBeGreaterThanOrEqual(2);
+    expect(client.getQueryState(['report', 'range=all'])?.isInvalidated).toBe(
+      false,
+    );
+  });
 });

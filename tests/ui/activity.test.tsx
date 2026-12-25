@@ -293,7 +293,12 @@ it('keeps Activity rows mounted with aria-busy and updating status while paging'
 
   const user = userEvent.setup();
   await screen.findByText('Page 1 song');
-  await user.click(screen.getByRole('button', { name: 'Next' }));
+  const nav = screen.getByRole('navigation', { name: 'Activity pages' });
+  const scrollBox = document.querySelector('.query-results') as HTMLElement;
+  const scrollIntoView = vi.fn();
+  scrollBox.scrollIntoView = scrollIntoView;
+  await user.click(within(nav).getByRole('button', { name: 'Next' }));
+  expect(scrollIntoView).toHaveBeenCalledWith({ block: 'start' });
 
   expect(
     await screen.findByText('Updating your listening data…'),

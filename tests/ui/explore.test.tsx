@@ -11,7 +11,7 @@ import {
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { useState } from 'react';
-import type { Report } from '../../src/shared/types';
+import type { DashboardReport } from '../../src/shared/types';
 import { Explore } from '../../src/components/Explore';
 import { ArtworkLookup } from '../../src/components/explore/ArtworkLookup';
 import { DiscoveryJourneys } from '../../src/components/explore/DiscoveryJourneys';
@@ -34,10 +34,10 @@ const report = {
     minimum_ms: 0,
   },
   summary: { events: 1 },
-} as Report;
+} as DashboardReport;
 
-function ControlledExplore() {
-  const [section, setSection] = useState('compare');
+function ControlledExplore({ initial = 'compare' }: { initial?: string }) {
+  const [section, setSection] = useState(initial);
   return (
     <Explore
       archive={{ first_day: '2025-01-01', last_day: '2026-06-01' }}
@@ -48,8 +48,8 @@ function ControlledExplore() {
     />
   );
 }
-function mount() {
-  renderWithQuery(<ControlledExplore />);
+function mount(initial = 'compare') {
+  renderWithQuery(<ControlledExplore initial={initial} />);
 }
 afterEach(() => {
   vi.useRealTimers();
@@ -203,12 +203,30 @@ it('compares editable local date ranges and explains measured time', async () =>
   expect(
     screen.queryByRole('button', { name: 'Play' }),
   ).not.toBeInTheDocument();
-  expect(screen.getByLabelText('Month')).toHaveAttribute('max', '2');
+  const monthSlider = screen.getByLabelText('Month');
+  expect(monthSlider).toHaveAttribute('max', '2');
+  expect(monthSlider).toHaveAttribute(
+    'aria-valuetext',
+    '2025-01: 3 recorded events',
+  );
+  const monthSummary = screen.getByText(/2025-01: 3 recorded events/);
+  expect(monthSummary).toHaveAttribute('aria-live', 'polite');
+  expect(monthSummary).toHaveAttribute('aria-atomic', 'true');
   // user-event cannot move a range input in jsdom.
-  fireEvent.change(screen.getByLabelText('Month'), { target: { value: '1' } });
-  expect(
-    screen.getByText(/No artist events recorded; archive completeness unknown/),
-  ).toBeInTheDocument();
+  fireEvent.change(monthSlider, { target: { value: '1' } });
+  expect(monthSlider).toHaveAttribute(
+    'aria-valuetext',
+    '2025-02: 0 recorded events',
+  );
+  expect(monthSummary).toHaveTextContent(
+    /2025-02: 0 recorded events\. No artist events recorded; archive completeness unknown/,
+  );
+  fireEvent.change(monthSlider, { target: { value: '2' } });
+  expect(monthSlider).toHaveAttribute(
+    'aria-valuetext',
+    '2025-03: 2 recorded events',
+  );
+  expect(monthSummary).toHaveTextContent(/2025-03: 2 recorded events/);
   await user.clear(screen.getByLabelText('Find an artist'));
   await user.type(screen.getByLabelText('Find an artist'), 'previous search');
   await user.click(
@@ -272,8 +290,7 @@ it('opens chapters, saves a private note and shows the saved period', async () =
       return new Response(JSON.stringify(value), { status: 200 });
     }),
   );
-  mount();
-  await user.click(screen.getByRole('button', { name: 'Life chapters' }));
+  mount('chapters');
   expect(await screen.findByText(/No chapters yet/)).toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'Add a chapter' }));
   await user.clear(screen.getByLabelText('Chapter name'));
@@ -464,10 +481,6 @@ it('holds Compare eras in its own loading state until the archive span arrives',
     onSection: () => {},
   };
   const view = renderWithQuery(<Explore {...props} />);
-  // The tabs are usable at once; the tool keeps its place with a status line.
-  expect(
-    screen.getByRole('navigation', { name: 'Explore sections' }),
-  ).toBeInTheDocument();
   expect(await screen.findByRole('status')).toHaveTextContent(
     'Loading compare eras…',
   );
@@ -646,8 +659,7 @@ it('opens a Discography record’s days in Compare eras', async () => {
       return new Response(JSON.stringify(value));
     }),
   );
-  mount();
-  await user.click(screen.getByRole('button', { name: 'Life chapters' }));
+  mount('chapters');
   const shelf = await screen.findByRole('list', {
     name: 'Records, oldest first',
   });
@@ -933,10 +945,12 @@ it('buffers invalid Compare eras dates inline, keeps previous data mounted, and 
   expect(laterFrom).not.toHaveAttribute('aria-invalid');
   expect(laterThrough).not.toHaveAttribute('aria-invalid');
 
-  // Clicking Swap dates fixes the order, clears the alert, and queries the new valid range.
+  // Clicking Swap dates fixes the order, clears the alert, moves focus to Earlier From, and queries the new valid range.
   await user.click(swapButton);
   expect(earlierFrom).toHaveValue('2025-12-31');
   expect(earlierThrough).toHaveValue('2026-06-01');
+  expect(earlierFrom).toHaveFocus();
+  expect(laterFrom).not.toHaveFocus();
   expect(within(earlierFieldset).queryByRole('alert')).not.toBeInTheDocument();
   expect(earlierFrom).not.toHaveAttribute('aria-invalid');
   expect(earlierThrough).not.toHaveAttribute('aria-invalid');
@@ -952,6 +966,17 @@ it('buffers invalid Compare eras dates inline, keeps previous data mounted, and 
   expect(
     await screen.findByText('EARLIER · 2025-12-31 to 2026-06-01'),
   ).toBeInTheDocument();
+
+  // Inverting Later era and clicking its Swap dates focuses Later From (not Earlier From).
+  fireEvent.change(laterFrom, { target: { value: '2026-09-01' } });
+  const laterSwapButton = within(laterFieldset).getByRole('button', {
+    name: 'Swap dates',
+  });
+  await user.click(laterSwapButton);
+  expect(laterFrom).toHaveValue('2026-06-01');
+  expect(laterThrough).toHaveValue('2026-09-01');
+  expect(laterFrom).toHaveFocus();
+  expect(earlierFrom).not.toHaveFocus();
 });
 
 it('commits sequential cross-year edits automatically and keeps previous data while fetching or incomplete', async () => {

@@ -6,6 +6,7 @@ import {
   resolveMetadataJob,
   type MetadataResolveProvider,
 } from './metadata-job';
+import { Field, Input } from './ui';
 import './catalog-controls.css';
 
 export function MetadataControls({
@@ -140,14 +141,13 @@ export function MetadataControls({
         </div>
         {catalog && (
           <>
-            <label>
-              Spotify artwork URL
-              <input
+            <Field label="Spotify artwork URL">
+              <Input
                 value={override}
                 onChange={(e) => setOverride(e.target.value)}
                 placeholder="https://i.scdn.co/image/…"
               />
-            </label>
+            </Field>
             <div className="ui-actions">
               <button disabled={busy} onClick={() => void saveOverride()}>
                 Save artwork override

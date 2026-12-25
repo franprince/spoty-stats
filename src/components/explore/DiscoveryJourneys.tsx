@@ -4,19 +4,20 @@ import { QueryFeedback } from '../QueryFeedback';
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, CalendarHeart, ChevronLeft, Search } from 'lucide-react';
 import { number } from '../../api';
-import { navigation } from '../../navigation';
+import { navigation, writeUrlParam } from '../../navigation';
 import { useDebouncedValue, useRetainedQuery } from '../../retained-query';
 import { Artwork } from '../Artwork';
 import {
   Button,
   EmptySearchState,
   EmptySelectionState,
+  Field,
   SearchField,
+  Select,
   filtersFromQuery,
   type ActiveFilteredViewProps,
 } from '../ui';
 import { useEntityDetails } from '../entity-details-context';
-import type { EntityDetailTarget } from '../EntityDetailsDialog';
 import type { Journey, JourneyChoice } from '../../shared/explore';
 import { ArtworkLookup } from './ArtworkLookup';
 import { measured } from './format';
@@ -37,16 +38,14 @@ export function DiscoveryJourneys({
   onSelectKey,
   returnLabel,
   onReturn,
-  onOpenEntity,
 }: ActiveFilteredViewProps & {
   selectedKey: string;
   onSelectKey: (key: string) => void;
   returnLabel?: string;
   onReturn?: () => void;
-  onOpenEntity?: (target: EntityDetailTarget) => void;
 }) {
   const details = useEntityDetails();
-  const openEntity = onOpenEntity ?? details?.openEntityDetails;
+  const openEntity = details?.openEntityDetails;
   const [journeySearch, setJourneySearch] = useState('');
   const debouncedSearch = useDebouncedValue(journeySearch.trim());
   const [searchForKey, setSearchForKey] = useState(debouncedSearch);
@@ -62,20 +61,7 @@ export function DiscoveryJourneys({
   const selectArtist = (key: string) => {
     setSearchForKey(debouncedSearch);
     onSelectKey(key);
-    if (typeof window !== 'undefined') {
-      const normalized = key.trim();
-      const params = new URLSearchParams(window.location.search);
-      const current = (params.get('artist') ?? '').trim();
-      if (normalized !== current) {
-        if (normalized) params.set('artist', normalized);
-        else params.delete('artist');
-        const nextSearch = params.toString();
-        const nextUrl = nextSearch
-          ? '?' + nextSearch
-          : window.location.pathname;
-        window.history.replaceState(null, '', nextUrl);
-      }
-    }
+    writeUrlParam('artist', key, 'replace');
   };
   const journeyQuery = new URLSearchParams(query);
   if (activeKey) journeyQuery.set('key', activeKey);
@@ -139,9 +125,8 @@ export function DiscoveryJourneys({
           placeholder="Search recorded artists"
         />
         {!!journeys.data?.choices.length && (
-          <label>
-            Artist
-            <select
+          <Field label="Artist">
+            <Select
               value={journey?.key ?? ''}
               onChange={(event) => selectArtist(event.target.value)}
             >
@@ -150,8 +135,8 @@ export function DiscoveryJourneys({
                   {item.name} · {number(item.events)}
                 </option>
               ))}
-            </select>
-          </label>
+            </Select>
+          </Field>
         )}
       </div>
       <QueryFeedback
@@ -304,7 +289,11 @@ export function DiscoveryJourneys({
                 step={1}
                 value={selectedIndex}
                 disabled={months.length < 2}
-                aria-valuetext={selected?.month}
+                aria-valuetext={
+                  selected
+                    ? `${selected.month}: ${number(selected.events)} recorded events`
+                    : undefined
+                }
                 onChange={(event) => {
                   const month = months[Number(event.target.value)];
                   if (month && journey)
@@ -313,7 +302,7 @@ export function DiscoveryJourneys({
               />
               <span>{selected?.month}</span>
             </label>
-            <p>
+            <p aria-live="polite" aria-atomic="true">
               {selected?.month}: {number(selected?.events ?? 0)} recorded
               events.
               {selected?.events === 0 &&

@@ -1,14 +1,10 @@
 import type { Database } from 'bun:sqlite';
+import type { ArchiveCoverage, YearCoverage } from '../shared/explore';
 import type { Filters } from '../shared/types';
 import type { Analytics } from './explore/shared';
 import { compare } from './explore/compare';
 import { rediscovery } from './explore/rediscovery';
-import {
-  coverage,
-  coverageCompact,
-  type ArchiveCoverage,
-  type YearCoverage,
-} from './explore/coverage';
+import { coverage, coverageCompact } from './explore/coverage';
 import { createJourneys } from './explore/journeys';
 import { createContext } from './explore/context';
 import { createContextIndex } from './explore/context-index';

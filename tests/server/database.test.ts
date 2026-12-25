@@ -4,6 +4,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  BACKFILL_OBSERVATION_ARRIVALS_SQL,
+  backfillObservationArrivals,
   bumpRevision,
   openDatabase,
   readArchiveCatalogStamp,
@@ -407,5 +409,43 @@ describe('observation_arrivals backfill on openDatabase', () => {
     const preDownload = await preExports.download(prePrepared.id);
     const preBackup = JSON.parse(await new Response(preDownload.body).text());
     expect(preBackup.observations).toHaveLength(4);
+  });
+
+  test('uses covering index for observation_arrivals backfill', () => {
+    const db = database();
+    const plan = db
+      .query<{ detail: string }, []>(
+        `EXPLAIN QUERY PLAN ${BACKFILL_OBSERVATION_ARRIVALS_SQL}`,
+      )
+      .all()
+      .map((row) => row.detail);
+    expect(
+      plan.some((detail) =>
+        detail.includes('COVERING INDEX sqlite_autoindex_observations_1'),
+      ),
+    ).toBe(true);
+  });
+
+  test('backfillObservationArrivals recovers all missing rows in rowid order without altering existing seq', () => {
+    const db = database();
+    importHistory(db, 'extended.json', sampleRecords(5));
+    const orderedIds = listObservationIdsByRowid(db);
+
+    // Remove arrivals for rows 1, 3, and 4 (0-indexed).
+    db.query(
+      'DELETE FROM observation_arrivals WHERE observation_id IN (?,?,?)',
+    ).run(orderedIds[1], orderedIds[3], orderedIds[4]);
+    const keptBefore = listArrivals(db);
+    expect(keptBefore.map((row) => row.observation_id)).toEqual([
+      orderedIds[0],
+      orderedIds[2],
+    ]);
+
+    backfillObservationArrivals(db);
+    const afterFull = listArrivals(db);
+    expect(afterFull.slice(0, keptBefore.length)).toEqual(keptBefore);
+    expect(
+      afterFull.slice(keptBefore.length).map((row) => row.observation_id),
+    ).toEqual([orderedIds[1], orderedIds[3], orderedIds[4]]);
   });
 });

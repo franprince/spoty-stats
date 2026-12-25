@@ -8,8 +8,9 @@
     container: details / inline-size;
   }
 
-  /* Drilled in: a header bar with the Back pill and breadcrumb trail carries
-     the same round close button, in the same corner. */
+  /* Sticky header bar: shows the entity title at stack depth 1, or the Back
+     pill and breadcrumb trail when drilled in, carrying the round close button
+     in the top-right corner. */
   .details-dialog .ui-dialog-header {
     top: calc(-1 * var(--space-12));
     padding: var(--space-12) var(--space-12) var(--space-8) 0;
@@ -25,6 +26,15 @@
     gap: var(--space-12);
     min-width: 0;
     flex-wrap: nowrap;
+  }
+  .details-header-title {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--muted);
+    font-size: var(--fs-meta);
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .details-back {
     display: inline-flex;
@@ -162,7 +172,11 @@
     grid-template-columns: minmax(0, 220px) minmax(0, 1fr);
     gap: var(--space-24);
     align-items: center;
+    scroll-margin-top: var(--space-16);
     animation: details-rise var(--motion-base) var(--ease-out) both;
+  }
+  .details-dialog:has(.ui-dialog-header) .details-deck-top {
+    scroll-margin-top: var(--space-56);
   }
   /* The picture fills its column, square, glowing in the colour beneath. */
   .details-art .artwork {
@@ -511,8 +525,15 @@
       grid-template-columns: minmax(0, 1fr);
       gap: var(--space-24);
     }
+    .details-deck-top[data-framing] {
+      gap: var(--space-16);
+    }
     .details-art {
       max-width: 420px;
+    }
+    .details-deck-top[data-framing] > .details-art {
+      width: min(52%, 210px);
+      justify-self: center;
     }
     .details-meta {
       padding-right: 0;
@@ -670,6 +691,9 @@
      the docked tabs and their scroll target clear its full height. */
   @media (max-width: 750px), (pointer: coarse) {
     .details-dialog:has(.ui-dialog-header) .details-tabs-anchor {
+      scroll-margin-top: calc(var(--space-56) + var(--space-8));
+    }
+    .details-dialog:has(.ui-dialog-header) .details-deck-top {
       scroll-margin-top: calc(var(--space-56) + var(--space-8));
     }
     .details-dialog:has(.ui-dialog-header) .details-tabs {

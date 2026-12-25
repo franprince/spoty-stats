@@ -1,16 +1,28 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { ArrowLeftRight } from 'lucide-react';
 import { api } from '../api';
 import {
   partialExportNotice,
   type ArchiveExportSource,
   type PreparedExport,
 } from '../shared/archive-export';
+import { isInvertedDateRange } from '../shared/calendar';
+import {
+  formatBytes,
+  formatCalendarDate,
+  formatUtcDateTime,
+} from '../shared/format';
 import { counted, formatExportSource } from '../shared/labels';
+import { Button, Checkbox, DateSwapButton, Field, Input, Select } from './ui';
 
 export function ExportControls({ embedded = false }: { embedded?: boolean }) {
+  const id = useId();
+  const dateErrorId = `${id}-date-error`;
+  const fromInputRef = useRef<HTMLInputElement>(null);
   const [source, setSource] = useState<ArchiveExportSource>('recent');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
+  const invertedDateRange = isInvertedDateRange(from, to);
   const [incremental, setIncremental] = useState(false);
   const [prepared, setPrepared] = useState<PreparedExport | null>(null);
   const [downloaded, setDownloaded] = useState(false);
@@ -67,6 +79,7 @@ export function ExportControls({ embedded = false }: { embedded?: boolean }) {
   }
 
   async function exportSelection() {
+    if (isInvertedDateRange(from, to)) return;
     setBusy('Preparing export…');
     setError('');
     setSummary('');
@@ -108,8 +121,8 @@ export function ExportControls({ embedded = false }: { embedded?: boolean }) {
       await downloadFile(next);
       setSummary(
         next.observations === 0
-          ? `Exported 0 observations (${counted(next.bytes, 'byte')}). The empty partial export is still importable.`
-          : `Exported ${counted(next.observations, 'observation')} (${counted(next.bytes, 'byte')}).`,
+          ? `Exported 0 observations (${formatBytes(next.bytes)}). The empty partial export is still importable.`
+          : `Exported ${counted(next.observations, 'observation')} (${formatBytes(next.bytes)}).`,
       );
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Export download failed.');
@@ -182,9 +195,8 @@ export function ExportControls({ embedded = false }: { embedded?: boolean }) {
         }}
       >
         <div className="export-filters">
-          <label>
-            Export source
-            <select
+          <Field label="Export source">
+            <Select
               value={source}
               disabled={!!busy}
               onChange={(event) =>
@@ -198,40 +210,64 @@ export function ExportControls({ embedded = false }: { embedded?: boolean }) {
                   </option>
                 ),
               )}
-            </select>
-          </label>
-          <label>
-            From date (UTC)
-            <input
+            </Select>
+          </Field>
+          <Field label="From date (UTC)">
+            <Input
+              ref={fromInputRef}
               type="date"
               value={from}
               disabled={!!busy}
+              aria-invalid={invertedDateRange || undefined}
+              aria-describedby={invertedDateRange ? dateErrorId : undefined}
               title="Inclusive UTC start date; leave empty for no limit"
               onChange={(event) => setFrom(event.target.value)}
             />
-          </label>
-          <label>
-            To date (UTC)
-            <input
+          </Field>
+          {invertedDateRange && (
+            <DateSwapButton
+              className="archive-export-swap"
+              disabled={!!busy}
+              title="Swap start and end dates"
+              focusTargetRef={fromInputRef}
+              onSwap={() => {
+                setFrom(to);
+                setTo(from);
+              }}
+            >
+              <ArrowLeftRight size={14} aria-hidden="true" />
+              Swap
+            </DateSwapButton>
+          )}
+          <Field label="To date (UTC)">
+            <Input
               type="date"
               value={to}
               disabled={!!busy}
+              aria-invalid={invertedDateRange || undefined}
+              aria-describedby={invertedDateRange ? dateErrorId : undefined}
               title="Inclusive UTC end date; leave empty for no limit"
               onChange={(event) => setTo(event.target.value)}
             />
-          </label>
+          </Field>
         </div>
+        {invertedDateRange && (
+          <p
+            id={dateErrorId}
+            role="alert"
+            className="archive-export-date-error"
+          >
+            Start date must be on or before end date.
+          </p>
+        )}
         <div className="archive-export-footer">
           <div className="archive-export-options">
-            <label>
-              <input
-                type="checkbox"
-                checked={incremental}
-                disabled={!!busy}
-                onChange={(event) => setIncremental(event.target.checked)}
-              />{' '}
-              New observations since confirmed export
-            </label>
+            <Checkbox
+              checked={incremental}
+              disabled={!!busy}
+              onChange={(event) => setIncremental(event.target.checked)}
+              label="New observations since confirmed export"
+            />
             <details className="archive-export-help">
               <summary>How selective exports work</summary>
               <p>{partialExportNotice}</p>
@@ -248,13 +284,13 @@ export function ExportControls({ embedded = false }: { embedded?: boolean }) {
               </p>
             </details>
           </div>
-          <button
+          <Button
             type="submit"
-            className="ui-button is-primary"
-            disabled={!!busy}
+            variant="primary"
+            disabled={!!busy || invertedDateRange}
           >
             Export selection
-          </button>
+          </Button>
         </div>
       </form>
       {busy && <p role="status">{busy}</p>}
@@ -268,13 +304,20 @@ export function ExportControls({ embedded = false }: { embedded?: boolean }) {
         <div className="archive-export-confirm">
           <p>
             {counted(prepared.observations, 'observation')} ·{' '}
-            {counted(prepared.bytes, 'byte')} (exact JSON size)
+            {formatBytes(prepared.bytes)} (
+            {prepared.bytes >= 1024
+              ? `${counted(prepared.bytes, 'byte')}, exact JSON size`
+              : 'exact JSON size'}
+            )
           </p>
           <p className="ui-muted">
-            Prepared selection: {prepared.source};{' '}
-            {prepared.from ?? 'no start date'} to {prepared.to ?? 'no end date'}{' '}
+            Prepared selection: {formatExportSource(prepared.source)};{' '}
+            {prepared.from
+              ? formatCalendarDate(prepared.from)
+              : 'no start date'}{' '}
+            to {prepared.to ? formatCalendarDate(prepared.to) : 'no end date'}{' '}
             (UTC); new observations since confirmed export. Expires{' '}
-            {new Date(prepared.expires_at).toISOString()}.
+            {formatUtcDateTime(prepared.expires_at)}.
           </p>
           {prepared.observations === 0 && (
             <p>
@@ -287,30 +330,29 @@ export function ExportControls({ embedded = false }: { embedded?: boolean }) {
             export for these filters.
           </p>
           <div className="ui-actions">
-            <button
-              type="button"
-              className="ui-button is-primary"
+            <Button
+              variant="primary"
               disabled={!!busy || !downloaded || confirmed}
               onClick={() => void confirm()}
             >
               I saved this export
-            </button>
+            </Button>
             {/* Always offered: the browser can't tell whether the file was
                 really saved (a cancelled Save dialog looks like success). */}
-            <button
-              type="button"
+            <Button
+              variant="secondary"
               disabled={!!busy}
               onClick={() => void retryDownload()}
             >
               Download again
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
+              variant="secondary"
               disabled={!!busy}
               onClick={() => void cancel()}
             >
               {confirmed ? 'Done' : 'Cancel'}
-            </button>
+            </Button>
           </div>
           {confirmed && (
             <p role="status">

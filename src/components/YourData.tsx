@@ -4,7 +4,6 @@ import type { DashboardReport } from '../shared/types';
 import type { ArchiveData } from './archive/types';
 import { navigation } from '../navigation';
 import { SectionShell } from './SectionShell';
-import { SectionTabs } from './SectionTabs';
 import { AnalyticsSkeleton } from './QueryFeedback';
 import { InlineError, type FilteredViewProps } from './ui';
 import { lazyWithRetry } from '../lib/lazy-recovery';
@@ -44,17 +43,26 @@ export function YourData({
   archive,
   archiveSettled = false,
   archiveEmpty,
+  coverageYear,
+  coverageDay,
+  onCoverageYearChange,
+  onCoverageDayChange,
   recovery,
   onOpenImport,
-  onSection,
 }: FilteredViewProps & {
   section: string;
   timezone: string;
   report?: DashboardReport;
   archiveSettled?: boolean;
   archiveEmpty?: boolean;
+  coverageYear?: number | null;
+  coverageDay?: string;
+  onCoverageYearChange?: (
+    year: number | null,
+    options?: { historyMode?: 'push' | 'replace' },
+  ) => void;
+  onCoverageDayChange?: (day: string) => void;
   onOpenImport?: () => void;
-  onSection: (id: string) => void;
 }) {
   const currentLabel =
     sections.find((item) => item.id === section)?.label ?? 'Your data';
@@ -66,14 +74,7 @@ export function YourData({
   });
   const archiveCoverage = report?.coverage ?? archiveQuery.data?.coverage;
   return (
-    // `explore-layout` scopes the shared tab styles, as Favorites does.
     <div className="ui-panel-stack">
-      <SectionTabs
-        label="Your data sections"
-        sections={sections}
-        current={section}
-        onSelect={onSection}
-      />
       <SectionShell
         name={currentLabel}
         subject="this section"
@@ -101,6 +102,10 @@ export function YourData({
                 archive={archive}
                 timezone={timezone}
                 sources={archiveCoverage?.sources}
+                year={coverageYear}
+                selectedDay={coverageDay}
+                onYearChange={onCoverageYearChange}
+                onSelectDayChange={onCoverageDayChange}
               />
               {archiveCoverage ? (
                 <ArchiveCoverage coverage={archiveCoverage} />

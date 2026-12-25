@@ -4,6 +4,7 @@ import { ChevronDown, Podcast } from 'lucide-react';
 import { api, formatMeasuredDuration, number } from '../../api';
 import { navigation } from '../../navigation';
 import { useRetainedQuery } from '../../retained-query';
+import { formatCalendarDate, formatCalendarMonth } from '../../shared/format';
 import type {
   SpokenEpisodes,
   SpokenKind,
@@ -13,7 +14,9 @@ import type {
 } from '../../shared/spoken';
 import { QueryFeedback } from '../QueryFeedback';
 import {
+  Button,
   EmptySelectionState,
+  Pagination,
   filtersFromQuery,
   type FilteredViewProps,
 } from '../ui';
@@ -42,25 +45,10 @@ const words = {
   },
 } as const;
 const kinds: SpokenKind[] = ['podcast', 'audiobook'];
-// Leaving the section unmounts it; keep the chosen side for the return.
-let rememberedKind: SpokenKind = 'podcast';
 
 /** Measured listening time, or Unknown when no event carried a measurement. */
 const time = (ms: number, measuredEvents: number) =>
   formatMeasuredDuration(measuredEvents ? ms : null);
-const dayFormat = new Intl.DateTimeFormat(undefined, {
-  timeZone: 'UTC',
-  dateStyle: 'medium',
-});
-const monthFormat = new Intl.DateTimeFormat(undefined, {
-  timeZone: 'UTC',
-  month: 'short',
-  year: 'numeric',
-});
-// Days and months arrive as local calendar labels; format them without shifting.
-const day = (value: string) => dayFormat.format(new Date(value + 'T12:00:00Z'));
-const monthName = (value: string) =>
-  monthFormat.format(new Date(value + '-15T12:00:00Z'));
 const credit = (name: string, kind: SpokenKind) =>
   name === 'Unidentified artist' ? `Unidentified ${words[kind].show}` : name;
 /** States the denominator whenever only part of the events carry a time. */
@@ -78,7 +66,12 @@ export function SpokenContent({
   filters,
   archive,
   recovery,
-}: FilteredViewProps) {
+  kind: controlledKind,
+  onKindChange,
+}: FilteredViewProps & {
+  kind?: SpokenKind;
+  onKindChange?: (kind: SpokenKind) => void;
+}) {
   // The endpoint ignores the Content filter, so it stays out of the query key.
   const params = new URLSearchParams(query);
   params.delete('content');
@@ -88,7 +81,12 @@ export function SpokenContent({
     queryKey: ['spoken', spokenQuery],
     queryFn: () => api<SpokenReport>('/api/spoken?' + spokenQuery),
   });
-  const [wanted, setWanted] = useState<SpokenKind>(rememberedKind);
+  const [localWanted, setLocalWanted] = useState<SpokenKind>('podcast');
+  const wanted = controlledKind ?? localWanted;
+  const selectKind = (next: SpokenKind) => {
+    if (controlledKind === undefined) setLocalWanted(next);
+    onKindChange?.(next);
+  };
   const data = spoken.data;
   const available = data ? kinds.filter((kind) => data[kind].events > 0) : [];
   const kind = available.includes(wanted) ? wanted : available[0];
@@ -123,10 +121,14 @@ export function SpokenContent({
               <>
                 Records from{' '}
                 <strong>
-                  {data.period.from ? day(data.period.from) : '—'}
+                  {data.period.from
+                    ? formatCalendarDate(data.period.from)
+                    : '—'}
                 </strong>{' '}
                 through{' '}
-                <strong>{data.period.to ? day(data.period.to) : '—'}</strong>
+                <strong>
+                  {data.period.to ? formatCalendarDate(data.period.to) : '—'}
+                </strong>
               </>
             ) : (
               <strong>All recorded history</strong>
@@ -178,10 +180,7 @@ export function SpokenContent({
                     key={item}
                     aria-pressed={kind === item}
                     className="ui-chip"
-                    onClick={() => {
-                      rememberedKind = item;
-                      setWanted(item);
-                    }}
+                    onClick={() => selectKind(item)}
                   >
                     {words[item].tab}
                   </button>
@@ -243,8 +242,9 @@ function Side({ side, query }: { side: SpokenSide; query: string }) {
           <span className="ui-kicker is-accent">RECORDED DAYS</span>
           <strong>{number(side.days)}</strong>
           <small>
-            First recorded {side.first_day && day(side.first_day)} · last
-            recorded {side.last_day && day(side.last_day)}
+            First recorded{' '}
+            {side.first_day && formatCalendarDate(side.first_day)} · last
+            recorded {side.last_day && formatCalendarDate(side.last_day)}
           </small>
         </article>
       </div>
@@ -311,8 +311,8 @@ function Side({ side, query }: { side: SpokenSide; query: string }) {
                   </span>
                 </button>
                 <p className="spoken-dates">
-                  First recorded {day(show.first_day)} · last recorded{' '}
-                  {day(show.last_day)}
+                  First recorded {formatCalendarDate(show.first_day)} · last
+                  recorded {formatCalendarDate(show.last_day)}
                   {partly(show.measured_events, show.events)}
                 </p>
                 {expanded && (
@@ -322,15 +322,24 @@ function Side({ side, query }: { side: SpokenSide; query: string }) {
             );
           })}
         </ol>
-        {shown < side.shows.length && (
-          <button
-            type="button"
-            className="spoken-more"
-            onClick={() => setShown(shown + SHOW_STEP)}
-          >
-            Show {Math.min(SHOW_STEP, side.shows.length - shown)} more{' '}
-            {noun.show}s
-          </button>
+        {side.shows.length > SHOW_STEP && (
+          <div className="spoken-disclosure">
+            <span className="spoken-disclosure-count">
+              Showing {number(Math.min(shown, side.shows.length))} of{' '}
+              {number(side.shows.length)} {noun.show}s
+            </span>
+            {shown < side.shows.length && (
+              <Button onClick={() => setShown(shown + SHOW_STEP)}>
+                Show {Math.min(SHOW_STEP, side.shows.length - shown)} more{' '}
+                {noun.show}s
+              </Button>
+            )}
+            {shown > SHOW_STEP && (
+              <Button onClick={() => setShown(SHOW_STEP)}>
+                Show the top {SHOW_STEP} {noun.show}s
+              </Button>
+            )}
+          </div>
         )}
       </section>
 
@@ -346,14 +355,14 @@ function Side({ side, query }: { side: SpokenSide; query: string }) {
           {visibleMonths.map((month) => (
             <li key={month.month}>
               <span className="spoken-month-name">
-                {monthName(month.month)}
+                {formatCalendarMonth(month.month)}
               </span>
               {month.events ? (
                 <>
                   <span
                     className="ui-meter"
                     role="img"
-                    aria-label={`${monthName(month.month)}: ${time(month.measured_ms, month.measured_events)} measured`}
+                    aria-label={`${formatCalendarMonth(month.month)}: ${time(month.measured_ms, month.measured_events)} measured`}
                   >
                     <span
                       style={{
@@ -414,7 +423,7 @@ function Side({ side, query }: { side: SpokenSide; query: string }) {
         <ul className="spoken-recent">
           {side.recent.map((item) => (
             <li key={item.id}>
-              <span>{day(item.day)}</span>
+              <span>{formatCalendarDate(item.day)}</span>
               <div>
                 <strong>{item.title}</strong>
                 <small>{credit(item.show, kind)}</small>
@@ -443,6 +452,7 @@ function Episodes({
 }) {
   const noun = words[kind];
   const [offset, setOffset] = useState(0);
+  const regionRef = useRef<HTMLDivElement>(null);
   const [lastQuery, setLastQuery] = useState(query);
   if (query !== lastQuery) {
     setLastQuery(query);
@@ -467,6 +477,7 @@ function Episodes({
   }
   return (
     <div
+      ref={regionRef}
       id={id}
       className="spoken-episodes"
       role="region"
@@ -495,8 +506,8 @@ function Episodes({
                     {sentence(item.events, 'recorded event')}
                     {partly(item.measured_events, item.events)} ·{' '}
                     {item.first_day === item.last_day
-                      ? `recorded ${day(item.first_day)}`
-                      : `first recorded ${day(item.first_day)} · last recorded ${day(item.last_day)}`}
+                      ? `recorded ${formatCalendarDate(item.first_day)}`
+                      : `first recorded ${formatCalendarDate(item.first_day)} · last recorded ${formatCalendarDate(item.last_day)}`}
                   </small>
                 </div>
                 <span className="spoken-recent-time">
@@ -505,24 +516,14 @@ function Episodes({
               </li>
             ))}
           </ul>
-          {(data.total > EPISODE_PAGE || offset > 0) && (
-            <div className="spoken-pager">
-              <button
-                type="button"
-                disabled={offset === 0}
-                onClick={() => setOffset(Math.max(0, offset - EPISODE_PAGE))}
-              >
-                Previous {noun.episode}s
-              </button>
-              <button
-                type="button"
-                disabled={offset + EPISODE_PAGE >= data.total}
-                onClick={() => setOffset(offset + EPISODE_PAGE)}
-              >
-                Next {noun.episode}s
-              </button>
-            </div>
-          )}
+          <Pagination
+            ariaLabel={kind === 'podcast' ? 'Episode pages' : 'Chapter pages'}
+            offset={offset}
+            pageSize={EPISODE_PAGE}
+            total={data.total}
+            scrollTargetRef={regionRef}
+            onPageChange={setOffset}
+          />
         </>
       )}
     </div>

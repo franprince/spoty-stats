@@ -487,9 +487,16 @@
     height: 35%;
     opacity: 0.55;
   }
-  .story-artwork-empty > span {
+  .story-artwork-initials {
     font-size: var(--fs-lead);
     font-weight: 700;
+    line-height: var(--leading-display);
+  }
+  .story-artwork-compact .story-artwork-empty {
+    gap: 0;
+  }
+  .story-artwork-compact .story-artwork-initials {
+    font-size: var(--fs-meta);
   }
   .month-stage-main {
     display: grid;
@@ -738,35 +745,11 @@
     font-size: var(--fs-meta);
     color: var(--muted);
   }
-  .story-fine-print-title-row {
-    display: inline-flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-8);
-  }
-  .story-fine-print-badge {
-    display: inline-flex;
-    align-items: center;
-    padding: var(--space-2) var(--space-8);
-    border-radius: var(--radius-pill);
-    background: var(--accent-soft);
-    color: var(--accent);
-    font-size: var(--fs-meta);
-    font-weight: var(--weight-strong);
-    line-height: var(--leading-control);
-  }
   .story-fine-print-overrides {
     display: block;
     margin-top: var(--space-4);
     color: var(--text);
     font-size: var(--fs-meta);
-  }
-  .story-fine-print-footer {
-    display: flex;
-    justify-content: flex-end;
-    margin-top: var(--space-12);
-    padding-top: var(--space-12);
-    border-top: 1px solid var(--line);
   }
   .story-section-title h2 {
     font-size: var(--fs-panel);
@@ -846,10 +829,25 @@
     gap: var(--space-12);
     margin: var(--space-20) 0;
   }
-  .genre-contributor-chips > span {
+  .genre-contributor-chips > button {
     display: flex;
     gap: var(--space-8);
     align-items: center;
+    padding: var(--space-4) var(--space-8) var(--space-4) var(--space-4);
+    border: 1px solid transparent;
+    border-radius: var(--radius-control);
+    background: transparent;
+    color: var(--text);
+    text-align: left;
+    cursor: pointer;
+  }
+  .genre-contributor-chips > button:hover {
+    background: var(--surface-soft);
+    border-color: var(--line);
+  }
+  .genre-contributor-chips > button:hover strong {
+    color: var(--accent);
+    text-decoration: underline;
   }
   .genre-contributor-chips .story-artwork {
     width: 38px;
@@ -867,8 +865,40 @@
   .turning-art-cards {
     display: flex;
     overflow-x: auto;
+    overscroll-behavior-x: contain;
     gap: var(--space-16);
     padding: var(--space-24) 0 var(--space-12);
+  }
+  :is(
+    .genre-art-cards,
+    .turning-art-cards,
+    .month-album-shelf
+  )[data-more-start] {
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      var(--text) var(--space-32)
+    );
+  }
+  :is(.genre-art-cards, .turning-art-cards, .month-album-shelf)[data-more-end] {
+    mask-image: linear-gradient(
+      to left,
+      transparent,
+      var(--text) var(--space-32)
+    );
+  }
+  :is(
+      .genre-art-cards,
+      .turning-art-cards,
+      .month-album-shelf
+    )[data-more-start][data-more-end] {
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      var(--text) var(--space-32),
+      var(--text) calc(100% - var(--space-32)),
+      transparent
+    );
   }
   .turning-art-cards > button {
     display: flex;
@@ -1081,6 +1111,7 @@
     .month-album-shelf {
       display: flex;
       overflow-x: auto;
+      overscroll-behavior-x: contain;
       padding-bottom: var(--space-12);
     }
     .month-album-shelf > button {
@@ -1096,6 +1127,7 @@
     .genre-art-cards {
       gap: var(--space-12);
       overflow-x: auto;
+      overscroll-behavior-x: contain;
       display: flex;
     }
     .genre-art-cards > button {

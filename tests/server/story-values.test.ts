@@ -1207,20 +1207,16 @@ test('per-month allocation projection preserves exact parity for solo + multi-cr
     // Every collage genre in createListeningStories must match top-3 of createListeningStoriesGenreArtists.
     for (const m of stories.months) {
       for (const [genreKey, collageTop3] of Object.entries(m.genre_artists)) {
-        const single = genreArtists(filters, genreKey, m.month);
-        expect(single.artists!.slice(0, 3)).toEqual(collageTop3);
         const all = genreArtists(filters, genreKey);
-        expect(all.months![m.month].slice(0, 3)).toEqual(collageTop3);
+        expect(all.months[m.month].slice(0, 3)).toEqual(collageTop3);
       }
     }
 
-    // Verify genre=other (all-month and single-month) parity, exact weights, and tie-breaking.
+    // Verify genre=other exact weights and tie-breaking across months.
     const otherAll = genreArtists(filters, 'other');
     for (const month of ['2024-01', '2024-02']) {
-      const otherSingle = genreArtists(filters, 'other', month);
-      expect(otherAll.months![month]).toEqual(otherSingle.artists!);
-
-      const keys = otherSingle.artists!.map((a) => a.key);
+      const otherMonth = otherAll.months[month];
+      const keys = otherMonth.map((a) => a.key);
       // Non-music and unknown-only artists must never appear in Other.
       expect(keys).not.toContain('podcast show');
       expect(keys).not.toContain('unknown music');
@@ -1230,21 +1226,19 @@ test('per-month allocation projection preserves exact parity for solo + multi-cr
       // = 2 + 1.5 + 1/3 = 3.8333333333333335; tie broken by key ('hybrid alpha' < 'hybrid beta').
       // Partner Jazz has 4 * (2/3) = 2.6666666666666665.
       expect(keys).toEqual(['hybrid alpha', 'hybrid beta', 'partner jazz']);
-      expect(otherSingle.artists![0].events).toBe(
-        otherSingle.artists![1].events,
-      );
-      expect(otherSingle.artists![0].events).toBeCloseTo(2 + 1.5 + 1 / 3, 12);
-      expect(otherSingle.artists![2].events).toBeCloseTo(8 / 3, 12);
+      expect(otherMonth[0].events).toBe(otherMonth[1].events);
+      expect(otherMonth[0].events).toBeCloseTo(2 + 1.5 + 1 / 3, 12);
+      expect(otherMonth[2].events).toBeCloseTo(8 / 3, 12);
     }
 
     // Verify genre=unknown includes unknown music and podcast rows.
-    const unknownSingle = genreArtists(filters, 'unknown', '2024-01');
-    expect(unknownSingle.artists!.map((a) => a.key)).toEqual([
+    const unknownMonth = genreArtists(filters, 'unknown').months['2024-01'];
+    expect(unknownMonth.map((a) => a.key)).toEqual([
       'unknown music',
       'podcast show',
     ]);
-    expect(unknownSingle.artists![0].events).toBe(5);
-    expect(unknownSingle.artists![1].events).toBe(1);
+    expect(unknownMonth[0].events).toBe(5);
+    expect(unknownMonth[1].events).toBe(1);
   } finally {
     db.close();
   }

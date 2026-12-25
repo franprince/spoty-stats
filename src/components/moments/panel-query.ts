@@ -8,8 +8,6 @@ export { listens } from '../../api';
 export type PanelProps = FilteredViewProps & {
   timezone: string;
   archiveEmpty?: boolean;
-  onOpenImport?: () => void;
-  onAllHistory?: () => void;
 };
 export type PanelDetail = {
   kind: CatalogKind;

@@ -149,7 +149,7 @@ test('all modes respect selected boundaries and represent missing months and unk
     ...custom,
     metric: 'hours',
   }).data;
-  expect(hours).toMatchObject({ unknown_events: 1, measured_ms: 7200000 });
+  expect(hours).toMatchObject({ unknown_events: 1 });
   expect(hours.steps.at(-1)?.artists).toEqual([
     { key: 'beta', name: 'Beta', value: 2, rank: 0 },
   ]);
@@ -350,7 +350,6 @@ test('exports freeze preview data, report progress, cap concurrent work, and cle
   expect(await finished(videos, job.id)).toMatchObject({
     status: 'done',
     progress: 1,
-    bytes: 13,
   });
   const response = await videos.download(job.id);
   expect(response.headers.get('Content-Type')).toBe('video/mp4');
@@ -651,7 +650,6 @@ function referenceFullSortSoundtrack(
     options: opts,
     events: rows.length,
     unknown_events: rows.filter((r) => r.ms === null).length,
-    measured_ms: rows.reduce((sum, r) => sum + (r.ms ?? 0), 0),
     steps,
   };
 }

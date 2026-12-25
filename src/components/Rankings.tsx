@@ -27,6 +27,7 @@ import {
   diagnoseEmptySelection,
   filtersFromQuery,
   hasNarrowedFilters,
+  useHorizontalOverflow,
   type FilteredViewProps,
 } from './ui';
 import { lazyWithRetry } from '../lib/lazy-recovery';
@@ -127,6 +128,8 @@ export function Rankings({
     setPrevInitialKind(initialKind);
     setKind(initialKind);
   }
+  const { ref: categoryRef, more: categoryMore } =
+    useHorizontalOverflow<HTMLDivElement>(kind);
   const heading = (
     <div className="ui-panel-heading is-section">
       <div>
@@ -134,24 +137,31 @@ export function Rankings({
         <h2>Your most recorded {kind}</h2>
       </div>
       <div
-        className="ui-chips is-segmented"
-        role="group"
-        aria-label="Ranking category"
+        className="ranking-category-frame"
+        data-more-start={categoryMore.start ? '' : undefined}
+        data-more-end={categoryMore.end ? '' : undefined}
       >
-        {rankingKinds.map((k) => (
-          <button
-            type="button"
-            aria-pressed={kind === k}
-            className="ui-chip"
-            onClick={() => {
-              setKind(k);
-              onKindChange?.(k);
-            }}
-            key={k}
-          >
-            {k}
-          </button>
-        ))}
+        <div
+          ref={categoryRef}
+          className="ui-chips is-segmented"
+          role="group"
+          aria-label="Ranking category"
+        >
+          {rankingKinds.map((k) => (
+            <button
+              type="button"
+              aria-pressed={kind === k}
+              className="ui-chip"
+              onClick={() => {
+                setKind(k);
+                onKindChange?.(k);
+              }}
+              key={k}
+            >
+              {k}
+            </button>
+          ))}
+        </div>
       </div>
     </div>
   );

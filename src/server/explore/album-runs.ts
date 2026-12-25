@@ -55,6 +55,7 @@ export function summarizeAlbumRuns(
     number,
     {
       artist: string;
+      artist_key: string;
       credits: Map<string, Credit>;
       runs: number;
       longest: number;
@@ -105,8 +106,10 @@ export function summarizeAlbumRuns(
     year(day.slice(0, 4)).runs++;
     let album = albums.get(identity);
     if (!album) {
+      const resolvedArtist = data.resolveArtist(session[runStart]);
       album = {
-        artist: data.resolveArtist(session[runStart]).name,
+        artist: resolvedArtist.name,
+        artist_key: resolvedArtist.key,
         credits: new Map<string, Credit>(),
         runs: 0,
         longest: 0,
@@ -163,6 +166,7 @@ export function summarizeAlbumRuns(
         name: credit.album,
         artist: credit.artist,
         artist_name: album.artist,
+        artist_key: album.artist_key,
         runs: album.runs,
         longest_run_tracks: album.longest,
         last_day: album.last_day,

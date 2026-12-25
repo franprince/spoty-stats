@@ -680,3 +680,78 @@ it('keeps an existing preference error banner when a different setting saves suc
     timezone: 'Asia/Tokyo',
   });
 });
+
+it('reverts a failed Timezone save immediately while a Dark mode save is still pending, without discarding the pending theme change', async () => {
+  const user = userEvent.setup();
+  localStorage.setItem('spotystats-theme', 'light');
+  localStorage.setItem('archive-filters', JSON.stringify({ timezone: 'UTC' }));
+  const tzGate = createDeferred<Response>();
+  const themeGate = createDeferred<Response>();
+
+  mountPreferenceApp({
+    initialPreferences: {
+      theme: 'light',
+      reducedMotion: false,
+      timezone: 'UTC',
+    },
+    patchHandler: (change) => {
+      if ('timezone' in change) return tzGate.promise;
+      return themeGate.promise;
+    },
+  });
+
+  await screen.findByRole('heading', { level: 1, name: 'Home' });
+  await user.click(
+    screen.getByRole('button', { name: /^Period and filters:/ }),
+  );
+  await user.click(screen.getByRole('button', { name: /More filters/ }));
+  const timezoneSelect = screen.getByRole('combobox', { name: 'Timezone' });
+  await user.selectOptions(timezoneSelect, 'Asia/Tokyo');
+  expect(timezoneSelect).toHaveValue('Asia/Tokyo');
+
+  // Queue a Dark mode change while the Timezone PATCH is still in flight.
+  await user.click(screen.getByRole('switch', { name: 'Dark mode' }));
+  await waitFor(() => {
+    expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
+  });
+
+  // Fail Timezone while Dark mode is still pending.
+  tzGate.resolve(
+    new Response(JSON.stringify({ error: 'Timezone save failed' }), {
+      status: 500,
+      headers: { 'Content-Type': 'application/json' },
+    }),
+  );
+
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('Could not save Timezone');
+  // Before Dark mode completes, Timezone must revert while Dark mode stays pending.
+  await waitFor(() => {
+    expect(timezoneSelect).toHaveValue('UTC');
+  });
+  expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
+  expect(JSON.parse(localStorage.getItem('archive-filters') || '{}')).toEqual({
+    timezone: 'UTC',
+  });
+  expect(localStorage.getItem('spotystats-theme')).toBe('light');
+
+  // Now complete the pending Dark mode save.
+  themeGate.resolve(
+    new Response(JSON.stringify({ ok: true }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    }),
+  );
+
+  await waitFor(() => {
+    expect(localStorage.getItem('spotystats-theme')).toBe('dark');
+  });
+  expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
+  expect(timezoneSelect).toHaveValue('UTC');
+  expect(JSON.parse(localStorage.getItem('archive-filters') || '{}')).toEqual({
+    timezone: 'UTC',
+  });
+  expect(screen.getByRole('alert')).toHaveTextContent(
+    'Could not save Timezone',
+  );
+});

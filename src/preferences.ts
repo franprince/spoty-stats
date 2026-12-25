@@ -13,6 +13,21 @@ export type FailedPreference = {
   label: string;
 };
 
+type PendingPreference = {
+  id: number;
+  change: PreferenceChange;
+};
+
+function applyPendingPreferences(
+  base: Preferences,
+  pending: readonly PendingPreference[],
+): Preferences {
+  return pending.reduce(
+    (prefs, entry) => applyPreference(prefs, entry.change),
+    base,
+  );
+}
+
 type Settings = {
   values: Preferences;
   save: (change: PreferenceChange) => Promise<void>;
@@ -77,6 +92,8 @@ export function useArchivePreferences(
 ): Settings | null {
   const client = useQueryClient();
   const confirmedRef = useRef<Preferences | undefined>(undefined);
+  const pendingRef = useRef<PendingPreference[]>([]);
+  const nextMutationIdRef = useRef(0);
   const [failedChange, setFailedChange] = useState<FailedPreference | null>(
     null,
   );
@@ -84,10 +101,12 @@ export function useArchivePreferences(
   useEffect(() => {
     if (!session?.authenticated) {
       confirmedRef.current = undefined;
+      pendingRef.current = [];
       return;
     }
     if (
       session.preferences &&
+      pendingRef.current.length === 0 &&
       client.isMutating({ mutationKey: ['preferences'] }) === 0
     ) {
       confirmedRef.current = session.preferences;
@@ -109,24 +128,41 @@ export function useArchivePreferences(
           'session',
         ])?.preferences;
       }
-      client.setQueryData<SessionStatus>(['session'], (s) =>
-        s?.authenticated && s.preferences
-          ? { ...s, preferences: applyPreference(s.preferences, change) }
-          : s,
-      );
+      const id = (nextMutationIdRef.current += 1);
+      pendingRef.current = [...pendingRef.current, { id, change }];
+      const base = confirmedRef.current;
+      client.setQueryData<SessionStatus>(['session'], (s) => {
+        if (!s?.authenticated) return s;
+        const confirmed = base ?? s.preferences;
+        if (!confirmed) return s;
+        return {
+          ...s,
+          preferences: applyPendingPreferences(confirmed, pendingRef.current),
+        };
+      });
+      return { id };
     },
-    onSuccess: (_data, change) => {
+    onSuccess: (_data, change, context) => {
+      pendingRef.current = pendingRef.current.filter(
+        (entry) => entry.id !== context?.id,
+      );
       const base =
         confirmedRef.current ??
         client.getQueryData<SessionStatus>(['session'])?.preferences ??
         {};
       const confirmed = applyPreference(base, change);
       confirmedRef.current = confirmed;
-      if (client.isMutating({ mutationKey: ['preferences'] }) <= 1) {
-        client.setQueryData<SessionStatus>(['session'], (s) =>
-          s?.authenticated ? { ...s, preferences: confirmed } : s,
-        );
-      }
+      client.setQueryData<SessionStatus>(['session'], (s) =>
+        s?.authenticated
+          ? {
+              ...s,
+              preferences: applyPendingPreferences(
+                confirmed,
+                pendingRef.current,
+              ),
+            }
+          : s,
+      );
       const label = preferenceLabel(change);
       if (label !== null) {
         syncStoredPreference(change);
@@ -135,19 +171,28 @@ export function useArchivePreferences(
         );
       }
     },
-    onError: (_error, change) => {
+    onError: (_error, change, context) => {
+      pendingRef.current = pendingRef.current.filter(
+        (entry) => entry.id !== context?.id,
+      );
       if (!client.getQueryData<SessionStatus>(['session'])?.authenticated) {
         confirmedRef.current = undefined;
+        pendingRef.current = [];
         setFailedChange(null);
         return;
       }
       const confirmed = confirmedRef.current;
-      if (
-        confirmed &&
-        client.isMutating({ mutationKey: ['preferences'] }) <= 1
-      ) {
+      if (confirmed) {
         client.setQueryData<SessionStatus>(['session'], (s) =>
-          s?.authenticated ? { ...s, preferences: confirmed } : s,
+          s?.authenticated
+            ? {
+                ...s,
+                preferences: applyPendingPreferences(
+                  confirmed,
+                  pendingRef.current,
+                ),
+              }
+            : s,
         );
       }
       syncStoredConfirmed(confirmed, change);

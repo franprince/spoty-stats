@@ -117,4 +117,45 @@ describe('useInsightEntityDetails', () => {
       'album:alpha:first lp:Alpha::UTC:range=all&timezone=UTC&content=music',
     );
   });
+
+  it('keeps name and dialog onClose referentially stable across dialog open and close', async () => {
+    const user = userEvent.setup();
+    const seenNames: Array<ReturnType<typeof useInsightEntityDetails>['name']> =
+      [];
+    const seenOnClose: Array<unknown> = [];
+
+    function StabilityHarness() {
+      const { name, dialog } = useInsightEntityDetails(
+        'range=all&timezone=UTC&content=music',
+        'UTC',
+      );
+      seenNames.push(name);
+      seenOnClose.push(
+        (dialog as { props?: { onClose?: unknown } }).props?.onClose,
+      );
+      return (
+        <div>
+          {name(artistEntity)}
+          {dialog}
+        </div>
+      );
+    }
+
+    render(<StabilityHarness />);
+    expect(seenNames).toHaveLength(1);
+
+    await user.click(screen.getByRole('button', { name: 'Alpha' }));
+    expect(
+      await screen.findByRole('dialog', { name: 'Alpha' }),
+    ).toBeInTheDocument();
+    expect(seenNames).toHaveLength(2);
+    expect(seenNames[1]).toBe(seenNames[0]);
+    expect(seenOnClose[1]).toBe(seenOnClose[0]);
+
+    await user.click(screen.getByRole('button', { name: 'Close details' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(seenNames).toHaveLength(3);
+    expect(seenNames[2]).toBe(seenNames[0]);
+    expect(seenOnClose[2]).toBe(seenOnClose[0]);
+  });
 });

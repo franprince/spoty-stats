@@ -218,6 +218,7 @@ function Workspace({
       ? location.month
       : '',
   );
+  const exploreStoryMonthRef = useRef(exploreStoryMonth);
   const [exploreStoryMetric, setExploreStoryMetric] = useState<StoryMetric>(
     () =>
       location.tab === 'explore' && location.section === 'stories'
@@ -269,19 +270,24 @@ function Workspace({
       setExploreArtist('');
       setExploreContextView('details');
       setExploreChapter('');
+      exploreStoryMonthRef.current = '';
       setExploreStoryMonth('');
       setExploreStoryMetric('share');
-    } else if (next.section === 'compare') {
-      setExploreCompare(next.compare);
-    } else if (next.section === 'journeys') {
-      setExploreArtist(next.artist);
-    } else if (next.section === 'context') {
-      setExploreContextView(next.contextView);
-    } else if (next.section === 'chapters') {
-      setExploreChapter(next.chapter);
     } else if (next.section === 'stories') {
+      exploreStoryMonthRef.current = next.month;
       setExploreStoryMonth(next.month);
       setExploreStoryMetric(next.storyMetric);
+    } else {
+      setExploreStoryMonth(exploreStoryMonthRef.current);
+      if (next.section === 'compare') {
+        setExploreCompare(next.compare);
+      } else if (next.section === 'journeys') {
+        setExploreArtist(next.artist);
+      } else if (next.section === 'context') {
+        setExploreContextView(next.contextView);
+      } else if (next.section === 'chapters') {
+        setExploreChapter(next.chapter);
+      }
     }
     if (next.tab !== 'moments') {
       setMomentsDay('');
@@ -458,6 +464,9 @@ function Workspace({
   const navigate = useCallback(
     (next: Partial<Location> & { tab: Destination }) => {
       const currentLoc = readLocation();
+      if (currentLoc.tab === 'explore' && currentLoc.section === 'stories') {
+        exploreStoryMonthRef.current = currentLoc.month;
+      }
       const targetSection = next.section ?? defaultSection[next.tab];
       const sameView =
         next.tab === currentLoc.tab && targetSection === currentLoc.section;
@@ -745,7 +754,7 @@ function Workspace({
     if (search !== window.location.search) {
       history.replaceState(null, '', search);
     }
-    setExploreStoryMonth(normalized);
+    exploreStoryMonthRef.current = normalized;
   }, []);
   const setStoryMetric = useCallback(
     (nextMetric: StoryMetric) => {
@@ -1219,20 +1228,19 @@ function Workspace({
                   navigate({ tab, section: id, chapter: exploreChapter });
                   return;
                 }
-                if (
-                  tab === 'explore' &&
-                  id === 'stories' &&
-                  (exploreStoryMonth || exploreStoryMetric !== 'share')
-                ) {
-                  navigate({
-                    tab,
-                    section: id,
-                    ...(exploreStoryMonth ? { month: exploreStoryMonth } : {}),
-                    ...(exploreStoryMetric !== 'share'
-                      ? { storyMetric: exploreStoryMetric }
-                      : {}),
-                  });
-                  return;
+                if (tab === 'explore' && id === 'stories') {
+                  const storyMonth = exploreStoryMonthRef.current;
+                  if (storyMonth || exploreStoryMetric !== 'share') {
+                    navigate({
+                      tab,
+                      section: id,
+                      ...(storyMonth ? { month: storyMonth } : {}),
+                      ...(exploreStoryMetric !== 'share'
+                        ? { storyMetric: exploreStoryMetric }
+                        : {}),
+                    });
+                    return;
+                  }
                 }
                 if (tab === 'moments' && id === 'on-this-day' && momentsDay) {
                   navigate({ tab, section: id, day: momentsDay });
@@ -1555,7 +1563,8 @@ function Workspace({
                       navigate({ tab: from.tab, section: from.section });
                     }}
                     recovery={filterRecovery}
-                    onSection={(id, params) =>
+                    onSection={(id, params) => {
+                      const storyMonth = exploreStoryMonthRef.current;
                       navigate({
                         tab: 'explore',
                         section: id,
@@ -1565,15 +1574,15 @@ function Workspace({
                         ...(id === 'chapters' && exploreChapter
                           ? { chapter: exploreChapter }
                           : {}),
-                        ...(id === 'stories' && exploreStoryMonth
-                          ? { month: exploreStoryMonth }
+                        ...(id === 'stories' && storyMonth
+                          ? { month: storyMonth }
                           : {}),
                         ...(id === 'stories' && exploreStoryMetric !== 'share'
                           ? { storyMetric: exploreStoryMetric }
                           : {}),
                         ...params,
-                      })
-                    }
+                      });
+                    }}
                   />
                 )}
                 {tab === 'data' && (

@@ -66,13 +66,7 @@ function populatedSourceFallback(
   return null;
 }
 
-export function ExportControls({
-  embedded = false,
-  coverage,
-}: {
-  embedded?: boolean;
-  coverage?: Coverage;
-}) {
+export function ExportControls({ coverage }: { coverage?: Coverage }) {
   const id = useId();
   const dateErrorId = `${id}-date-error`;
   const sourceSelectRef = useRef<HTMLSelectElement>(null);
@@ -282,8 +276,8 @@ export function ExportControls({
     }
   }
 
-  const content = (
-    <>
+  return (
+    <div className="archive-export-embedded">
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -524,15 +518,6 @@ export function ExportControls({
           )}
         </div>
       )}
-    </>
-  );
-
-  if (embedded) return <div className="archive-export-embedded">{content}</div>;
-
-  return (
-    <section className="ui-panel" aria-labelledby="selective-export-title">
-      <h2 id="selective-export-title">Export a selection</h2>
-      {content}
-    </section>
+    </div>
   );
 }

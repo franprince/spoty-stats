@@ -1364,3 +1364,114 @@ test('candidates updates cleanly across delta renames of track name, artist, and
     catalog.candidates('Renamed Title', 'Renamed Artist').map((c) => c.id),
   ).toEqual([trackA]);
 });
+
+test('deferred batch artist resolution preserves unstored album/track credits, stored album-first artists, and ambiguity', () => {
+  const db = memory();
+  const unstoredId = 'u'.repeat(22);
+  const storedId = 's'.repeat(22);
+  const ambigA = 'm'.repeat(22);
+  const ambigB = 'n'.repeat(22);
+  const ownerId = 'o'.repeat(22);
+  const storedImage = 'https://i.scdn.co/image/storedartist';
+
+  restoreCatalog(db, [
+    // Albums sort before artists in exportCatalog (ORDER BY kind,id), exercising deferred resolution.
+    cached('album', {
+      id: '1'.repeat(22),
+      name: 'Unstored Debut',
+      artist: 'Unstored Album Name',
+      artists: [{ id: unstoredId, name: 'Unstored Album Name' }],
+    }),
+    cached('track', {
+      id: '2'.repeat(22),
+      name: 'Unstored Single',
+      artist: 'Unstored Track Name',
+      album: 'Unstored Debut',
+      album_id: '1'.repeat(22),
+      artists: [{ id: unstoredId, name: 'Unstored Track Name' }],
+    }),
+    cached('album', {
+      id: '3'.repeat(22),
+      name: 'Stored Album One',
+      artist: 'Stored Artist',
+      artists: [{ id: storedId, name: 'Stored Alias Name' }],
+    }),
+    cached('album', {
+      id: '4'.repeat(22),
+      name: 'Stored Album Two',
+      artist: 'Stored Artist',
+      artists: [{ id: storedId, name: 'Stored Artist' }],
+    }),
+    cached('artist', {
+      id: storedId,
+      name: 'Stored Artist',
+      artist: 'Stored Artist',
+      album: null,
+      album_id: null,
+      image: storedImage,
+      genres: ['indie'],
+    }),
+    cached('album', {
+      id: '5'.repeat(22),
+      name: 'Ambiguous Album',
+      artist: 'Shared Name',
+      artists: [{ id: ambigA, name: 'Shared Name' }],
+    }),
+    cached('track', {
+      id: '6'.repeat(22),
+      name: 'Ambiguous Track',
+      artist: 'Shared Name',
+      album: null,
+      album_id: null,
+      artists: [{ id: ambigB, name: 'Shared Name' }],
+    }),
+    cached('artist', {
+      id: ownerId,
+      name: 'Owner Selection Only',
+      artist: 'Owner Selection Only',
+      album: null,
+      album_id: null,
+      image: storedImage,
+      source: 'owner-selection',
+    }),
+  ]);
+
+  const catalog = createCatalog(db);
+
+  // Unstored artist picks deterministic smallest ownerKey (album:... < track:...)
+  // while keeping both credit aliases pointing to the synthetic record.
+  const synthetic = catalog.artistById(unstoredId);
+  expect(synthetic).toMatchObject({
+    kind: 'artist',
+    id: unstoredId,
+    name: 'Unstored Album Name',
+    image: null,
+    genres: [],
+  });
+  expect(catalog.find('artist', 'Unstored Album Name', '')).toEqual(synthetic);
+  expect(catalog.find('artist', 'Unstored Track Name', '')).toEqual(synthetic);
+
+  // Stored artist credited on albums loaded before artist rows resolves to the stored item.
+  const stored = catalog.artistById(storedId);
+  expect(stored).toMatchObject({
+    kind: 'artist',
+    id: storedId,
+    name: 'Stored Artist',
+    image: storedImage,
+    genres: ['indie'],
+  });
+  expect(catalog.find('artist', 'Stored Artist', '')).toEqual(stored);
+  expect(catalog.find('artist', 'Stored Alias Name', '')).toEqual(stored);
+
+  // Ambiguous alias stays unresolved while both targets remain accessible by ID and candidate search.
+  expect(catalog.find('artist', 'Shared Name', '')).toBeNull();
+  expect(catalog.artistById(ambigA)?.id).toBe(ambigA);
+  expect(catalog.artistById(ambigB)?.id).toBe(ambigB);
+  expect(
+    catalog.artistCandidates(['Shared Name']).map((artist) => artist.id),
+  ).toEqual([ambigA, ambigB]);
+
+  // owner-selection artist remains reachable by ID but does not claim an alias.
+  expect(catalog.artistById(ownerId)?.id).toBe(ownerId);
+  expect(catalog.find('artist', 'Owner Selection Only', '')).toBeNull();
+});

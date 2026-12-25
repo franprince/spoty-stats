@@ -91,17 +91,24 @@ export function exclusionMatcher(rules: ListeningExclusion[]) {
   };
 }
 
-export function exportExclusions(db: Database, observations?: Identity[]) {
-  const rules = listExclusions(db);
-  if (!observations) return rules;
-  const music = observations.filter((row) => row.content_type === 'music');
-  const tracks = new Set(music.map(trackIdentity));
-  const artists = new Set(music.map((row) => normalize(row.artist)));
-  return rules.filter((rule) =>
+export function exportExclusionsForKeys(
+  db: Database,
+  keys: { tracks: Set<string>; artists: Set<string> },
+) {
+  return listExclusions(db).filter((rule) =>
     rule.members.some((member) =>
-      (rule.kind === 'track' ? tracks : artists).has(member),
+      (rule.kind === 'track' ? keys.tracks : keys.artists).has(member),
     ),
   );
+}
+
+export function exportExclusions(db: Database, observations?: Identity[]) {
+  if (!observations) return listExclusions(db);
+  const music = observations.filter((row) => row.content_type === 'music');
+  return exportExclusionsForKeys(db, {
+    tracks: new Set(music.map(trackIdentity)),
+    artists: new Set(music.map((row) => normalize(row.artist))),
+  });
 }
 
 export function restoreExclusions(db: Database, input: unknown): number {

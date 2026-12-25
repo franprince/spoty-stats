@@ -740,3 +740,103 @@ test('selective exports retain excluded raw records and only relevant complete e
   importHistory(restored, 'partial.json', backup);
   expect(listExclusions(restored)).toEqual([relevant]);
 });
+
+test('full-range streamed partial export matches exportBackup fields and restores cleanly', async () => {
+  const f = await fixture();
+  importHistory(f.db, 'history.json', [
+    extended('2026-01-01T12:00:00Z', 180000, 'a', {
+      master_metadata_track_name: 'Café 🎵',
+    }),
+    extended('2026-01-02T12:00:00Z', 210000, 'b', {
+      master_metadata_track_name: 'Second 🎧',
+      master_metadata_album_artist_name: 'Artist Two',
+    }),
+  ]);
+  importHistory(f.db, 'variant.json', [
+    extended('2026-01-01T12:00:00Z', 180000, 'a', {
+      master_metadata_track_name: 'Café 🎵',
+      custom_field: 'different-raw',
+    }),
+  ]);
+  addExclusion(f.db, { kind: 'artist', key: 'artist two' });
+
+  const direct = exportBackup(f.db);
+  const prepared = await f.exports.prepare({ source: 'all' });
+  const { backup } = await contents(f.exports, prepared);
+
+  expect(backup.format).toBe(direct.format);
+  expect(backup.version).toBe(direct.version);
+  expect(backup.exclusions).toEqual(direct.exclusions);
+  expect(backup.artist_groups).toEqual(direct.artist_groups);
+  expect(backup.artist_profiles).toEqual(direct.artist_profiles);
+  expect(backup.artist_origins).toEqual(direct.artist_origins);
+  expect(backup.era_names).toEqual(direct.era_names);
+  expect(backup.track_groups).toEqual(direct.track_groups);
+  expect(backup.catalog).toEqual(direct.catalog);
+  expect(backup.associations).toEqual(direct.associations);
+  expect(backup.imports).toEqual(direct.imports);
+  expect(backup.observations).toEqual(direct.observations);
+  expect(backup.import_observations).toEqual(direct.import_observations);
+  expect(backup.source_records).toEqual(direct.source_records);
+
+  const restored = memory();
+  const result = importHistory(restored, prepared.filename, backup);
+  expect(result.inserted).toBe(2);
+  expect({ ...exportBackup(restored), exported_at: '' }).toEqual({
+    ...direct,
+    exported_at: '',
+  });
+});
+
+test('worker aborts mid-stream and deletes partial file when written bytes exceed maxBytes', async () => {
+  const f = await fixture();
+  const rows = Array.from({ length: 1200 }, (_, i) =>
+    extended(
+      new Date(Date.parse('2026-01-01T00:00:00Z') + i * 60_000).toISOString(),
+      180_000,
+      'a',
+      {
+        master_metadata_track_name: `Track ${i} 🎵`,
+      },
+    ),
+  );
+  importHistory(f.db, 'bulk.json', rows);
+
+  // Budget is larger than one 256 KiB flush so the file is created on disk
+  // before a later chunk crosses maxBytes, verifying mid-stream abort + unlink.
+  const output = join(
+    f.directory,
+    'exports',
+    'b0000000-0000-4000-8000-000000000000.json',
+  );
+  const child = Bun.spawn({
+    cmd: [
+      process.execPath,
+      '--no-env-file',
+      join(import.meta.dir, '../../src/server/export-worker.ts'),
+      f.path,
+      output,
+      JSON.stringify({
+        source: 'all',
+        from: null,
+        to: null,
+        incremental: false,
+      }),
+      'archive_export_checkpoint:midstream',
+      String(300 * 1024),
+    ],
+    cwd: f.directory,
+    env: { TZ: 'UTC' },
+    stdin: 'ignore',
+    stdout: 'pipe',
+    stderr: 'pipe',
+  });
+  const [code, stderr] = await Promise.all([
+    child.exited,
+    new Response(child.stderr).text(),
+  ]);
+  expect(code).toBe(1);
+  expect(stderr).toContain('storage limit');
+  expect(readdirSync(join(f.directory, 'exports'))).toEqual([]);
+  expect(checkpoints(f.db)).toEqual([]);
+});

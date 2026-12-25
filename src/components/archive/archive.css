@@ -128,6 +128,20 @@
     font-weight: var(--weight-strong);
     line-height: var(--leading-control);
   }
+  .archive-export-coverage {
+    margin: 0 0 var(--space-8);
+  }
+  .archive-export-notice.ui-notice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-12);
+    margin: var(--space-8) 0 0;
+  }
+  .archive-export-notice.ui-notice > .ui-button {
+    margin-inline-start: 0;
+  }
   .archive-disclosure > summary {
     color: var(--text);
     font-family: var(--font-display);

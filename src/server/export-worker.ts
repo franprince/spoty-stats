@@ -181,7 +181,6 @@ function selectCatalog(db: Database, keys: CatalogSelectionKeys) {
 
 export interface PartialExportQueries {
   fromClause: string;
-  whereSql: string;
   parameters: (number | string)[];
   metadata: string;
   observations: string;
@@ -225,7 +224,6 @@ export function buildPartialExportQueries(
   if (clauses.length === 0) {
     return {
       fromClause,
-      whereSql,
       parameters,
       metadata,
       observations: 'SELECT o.* FROM observations o ORDER BY o.id',
@@ -244,7 +242,6 @@ export function buildPartialExportQueries(
 
   return {
     fromClause,
-    whereSql,
     parameters,
     metadata,
     observations: `WITH selected AS MATERIALIZED (
@@ -277,8 +274,7 @@ export function buildPartialExportQueries(
 
 function collectMetadataKeys(
   db: Database,
-  fromClause: string,
-  whereSql: string,
+  metadataSql: string,
   parameters: (number | string)[],
 ) {
   const resolveOriginArtist = artistResolver(db);
@@ -290,11 +286,7 @@ function collectMetadataKeys(
   const uris = new Set<string>();
   const names = new Set<string>();
   const candidates = new Set<string>();
-  const stmt = db.prepare<MetadataRow, (number | string)[]>(
-    `SELECT o.content_type,o.uri,o.title,o.artist,o.occurred_at
-     FROM ${fromClause}
-     ${whereSql}`,
-  );
+  const stmt = db.prepare<MetadataRow, (number | string)[]>(metadataSql);
   try {
     for (const row of stmt.iterate(...parameters)) {
       originArtistKeys.add(resolveOriginArtist(row).key);
@@ -352,12 +344,7 @@ async function streamPartialExport(
   if (!Number.isSafeInteger(checkpoint) || checkpoint < 0)
     throw new Error('Invalid export checkpoint.');
   const queries = buildPartialExportQueries(filters, checkpoint, watermark);
-  const keys = collectMetadataKeys(
-    db,
-    queries.fromClause,
-    queries.whereSql,
-    queries.parameters,
-  );
+  const keys = collectMetadataKeys(db, queries.metadata, queries.parameters);
 
   const header = {
     format: 'spoty-stats-archive',

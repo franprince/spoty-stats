@@ -24,6 +24,7 @@ import {
   EmptyArchiveState,
   EmptySelectionState,
   ErrorBoundary,
+  InlineError,
   Notice,
   PageHeading,
   type FilterRecoveryActions,
@@ -217,6 +218,7 @@ function Workspace({
       ? location.month
       : '',
   );
+  const exploreStoryMonthRef = useRef(exploreStoryMonth);
   const [exploreStoryMetric, setExploreStoryMetric] = useState<StoryMetric>(
     () =>
       location.tab === 'explore' && location.section === 'stories'
@@ -268,19 +270,24 @@ function Workspace({
       setExploreArtist('');
       setExploreContextView('details');
       setExploreChapter('');
+      exploreStoryMonthRef.current = '';
       setExploreStoryMonth('');
       setExploreStoryMetric('share');
-    } else if (next.section === 'compare') {
-      setExploreCompare(next.compare);
-    } else if (next.section === 'journeys') {
-      setExploreArtist(next.artist);
-    } else if (next.section === 'context') {
-      setExploreContextView(next.contextView);
-    } else if (next.section === 'chapters') {
-      setExploreChapter(next.chapter);
     } else if (next.section === 'stories') {
+      exploreStoryMonthRef.current = next.month;
       setExploreStoryMonth(next.month);
       setExploreStoryMetric(next.storyMetric);
+    } else {
+      setExploreStoryMonth(exploreStoryMonthRef.current);
+      if (next.section === 'compare') {
+        setExploreCompare(next.compare);
+      } else if (next.section === 'journeys') {
+        setExploreArtist(next.artist);
+      } else if (next.section === 'context') {
+        setExploreContextView(next.contextView);
+      } else if (next.section === 'chapters') {
+        setExploreChapter(next.chapter);
+      }
     }
     if (next.tab !== 'moments') {
       setMomentsDay('');
@@ -457,6 +464,9 @@ function Workspace({
   const navigate = useCallback(
     (next: Partial<Location> & { tab: Destination }) => {
       const currentLoc = readLocation();
+      if (currentLoc.tab === 'explore' && currentLoc.section === 'stories') {
+        exploreStoryMonthRef.current = currentLoc.month;
+      }
       const targetSection = next.section ?? defaultSection[next.tab];
       const sameView =
         next.tab === currentLoc.tab && targetSection === currentLoc.section;
@@ -744,7 +754,7 @@ function Workspace({
     if (search !== window.location.search) {
       history.replaceState(null, '', search);
     }
-    setExploreStoryMonth(normalized);
+    exploreStoryMonthRef.current = normalized;
   }, []);
   const setStoryMetric = useCallback(
     (nextMetric: StoryMetric) => {
@@ -822,7 +832,38 @@ function Workspace({
     setBeforeSpan(null);
     setInvalidUrlPeriod(null);
   }
+  function writeStoredTimezone(timezone: string) {
+    try {
+      localStorage.setItem('archive-filters', JSON.stringify({ timezone }));
+    } catch {
+      /* Local storage may be unavailable. */
+    }
+  }
+  function persistTimezone(timezone: string, previousTimezone: string) {
+    if (!preferences) {
+      writeStoredTimezone(timezone);
+      return;
+    }
+    void preferences.save({ timezone }).then(
+      () => {
+        writeStoredTimezone(timezone);
+      },
+      () => {
+        const confirmedTimezone = client.getQueryData<SessionStatus>([
+          'session',
+        ])?.preferences?.timezone;
+        const restored = confirmedTimezone ?? previousTimezone;
+        setFilters((current) => {
+          if (current.timezone !== timezone) return current;
+          const reverted = { ...current, timezone: restored };
+          localFiltersRef.current = reverted;
+          return reverted;
+        });
+      },
+    );
+  }
   function update<K extends keyof Filters>(key: K, value: Filters[K]) {
+    const previousTimezone = localFiltersRef.current.timezone;
     const next = { ...localFiltersRef.current, [key]: value };
     if (key === 'timezone') {
       localFiltersRef.current = next;
@@ -834,15 +875,7 @@ function Workspace({
       setInvalidUrlPeriod(null);
     }
     if (key === 'timezone' && typeof value === 'string') {
-      void preferences?.save({ timezone: value }).catch(() => {});
-      try {
-        localStorage.setItem(
-          'archive-filters',
-          JSON.stringify({ timezone: value }),
-        );
-      } catch {
-        /* Local storage may be unavailable. */
-      }
+      persistTimezone(value, previousTimezone);
     }
   }
   if (session.isPending)
@@ -957,17 +990,7 @@ function Workspace({
       setInvalidUrlPeriod(null);
     }
     if (timezoneChanged) {
-      void preferences
-        ?.save({ timezone: resolvedDefaultTimezone })
-        .catch(() => {});
-      try {
-        localStorage.setItem(
-          'archive-filters',
-          JSON.stringify({ timezone: resolvedDefaultTimezone }),
-        );
-      } catch {
-        /* Local storage may be unavailable. */
-      }
+      persistTimezone(resolvedDefaultTimezone, currentFilters.timezone);
     }
   };
   const filterRecovery: FilterRecoveryActions = {
@@ -1205,20 +1228,19 @@ function Workspace({
                   navigate({ tab, section: id, chapter: exploreChapter });
                   return;
                 }
-                if (
-                  tab === 'explore' &&
-                  id === 'stories' &&
-                  (exploreStoryMonth || exploreStoryMetric !== 'share')
-                ) {
-                  navigate({
-                    tab,
-                    section: id,
-                    ...(exploreStoryMonth ? { month: exploreStoryMonth } : {}),
-                    ...(exploreStoryMetric !== 'share'
-                      ? { storyMetric: exploreStoryMetric }
-                      : {}),
-                  });
-                  return;
+                if (tab === 'explore' && id === 'stories') {
+                  const storyMonth = exploreStoryMonthRef.current;
+                  if (storyMonth || exploreStoryMetric !== 'share') {
+                    navigate({
+                      tab,
+                      section: id,
+                      ...(storyMonth ? { month: storyMonth } : {}),
+                      ...(exploreStoryMetric !== 'share'
+                        ? { storyMetric: exploreStoryMetric }
+                        : {}),
+                    });
+                    return;
+                  }
                 }
                 if (tab === 'moments' && id === 'on-this-day' && momentsDay) {
                   navigate({ tab, section: id, day: momentsDay });
@@ -1247,6 +1269,16 @@ function Workspace({
             data-subsection={section || undefined}
             tabIndex={-1}
           >
+            {preferences?.failedChange && (
+              <InlineError
+                className="app-preference-error"
+                title={`Could not save ${preferences.failedChange.label}`}
+                message="Your previous setting was restored because the server could not save the change."
+                onRetry={preferences.retry}
+                retryDisabled={Boolean(preferences.retrying)}
+                onDismiss={preferences.dismiss}
+              />
+            )}
             <PageHeading
               quiet={tab === 'home' || topListsView}
               icon={currentSection?.icon}
@@ -1531,7 +1563,8 @@ function Workspace({
                       navigate({ tab: from.tab, section: from.section });
                     }}
                     recovery={filterRecovery}
-                    onSection={(id, params) =>
+                    onSection={(id, params) => {
+                      const storyMonth = exploreStoryMonthRef.current;
                       navigate({
                         tab: 'explore',
                         section: id,
@@ -1541,15 +1574,15 @@ function Workspace({
                         ...(id === 'chapters' && exploreChapter
                           ? { chapter: exploreChapter }
                           : {}),
-                        ...(id === 'stories' && exploreStoryMonth
-                          ? { month: exploreStoryMonth }
+                        ...(id === 'stories' && storyMonth
+                          ? { month: storyMonth }
                           : {}),
                         ...(id === 'stories' && exploreStoryMetric !== 'share'
                           ? { storyMetric: exploreStoryMetric }
                           : {}),
                         ...params,
-                      })
-                    }
+                      });
+                    }}
                   />
                 )}
                 {tab === 'data' && (
@@ -1571,11 +1604,6 @@ function Workspace({
                   />
                 )}
               </SectionShell>
-            )}
-            {preferences?.failed && (
-              <Notice tone="error" role="alert">
-                Could not sync display settings. Try the change again.
-              </Notice>
             )}
             {freshness.isError && (
               <Notice tone="error">

@@ -32,6 +32,19 @@
     gap: var(--space-16);
     margin: var(--space-20) 0;
   }
+  .story-panel > .story-fields {
+    gap: var(--space-12);
+    margin: var(--space-20) 0;
+  }
+  .story-panel > .story-fields > label {
+    flex-direction: row;
+    align-items: center;
+    font-size: var(--fs-meta);
+  }
+  .story-panel > .story-fields > label > select {
+    width: auto;
+    font-size: var(--fs-meta);
+  }
   .story-fields > .ui-search {
     flex: 1 1 240px;
     min-width: 0;
@@ -744,12 +757,6 @@
   .story-fine-print > summary {
     font-size: var(--fs-meta);
     color: var(--muted);
-  }
-  .story-fine-print-overrides {
-    display: block;
-    margin-top: var(--space-4);
-    color: var(--text);
-    font-size: var(--fs-meta);
   }
   .story-section-title h2 {
     font-size: var(--fs-panel);

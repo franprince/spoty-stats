@@ -11,6 +11,7 @@ import {
 } from './fixtures/database';
 import {
   addExclusion,
+  exportExclusions,
   listExclusions,
   removeExclusion,
 } from '../../src/server/exclusions';
@@ -329,6 +330,27 @@ test('backups round-trip exclusions, accept older versions and roll back malform
   expect(() =>
     importHistory(broken, 'missing.json', { ...old, version: 9 }),
   ).toThrow();
+});
+
+test('exportExclusions remains exported for backups and lists all exclusions', () => {
+  const db = memory();
+  importHistory(db, 'history.json', [
+    event('2026-01-01'),
+    event('2026-01-02', 'b', 'Beta'),
+  ]);
+  expect(exportExclusions(db)).toEqual([]);
+
+  const trackRule = addExclusion(db, { kind: 'track', key: uri('a') });
+  const artistRule = addExclusion(db, { kind: 'artist', key: 'beta' });
+  const expected = listExclusions(db);
+
+  expect(exportExclusions(db)).toEqual(expected);
+  expect(exportExclusions(db)).toEqual(
+    [trackRule, artistRule].sort((a, b) => a.id.localeCompare(b.id)),
+  );
+  expect(exportBackup(db).exclusions).toEqual(exportExclusions(db));
+  // @ts-expect-error exportExclusions no longer accepts an observations filter argument
+  expect(exportExclusions(db, [])).toEqual(expected);
 });
 
 test('exclusions survive a database reopen', () => {

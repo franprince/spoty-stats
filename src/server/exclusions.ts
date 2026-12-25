@@ -102,13 +102,8 @@ export function exportExclusionsForKeys(
   );
 }
 
-export function exportExclusions(db: Database, observations?: Identity[]) {
-  if (!observations) return listExclusions(db);
-  const music = observations.filter((row) => row.content_type === 'music');
-  return exportExclusionsForKeys(db, {
-    tracks: new Set(music.map(trackIdentity)),
-    artists: new Set(music.map((row) => normalize(row.artist))),
-  });
+export function exportExclusions(db: Database) {
+  return listExclusions(db);
 }
 
 export function restoreExclusions(db: Database, input: unknown): number {

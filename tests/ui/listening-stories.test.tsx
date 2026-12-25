@@ -1238,7 +1238,6 @@ it('keeps stories and selections through a failed refresh and extends the defaul
   });
   const { client } = view;
   await screen.findByRole('heading', { name: /Your soundtrack/ });
-  await user.click(screen.getByText('Measures & recording details'));
   await user.selectOptions(screen.getByLabelText('Landscape measure'), 'hours');
   await user.click(timeline().getByRole('button', { name: 'Next step' }));
   response = pending();
@@ -2066,52 +2065,125 @@ it('preserves EmptyArchiveState when archiveEmpty is true on Stories', async () 
   ).toBeNull();
 });
 
-it('shows inline override badge and summary text on Measures & recording details without secondary month selectors and resets to defaults', async () => {
+it('keeps Recording details & motion free of measure overrides and syncs inline Landscape measure across Genre landscape and Musical eras', async () => {
   const user = userEvent.setup();
-  mount();
+  const onMetricChange = vi.fn();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (url.startsWith(favoritesUrl)) return favoritesAnswer(url);
+      if (url.startsWith(originsUrl))
+        return new Response(JSON.stringify(originsData));
+      return new Response(JSON.stringify(data));
+    }),
+  );
+  renderWithQuery(
+    <ListeningStories
+      active
+      query="timezone=UTC&content=music"
+      metric="hours"
+      onMetricChange={onMetricChange}
+    />,
+    {
+      defaultOptions: {
+        queries: { retry: false, gcTime: 0 },
+        mutations: { retry: false },
+      },
+    },
+  );
   await screen.findByRole('heading', { name: /Your soundtrack/ });
 
-  const details = document.querySelector('details.story-fine-print')!;
+  const details = document.querySelector(
+    'details.story-fine-print',
+  ) as HTMLDetailsElement;
   const summary = details.querySelector(':scope > summary')! as HTMLElement;
-  expect(summary).toHaveTextContent('Measures & recording details');
+  expect(details.open).toBe(false);
+  expect(summary).toHaveTextContent('Recording details & motion');
   expect(summary.querySelector('.ui-disclosure-badge')).toBeNull();
   expect(summary.querySelector('.story-fine-print-overrides')).toBeNull();
   expect(within(summary).queryByRole('button')).toBeNull();
 
-  // Expand with no overrides: Reset to defaults is not rendered, and no secondary month selectors exist.
-  await user.click(screen.getByText('Measures & recording details'));
-  expect(screen.queryByLabelText('From month')).not.toBeInTheDocument();
-  expect(screen.queryByLabelText('Through month')).not.toBeInTheDocument();
+  // Expanding Recording details & motion shows motion + recording details without Landscape measure or reset controls.
+  await user.click(screen.getByText('Recording details & motion'));
+  expect(within(details).queryByLabelText('Landscape measure')).toBeNull();
   expect(
-    screen.queryByRole('button', { name: 'Reset to defaults' }),
-  ).not.toBeInTheDocument();
-
-  // Switch Landscape measure.
-  await user.selectOptions(screen.getByLabelText('Landscape measure'), 'hours');
-
-  // Collapse and check badge + summary line.
-  await user.click(screen.getByText('Measures & recording details'));
-  expect(summary.querySelector('.ui-disclosure-badge')).toHaveTextContent(
-    '1 changed',
-  );
+    within(details).queryByRole('button', { name: 'Reset to defaults' }),
+  ).toBeNull();
+  expect(details).not.toHaveTextContent('The artwork stage uses event share.');
+  expect(details).toHaveTextContent('Missing months remain gaps.');
   expect(
-    summary.querySelector('.story-fine-print-overrides'),
-  ).toHaveTextContent('Measured listening hours');
+    within(details).getByText('How these stories are calculated'),
+  ).toBeInTheDocument();
 
-  // Re-open and reset to defaults via keyboard.
-  await user.click(screen.getByText('Measures & recording details'));
-  const resetButton = screen.getByRole('button', { name: 'Reset to defaults' });
-  resetButton.focus();
-  expect(resetButton).toHaveFocus();
-  await user.keyboard('{Enter}');
-  expect(summary).toHaveFocus();
-  expect((details as HTMLDetailsElement).open).toBe(true);
-  expect(summary.querySelector('.ui-disclosure-badge')).toBeNull();
-  expect(summary.querySelector('.story-fine-print-overrides')).toBeNull();
+  // Genre landscape renders Landscape measure inline with the active metric selected.
+  const genreSection = screen
+    .getByRole('heading', { name: 'Genre landscape' })
+    .closest('section')!;
+  const genreMeasure = within(genreSection).getByLabelText('Landscape measure');
+  expect(genreMeasure).toHaveValue('hours');
   expect(
-    screen.queryByRole('button', { name: 'Reset to defaults' }),
-  ).not.toBeInTheDocument();
-  expect(screen.getByLabelText('Landscape measure')).toHaveValue('share');
+    within(genreSection).getByText('Monthly values (measured hours)'),
+  ).toBeInTheDocument();
+
+  // Musical eras uses the measure-neutral subtitle and renders a synchronized inline select when expanded.
+  const erasSummary = screen.getByText('Musical eras').closest('summary')!;
+  expect(erasSummary).toHaveTextContent('Artist landscape & monthly values');
+  const erasDetails = erasSummary.closest('details')!;
+  await user.click(screen.getByText('Musical eras'));
+  const erasMeasure = within(erasDetails).getByLabelText('Landscape measure');
+  expect(erasMeasure).toHaveValue('hours');
+  expect(
+    within(erasDetails).getByText('Monthly values (measured hours)'),
+  ).toBeInTheDocument();
+
+  // Changing Landscape measure from Musical eras notifies the handler.
+  await user.selectOptions(erasMeasure, 'events');
+  expect(onMetricChange).toHaveBeenCalledWith('events');
+});
+
+it('synchronizes uncontrolled inline Landscape measure between Genre landscape, PeriodRanking, and Musical eras', async () => {
+  const user = userEvent.setup();
+  mount();
+  await screen.findByRole('heading', { name: /Your soundtrack/ });
+
+  const genreSection = screen
+    .getByRole('heading', { name: 'Genre landscape' })
+    .closest('section')!;
+  await user.click(within(genreSection).getByText('Genre ranks & attribution'));
+  await user.click(screen.getByText('Musical eras'));
+  const erasDetails = screen.getByText('Musical eras').closest('details')!;
+
+  const genreMeasure = within(genreSection).getByLabelText('Landscape measure');
+  const erasMeasure = within(erasDetails).getByLabelText('Landscape measure');
+  expect(genreMeasure).toHaveValue('share');
+  expect(erasMeasure).toHaveValue('share');
+
+  // Switch in Genre landscape -> updates Genre landscape, PeriodRanking, and Musical eras.
+  await user.selectOptions(genreMeasure, 'hours');
+  expect(genreMeasure).toHaveValue('hours');
+  expect(erasMeasure).toHaveValue('hours');
+  expect(
+    within(genreSection).getByText('Monthly values (measured hours)'),
+  ).toBeInTheDocument();
+  expect(
+    within(
+      genreSection.querySelector('.story-period-ranking')! as HTMLElement,
+    ).getByRole('listitem'),
+  ).toHaveTextContent('Rock1 h');
+  expect(
+    within(erasDetails).getByText('Monthly values (measured hours)'),
+  ).toBeInTheDocument();
+
+  // Switch in Musical eras -> updates both Musical eras and Genre landscape.
+  await user.selectOptions(erasMeasure, 'events');
+  expect(genreMeasure).toHaveValue('events');
+  expect(erasMeasure).toHaveValue('events');
+  expect(
+    within(genreSection).getByText('Monthly values (recorded events)'),
+  ).toBeInTheDocument();
+  expect(
+    within(erasDetails).getByText('Monthly values (recorded events)'),
+  ).toBeInTheDocument();
 });
 
 it('uses SearchField with focus-returning inline clear for Public artist search in Origins', async () => {

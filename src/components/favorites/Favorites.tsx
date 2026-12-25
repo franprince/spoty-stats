@@ -1,6 +1,11 @@
 import { Suspense, useState } from 'react';
 import type { DashboardReport } from '../../shared/types';
-import { navigation, viewQuery, type RankingKind } from '../../navigation';
+import {
+  navigation,
+  viewQuery,
+  type RankingKind,
+  type SpokenKind,
+} from '../../navigation';
 import { SectionShell } from '../SectionShell';
 import { AnalyticsSkeleton } from '../QueryFeedback';
 import { ErrorBoundary, type FilteredViewProps } from '../ui';
@@ -48,17 +53,21 @@ export function Favorites({
   revision,
   section,
   rankingKind,
+  spokenKind,
   recovery,
   onSection,
   onKindChange,
+  onSpokenKindChange,
 }: FilteredViewProps & {
   report?: DashboardReport;
   timezone?: string;
   revision?: number;
   section: string;
   rankingKind: RankingKind;
+  spokenKind?: SpokenKind;
   onSection: (id: string) => void;
   onKindChange: (kind: RankingKind) => void;
+  onSpokenKindChange?: (kind: SpokenKind) => void;
 }) {
   const [arrived, setArrived] = useState<string | null>(null);
   const currentLabel =
@@ -119,6 +128,8 @@ export function Favorites({
                 filters={filters}
                 archive={archive}
                 recovery={recovery}
+                kind={spokenKind}
+                onKindChange={onSpokenKindChange}
               />
             )}
           </Suspense>

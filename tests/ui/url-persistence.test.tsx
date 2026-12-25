@@ -1707,3 +1707,170 @@ it('keeps the scrubbed Listening stories month when changing a header filter rem
   );
   expect(screen.getByText('March 2024')).toBeInTheDocument();
 });
+
+it('preserves Listening stories entry/scrubbed month and metric across Explore section round-trips', async () => {
+  const user = userEvent.setup();
+  createFetchMock();
+  window.history.replaceState(
+    null,
+    '',
+    '/?tab=explore&section=stories&month=2024-02&metric=hours',
+  );
+
+  mountApp();
+  await screen.findByRole('heading', { name: 'Your soundtrack by month' });
+  await waitFor(() =>
+    expect(
+      screen.getByRole('slider', { name: 'Shared era timeline' }),
+    ).toHaveValue('1'),
+  );
+  expect(screen.getByLabelText('Landscape measure')).toHaveValue('hours');
+
+  // Leave Stories for another Explore section (Habits) without scrubbing first.
+  const exploreNav = screen.getByRole('navigation', {
+    name: 'Explore sections',
+  });
+  await user.click(within(exploreNav).getByRole('link', { name: 'Habits' }));
+  await waitFor(() =>
+    expect(window.location.search).toBe('?tab=explore&section=habits'),
+  );
+
+  const storiesLink = within(exploreNav).getByRole('link', { name: 'Stories' });
+  expect(storiesLink).toHaveAttribute(
+    'href',
+    '?tab=explore&section=stories&month=2024-02&metric=hours',
+  );
+
+  // Returning to Stories restores the entry month and metric instead of resetting to the first month.
+  await user.click(storiesLink);
+  await screen.findByRole('heading', { name: 'Your soundtrack by month' });
+  await waitFor(() =>
+    expect(
+      screen.getByRole('slider', { name: 'Shared era timeline' }),
+    ).toHaveValue('1'),
+  );
+  expect(screen.getByText('February 2024')).toBeInTheDocument();
+  expect(screen.getByLabelText('Landscape measure')).toHaveValue('hours');
+  expect(window.location.search).toBe(
+    '?tab=explore&section=stories&month=2024-02&metric=hours',
+  );
+
+  // Scrub to 2024-03 and switch metric to events, then leave and return again.
+  await user.click(screen.getByRole('button', { name: 'Next step' }));
+  await user.selectOptions(
+    screen.getByLabelText('Landscape measure'),
+    'events',
+  );
+  await waitFor(() =>
+    expect(window.location.search).toBe(
+      '?tab=explore&section=stories&month=2024-03&metric=events',
+    ),
+  );
+
+  await user.click(within(exploreNav).getByRole('link', { name: 'Habits' }));
+  await waitFor(() =>
+    expect(window.location.search).toBe('?tab=explore&section=habits'),
+  );
+
+  expect(
+    within(exploreNav).getByRole('link', { name: 'Stories' }),
+  ).toHaveAttribute(
+    'href',
+    '?tab=explore&section=stories&month=2024-03&metric=events',
+  );
+
+  await user.click(within(exploreNav).getByRole('link', { name: 'Stories' }));
+  await screen.findByRole('heading', { name: 'Your soundtrack by month' });
+  await waitFor(() =>
+    expect(
+      screen.getByRole('slider', { name: 'Shared era timeline' }),
+    ).toHaveValue('2'),
+  );
+  expect(screen.getByText('March 2024')).toBeInTheDocument();
+  expect(screen.getByLabelText('Landscape measure')).toHaveValue('events');
+  expect(window.location.search).toBe(
+    '?tab=explore&section=stories&month=2024-03&metric=events',
+  );
+});
+
+it('keeps Listening stories playback position and playing state when changing metric or opening the period panel after scrubbing', async () => {
+  const user = userEvent.setup();
+  createFetchMock();
+  const frames = new Map<number, FrameRequestCallback>();
+  let nextFrameId = 1;
+  let now = 0;
+  vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+    const id = nextFrameId++;
+    frames.set(id, cb);
+    return id;
+  });
+  vi.stubGlobal('cancelAnimationFrame', (id: number) => {
+    frames.delete(id);
+  });
+  const advanceFrames = (steps: number, stepMs = 100) => {
+    for (let i = 0; i < steps; i++) {
+      now += stepMs;
+      const queued = [...frames.entries()];
+      frames.clear();
+      for (const [, cb] of queued) cb(now);
+    }
+  };
+
+  window.history.replaceState(
+    null,
+    '',
+    '/?tab=explore&section=stories&month=2024-03',
+  );
+  mountApp();
+  await screen.findByRole('heading', { name: 'Your soundtrack by month' });
+  await waitFor(() =>
+    expect(
+      screen.getByRole('slider', { name: 'Shared era timeline' }),
+    ).toHaveValue('2'),
+  );
+
+  // Scrub back to 2024-01 (index 0) via Previous step.
+  await user.click(screen.getByRole('button', { name: 'Previous step' }));
+  await user.click(screen.getByRole('button', { name: 'Previous step' }));
+  await waitFor(() =>
+    expect(window.location.search).toBe(
+      '?tab=explore&section=stories&month=2024-01',
+    ),
+  );
+  expect(
+    screen.getByRole('slider', { name: 'Shared era timeline' }),
+  ).toHaveValue('0');
+
+  // Start playback and advance to 2024-02 (index 1) while still playing.
+  await user.click(screen.getByRole('button', { name: 'Play' }));
+  expect(screen.getByRole('button', { name: 'Pause' })).toBeInTheDocument();
+  await act(async () => {
+    advanceFrames(100, 100);
+  });
+  expect(
+    screen.getByRole('slider', { name: 'Shared era timeline' }),
+  ).toHaveValue('1');
+  expect(screen.getByText('February 2024')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Pause' })).toBeInTheDocument();
+
+  // Changing the metric while playing must NOT jump back to 2024-01 or stop playback.
+  await user.selectOptions(screen.getByLabelText('Landscape measure'), 'hours');
+  await waitFor(() =>
+    expect(window.location.search).toBe(
+      '?tab=explore&section=stories&month=2024-01&metric=hours',
+    ),
+  );
+  expect(
+    screen.getByRole('slider', { name: 'Shared era timeline' }),
+  ).toHaveValue('1');
+  expect(screen.getByText('February 2024')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Pause' })).toBeInTheDocument();
+
+  // Opening the period panel while playing must NOT jump back to 2024-01 or stop playback.
+  await user.click(document.querySelector('.period-toggle') as HTMLElement);
+  expect(
+    screen.getByRole('slider', { name: 'Shared era timeline' }),
+  ).toHaveValue('1');
+  expect(screen.getByText('February 2024')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Pause' })).toBeInTheDocument();
+});

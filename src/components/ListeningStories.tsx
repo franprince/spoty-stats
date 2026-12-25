@@ -206,12 +206,11 @@ function StoryWorkspace({
     durationMs: Math.max(18000, months.length * 650),
   });
   const { seek } = playback;
-  const lastSyncKey = useRef<string | null>(null);
+  const lastSyncVersion = useRef<number | null>(null);
   useEffect(() => {
-    const syncKey = `${monthSyncVersion}:${initialMonth ?? ''}`;
-    if (lastSyncKey.current === syncKey) return;
-    const isInitial = lastSyncKey.current === null;
-    lastSyncKey.current = syncKey;
+    if (lastSyncVersion.current === monthSyncVersion) return;
+    const isInitial = lastSyncVersion.current === null;
+    lastSyncVersion.current = monthSyncVersion;
     if (!initialMonth) {
       if (!isInitial) seek(0);
       return;

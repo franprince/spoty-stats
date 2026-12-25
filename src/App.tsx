@@ -211,6 +211,17 @@ function Workspace({
       ? location.chapter
       : '',
   );
+  const [exploreStoryMonth, setExploreStoryMonth] = useState<string>(() =>
+    location.tab === 'explore' && location.section === 'stories'
+      ? location.month
+      : '',
+  );
+  const [exploreStoryMetric, setExploreStoryMetric] = useState<StoryMetric>(
+    () =>
+      location.tab === 'explore' && location.section === 'stories'
+        ? location.storyMetric
+        : 'share',
+  );
   const [momentsDay, setMomentsDay] = useState<string>(() =>
     location.tab === 'moments' && location.section === 'on-this-day'
       ? location.day
@@ -256,6 +267,8 @@ function Workspace({
       setExploreArtist('');
       setExploreContextView('details');
       setExploreChapter('');
+      setExploreStoryMonth('');
+      setExploreStoryMetric('share');
     } else if (next.section === 'compare') {
       setExploreCompare(next.compare);
     } else if (next.section === 'journeys') {
@@ -264,6 +277,9 @@ function Workspace({
       setExploreContextView(next.contextView);
     } else if (next.section === 'chapters') {
       setExploreChapter(next.chapter);
+    } else if (next.section === 'stories') {
+      setExploreStoryMonth(next.month);
+      setExploreStoryMetric(next.storyMetric);
     }
     if (next.tab !== 'moments') {
       setMomentsDay('');
@@ -706,6 +722,7 @@ function Workspace({
     if (search !== window.location.search) {
       history.replaceState(null, '', search);
     }
+    setExploreStoryMonth(normalized);
   }, []);
   const setStoryMetric = useCallback(
     (nextMetric: StoryMetric) => {
@@ -715,6 +732,7 @@ function Workspace({
         key: 'storyMetric',
         value: nextMetric,
         historyMode: 'push',
+        onMemorySync: setExploreStoryMetric,
       });
     },
     [updateSectionParam],
@@ -1120,6 +1138,14 @@ function Workspace({
                   ...(tab === 'explore' && id === 'chapters' && exploreChapter
                     ? { chapter: exploreChapter }
                     : {}),
+                  ...(tab === 'explore' && id === 'stories' && exploreStoryMonth
+                    ? { month: exploreStoryMonth }
+                    : {}),
+                  ...(tab === 'explore' &&
+                  id === 'stories' &&
+                  exploreStoryMetric !== 'share'
+                    ? { storyMetric: exploreStoryMetric }
+                    : {}),
                   ...(tab === 'moments' && id === 'on-this-day' && momentsDay
                     ? { day: momentsDay }
                     : {}),
@@ -1154,6 +1180,21 @@ function Workspace({
                 }
                 if (tab === 'explore' && id === 'chapters' && exploreChapter) {
                   navigate({ tab, section: id, chapter: exploreChapter });
+                  return;
+                }
+                if (
+                  tab === 'explore' &&
+                  id === 'stories' &&
+                  (exploreStoryMonth || exploreStoryMetric !== 'share')
+                ) {
+                  navigate({
+                    tab,
+                    section: id,
+                    ...(exploreStoryMonth ? { month: exploreStoryMonth } : {}),
+                    ...(exploreStoryMetric !== 'share'
+                      ? { storyMetric: exploreStoryMetric }
+                      : {}),
+                  });
                   return;
                 }
                 if (tab === 'moments' && id === 'on-this-day' && momentsDay) {
@@ -1472,6 +1513,12 @@ function Workspace({
                           : {}),
                         ...(id === 'chapters' && exploreChapter
                           ? { chapter: exploreChapter }
+                          : {}),
+                        ...(id === 'stories' && exploreStoryMonth
+                          ? { month: exploreStoryMonth }
+                          : {}),
+                        ...(id === 'stories' && exploreStoryMetric !== 'share'
+                          ? { storyMetric: exploreStoryMetric }
                           : {}),
                         ...params,
                       })

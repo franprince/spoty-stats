@@ -1,8 +1,9 @@
-import type { MouseEvent } from 'react';
+import { memo, useCallback, type MouseEvent } from 'react';
 import type { HabitsReport } from '../shared/types';
 import { isPlainLeftClick, locationSearch } from '../navigation';
 import { useInsightEntityDetails } from './useInsightEntityDetails';
 import { useSectionScrollspy } from './insights/useSectionScrollspy';
+import type { EntityName } from './insights/types';
 import { PatternLab } from './PatternLab';
 import { InsightMetrics } from './insights/InsightMetrics';
 import { WeeklyPulse } from './insights/WeeklyPulse';
@@ -23,32 +24,43 @@ const INSIGHT_SECTIONS = [
 
 const INSIGHT_SECTION_IDS = INSIGHT_SECTIONS.map((section) => section.id);
 
-export function Insights({
-  report,
-  query,
-  onOpenSection,
-  hrefForSection,
-}: {
-  report: Pick<HabitsReport, 'insights' | 'filters'>;
-  query: string;
-  onOpenSection?: (id: string) => void;
-  hrefForSection?: (id: string) => string;
-}) {
-  const { insights: data } = report;
+const InsightsSectionNav = memo(function InsightsSectionNav() {
   const { activeId, navRef, jumpToSection } =
     useSectionScrollspy(INSIGHT_SECTION_IDS);
-  const { name, dialog } = useInsightEntityDetails(
-    query,
-    report.filters.timezone,
+
+  return (
+    <nav ref={navRef} className="section-index" aria-label="Insights sections">
+      {INSIGHT_SECTIONS.map(({ id, label }) => (
+        <a
+          key={id}
+          href={`#${id}`}
+          aria-current={activeId === id ? 'location' : undefined}
+          onClick={(event) => jumpToSection(id, event)}
+        >
+          {label}
+        </a>
+      ))}
+    </nav>
   );
-  const sectionHref = (id: string) =>
-    hrefForSection
-      ? hrefForSection(id)
-      : locationSearch({
-          tab: 'explore',
-          section: id,
-          filters: report.filters,
-        });
+});
+
+const InsightsSections = memo(function InsightsSections({
+  report,
+  name,
+  onOpenSection,
+  rediscoveryHref,
+  sessionsHref,
+}: {
+  report: Pick<HabitsReport, 'insights' | 'filters'>;
+  name: EntityName;
+  onOpenSection?: (id: string) => void;
+  rediscoveryHref: string;
+  sessionsHref: string;
+}) {
+  const { insights: data } = report;
+  const openRediscovery = useCallback(() => {
+    onOpenSection?.('rediscovery');
+  }, [onOpenSection]);
   const openSection = (id: string) => (event: MouseEvent) => {
     if (!onOpenSection || !isPlainLeftClick(event.nativeEvent)) return;
     event.preventDefault();
@@ -57,22 +69,6 @@ export function Insights({
 
   return (
     <>
-      <nav
-        ref={navRef}
-        className="section-index"
-        aria-label="Insights sections"
-      >
-        {INSIGHT_SECTIONS.map(({ id, label }) => (
-          <a
-            key={id}
-            href={`#${id}`}
-            aria-current={activeId === id ? 'location' : undefined}
-            onClick={(event) => jumpToSection(id, event)}
-          >
-            {label}
-          </a>
-        ))}
-      </nav>
       <InsightMetrics totals={data.totals} />
 
       <section id="insights-patterns" className="insight-section" tabIndex={-1}>
@@ -108,10 +104,8 @@ export function Insights({
           rediscoveries={data.rediscoveries}
           timezone={report.filters.timezone}
           name={name}
-          rediscoveryHref={sectionHref('rediscovery')}
-          onOpenRediscovery={
-            onOpenSection ? () => onOpenSection('rediscovery') : undefined
-          }
+          rediscoveryHref={rediscoveryHref}
+          onOpenRediscovery={onOpenSection ? openRediscovery : undefined}
         />
       </section>
 
@@ -144,7 +138,7 @@ export function Insights({
           reconstruct continuous listening sessions{' '}
           <a
             className="insights-inline-link"
-            href={sectionHref('sessions')}
+            href={sessionsHref}
             onClick={openSection('sessions')}
           >
             (view continuous sittings in Sessions →)
@@ -155,6 +149,44 @@ export function Insights({
           depth shows up to twelve.
         </p>
       </details>
+    </>
+  );
+});
+
+export function Insights({
+  report,
+  query,
+  onOpenSection,
+  hrefForSection,
+}: {
+  report: Pick<HabitsReport, 'insights' | 'filters'>;
+  query: string;
+  onOpenSection?: (id: string) => void;
+  hrefForSection?: (id: string) => string;
+}) {
+  const { name, dialog } = useInsightEntityDetails(
+    query,
+    report.filters.timezone,
+  );
+  const sectionHref = (id: string) =>
+    hrefForSection
+      ? hrefForSection(id)
+      : locationSearch({
+          tab: 'explore',
+          section: id,
+          filters: report.filters,
+        });
+
+  return (
+    <>
+      <InsightsSectionNav />
+      <InsightsSections
+        report={report}
+        name={name}
+        onOpenSection={onOpenSection}
+        rediscoveryHref={sectionHref('rediscovery')}
+        sessionsHref={sectionHref('sessions')}
+      />
       {dialog}
     </>
   );

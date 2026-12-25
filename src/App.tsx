@@ -206,10 +206,21 @@ function Workspace({
         ? location.contextView
         : 'details',
   );
+  const [exploreChapter, setExploreChapter] = useState<string>(() =>
+    location.tab === 'explore' && location.section === 'chapters'
+      ? location.chapter
+      : '',
+  );
   const [momentsDay, setMomentsDay] = useState<string>(() =>
     location.tab === 'moments' && location.section === 'on-this-day'
       ? location.day
       : '',
+  );
+  const [favoritesSpokenKind, setFavoritesSpokenKind] = useState<SpokenKind>(
+    () =>
+      location.tab === 'favorites' && location.section === 'spoken'
+        ? location.spokenKind
+        : 'podcast',
   );
   const [monthSyncVersion, setMonthSyncVersion] = useState(0);
   const { tab, section, rankingKind, month } = location;
@@ -244,17 +255,25 @@ function Workspace({
       setExploreCompare(null);
       setExploreArtist('');
       setExploreContextView('details');
+      setExploreChapter('');
     } else if (next.section === 'compare') {
       setExploreCompare(next.compare);
     } else if (next.section === 'journeys') {
       setExploreArtist(next.artist);
     } else if (next.section === 'context') {
       setExploreContextView(next.contextView);
+    } else if (next.section === 'chapters') {
+      setExploreChapter(next.chapter);
     }
     if (next.tab !== 'moments') {
       setMomentsDay('');
     } else if (next.section === 'on-this-day') {
       setMomentsDay(next.day);
+    }
+    if (next.tab !== 'favorites') {
+      setFavoritesSpokenKind('podcast');
+    } else if (next.section === 'spoken') {
+      setFavoritesSpokenKind(next.spokenKind);
     }
   }, []);
   useEffect(() => {
@@ -622,6 +641,7 @@ function Workspace({
         key: 'spokenKind',
         value: nextKind,
         historyMode: 'push',
+        onMemorySync: setFavoritesSpokenKind,
       });
     },
     [updateSectionParam],
@@ -709,12 +729,13 @@ function Workspace({
         key: 'chapter',
         value: normalized,
         historyMode: 'push',
+        onMemorySync: setExploreChapter,
       });
     },
     [updateSectionParam],
   );
   const readHomeMonth = useCallback(() => readLocation().month, []);
-  const homeMonth =
+  const currentMonth =
     typeof window === 'undefined' ? month : readLocation().month;
   const journeyOriginRef = useRef<{
     tab: Destination;
@@ -1096,8 +1117,16 @@ function Workspace({
                   exploreContextView !== 'details'
                     ? { contextView: exploreContextView }
                     : {}),
+                  ...(tab === 'explore' && id === 'chapters' && exploreChapter
+                    ? { chapter: exploreChapter }
+                    : {}),
                   ...(tab === 'moments' && id === 'on-this-day' && momentsDay
                     ? { day: momentsDay }
+                    : {}),
+                  ...(tab === 'favorites' &&
+                  id === 'spoken' &&
+                  favoritesSpokenKind !== 'podcast'
+                    ? { spokenKind: favoritesSpokenKind }
                     : {}),
                   filters,
                 })
@@ -1123,8 +1152,24 @@ function Workspace({
                   });
                   return;
                 }
+                if (tab === 'explore' && id === 'chapters' && exploreChapter) {
+                  navigate({ tab, section: id, chapter: exploreChapter });
+                  return;
+                }
                 if (tab === 'moments' && id === 'on-this-day' && momentsDay) {
                   navigate({ tab, section: id, day: momentsDay });
+                  return;
+                }
+                if (
+                  tab === 'favorites' &&
+                  id === 'spoken' &&
+                  favoritesSpokenKind !== 'podcast'
+                ) {
+                  navigate({
+                    tab,
+                    section: id,
+                    spokenKind: favoritesSpokenKind,
+                  });
                   return;
                 }
                 navigate({ tab, section: id });
@@ -1277,7 +1322,7 @@ function Workspace({
                     filters={filters}
                     archive={archiveSpan}
                     timezone={filters.timezone}
-                    month={homeMonth}
+                    month={currentMonth}
                     readMonth={
                       typeof window === 'undefined' ? undefined : readHomeMonth
                     }
@@ -1368,7 +1413,14 @@ function Workspace({
                       spokenKind={location.spokenKind}
                       recovery={filterRecovery}
                       onSection={(id) =>
-                        navigate({ tab: 'favorites', section: id })
+                        navigate({
+                          tab: 'favorites',
+                          section: id,
+                          ...(id === 'spoken' &&
+                          favoritesSpokenKind !== 'podcast'
+                            ? { spokenKind: favoritesSpokenKind }
+                            : {}),
+                        })
                       }
                       onKindChange={(kind) => {
                         const next = { ...readLocation(), rankingKind: kind };
@@ -1391,7 +1443,7 @@ function Workspace({
                     filters={filters}
                     timezone={filters.timezone}
                     section={section}
-                    month={month}
+                    month={currentMonth}
                     monthSyncVersion={monthSyncVersion}
                     storyMetric={location.storyMetric}
                     chapter={location.chapter}
@@ -1417,6 +1469,9 @@ function Workspace({
                         section: id,
                         ...(id === 'context' && exploreContextView !== 'details'
                           ? { contextView: exploreContextView }
+                          : {}),
+                        ...(id === 'chapters' && exploreChapter
+                          ? { chapter: exploreChapter }
                           : {}),
                         ...params,
                       })

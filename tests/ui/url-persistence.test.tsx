@@ -1580,3 +1580,130 @@ it('persists Life chapters selection across reloads, Back navigation, and strips
   await screen.findByRole('heading', { name: 'Spring in Lisbon' });
   expect(window.location.search).toBe('?tab=explore&section=chapters');
 });
+
+it('preserves chosen Spoken content kind when switching sections in Favorites and returning via SectionRail', async () => {
+  const user = userEvent.setup();
+  createFetchMock();
+  window.history.replaceState(null, '', '/?tab=favorites&section=spoken');
+
+  mountApp();
+  await screen.findByText('Song Exploder');
+
+  await user.click(screen.getByRole('button', { name: 'Audiobooks' }));
+  await screen.findByText('Dune');
+  expect(window.location.search).toBe(
+    '?tab=favorites&section=spoken&kind=audiobook',
+  );
+
+  const favoritesNav = screen.getByRole('navigation', {
+    name: 'Favorites sections',
+  });
+  await user.click(
+    within(favoritesNav).getByRole('link', { name: 'Top lists' }),
+  );
+  await waitFor(() =>
+    expect(window.location.search).toBe('?tab=favorites&section=top'),
+  );
+
+  const spokenLink = within(favoritesNav).getByRole('link', {
+    name: 'Podcasts & audiobooks',
+  });
+  expect(spokenLink).toHaveAttribute(
+    'href',
+    '?tab=favorites&section=spoken&kind=audiobook',
+  );
+
+  await user.click(spokenLink);
+  await screen.findByText('Dune');
+  expect(window.location.search).toBe(
+    '?tab=favorites&section=spoken&kind=audiobook',
+  );
+  expect(screen.getByRole('button', { name: 'Audiobooks' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+});
+
+it('preserves chosen Life chapter when switching sections in Explore and returning via SectionRail', async () => {
+  const user = userEvent.setup();
+  createFetchMock();
+  window.history.replaceState(null, '', '/?tab=explore&section=chapters');
+
+  mountApp();
+  await screen.findByRole('heading', { name: 'Spring in Lisbon' });
+
+  await user.click(screen.getByRole('button', { name: /Winter in Berlin/ }));
+  await screen.findByRole('heading', { name: 'Winter in Berlin' });
+  expect(window.location.search).toBe(
+    '?tab=explore&section=chapters&chapter=chapter%3Achap-alpha',
+  );
+
+  const exploreNav = screen.getByRole('navigation', {
+    name: 'Explore sections',
+  });
+  await user.click(within(exploreNav).getByRole('link', { name: 'Habits' }));
+  await waitFor(() =>
+    expect(window.location.search).toBe('?tab=explore&section=habits'),
+  );
+
+  const chaptersLink = within(exploreNav).getByRole('link', {
+    name: 'Life chapters',
+  });
+  expect(chaptersLink).toHaveAttribute(
+    'href',
+    '?tab=explore&section=chapters&chapter=chapter%3Achap-alpha',
+  );
+
+  await user.click(chaptersLink);
+  await screen.findByRole('heading', { name: 'Winter in Berlin' });
+  expect(window.location.search).toBe(
+    '?tab=explore&section=chapters&chapter=chapter%3Achap-alpha',
+  );
+});
+
+it('keeps the scrubbed Listening stories month when changing a header filter remounts the view', async () => {
+  const user = userEvent.setup();
+  createFetchMock();
+  window.history.replaceState(
+    null,
+    '',
+    '/?tab=explore&section=stories&month=2024-01',
+  );
+
+  mountApp();
+  await screen.findByRole('heading', { name: 'Your soundtrack by month' });
+  await waitFor(() =>
+    expect(
+      screen.getByRole('slider', { name: 'Shared era timeline' }),
+    ).toHaveValue('0'),
+  );
+
+  // Move to 2024-03 via Next step (replaceState updates URL without remounting).
+  await user.click(screen.getByRole('button', { name: 'Next step' }));
+  await user.click(screen.getByRole('button', { name: 'Next step' }));
+  await waitFor(() =>
+    expect(window.location.search).toBe(
+      '?tab=explore&section=stories&month=2024-03',
+    ),
+  );
+  expect(
+    screen.getByRole('slider', { name: 'Shared era timeline' }),
+  ).toHaveValue('2');
+
+  // Change a header filter so StoryWorkspace remounts with the new query.
+  await user.click(document.querySelector('.period-toggle') as HTMLElement);
+  await user.click(screen.getByRole('button', { name: 'Last 12 months' }));
+  await waitFor(() =>
+    expect(window.location.search).toBe(
+      '?tab=explore&section=stories&month=2024-03&range=12m',
+    ),
+  );
+
+  // Remounted StoryWorkspace must stay synced to 2024-03 (index 2), not revert to 2024-01 (index 0).
+  await waitFor(() =>
+    expect(
+      screen.getByRole('slider', { name: 'Shared era timeline' }),
+    ).toHaveValue('2'),
+  );
+  expect(screen.getByText('March 2024')).toBeInTheDocument();
+});

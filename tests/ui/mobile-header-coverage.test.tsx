@@ -361,7 +361,7 @@ describe('coverage line', () => {
       const banner = container.querySelector('.coverage-banner') as HTMLElement;
       await waitFor(() =>
         expect(banner).toHaveTextContent(
-          'Archive records span 2024-01-01 to 2026-06-15 (UTC).',
+          'Archive records span Jan 1, 2024 to Jun 15, 2026 (UTC).',
         ),
       );
       expect(
@@ -406,7 +406,7 @@ describe('coverage line', () => {
 
     expect(text).not.toBeNull();
     expect(text).toHaveTextContent(
-      'Archive records span 2024-01-01 to 2026-06-15 (UTC).',
+      'Archive records span Jan 1, 2024 to Jun 15, 2026 (UTC).',
     );
     expect(actions).not.toBeNull();
     expect(actions?.querySelector('.coverage-banner-scope')).toHaveTextContent(

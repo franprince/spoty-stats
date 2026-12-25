@@ -16,6 +16,8 @@ const weekdays = [
   'Sunday',
 ];
 
+const legendSteps = [0, 0.25, 0.5, 0.75, 1];
+
 export function WeeklyPulse({
   heatmap,
   events,
@@ -93,7 +95,22 @@ export function WeeklyPulse({
             timestamps · {timezone}.
           </p>
         </div>
-        <span className="ui-badge">Brighter = more events</span>
+        <div
+          className="heatmap-legend"
+          role="img"
+          aria-label="Listening intensity from fewer to more events"
+        >
+          <span>Fewer</span>
+          {legendSteps.map((strength) => (
+            <span
+              key={strength}
+              className="heatmap-legend-swatch"
+              aria-hidden="true"
+              style={{ '--cell-strength': strength } as CSSProperties}
+            />
+          ))}
+          <span>More</span>
+        </div>
       </div>
       <div
         className="heatmap-frame"

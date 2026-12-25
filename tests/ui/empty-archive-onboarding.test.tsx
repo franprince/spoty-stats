@@ -8,9 +8,14 @@ import {
 } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import userEvent from '@testing-library/user-event';
+import App from '../../src/App';
 import { EmptyArchiveState } from '../../src/components/ui';
 import { ReadOnlyContext } from '../../src/read-only';
-import { mountApp as renderApp } from './fixtures/app-harness';
+import {
+  createQueryClient,
+  mountApp as renderApp,
+  renderWithQuery,
+} from './fixtures/app-harness';
 import { emptyTimeline } from './fixtures/home-timeline';
 
 afterEach(() => {
@@ -184,7 +189,7 @@ describe('empty-archive onboarding and import routing', () => {
   it('shows the onboarding hero on Home, hides Connect Spotify when unconfigured, and routes Import listening history', async () => {
     const user = userEvent.setup();
     const fetcher = mockApi();
-    mountApp('/');
+    const { client } = mountApp('/');
 
     expect(
       await screen.findByRole('heading', {
@@ -198,6 +203,9 @@ describe('empty-archive onboarding and import routing', () => {
       expect(fetcher.mock.calls.some(([url]) => url === '/api/archive')).toBe(
         true,
       ),
+    );
+    await waitFor(() =>
+      expect(client.getQueryState(['archive'])?.status).toBe('success'),
     );
     expect(
       screen.queryByRole('button', { name: 'Connect Spotify' }),
@@ -236,7 +244,13 @@ describe('empty-archive onboarding and import routing', () => {
 
   it('tolerates /api/archive responses that omit the spotify object on Home', async () => {
     const fetcher = mockApi({ omitSpotify: true });
-    mountApp('/');
+    const client = createQueryClient();
+    client.setQueryData(['archive'], {
+      coverage: emptyCoverage,
+      spotify_attempts: [],
+    });
+    window.history.replaceState(null, '', '/');
+    renderWithQuery(<App />, { client });
 
     expect(
       await screen.findByRole('heading', {
@@ -248,6 +262,10 @@ describe('empty-archive onboarding and import routing', () => {
         true,
       ),
     );
+    await waitFor(() =>
+      expect(client.getQueryState(['archive'])?.fetchStatus).toBe('idle'),
+    );
+    expect(client.getQueryState(['archive'])?.status).toBe('success');
     expect(
       screen.getByRole('button', { name: 'Import listening history' }),
     ).toBeInTheDocument();

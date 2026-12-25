@@ -180,9 +180,9 @@ describe('preference-storage', () => {
     }
 
     render(
-      <PreferenceContext.Provider value={{ values: {}, save, failed: false }}>
+      <PreferenceContext value={{ values: {}, save, failed: false }}>
         <Harness />
-      </PreferenceContext.Provider>,
+      </PreferenceContext>,
     );
 
     await user.click(screen.getByRole('button', { name: 'Toggle theme' }));

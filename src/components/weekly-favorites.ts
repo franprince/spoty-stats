@@ -1,20 +1,16 @@
+import { formatCalendarMonthDay } from '../shared/format';
 import { CARD_PALETTES } from './card-palettes';
 
 /** Keep date-only labels independent of the browser's local timezone. */
 /** The four card inks, lavender, lime, peach and sky blue. */
 export const favoriteAccents = Object.values(CARD_PALETTES);
 
-const weekDateFormat = new Intl.DateTimeFormat('en', {
-  month: 'short',
-  day: 'numeric',
-  timeZone: 'UTC',
-});
-
 export function favoriteWeekLabel(week: string) {
   const first = new Date(`${week}T12:00:00Z`);
+  if (Number.isNaN(first.getTime())) return week;
   const last = new Date(first);
   last.setUTCDate(last.getUTCDate() + 6);
-  return `${weekDateFormat.format(first)} – ${weekDateFormat.format(last)}, ${last.getUTCFullYear()}`;
+  return `${formatCalendarMonthDay(week)} – ${formatCalendarMonthDay(last.toISOString().slice(0, 10))}, ${last.getUTCFullYear()}`;
 }
 
 /** Conservative glyph widths also leave room for Japanese and other wide scripts. */

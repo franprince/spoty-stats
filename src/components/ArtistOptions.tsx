@@ -5,7 +5,7 @@ import type { ArtistConfiguration, ArtistEntry } from '../shared/artists';
 import type { CatalogItem } from '../shared/types';
 import { Artwork, SpotifyLink } from './Artwork';
 import { sentence } from './explore/format';
-import { Button, Empty, InlineConfirm, SearchField } from './ui';
+import { Button, Empty, Field, InlineConfirm, Input, SearchField } from './ui';
 import './catalog-controls.css';
 
 export function ArtistOptions({
@@ -124,14 +124,13 @@ export function ArtistOptions({
             void save('/api/artists/profile', { id: artistId });
           }}
         >
-          <label>
-            Spotify artist link, URI or ID
-            <input
+          <Field label="Spotify artist link, URI or ID">
+            <Input
               value={artistId}
               onChange={(event) => setArtistId(event.target.value)}
               placeholder="https://open.spotify.com/artist/…"
             />
-          </label>
+          </Field>
           <div className="ui-actions">
             <button disabled={busy || !artistId.trim()}>
               Save metadata profile
@@ -163,14 +162,13 @@ export function ArtistOptions({
           archive. Choose the entries and display name. Original history credits
           stay available.
         </p>
-        <label>
-          Artist display name
-          <input
+        <Field label="Artist display name">
+          <Input
             value={name}
             maxLength={300}
             onChange={(event) => setName(event.target.value)}
           />
-        </label>
+        </Field>
         <h4>
           Selected entries ·{' '}
           {sentence(

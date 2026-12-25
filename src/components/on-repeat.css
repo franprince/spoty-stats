@@ -80,41 +80,6 @@
     padding-top: var(--space-16);
     flex-wrap: wrap;
   }
-  .repeat-actions > label {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-6);
-    color: var(--muted);
-    font-size: var(--fs-meta);
-  }
-  .repeat-actions > label > select {
-    padding: var(--space-8) var(--space-40) var(--space-8) var(--space-16);
-    border: 1px solid var(--line);
-    color: var(--text);
-    background-color: var(--surface);
-  }
-  .repeat-actions > button {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-8);
-    padding: var(--space-12) var(--space-12);
-    border: 1px solid var(--line);
-    color: var(--text);
-    background: var(--surface);
-    font-size: var(--fs-meta);
-    cursor: pointer;
-  }
-  .repeat-actions > button:hover:not(:disabled) {
-    background: var(--purple-soft);
-  }
-  .repeat-actions > button:disabled {
-    opacity: 0.65;
-    cursor: wait;
-  }
-  .repeat-actions :focus-visible {
-    outline: 2px solid var(--purple);
-    outline-offset: 3px;
-  }
   .repeat-note {
     color: var(--muted);
     font-size: var(--fs-meta);
@@ -132,9 +97,6 @@
   @media (max-width: 750px) {
     .repeat-card-grid {
       grid-template-columns: 1fr;
-    }
-    .repeat-actions > label > select {
-      font-size: var(--fs-lead);
     }
     .repeat-trio-details {
       display: grid;

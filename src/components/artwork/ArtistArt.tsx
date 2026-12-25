@@ -75,26 +75,28 @@ function ArtistArtView({
     y: number;
     left: number;
     top: number;
+    ratio: number;
+    width: number;
+    lastX: number;
+    lastY: number;
   } | null>(null);
   function move(event: PointerEvent<HTMLSpanElement>) {
     if (!update) return;
     const el = event.currentTarget,
       start = drag.current;
     if (!start || !el.hasPointerCapture(event.pointerId)) return;
-    const img = el.querySelector('img');
-    if (!img?.naturalWidth) return;
-    const ratio = img.naturalWidth / img.naturalHeight;
     const shift = (pos: number, d: number, r: number) => {
-      const overflow =
-        el.clientWidth * ((frame.zoom / 100) * Math.max(1, r) - 1);
+      const overflow = start.width * ((frame.zoom / 100) * Math.max(1, r) - 1);
       return overflow < 1
         ? pos
         : Math.max(0, Math.min(100, Math.round(pos - (d * 100) / overflow)));
     };
-    update({
-      x: shift(start.left, event.clientX - start.x, ratio),
-      y: shift(start.top, event.clientY - start.y, 1 / ratio),
-    });
+    const nextX = shift(start.left, event.clientX - start.x, start.ratio);
+    const nextY = shift(start.top, event.clientY - start.y, 1 / start.ratio);
+    if (nextX === start.lastX && nextY === start.lastY) return;
+    start.lastX = nextX;
+    start.lastY = nextY;
+    update({ x: nextX, y: nextY });
   }
   const style = {
     '--art-mat': 'var(--mat-' + frame.mat.toLowerCase().replace(' ', '-') + ')',
@@ -119,12 +121,22 @@ function ArtistArtView({
               'data-draggable': '',
               onPointerDown: (event: PointerEvent<HTMLSpanElement>) => {
                 event.preventDefault();
-                event.currentTarget.setPointerCapture(event.pointerId);
+                const el = event.currentTarget;
+                el.setPointerCapture(event.pointerId);
+                const img = el.querySelector('img');
+                if (!img?.naturalWidth || !img.naturalHeight) {
+                  drag.current = null;
+                  return;
+                }
                 drag.current = {
                   x: event.clientX,
                   y: event.clientY,
                   left: frame.x,
                   top: frame.y,
+                  ratio: img.naturalWidth / img.naturalHeight,
+                  width: el.clientWidth,
+                  lastX: frame.x,
+                  lastY: frame.y,
                 };
               },
               onPointerMove: move,

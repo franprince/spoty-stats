@@ -29,30 +29,73 @@ import {
 import { isValidIsoDate, isValidMonthDay } from './shared/calendar';
 import type { ComparePeriods } from './shared/explore';
 import { isRankingKind, type RankingKind } from './shared/rankings';
+import type { SpokenKind } from './shared/spoken';
 import { homeMonthParam } from './shared/home-timeline';
 import { rollingRanges, type Filters } from './shared/types';
 import { defaultFilters } from './home-bootstrap';
 
 export type Destination = 'home' | 'moments' | 'favorites' | 'explore' | 'data';
-export type { ComparePeriods, RankingKind };
+export type { ComparePeriods, RankingKind, SpokenKind };
 export const contextViews = ['details', 'starts', 'places'] as const;
 export type ContextView = (typeof contextViews)[number];
 const allowedContextViews = new Set<string>(contextViews);
 export function isContextView(value: unknown): value is ContextView {
   return typeof value === 'string' && allowedContextViews.has(value);
 }
-export { isValidMonthDay };
+export const spokenKinds = ['podcast', 'audiobook'] as const;
+const allowedSpokenKinds = new Set<string>(spokenKinds);
+export function isSpokenKind(value: unknown): value is SpokenKind {
+  return typeof value === 'string' && allowedSpokenKinds.has(value);
+}
+export const storyMetrics = ['share', 'events', 'hours'] as const;
+export type StoryMetric = (typeof storyMetrics)[number];
+const allowedStoryMetrics = new Set<string>(storyMetrics);
+export function isStoryMetric(value: unknown): value is StoryMetric {
+  return typeof value === 'string' && allowedStoryMetrics.has(value);
+}
+const YEAR_MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+export function isValidYearMonth(value: unknown): value is string {
+  return typeof value === 'string' && YEAR_MONTH_RE.test(value);
+}
+export function isValidCoverageYear(value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= 1900 &&
+    value <= 2100
+  );
+}
+function parseCoverageYear(raw: string | null): number | null {
+  const trimmed = (raw ?? '').trim();
+  if (!/^\d{4}$/.test(trimmed)) return null;
+  const parsed = Number(trimmed);
+  return isValidCoverageYear(parsed) ? parsed : null;
+}
+const CHAPTER_RECORD_RE = /^chapter:[^\s]+$/;
+const ERA_RECORD_RE = /^era:\d{4}-(0[1-9]|1[0-2])$/;
+export function isValidChapterRecordId(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    (CHAPTER_RECORD_RE.test(value) || ERA_RECORD_RE.test(value))
+  );
+}
+export { isValidIsoDate, isValidMonthDay };
 export type UrlFilters = Omit<Filters, 'timezone'>;
 export interface Location {
   tab: Destination;
   section: string;
   rankingKind: RankingKind;
+  spokenKind: SpokenKind;
   month: string;
   search: string;
   artist: string;
   compare: ComparePeriods | null;
   contextView: ContextView;
   day: string;
+  coverageYear: number | null;
+  coverageDay: string;
+  storyMetric: StoryMetric;
+  chapter: string;
   filters: UrlFilters;
 }
 export type FilterCapabilities = {
@@ -695,16 +738,65 @@ export function parseLocation(search: string): Location {
       ? (params.get('day') ?? '').trim()
       : '';
   const day = isValidMonthDay(rawDay) ? rawDay : '';
+  const rawSpokenKind =
+    tab === 'favorites' && section === 'spoken'
+      ? (params.get('kind') ?? '').trim()
+      : '';
+  const spokenKind: SpokenKind = isSpokenKind(rawSpokenKind)
+    ? rawSpokenKind
+    : 'podcast';
+  const rawCoverageYear =
+    tab === 'data' && section === 'coverage'
+      ? parseCoverageYear(params.get('year'))
+      : null;
+  const rawCoverageDay =
+    tab === 'data' && section === 'coverage'
+      ? (params.get('day') ?? '').trim()
+      : '';
+  const validCoverageDay = isValidIsoDate(rawCoverageDay) ? rawCoverageDay : '';
+  const coverageYear =
+    rawCoverageYear ??
+    (validCoverageDay ? Number(validCoverageDay.slice(0, 4)) : null);
+  const coverageDay =
+    validCoverageDay &&
+    coverageYear !== null &&
+    validCoverageDay.startsWith(`${coverageYear}-`)
+      ? validCoverageDay
+      : '';
+  const rawStoryMetric =
+    tab === 'explore' && section === 'stories'
+      ? (params.get('metric') ?? '').trim()
+      : '';
+  const storyMetric: StoryMetric = isStoryMetric(rawStoryMetric)
+    ? rawStoryMetric
+    : 'share';
+  const rawChapter =
+    tab === 'explore' && section === 'chapters'
+      ? (params.get('chapter') ?? '').trim()
+      : '';
+  const chapter = isValidChapterRecordId(rawChapter) ? rawChapter : '';
+  const rawMonth = params.get('month');
+  const month =
+    tab === 'explore' && section === 'stories'
+      ? isValidYearMonth(rawMonth)
+        ? rawMonth
+        : ''
+      : homeMonthParam(rawMonth);
   return {
     tab,
     section,
     rankingKind: isRankingKind(kind) ? kind : 'tracks',
-    month: homeMonthParam(params.get('month')),
+    spokenKind,
+    month,
     search: searchParam,
     artist,
     compare,
     contextView,
     day,
+    coverageYear,
+    coverageDay,
+    storyMetric,
+    chapter,
     filters: parseUrlFilters(params),
   };
 }
@@ -720,6 +812,15 @@ export function locationSearch(
   if (next.section) params.set('section', next.section);
   if (next.tab === 'favorites' && next.section === 'top' && next.rankingKind)
     params.set('kind', next.rankingKind);
+  if (
+    next.tab === 'favorites' &&
+    next.section === 'spoken' &&
+    next.spokenKind &&
+    next.spokenKind !== 'podcast' &&
+    isSpokenKind(next.spokenKind)
+  ) {
+    params.set('kind', next.spokenKind);
+  }
   if (next.month) params.set('month', next.month);
   if (
     (next.tab === 'data' && next.section === 'activity') ||
@@ -749,11 +850,46 @@ export function locationSearch(
     params.set('view', next.contextView);
   }
   if (
+    next.tab === 'explore' &&
+    next.section === 'stories' &&
+    next.storyMetric &&
+    next.storyMetric !== 'share' &&
+    isStoryMetric(next.storyMetric)
+  ) {
+    params.set('metric', next.storyMetric);
+  }
+  if (
+    next.tab === 'explore' &&
+    next.section === 'chapters' &&
+    isValidChapterRecordId(next.chapter)
+  ) {
+    params.set('chapter', next.chapter);
+  }
+  if (
     next.tab === 'moments' &&
     next.section === 'on-this-day' &&
     isValidMonthDay(next.day)
   ) {
     params.set('day', next.day);
+  }
+  if (next.tab === 'data' && next.section === 'coverage') {
+    const validYear = isValidCoverageYear(next.coverageYear)
+      ? next.coverageYear
+      : null;
+    const validDay =
+      next.coverageDay && isValidIsoDate(next.coverageDay)
+        ? next.coverageDay
+        : '';
+    const resolvedYear =
+      validYear ?? (validDay ? Number(validDay.slice(0, 4)) : null);
+    if (resolvedYear !== null) params.set('year', String(resolvedYear));
+    if (
+      validDay &&
+      resolvedYear !== null &&
+      validDay.startsWith(`${resolvedYear}-`)
+    ) {
+      params.set('day', validDay);
+    }
   }
   const filters = next.filters;
   if (filters) {

@@ -24,6 +24,7 @@ import { useStoryPlayback } from '../motion/useStoryPlayback';
 import { StoryControls } from '../motion/StoryControls';
 import { EntityDetailsDialog } from '../EntityDetailsDialog';
 import { QueryFeedback } from '../QueryFeedback';
+import { Field, Select } from '../ui';
 import { useShown } from '../use-shown';
 import { responsiveImage } from '../spotify-image';
 import './favorites-stage.css';
@@ -199,26 +200,24 @@ export const Favorites = memo(function Favorites({ query }: { query: string }) {
         <span className="favorites-window-badge">28-day rankings</span>
       </div>
       <div className="story-fields">
-        <label>
-          Follow{' '}
-          <select
+        <Field label="Follow">
+          <Select
             value={kind}
             onChange={(event) => setKind(event.target.value as typeof kind)}
           >
             <option value="artist">Artists</option>
             <option value="track">Tracks</option>
-          </select>
-        </label>
-        <label>
-          Ranking measure{' '}
-          <select
+          </Select>
+        </Field>
+        <Field label="Ranking measure">
+          <Select
             value={metric}
             onChange={(event) => setMetric(event.target.value as typeof metric)}
           >
             <option value="events">Recorded events</option>
             <option value="hours">Measured hours</option>
-          </select>
-        </label>
+          </Select>
+        </Field>
       </div>
       <div className="favorites-timeline" data-loaded={!!timeline}>
         <QueryFeedback

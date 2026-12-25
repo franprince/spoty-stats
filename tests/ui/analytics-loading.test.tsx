@@ -404,7 +404,7 @@ it('shows the Habits window in the coverage banner without the report', async ()
   });
   await screen.findByRole('heading', { name: 'Insights loaded' });
   expect(document.querySelector('.coverage-banner')).toHaveTextContent(
-    'Archive records span 2025-01-01 to 2026-06-01 (UTC). Selected window: 2026-01-01 through 2026-03-31. Coverage may contain gaps.',
+    'Archive records span Jan 1, 2025 to Jun 1, 2026 (UTC). Selected window: Jan 1, 2026 through Mar 31, 2026. Coverage may contain gaps.',
   );
   expect(calls.some((url) => url.startsWith('/api/report'))).toBe(false);
   expect(

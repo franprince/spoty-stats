@@ -7,6 +7,11 @@ import {
   type PreparedExport,
 } from '../shared/archive-export';
 import { isInvertedDateRange } from '../shared/calendar';
+import {
+  formatBytes,
+  formatCalendarDate,
+  formatUtcDateTime,
+} from '../shared/format';
 import { counted, formatExportSource } from '../shared/labels';
 import { Button, Checkbox, DateSwapButton, Field, Input, Select } from './ui';
 
@@ -116,8 +121,8 @@ export function ExportControls({ embedded = false }: { embedded?: boolean }) {
       await downloadFile(next);
       setSummary(
         next.observations === 0
-          ? `Exported 0 observations (${counted(next.bytes, 'byte')}). The empty partial export is still importable.`
-          : `Exported ${counted(next.observations, 'observation')} (${counted(next.bytes, 'byte')}).`,
+          ? `Exported 0 observations (${formatBytes(next.bytes)}). The empty partial export is still importable.`
+          : `Exported ${counted(next.observations, 'observation')} (${formatBytes(next.bytes)}).`,
       );
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Export download failed.');
@@ -299,13 +304,20 @@ export function ExportControls({ embedded = false }: { embedded?: boolean }) {
         <div className="archive-export-confirm">
           <p>
             {counted(prepared.observations, 'observation')} ·{' '}
-            {counted(prepared.bytes, 'byte')} (exact JSON size)
+            {formatBytes(prepared.bytes)} (
+            {prepared.bytes >= 1024
+              ? `${counted(prepared.bytes, 'byte')}, exact JSON size`
+              : 'exact JSON size'}
+            )
           </p>
           <p className="ui-muted">
-            Prepared selection: {prepared.source};{' '}
-            {prepared.from ?? 'no start date'} to {prepared.to ?? 'no end date'}{' '}
+            Prepared selection: {formatExportSource(prepared.source)};{' '}
+            {prepared.from
+              ? formatCalendarDate(prepared.from)
+              : 'no start date'}{' '}
+            to {prepared.to ? formatCalendarDate(prepared.to) : 'no end date'}{' '}
             (UTC); new observations since confirmed export. Expires{' '}
-            {new Date(prepared.expires_at).toISOString()}.
+            {formatUtcDateTime(prepared.expires_at)}.
           </p>
           {prepared.observations === 0 && (
             <p>

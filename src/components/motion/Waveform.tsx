@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -82,6 +83,7 @@ const TICK_GAP = 8;
 /** The least space, in pixels, after a band's name before the next band. */
 const BAND_GAP = 6;
 const KEYS = new Set(['ArrowLeft', 'ArrowRight', 'Home', 'End']);
+const EMPTY_BANDS: WaveBand[] = [];
 
 /** One press on the bars, kept until its click (if any) arrives. */
 type Gesture = {
@@ -154,7 +156,7 @@ type WaveProps = {
 export function Waveform(props: WaveProps) {
   const {
     bars,
-    bands = [],
+    bands = EMPTY_BANDS,
     selected = null,
     label,
     describedBy,
@@ -170,11 +172,69 @@ export function Waveform(props: WaveProps) {
   /** Ends a pointer span's listeners; set only while one is held. */
   const endSpan = useRef<(() => void) | null>(null);
   useEffect(() => () => endSpan.current?.(), []);
-  const buttons = useRef(new Map<string, HTMLButtonElement>());
   const gesture = useRef<Gesture | null>(null);
   const inView = useInView<HTMLDivElement>();
   const count = bars.length;
-  const live = bars.some((bar) => bar.live);
+  const derived = useMemo(() => {
+    let live = false;
+    let max = 0;
+    let latest = -1;
+    const disabled: boolean[] = new Array(bars.length);
+    const ticks: { start: number; tick: string }[] = [];
+    const indexByKey = new Map<string, number>();
+
+    for (let i = 0; i < bars.length; i++) {
+      const bar = bars[i];
+      if (bar.live) live = true;
+      if (bar.value > max) max = bar.value;
+      const isDisabled = Boolean(bar.disabled);
+      disabled[i] = isDisabled;
+      if (!isDisabled) latest = i;
+      if (bar.tick) ticks.push({ start: i, tick: bar.tick });
+      if (!indexByKey.has(bar.key)) indexByKey.set(bar.key, i);
+    }
+
+    const barClasses: string[] = new Array(bars.length);
+    const barStyles: CSSProperties[] = new Array(bars.length);
+    for (let i = 0; i < bars.length; i++) {
+      const bar = bars[i];
+      barClasses[i] = barClass(bar);
+      barStyles[i] = barStyle(bar, i, max);
+    }
+
+    const ticksKey = ticks.map(({ start }) => start).join(' ');
+
+    return {
+      live,
+      disabled,
+      latest,
+      ticks,
+      ticksKey,
+      indexByKey,
+      barClasses,
+      barStyles,
+    };
+  }, [bars]);
+  const bandsKey = useMemo(
+    () =>
+      bands
+        .map(
+          ({ start, span: bandSpan, label: bandLabel, detail }) =>
+            `${start}+${bandSpan}:${bandLabel}|${detail ?? ''}`,
+        )
+        .join(' '),
+    [bands],
+  );
+  const {
+    live,
+    disabled,
+    latest,
+    ticks,
+    ticksKey,
+    indexByKey,
+    barClasses,
+    barStyles,
+  } = derived;
   // One scale for every position: the bars, then any room kept for a goal.
   const {
     room,
@@ -182,16 +242,10 @@ export function Waveform(props: WaveProps) {
     beyond,
   } = goal ? goalRoom(count, goal.at) : { room: 0, at: 0, beyond: false };
   const slots = Math.max(count, 1) + room;
-  const disabled = bars.map((bar) => Boolean(bar.disabled));
-  const max = Math.max(0, ...bars.map((bar) => bar.value));
-  const chosen = bars.findIndex((bar) => bar.key === selected);
-  const latest = disabled.lastIndexOf(false);
+  const chosen = selected !== null ? (indexByKey.get(selected) ?? -1) : -1;
   // A selected gap can't take focus, so the latest bar keeps the tab stop.
   const stop = chosen >= 0 && !disabled[chosen] ? chosen : latest;
   const at = chosen >= 0 ? chosen : Math.max(latest, 0);
-  const ticks = bars.flatMap((bar, i) =>
-    bar.tick ? [{ start: i, tick: bar.tick }] : [],
-  );
   // Whenever the ticks row or a label changes size, mark `data-skip` on the
   // labels that would touch a neighbour, so the rest stay TICK_GAP apart, and
   // `data-end` on a last label too close to the edge to fit after its tick.
@@ -280,8 +334,8 @@ export function Waveform(props: WaveProps) {
     if (bar && !props.readOnly) props.onSelect(bar.key, how);
   };
   const focus = (index: number) => {
-    const bar = bars[index];
-    if (bar) buttons.current.get(bar.key)?.focus({ preventScroll: true });
+    const node = barsBox.current?.children[index];
+    if (node instanceof HTMLButtonElement) node.focus({ preventScroll: true });
   };
 
   const handOver = (span: WaveSpan, from: number, to: number) => {
@@ -420,6 +474,14 @@ export function Waveform(props: WaveProps) {
     else if (event.target === event.currentTarget && !disabled[drag.baseline])
       choose(drag.baseline, 'pointer');
   };
+  const clickBar = (event: MouseEvent<HTMLDivElement>) => {
+    const index = barIndexFromTarget(event.target, event.currentTarget);
+    if (index >= 0 && !disabled[index]) choose(index, 'pointer');
+  };
+  const keyBar = (event: KeyboardEvent<HTMLDivElement>) => {
+    const index = barIndexFromTarget(event.target, event.currentTarget);
+    if (index >= 0) move(event, index);
+  };
 
   // Drawn over the bars, pressable or not: a goal's flag and the playhead.
   const low = marked ? Math.min(marked.from, marked.to) : 0;
@@ -528,10 +590,10 @@ export function Waveform(props: WaveProps) {
           {bars.map((bar, i) => (
             <span
               key={bar.key}
-              className={barClass(bar)}
+              className={barClasses[i]}
               data-gap={bar.disabled ? '' : undefined}
               data-live={bar.live ? '' : undefined}
-              style={barStyle(bar, i, max)}
+              style={barStyles[i]}
             >
               <span className="kit-wave-fill" />
             </span>
@@ -560,25 +622,22 @@ export function Waveform(props: WaveProps) {
           onPointerCancel={release}
           onPointerLeave={release}
           onClickCapture={settle}
+          onClick={clickBar}
+          onKeyDown={keyBar}
         >
           {bars.map((bar, i) => (
             <button
               key={bar.key}
-              ref={(node) => {
-                if (node) buttons.current.set(bar.key, node);
-                else buttons.current.delete(bar.key);
-              }}
               type="button"
-              className={barClass(bar)}
+              className={barClasses[i]}
               aria-label={bar.label}
               aria-pressed={bar.key === selected}
+              data-index={i}
               data-live={bar.live ? '' : undefined}
               data-outside={marked && (i < low || i > high) ? '' : undefined}
               disabled={bar.disabled}
               tabIndex={i === stop ? 0 : -1}
-              style={barStyle(bar, i, max)}
-              onClick={() => choose(i, 'pointer')}
-              onKeyDown={(event) => move(event, i)}
+              style={barStyles[i]}
             >
               <span className="kit-wave-fill" />
             </button>
@@ -594,7 +653,7 @@ export function Waveform(props: WaveProps) {
       {ticks.length > 0 && (
         <div
           // New ticks are a new row, so the observer sees every label.
-          key={ticks.map(({ start }) => start).join(' ')}
+          key={ticksKey}
           ref={spaceTicks}
           className="kit-wave-ticks"
           aria-hidden="true"
@@ -612,12 +671,7 @@ export function Waveform(props: WaveProps) {
       {bands.length > 0 && (
         <div
           // New bands are a new row, so every band is measured and observed.
-          key={bands
-            .map(
-              ({ start, span, label, detail }) =>
-                `${start}+${span}:${label}|${detail ?? ''}`,
-            )
-            .join(' ')}
+          key={bandsKey}
           ref={fitBands}
           className="kit-wave-bands"
           aria-hidden="true"
@@ -651,6 +705,19 @@ export function Waveform(props: WaveProps) {
     </div>
   );
 }
+
+const barIndexFromTarget = (
+  target: EventTarget | null,
+  container: HTMLElement,
+): number => {
+  if (!(target instanceof Element)) return -1;
+  const button = target.closest('button.kit-wave-bar');
+  if (!button || !container.contains(button)) return -1;
+  const raw = button.getAttribute('data-index');
+  if (raw === null) return -1;
+  const index = Number(raw);
+  return Number.isInteger(index) ? index : -1;
+};
 
 const barClass = (bar: WaveBar) =>
   ['kit-wave-bar', bar.hollow && 'is-hollow', bar.faded && 'is-faded']

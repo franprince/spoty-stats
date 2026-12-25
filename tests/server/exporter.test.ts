@@ -17,6 +17,7 @@ import {
   trackDatabase,
 } from './fixtures/database';
 import { createExports } from '../../src/server/exporter';
+import { buildPartialExportQueries } from '../../src/server/export-worker';
 import { exportBackup, importHistory } from '../../src/server/importer';
 import {
   exportCatalog,
@@ -839,4 +840,249 @@ test('worker aborts mid-stream and deletes partial file when written bytes excee
   expect(stderr).toContain('storage limit');
   expect(readdirSync(join(f.directory, 'exports'))).toEqual([]);
   expect(checkpoints(f.db)).toEqual([]);
+});
+
+test('partial export query plans use observations_date_id for one-sided and two-sided ranges, gate arrivals on active checkpoints, and stream unfiltered exports without temp sorts', () => {
+  const db = memory();
+  const explain = (sql: string, params: (number | string)[]) =>
+    db
+      .query<{ detail: string }, (number | string)[]>(
+        `EXPLAIN QUERY PLAN ${sql}`,
+      )
+      .all(...params)
+      .map((row) => row.detail);
+
+  const dateCases = [
+    {
+      source: 'all' as const,
+      from: '2026-01-01',
+      to: '2026-01-31',
+      incremental: false,
+    },
+    {
+      source: 'all' as const,
+      from: '2026-01-01',
+      to: null,
+      incremental: false,
+    },
+    {
+      source: 'all' as const,
+      from: null,
+      to: '2026-01-31',
+      incremental: false,
+    },
+    {
+      source: 'all' as const,
+      from: '2026-01-01',
+      to: '2026-01-31',
+      incremental: true,
+    },
+  ];
+
+  for (const filters of dateCases) {
+    const queries = buildPartialExportQueries(filters, 0, 100);
+    const metaPlan = explain(queries.metadata, queries.parameters);
+    expect(metaPlan.some((d) => d.includes('observations_date_id'))).toBe(true);
+    expect(metaPlan.some((d) => d.includes('observation_arrivals'))).toBe(
+      false,
+    );
+    expect(metaPlan.some((d) => /^SCAN (o|observations)\b/.test(d))).toBe(
+      false,
+    );
+
+    for (const sql of [
+      queries.observations,
+      queries.imports,
+      queries.importObservations,
+      queries.sourceRecords,
+    ]) {
+      const plan = explain(sql, queries.parameters);
+      expect(plan.some((d) => d.includes('MATERIALIZE selected'))).toBe(true);
+      expect(plan.some((d) => d.includes('observations_date_id'))).toBe(true);
+      expect(plan.some((d) => d.includes('observation_arrivals'))).toBe(false);
+      expect(
+        plan.some((d) =>
+          /^SCAN (observations|import_observations|io|source_records|s)\b/.test(
+            d,
+          ),
+        ),
+      ).toBe(false);
+    }
+
+    const linksPlan = explain(queries.importObservations, queries.parameters);
+    expect(
+      linksPlan.some((d) => d.includes('import_observations_observation')),
+    ).toBe(true);
+    const sourcesPlan = explain(queries.sourceRecords, queries.parameters);
+    expect(
+      sourcesPlan.some((d) => d.includes('source_records_observation')),
+    ).toBe(true);
+  }
+
+  const incrementalQueries = buildPartialExportQueries(
+    { source: 'all', from: null, to: null, incremental: true },
+    50,
+    100,
+  );
+  expect(incrementalQueries.fromClause).toContain('observation_arrivals');
+  for (const sql of [
+    incrementalQueries.metadata,
+    incrementalQueries.observations,
+    incrementalQueries.imports,
+    incrementalQueries.importObservations,
+    incrementalQueries.sourceRecords,
+  ]) {
+    const plan = explain(sql, incrementalQueries.parameters);
+    expect(
+      plan.some((d) =>
+        d.includes('SEARCH a USING INTEGER PRIMARY KEY (rowid>? AND rowid<?)'),
+      ),
+    ).toBe(true);
+  }
+
+  for (const incremental of [false, true]) {
+    const unfiltered = buildPartialExportQueries(
+      { source: 'all', from: null, to: null, incremental },
+      0,
+      100,
+    );
+    expect(unfiltered.parameters).toEqual([]);
+    for (const sql of [
+      unfiltered.metadata,
+      unfiltered.observations,
+      unfiltered.imports,
+      unfiltered.importObservations,
+      unfiltered.sourceRecords,
+    ]) {
+      const plan = explain(sql, unfiltered.parameters);
+      expect(plan.some((d) => d.includes('MATERIALIZE'))).toBe(false);
+      expect(plan.some((d) => d.includes('observation_arrivals'))).toBe(false);
+    }
+    for (const sql of [
+      unfiltered.observations,
+      unfiltered.importObservations,
+      unfiltered.sourceRecords,
+    ]) {
+      const plan = explain(sql, unfiltered.parameters);
+      expect(plan.some((d) => d.includes('USE TEMP B-TREE FOR ORDER BY'))).toBe(
+        false,
+      );
+    }
+  }
+});
+
+test('partial export parity holds across one-sided/two-sided ranges, incremental checkpoints, and unfiltered exports with rejected-only imports', async () => {
+  const f = await fixture();
+  importHistory(f.db, 'extended.json', [
+    extended('2025-12-31T23:59:59Z', 1000, 'a'),
+    null,
+    extended('2026-01-15T12:00:00Z', 2000, 'b'),
+    extended('2026-02-01T00:00:00Z', 3000, 'c'),
+  ]);
+  importHistory(f.db, 'recent.json', [recent('2026-01-15T18:00:00Z', 'd')]);
+  importHistory(f.db, 'rejected-only.json', [
+    { ts: 'not-a-timestamp', ms_played: 1000 },
+  ]);
+  f.db
+    .query(
+      'INSERT INTO imports (id, name, source, imported_at, records, rejected) VALUES (?,?,?,?,?,?)',
+    )
+    .run(
+      'imp-null-obs',
+      'null-obs.json',
+      'extended',
+      '2026-01-16T00:00:00Z',
+      1,
+      0,
+    );
+  f.db
+    .query(
+      'INSERT INTO source_records (import_id, row_number, observation_id, raw_json) VALUES (?,?,?,?)',
+    )
+    .run('imp-null-obs', 0, null, '{"unlinked":true}');
+
+  const full = exportBackup(f.db);
+  const allObs = full.observations as Observation[];
+  const allLinks = full.import_observations as Payload['import_observations'];
+  const allSources = full.source_records as Payload['source_records'];
+  const allImports = full.imports as Payload['imports'];
+
+  const expectSliceMatches = async (
+    input: Record<string, unknown>,
+    predicate: (obs: Observation) => boolean,
+  ) => {
+    const prepared = await f.exports.prepare(input);
+    const { backup } = await contents(f.exports, prepared);
+    const expectedObs = allObs.filter(predicate);
+    const ids = new Set(expectedObs.map((o) => o.id));
+    const expectedLinks = allLinks.filter((l) => ids.has(l.observation_id));
+    const expectedSources = allSources.filter(
+      (s) => s.observation_id !== null && ids.has(s.observation_id),
+    );
+    const importIds = new Set([
+      ...expectedLinks.map((l) => l.import_id),
+      ...expectedSources.map((s) => s.import_id),
+    ]);
+    const expectedImports = allImports.filter((imp) => importIds.has(imp.id));
+    expect(prepared.observations).toBe(expectedObs.length);
+    expect(backup.observations).toEqual(expectedObs);
+    expect(backup.import_observations).toEqual(expectedLinks);
+    expect(backup.source_records).toEqual(expectedSources);
+    expect(backup.imports).toEqual(expectedImports);
+    expect(
+      backup.imports.some((imp) => imp.name === 'rejected-only.json'),
+    ).toBe(false);
+    expect(backup.imports.some((imp) => imp.id === 'imp-null-obs')).toBe(false);
+    return prepared;
+  };
+
+  const unfiltered = await expectSliceMatches({ source: 'all' }, () => true);
+  await f.exports.release(unfiltered.id);
+
+  const fromOnly = await expectSliceMatches(
+    { source: 'all', from: '2026-01-15' },
+    (o) => o.occurred_at >= Date.parse('2026-01-15T00:00:00Z'),
+  );
+  await f.exports.release(fromOnly.id);
+
+  const toOnly = await expectSliceMatches(
+    { source: 'all', to: '2026-01-15' },
+    (o) => o.occurred_at < Date.parse('2026-01-16T00:00:00Z'),
+  );
+  await f.exports.release(toOnly.id);
+
+  const twoSided = await expectSliceMatches(
+    { source: 'all', from: '2026-01-15', to: '2026-01-15' },
+    (o) =>
+      o.occurred_at >= Date.parse('2026-01-15T00:00:00Z') &&
+      o.occurred_at < Date.parse('2026-01-16T00:00:00Z'),
+  );
+  const incZero = await expectSliceMatches(
+    { source: 'all', from: '2026-01-15', to: '2026-01-15', incremental: true },
+    (o) =>
+      o.occurred_at >= Date.parse('2026-01-15T00:00:00Z') &&
+      o.occurred_at < Date.parse('2026-01-16T00:00:00Z'),
+  );
+  expect(incZero.watermark).toBe(twoSided.watermark);
+  await f.exports.confirm(twoSided.id);
+  await f.exports.release(twoSided.id);
+  await f.exports.release(incZero.id);
+
+  // Late-arriving play inside the confirmed date range should be captured by incremental checkpoint > 0.
+  importHistory(f.db, 'late-jan.json', [
+    extended('2026-01-15T06:00:00Z', 4000, 'e'),
+  ]);
+  const incAfter = await f.exports.prepare({
+    source: 'all',
+    from: '2026-01-15',
+    to: '2026-01-15',
+    incremental: true,
+  });
+  const { backup: incBackup } = await contents(f.exports, incAfter);
+  expect(incAfter.observations).toBe(1);
+  expect(incBackup.observations[0].occurred_at).toBe(
+    Date.parse('2026-01-15T06:00:00Z'),
+  );
+  expect(incBackup.imports.map((imp) => imp.name)).toEqual(['late-jan.json']);
+  await f.exports.release(incAfter.id);
 });

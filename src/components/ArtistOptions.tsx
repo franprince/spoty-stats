@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
+import { useDebouncedValue, useRetainedQuery } from '../retained-query';
 import type { ArtistConfiguration, ArtistEntry } from '../shared/artists';
 import type { CatalogItem } from '../shared/types';
 import { Artwork, SpotifyLink } from './Artwork';
@@ -35,12 +36,10 @@ export function ArtistOptions({
       Boolean(config.group) && members.length > 2 && originalMemberCount > 1
     );
   };
-  const review = useQuery({
-    queryKey: ['artist-entries', search],
-    queryFn: () =>
-      api<{ total: number; entries: ArtistEntry[] }>(
-        `/api/artists?search=${encodeURIComponent(search)}`,
-      ),
+  const debouncedSearch = useDebouncedValue(search.trim());
+  const review = useRetainedQuery<{ total: number; entries: ArtistEntry[] }>({
+    queryKey: ['artist-entries', debouncedSearch],
+    path: `/api/artists?search=${encodeURIComponent(debouncedSearch)}`,
     enabled: groupOpen,
   });
   async function save(
@@ -151,7 +150,15 @@ export function ArtistOptions({
           selection is your own correction; it is not a verified Spotify match.
         </p>
       </details>
-      <details onToggle={(event) => setGroupOpen(event.currentTarget.open)}>
+      <details
+        onToggle={(event) => {
+          const open = event.currentTarget.open;
+          setGroupOpen(open);
+          if (!open) {
+            void client.cancelQueries({ queryKey: ['artist-entries'] });
+          }
+        }}
+      >
         <summary>
           {config.group
             ? 'Manage combined artist entries'
@@ -243,8 +250,10 @@ export function ArtistOptions({
             entry.
           </p>
         )}
-        {review.data?.total === 0 &&
-          (search.trim() ? (
+        {review.data &&
+          !review.isPlaceholderData &&
+          review.data.total === 0 &&
+          (debouncedSearch ? (
             <Empty
               title="No artist entries match this search."
               action={

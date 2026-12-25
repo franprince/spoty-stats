@@ -1,5 +1,6 @@
 import {
   Fragment,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -265,6 +266,10 @@ export function EntityDetails({
     </div>
   );
 
+  const tabsId = useId();
+  const tabId = (id: string) => `${tabsId}-tab-${id}`;
+  const panelId = (id: string) => `${tabsId}-panel-${id}`;
+
   return (
     <Dialog
       labelledBy="entity-title"
@@ -307,13 +312,20 @@ export function EntityDetails({
             label="Entity details sections"
             items={DETAIL_TABS}
             current={tab}
+            tabId={tabId}
+            panelId={panelId}
             onSelect={(id) => {
               setTab(id as 'overview' | 'catalog');
               setTabScroll((n) => n + 1);
             }}
           />
         </div>
-        <div className="details-tiles">
+        <div
+          className="details-tiles"
+          role="tabpanel"
+          id={panelId(tab)}
+          aria-labelledby={tabId(tab)}
+        >
           {tab === 'overview' && (
             <>
               {data && ((activeKind === 'track' && !uri) || data.grouping) && (

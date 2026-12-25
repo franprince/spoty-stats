@@ -926,3 +926,22 @@ it('keeps the active pill scrolled into view on horizontally overflowing mobile 
     vi.restoreAllMocks();
   }
 });
+
+it('moves focus to the target section on keyboard jump so Tab continues inside that section', async () => {
+  const user = userEvent.setup();
+  render(<Insights report={report} query="content=music" />);
+
+  const evolutionLink = screen.getByRole('link', { name: 'Evolution' });
+  const evolutionSection = document.getElementById('insights-evolution')!;
+  const focusSpy = vi.spyOn(evolutionSection, 'focus');
+
+  evolutionLink.focus();
+  expect(evolutionLink).toHaveFocus();
+
+  await user.keyboard('{Enter}');
+  expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true });
+  expect(evolutionSection).toHaveFocus();
+
+  await user.tab();
+  expect(screen.getByRole('combobox', { name: 'Insights year' })).toHaveFocus();
+});

@@ -537,6 +537,9 @@
   .insight-section {
     scroll-margin-top: calc(var(--space-56) + var(--space-24));
   }
+  .insight-section:focus {
+    outline: none;
+  }
   .insight-section .ui-panel {
     border: 0;
     border-radius: var(--radius-panel);

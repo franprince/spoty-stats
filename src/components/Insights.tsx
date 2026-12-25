@@ -75,11 +75,11 @@ export function Insights({
       </nav>
       <InsightMetrics totals={data.totals} />
 
-      <section id="insights-patterns" className="insight-section">
+      <section id="insights-patterns" className="insight-section" tabIndex={-1}>
         <PatternLab data={data.patterns} name={name} />
       </section>
 
-      <section id="insights-rhythm" className="insight-section">
+      <section id="insights-rhythm" className="insight-section" tabIndex={-1}>
         <WeeklyPulse
           heatmap={data.heatmap}
           events={data.totals.events}
@@ -90,7 +90,11 @@ export function Insights({
         <Dayparts dayparts={data.dayparts} totals={data.totals} name={name} />
       </section>
 
-      <section id="insights-connections" className="insight-section">
+      <section
+        id="insights-connections"
+        className="insight-section"
+        tabIndex={-1}
+      >
         <ArtistConnections
           connections={data.connections}
           connected_transitions={data.connected_transitions}
@@ -98,7 +102,7 @@ export function Insights({
         />
       </section>
 
-      <section id="insights-returns" className="insight-section">
+      <section id="insights-returns" className="insight-section" tabIndex={-1}>
         <TrackReturns
           repeat_runs={data.repeat_runs}
           rediscoveries={data.rediscoveries}
@@ -111,7 +115,11 @@ export function Insights({
         />
       </section>
 
-      <section id="insights-evolution" className="insight-section">
+      <section
+        id="insights-evolution"
+        className="insight-section"
+        tabIndex={-1}
+      >
         <MonthlySoundtrack recordedMonths={data.months} name={name} />
 
         <ArtistDepth artist_depth={data.artist_depth} name={name} />

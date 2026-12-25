@@ -152,6 +152,7 @@ export function useSectionScrollspy(sectionIds: readonly string[]) {
       block: 'start',
       behavior: reduced ? 'auto' : 'smooth',
     });
+    target.focus?.({ preventScroll: true });
 
     if (typeof window !== 'undefined' && window.history?.replaceState) {
       window.history.replaceState(

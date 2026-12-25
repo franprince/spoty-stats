@@ -1387,3 +1387,234 @@ test('ArtistLookupSnapshot preserves decoration parity, skips artistCandidates, 
   expect(afterUndoSnap.has('artist 06')).toBe(true);
   expect(afterUndoSnap.groupMemberNames(newGroup.key)).toBeUndefined();
 });
+
+test('artists.list handles empty, whitespace, ASCII, mixed-case, and Unicode NFC/NFD queries with exact shape, sort order, total, and 100-entry cap', () => {
+  const db = memory();
+  const rows: Array<Record<string, unknown>> = [];
+  for (let i = 0; i < 110; i++) {
+    rows.push({
+      ts: new Date(Date.UTC(2026, 0, 1) + i * 60000).toISOString(),
+      ms_played: 60000,
+      master_metadata_track_name: `Track ${i}`,
+      master_metadata_album_artist_name: `Artist ${String(i).padStart(3, '0')}`,
+      master_metadata_album_album_name: 'Album',
+      spotify_track_uri: `spotify:track:${String(i).padStart(22, '1')}`,
+    });
+  }
+  // Extra plays for Artist 050 and Björk to verify count-desc then key-asc sort order.
+  rows.push(
+    {
+      ts: '2026-02-01T00:00:00Z',
+      ms_played: 60000,
+      master_metadata_track_name: 'Hit 1',
+      master_metadata_album_artist_name: 'Artist 050',
+      master_metadata_album_album_name: 'Album',
+      spotify_track_uri: `spotify:track:${'50'.padStart(22, '1')}`,
+    },
+    {
+      ts: '2026-02-01T00:05:00Z',
+      ms_played: 60000,
+      master_metadata_track_name: 'Hit 2',
+      master_metadata_album_artist_name: 'Artist 050',
+      master_metadata_album_album_name: 'Album',
+      spotify_track_uri: `spotify:track:${'50'.padStart(22, '1')}`,
+    },
+    {
+      ts: '2026-02-01T00:10:00Z',
+      ms_played: 60000,
+      master_metadata_track_name: 'Jóga',
+      master_metadata_album_artist_name: 'Björk',
+      master_metadata_album_album_name: 'Homogenic',
+      spotify_track_uri: `spotify:track:${'200'.padStart(22, '1')}`,
+    },
+    {
+      ts: '2026-02-01T00:15:00Z',
+      ms_played: 60000,
+      master_metadata_track_name: 'Hyperballad',
+      master_metadata_album_artist_name: 'Björk',
+      master_metadata_album_album_name: 'Post',
+      spotify_track_uri: `spotify:track:${'201'.padStart(22, '1')}`,
+    },
+    {
+      ts: '2026-02-01T00:20:00Z',
+      ms_played: 60000,
+      master_metadata_track_name: 'Eres',
+      master_metadata_album_artist_name: 'Café Tacvba',
+      master_metadata_album_album_name: 'Cuatro Caminos',
+      spotify_track_uri: `spotify:track:${'202'.padStart(22, '1')}`,
+    },
+    {
+      ts: '2026-02-01T00:25:00Z',
+      ms_played: 60000,
+      master_metadata_track_name: 'Paranoid Android',
+      master_metadata_album_artist_name: 'Radiohead',
+      master_metadata_album_album_name: 'OK Computer',
+      spotify_track_uri: `spotify:track:${'203'.padStart(22, '1')}`,
+    },
+  );
+  importHistory(db, 'list-search.json', rows);
+  const artists = createArtists(db);
+
+  const empty = artists.list('');
+  const whitespace = artists.list('   \t  ');
+  expect(empty.total).toBe(113);
+  expect(empty.entries).toHaveLength(100);
+  expect(whitespace).toEqual(empty);
+  expect(empty.entries[0]).toEqual({
+    key: 'artist 050',
+    name: 'Artist 050',
+    count: 3,
+    group_key: null,
+  });
+  expect(empty.entries[1]).toEqual({
+    key: 'björk',
+    name: 'Björk',
+    count: 2,
+    group_key: null,
+  });
+  expect(empty.entries[2]).toEqual({
+    key: 'artist 000',
+    name: 'Artist 000',
+    count: 1,
+    group_key: null,
+  });
+
+  // Non-empty query with >100 matches keeps exact total and 100-item cap in sort order.
+  const manyMatches = artists.list('  ARTIST ');
+  expect(manyMatches.revision).toBe(empty.revision);
+  expect(manyMatches.total).toBe(110);
+  expect(manyMatches.entries).toHaveLength(100);
+  expect(manyMatches.entries[0].key).toBe('artist 050');
+  expect(manyMatches.entries[1].key).toBe('artist 000');
+
+  // Mixed-case ASCII query.
+  const ascii = artists.list('  RaDiOhEaD  ');
+  expect(ascii.total).toBe(1);
+  expect(ascii.entries).toEqual([
+    { key: 'radiohead', name: 'Radiohead', count: 1, group_key: null },
+  ]);
+
+  // Unicode NFC and decomposed NFD queries both match composed artist names.
+  const nfcBjork = artists.list('björk');
+  const nfdBjork = artists.list('BJO\u0308RK');
+  expect(nfcBjork.total).toBe(1);
+  expect(nfcBjork.entries[0].name).toBe('Björk');
+  expect(nfdBjork).toEqual(nfcBjork);
+
+  const nfdCafe = artists.list('cafe\u0301');
+  expect(nfdCafe.total).toBe(1);
+  expect(nfdCafe.entries[0]).toEqual({
+    key: 'café tacvba',
+    name: 'Café Tacvba',
+    count: 1,
+    group_key: null,
+  });
+
+  // Non-matching query returns empty list and zero total.
+  expect(artists.list('no-such-artist')).toEqual({
+    revision: empty.revision,
+    total: 0,
+    entries: [],
+  });
+});
+
+test('artists.list caches normalized names lazily per revision and refreshes on importHistory, group, undo, and preloaded snapshots', () => {
+  const db = memory();
+  const row = (ts: string, artist: string, trackNum: string) => ({
+    ts,
+    ms_played: 60000,
+    master_metadata_track_name: `Track ${trackNum}`,
+    master_metadata_album_artist_name: artist,
+    master_metadata_album_album_name: 'Album',
+    spotify_track_uri: `spotify:track:${trackNum.padStart(22, '0')}`,
+  });
+  importHistory(db, 'initial.json', [
+    row('2026-01-01T00:00:00Z', 'Alpha', '1'),
+    row('2026-01-01T00:05:00Z', 'Beta', '2'),
+    row('2026-01-01T00:10:00Z', 'Björk', '3'),
+    row('2026-01-01T00:15:00Z', 'Café Tacvba', '4'),
+  ]);
+  const artists = createArtists(db);
+  // Warm up entry loading for the current revision before spying on Unicode normalization.
+  const initialSnapshot = artists.snapshot();
+
+  const normalizeSpy = spyOn(String.prototype, 'normalize');
+  try {
+    // Empty and whitespace-only queries take the fast path without building searchNames.
+    expect(artists.list('').total).toBe(4);
+    expect(artists.list('   ').total).toBe(4);
+    expect(normalizeSpy).toHaveBeenCalledTimes(0);
+
+    // First non-empty query populates searchNames once (2 non-ASCII entries: Björk, Café Tacvba).
+    expect(artists.list('alpha').total).toBe(1);
+    expect(normalizeSpy).toHaveBeenCalledTimes(2);
+
+    // Repeated non-empty queries on the same revision reuse searchNames without re-normalizing entries.
+    expect(artists.list('beta').total).toBe(1);
+    expect(artists.list('tacvba').total).toBe(1);
+    expect(artists.list('alpha').total).toBe(1);
+    expect(normalizeSpy).toHaveBeenCalledTimes(2);
+  } finally {
+    normalizeSpy.mockRestore();
+  }
+
+  // 1. importHistory bumps revision and invalidates searchNames.
+  importHistory(db, 'second.json', [row('2026-01-02T00:00:00Z', 'Zoé', '5')]);
+  const afterImport = artists.list('zoe\u0301');
+  expect(afterImport.revision).toBeGreaterThan(initialSnapshot.revision);
+  expect(afterImport.total).toBe(1);
+  expect(afterImport.entries[0].name).toBe('Zoé');
+
+  // 2. artists.group bumps revision and refreshes cached entries and searchNames.
+  const grouped = artists.group({
+    key: 'alpha',
+    revision: afterImport.revision,
+    name: 'Alpha + Beta',
+    members: ['alpha', 'beta'],
+  });
+  const afterGroup = artists.list('alpha');
+  expect(afterGroup.revision).toBeGreaterThan(afterImport.revision);
+  expect(afterGroup.entries[0].group_key).toBe(grouped.key);
+
+  // 3. artists.undo bumps revision and clears group_key in refreshed list.
+  artists.undo({
+    key: grouped.key,
+    revision: afterGroup.revision,
+  });
+  const afterUndo = artists.list('alpha');
+  expect(afterUndo.revision).toBeGreaterThan(afterGroup.revision);
+  expect(afterUndo.entries[0].group_key).toBeNull();
+
+  // 4. applyLoaded via a preloaded snapshot clears searchNames so stale normalized names never leak.
+  const otherArtists = createArtists(db);
+  // Warm searchNames on current revision, then bump revision via another import.
+  expect(otherArtists.list('alpha').total).toBe(1);
+  importHistory(db, 'third.json', [
+    row('2026-01-03T00:00:00Z', 'Sigur Rós', '6'),
+  ]);
+  const latestRev = Number(readState(db, 'revision'));
+  const preloaded = {
+    revision: latestRev,
+    entries: [
+      {
+        key: 'preloaded artist',
+        name: 'Preloaded Artist',
+        count: 5,
+        group_key: null,
+      },
+    ],
+  };
+  // Trigger load(preloaded) -> applyLoaded() via a rejected profile save (before bumpRevision).
+  expect(() =>
+    otherArtists.profile(
+      { key: 'preloaded artist', revision: latestRev, id: 'not-a-valid-id' },
+      false,
+      preloaded,
+    ),
+  ).toThrow();
+  const afterPreloaded = otherArtists.list('preloaded');
+  expect(afterPreloaded.revision).toBe(latestRev);
+  expect(afterPreloaded.total).toBe(1);
+  expect(afterPreloaded.entries[0].name).toBe('Preloaded Artist');
+  expect(otherArtists.list('alpha').total).toBe(0);
+});

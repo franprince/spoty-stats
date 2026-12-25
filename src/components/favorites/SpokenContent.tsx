@@ -4,6 +4,7 @@ import { ChevronDown, Podcast } from 'lucide-react';
 import { api, formatMeasuredDuration, number } from '../../api';
 import { navigation } from '../../navigation';
 import { useRetainedQuery } from '../../retained-query';
+import { formatCalendarDate, formatCalendarMonth } from '../../shared/format';
 import type {
   SpokenEpisodes,
   SpokenKind,
@@ -48,19 +49,6 @@ const kinds: SpokenKind[] = ['podcast', 'audiobook'];
 /** Measured listening time, or Unknown when no event carried a measurement. */
 const time = (ms: number, measuredEvents: number) =>
   formatMeasuredDuration(measuredEvents ? ms : null);
-const dayFormat = new Intl.DateTimeFormat(undefined, {
-  timeZone: 'UTC',
-  dateStyle: 'medium',
-});
-const monthFormat = new Intl.DateTimeFormat(undefined, {
-  timeZone: 'UTC',
-  month: 'short',
-  year: 'numeric',
-});
-// Days and months arrive as local calendar labels; format them without shifting.
-const day = (value: string) => dayFormat.format(new Date(value + 'T12:00:00Z'));
-const monthName = (value: string) =>
-  monthFormat.format(new Date(value + '-15T12:00:00Z'));
 const credit = (name: string, kind: SpokenKind) =>
   name === 'Unidentified artist' ? `Unidentified ${words[kind].show}` : name;
 /** States the denominator whenever only part of the events carry a time. */
@@ -133,10 +121,14 @@ export function SpokenContent({
               <>
                 Records from{' '}
                 <strong>
-                  {data.period.from ? day(data.period.from) : '—'}
+                  {data.period.from
+                    ? formatCalendarDate(data.period.from)
+                    : '—'}
                 </strong>{' '}
                 through{' '}
-                <strong>{data.period.to ? day(data.period.to) : '—'}</strong>
+                <strong>
+                  {data.period.to ? formatCalendarDate(data.period.to) : '—'}
+                </strong>
               </>
             ) : (
               <strong>All recorded history</strong>
@@ -250,8 +242,9 @@ function Side({ side, query }: { side: SpokenSide; query: string }) {
           <span className="ui-kicker is-accent">RECORDED DAYS</span>
           <strong>{number(side.days)}</strong>
           <small>
-            First recorded {side.first_day && day(side.first_day)} · last
-            recorded {side.last_day && day(side.last_day)}
+            First recorded{' '}
+            {side.first_day && formatCalendarDate(side.first_day)} · last
+            recorded {side.last_day && formatCalendarDate(side.last_day)}
           </small>
         </article>
       </div>
@@ -318,8 +311,8 @@ function Side({ side, query }: { side: SpokenSide; query: string }) {
                   </span>
                 </button>
                 <p className="spoken-dates">
-                  First recorded {day(show.first_day)} · last recorded{' '}
-                  {day(show.last_day)}
+                  First recorded {formatCalendarDate(show.first_day)} · last
+                  recorded {formatCalendarDate(show.last_day)}
                   {partly(show.measured_events, show.events)}
                 </p>
                 {expanded && (
@@ -362,14 +355,14 @@ function Side({ side, query }: { side: SpokenSide; query: string }) {
           {visibleMonths.map((month) => (
             <li key={month.month}>
               <span className="spoken-month-name">
-                {monthName(month.month)}
+                {formatCalendarMonth(month.month)}
               </span>
               {month.events ? (
                 <>
                   <span
                     className="ui-meter"
                     role="img"
-                    aria-label={`${monthName(month.month)}: ${time(month.measured_ms, month.measured_events)} measured`}
+                    aria-label={`${formatCalendarMonth(month.month)}: ${time(month.measured_ms, month.measured_events)} measured`}
                   >
                     <span
                       style={{
@@ -430,7 +423,7 @@ function Side({ side, query }: { side: SpokenSide; query: string }) {
         <ul className="spoken-recent">
           {side.recent.map((item) => (
             <li key={item.id}>
-              <span>{day(item.day)}</span>
+              <span>{formatCalendarDate(item.day)}</span>
               <div>
                 <strong>{item.title}</strong>
                 <small>{credit(item.show, kind)}</small>
@@ -513,8 +506,8 @@ function Episodes({
                     {sentence(item.events, 'recorded event')}
                     {partly(item.measured_events, item.events)} ·{' '}
                     {item.first_day === item.last_day
-                      ? `recorded ${day(item.first_day)}`
-                      : `first recorded ${day(item.first_day)} · last recorded ${day(item.last_day)}`}
+                      ? `recorded ${formatCalendarDate(item.first_day)}`
+                      : `first recorded ${formatCalendarDate(item.first_day)} · last recorded ${formatCalendarDate(item.last_day)}`}
                   </small>
                 </div>
                 <span className="spoken-recent-time">

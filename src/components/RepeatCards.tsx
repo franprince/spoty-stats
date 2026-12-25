@@ -6,6 +6,7 @@ import { SaveSpinner } from './share-poster-chrome';
 import { number } from '../api';
 import { Artwork } from './Artwork';
 import { CARD_PALETTES, type CardPalette } from './card-export';
+import { Button, Field, Select } from './ui';
 
 export type Collection = {
   label: string;
@@ -65,9 +66,8 @@ function ExportCard({
       </svg>
       {mobileContent}
       <div className="repeat-actions">
-        <label>
-          Palette
-          <select
+        <Field label="Palette">
+          <Select
             aria-label={`${label} palette`}
             value={color}
             onChange={(event) => setColor(event.target.value as CardPalette)}
@@ -75,11 +75,11 @@ function ExportCard({
             {Object.keys(CARD_PALETTES).map((name) => (
               <option key={name}>{name}</option>
             ))}
-          </select>
-        </label>
-        <button onClick={() => void save()} disabled={saving}>
+          </Select>
+        </Field>
+        <Button onClick={() => void save()} disabled={saving}>
           <SaveSpinner saving={saving} label={`Save ${label.toLowerCase()}`} />
-        </button>
+        </Button>
       </div>
       <p className="weekly-export-status" role="status">
         {message || error}

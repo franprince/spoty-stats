@@ -1,9 +1,18 @@
+import { useState } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { refreshAfterExclusion } from '../../src/analytics-queries';
 import { EntityDetails } from '../../src/components/EntityDetails';
+import {
+  EntityDetailsDialog,
+  type EntityDetailTarget,
+} from '../../src/components/EntityDetailsDialog';
+import {
+  EntityDetailsProvider,
+  useEntityDetails,
+} from '../../src/components/entity-details-context';
 import { ExclusionsPanel } from '../../src/components/archive/ExclusionsPanel';
 import type { ListeningExclusion } from '../../src/shared/exclusions';
 import type { Ranking } from '../../src/shared/types';
@@ -11,6 +20,7 @@ import { createQueryClient, renderWithQuery } from './fixtures/query-harness';
 import { restoreDialog, stubDialog } from './fixtures/dialog';
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   restoreDialog();
@@ -344,4 +354,313 @@ it('discards a late calculation started before an exclusion change', async () =>
   resolveOld({ events: 3 });
   await pending;
   expect(client.getQueryData(['report', 'all'])).toEqual({ events: 2 });
+});
+
+it('shows a post-close undo toast through EntityDetailsProvider, focuses Undo, and retries failed undo requests', async () => {
+  const user = userEvent.setup();
+  stubDialog();
+  let failDelete = true;
+  let resolveDelete: (() => void) | null = null;
+  const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+    if (init?.method === 'POST' && url === '/api/exclusions') {
+      return response(rule);
+    }
+    if (init?.method === 'DELETE' && url === '/api/exclusions') {
+      if (!failDelete && resolveDelete === null) {
+        await new Promise<void>((resolve) => {
+          resolveDelete = resolve;
+        });
+      }
+      return failDelete
+        ? response({ error: 'Temporarily unavailable. Retry.' }, 503)
+        : response({ removed: true });
+    }
+    if (url.startsWith('/api/entity')) return response(detail);
+    throw new Error(`Unexpected request: ${url}`);
+  });
+  vi.stubGlobal('fetch', fetcher);
+
+  function OpenerHarness() {
+    const controller = useEntityDetails();
+    return (
+      <main id="main-content" tabIndex={-1}>
+        <button
+          type="button"
+          onClick={() => controller?.openEntityDetails({ kind: 'track', item })}
+        >
+          Open {item.name}
+        </button>
+      </main>
+    );
+  }
+
+  const client = mount(
+    <EntityDetailsProvider query="timezone=UTC" timezone="UTC">
+      <OpenerHarness />
+    </EntityDetailsProvider>,
+  );
+  const invalidate = vi.spyOn(client, 'invalidateQueries');
+
+  await user.click(
+    screen.getByRole('button', { name: 'Open Accidental song' }),
+  );
+  await user.click(
+    await screen.findByRole('button', { name: 'Catalog & options' }),
+  );
+  await user.click(
+    await screen.findByRole('button', { name: 'Exclude song Accidental song' }),
+  );
+  await user.click(screen.getByRole('button', { name: 'Confirm exclude' }));
+
+  // Dialog closes, toast announces exclusion with role="status", and Undo gets focus.
+  await waitFor(() =>
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+  );
+  const statusToast = screen.getByRole('status');
+  expect(statusToast).toHaveTextContent(
+    'Excluded “Accidental song” from listening calculations.',
+  );
+  const undoBtn = screen.getByRole('button', { name: 'Undo' });
+  expect(undoBtn).toHaveFocus();
+  expect(invalidate).toHaveBeenCalledTimes(1);
+
+  // First Undo attempt fails with 503 -> switches to role="alert" and stays retryable.
+  await user.click(undoBtn);
+  const alertToast = await screen.findByRole('alert');
+  expect(alertToast).toHaveTextContent('Temporarily unavailable. Retry.');
+  expect(alertToast).toHaveClass('ui-toast', 'is-error');
+  const retryUndoBtn = screen.getByRole('button', { name: 'Undo' });
+  expect(retryUndoBtn).toBeEnabled();
+  expect(retryUndoBtn).toHaveFocus();
+  expect(invalidate).toHaveBeenCalledTimes(1);
+
+  // Second Undo attempt disables button while pending, sends DELETE with rule id, and confirms restoration.
+  failDelete = false;
+  const retryClick = user.click(retryUndoBtn);
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Undoing…' })).toBeDisabled(),
+  );
+  resolveDelete!();
+  await retryClick;
+
+  const restoredToast = await screen.findByRole('status');
+  expect(restoredToast).toHaveTextContent(
+    'Restored “Accidental song” to listening calculations.',
+  );
+  expect(
+    screen.queryByRole('button', { name: 'Undo' }),
+  ).not.toBeInTheDocument();
+  expect(invalidate).toHaveBeenCalledTimes(2);
+  const deleteCalls = fetcher.mock.calls.filter(
+    ([url, init]) => url === '/api/exclusions' && init?.method === 'DELETE',
+  );
+  expect(deleteCalls).toHaveLength(2);
+  expect(JSON.parse(deleteCalls[1][1]!.body as string)).toEqual({
+    id: rule.id,
+  });
+});
+
+it('replaces an open toast on a second exclusion and restores focus to #main-content on Escape when the opener row is gone', async () => {
+  const user = userEvent.setup();
+  stubDialog();
+  const secondItem: Ranking = {
+    ...item,
+    key: 'spotify:track:' + 'b'.repeat(22),
+    name: 'Second accidental song',
+    uri: 'spotify:track:' + 'b'.repeat(22),
+  };
+  const secondRule: ListeningExclusion = {
+    ...rule,
+    id: 'b'.repeat(64),
+    name: secondItem.name,
+    members: [secondItem.key],
+  };
+
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'POST' && url === '/api/exclusions') {
+        const body = JSON.parse(init.body as string) as { key: string };
+        return response(body.key === secondItem.key ? secondRule : rule);
+      }
+      if (url.startsWith('/api/entity')) {
+        const isSecond = url.includes(encodeURIComponent(secondItem.key));
+        return response({
+          ...detail,
+          key: isSecond ? secondItem.key : item.key,
+          name: isSecond ? secondItem.name : item.name,
+        });
+      }
+      throw new Error(`Unexpected request: ${url}`);
+    }),
+  );
+
+  function NestedDialogHarness() {
+    const [selected, setSelected] = useState<EntityDetailTarget | null>(null);
+    const [removedKeys, setRemovedKeys] = useState<string[]>([]);
+    return (
+      <main id="main-content" tabIndex={-1}>
+        {!removedKeys.includes(item.key) && (
+          <button
+            type="button"
+            onClick={() => setSelected({ kind: 'track', item })}
+          >
+            Row {item.name}
+          </button>
+        )}
+        {!removedKeys.includes(secondItem.key) && (
+          <button
+            type="button"
+            onClick={() => setSelected({ kind: 'track', item: secondItem })}
+          >
+            Row {secondItem.name}
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => setRemovedKeys([item.key, secondItem.key])}
+        >
+          Remove rows
+        </button>
+        <EntityDetailsDialog
+          detail={selected}
+          query="timezone=UTC"
+          timezone="UTC"
+          onClose={() => setSelected(null)}
+        />
+      </main>
+    );
+  }
+
+  mount(
+    <EntityDetailsProvider query="timezone=UTC" timezone="UTC">
+      <NestedDialogHarness />
+    </EntityDetailsProvider>,
+  );
+
+  // Exclude first song through a nested EntityDetailsDialog.
+  await user.click(screen.getByRole('button', { name: 'Row Accidental song' }));
+  await user.click(
+    await screen.findByRole('button', { name: 'Catalog & options' }),
+  );
+  await user.click(
+    await screen.findByRole('button', { name: 'Exclude song Accidental song' }),
+  );
+  await user.click(screen.getByRole('button', { name: 'Confirm exclude' }));
+  expect(await screen.findByRole('status')).toHaveTextContent(
+    'Excluded “Accidental song” from listening calculations.',
+  );
+  expect(screen.getByRole('button', { name: 'Undo' })).toHaveFocus();
+
+  // Exclude second song while the first toast is still open -> toast replaces and focuses Undo.
+  await user.click(
+    screen.getByRole('button', { name: 'Row Second accidental song' }),
+  );
+  await user.click(
+    await screen.findByRole('button', { name: 'Catalog & options' }),
+  );
+  await user.click(
+    await screen.findByRole('button', {
+      name: 'Exclude song Second accidental song',
+    }),
+  );
+  await user.click(screen.getByRole('button', { name: 'Confirm exclude' }));
+  await waitFor(() =>
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Excluded “Second accidental song” from listening calculations.',
+    ),
+  );
+  expect(screen.getByRole('button', { name: 'Undo' })).toHaveFocus();
+
+  // Simulate analytics refresh disconnecting the opener row, then dismiss with Escape.
+  fireEvent.click(screen.getByRole('button', { name: 'Remove rows' }));
+  expect(
+    screen.queryByRole('button', { name: 'Row Second accidental song' }),
+  ).not.toBeInTheDocument();
+  screen.getByRole('button', { name: 'Undo' }).focus();
+  await user.keyboard('{Escape}');
+
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  expect(document.getElementById('main-content')).toHaveFocus();
+});
+
+it('pauses toast auto-dismiss while focused or hovered and dismisses once idle', async () => {
+  await import('../../src/components/EntityDetails');
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const user = userEvent.setup({
+    advanceTimers: (ms) => {
+      act(() => {
+        vi.advanceTimersByTime(ms);
+      });
+    },
+  });
+  stubDialog();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'POST' && url === '/api/exclusions') {
+        return response(rule);
+      }
+      if (url.startsWith('/api/entity')) return response(detail);
+      throw new Error(`Unexpected request: ${url}`);
+    }),
+  );
+
+  function OpenerHarness() {
+    const controller = useEntityDetails();
+    return (
+      <main id="main-content" tabIndex={-1}>
+        <button
+          type="button"
+          onClick={() => controller?.openEntityDetails({ kind: 'track', item })}
+        >
+          Open {item.name}
+        </button>
+        <button type="button">Outside target</button>
+      </main>
+    );
+  }
+
+  mount(
+    <EntityDetailsProvider query="timezone=UTC" timezone="UTC">
+      <OpenerHarness />
+    </EntityDetailsProvider>,
+  );
+
+  await user.click(
+    screen.getByRole('button', { name: 'Open Accidental song' }),
+  );
+  await user.click(
+    await screen.findByRole('button', { name: 'Catalog & options' }),
+  );
+  await user.click(
+    await screen.findByRole('button', { name: 'Exclude song Accidental song' }),
+  );
+  await user.click(screen.getByRole('button', { name: 'Confirm exclude' }));
+
+  const toast = await screen.findByRole('status');
+  expect(screen.getByRole('button', { name: 'Undo' })).toHaveFocus();
+
+  // Stays open while focused.
+  await act(async () => {
+    vi.advanceTimersByTime(15000);
+  });
+  expect(screen.getByRole('status')).toBeInTheDocument();
+
+  // Hovering and blurring keeps auto-dismiss paused.
+  fireEvent.mouseEnter(toast);
+  fireEvent.blur(toast, {
+    relatedTarget: screen.getByRole('button', { name: 'Outside target' }),
+  });
+  await act(async () => {
+    vi.advanceTimersByTime(15000);
+  });
+  expect(screen.getByRole('status')).toBeInTheDocument();
+
+  // Once unhovered and blurred, auto-dismiss fires.
+  fireEvent.mouseLeave(toast);
+  await act(async () => {
+    vi.advanceTimersByTime(8100);
+  });
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
 });

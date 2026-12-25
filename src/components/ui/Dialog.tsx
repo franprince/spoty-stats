@@ -109,9 +109,10 @@ export function Dialog({
     closing.current = false;
     if (!opener.current) {
       opener.current =
-        document.activeElement instanceof HTMLElement
+        returnFocusToRef.current?.current ??
+        (document.activeElement instanceof HTMLElement
           ? document.activeElement
-          : null;
+          : null);
     }
     const node = ref.current;
     if (node && !node.open) {
@@ -122,10 +123,17 @@ export function Dialog({
       node.querySelector<HTMLElement>('button')?.focus();
     }
     return () => {
+      const alreadyClosing = closing.current;
       closing.current = true;
       if (node?.open) {
         if (typeof node.close === 'function') node.close();
         else node.open = false;
+      }
+      if (!alreadyClosing && restoreFocusRef.current) {
+        const target = returnFocusToRef.current?.current ?? opener.current;
+        if (target?.isConnected && document.activeElement !== target) {
+          target.focus();
+        }
       }
     };
   }, []);

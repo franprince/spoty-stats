@@ -616,6 +616,27 @@ it('Dialog keeps the round poster close button in its own row when asked', () =>
   expect(close.querySelector('svg')).toHaveAttribute('width', '20');
 });
 
+it('Dialog restores focus to its opener on programmatic unmount when still connected', () => {
+  stubDialog();
+  const trigger = document.createElement('button');
+  trigger.textContent = 'Open song';
+  document.body.append(trigger);
+  trigger.focus();
+
+  const { rerender } = render(
+    <Dialog labelledBy="song" onClose={() => {}}>
+      <h2 id="song">Second Summer</h2>
+    </Dialog>,
+  );
+  expect(screen.getByRole('dialog', { name: 'Second Summer' })).toBeVisible();
+  expect(trigger).not.toHaveFocus();
+
+  // Programmatic unmount without calling dismiss().
+  rerender(<div />);
+  expect(trigger).toHaveFocus();
+  trigger.remove();
+});
+
 async function flushMicrotasks() {
   await act(async () => {
     await Promise.resolve();

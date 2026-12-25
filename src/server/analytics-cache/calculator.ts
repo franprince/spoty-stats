@@ -55,9 +55,8 @@ function trackGroupSearchText(group: TrackGroupSet): string {
 /** All lazy catalog/context reads and synchronous JSON serialization share this snapshot. */
 export function createCalculator(db: Database) {
   let clock = Date.now();
-  function services() {
+  function services(catalog: ReturnType<typeof createCatalog>) {
     const analytics = createAnalytics(db, () => clock);
-    const catalog = createCatalog(db);
     return {
       analytics,
       catalog,
@@ -92,8 +91,12 @@ export function createCalculator(db: Database) {
       spoken: createSpoken(analytics),
     };
   }
-  let current = services();
+  let catalog = createCatalog(db);
+  let current = services(catalog);
   let currentRevision = -1;
+  let currentRevisionLineage: string | undefined;
+  let currentCatalogRevision = -1;
+  let currentCatalogLineage: string | undefined;
   let trackGroupSearchIndex: {
     review: TrackGroupReview;
     suggestions?: string[];
@@ -116,11 +119,24 @@ export function createCalculator(db: Database) {
   }
   const calculate = db.transaction((request: Calculation) => {
     const stamp = readStamp(db);
-    if (stamp.revision !== currentRevision) {
-      current = services();
+    const catalogLineageReset =
+      stamp.catalog_revision === currentCatalogRevision &&
+      stamp.catalog_lineage !== currentCatalogLineage;
+    if (catalogLineageReset) {
+      catalog = createCatalog(db);
+    }
+    if (
+      catalogLineageReset ||
+      stamp.revision !== currentRevision ||
+      stamp.revision_lineage !== currentRevisionLineage
+    ) {
+      current = services(catalog);
       trackGroupSearchIndex = null;
       currentRevision = stamp.revision;
+      currentRevisionLineage = stamp.revision_lineage;
     }
+    currentCatalogRevision = stamp.catalog_revision;
+    currentCatalogLineage = stamp.catalog_lineage;
     const url = new URL(
       request.kind + '?' + request.query,
       'http://analytics.local',
@@ -275,8 +291,13 @@ export function createCalculator(db: Database) {
       };
     } catch (error) {
       // No partially loaded lookup/snapshot survives a failed transaction.
-      current = services();
+      catalog = createCatalog(db);
+      current = services(catalog);
       trackGroupSearchIndex = null;
+      currentRevision = -1;
+      currentRevisionLineage = undefined;
+      currentCatalogRevision = -1;
+      currentCatalogLineage = undefined;
       throw error;
     }
   };

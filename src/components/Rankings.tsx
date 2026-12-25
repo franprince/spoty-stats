@@ -40,18 +40,14 @@ import {
 import { listens } from './favorites/countdown-copy';
 import { EntityDetailsDialog } from './EntityDetailsDialog';
 const CountdownModal = lazyWithRetry(
-  () =>
-    import('./favorites/TopLists').then((module) => ({
-      default: module.CountdownModal,
-    })),
+  () => import('./favorites/TopLists'),
+  'CountdownModal',
   { key: 'rankings-countdown' },
 );
 // Genres and decades are their own view, loaded only when one is opened.
 const MetadataRankings = lazyWithRetry(
-  () =>
-    import('./favorites/MetadataRankings').then((module) => ({
-      default: module.MetadataRankings,
-    })),
+  () => import('./favorites/MetadataRankings'),
+  'MetadataRankings',
   { key: 'rankings-metadata' },
 );
 import './favorites/rankings.css';

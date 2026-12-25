@@ -76,48 +76,30 @@ import {
   viewQuery,
 } from './navigation';
 
-const LazyHome = lazyWithRetry(
-  () =>
-    import('./components/home/Home').then((module) => ({
-      default: module.Home,
-    })),
-  { key: 'route-home' },
-);
+const LazyHome = lazyWithRetry(() => import('./components/home/Home'), 'Home', {
+  key: 'route-home',
+});
 const Moments = lazyWithRetry(
-  () =>
-    import('./components/moments/Moments').then((module) => ({
-      default: module.Moments,
-    })),
+  () => import('./components/moments/Moments'),
+  'Moments',
   { key: 'route-moments' },
 );
 const Favorites = lazyWithRetry(
-  () =>
-    import('./components/favorites/Favorites').then((module) => ({
-      default: module.Favorites,
-    })),
+  () => import('./components/favorites/Favorites'),
+  'Favorites',
   { key: 'route-favorites' },
 );
-const Explore = lazyWithRetry(
-  () =>
-    import('./components/Explore').then((module) => ({
-      default: module.Explore,
-    })),
-  { key: 'route-explore' },
-);
+const Explore = lazyWithRetry(() => import('./components/Explore'), 'Explore', {
+  key: 'route-explore',
+});
 const YourData = lazyWithRetry(
-  () =>
-    import('./components/YourData').then((module) => ({
-      default: module.YourData,
-    })),
+  () => import('./components/YourData'),
+  'YourData',
   { key: 'route-data' },
 );
-const SignIn = lazyWithRetry(
-  () =>
-    import('./components/SignIn').then((module) => ({
-      default: module.SignIn,
-    })),
-  { key: 'route-sign-in' },
-);
+const SignIn = lazyWithRetry(() => import('./components/SignIn'), 'SignIn', {
+  key: 'route-sign-in',
+});
 
 const defaults = defaultFilters(
   Intl.DateTimeFormat().resolvedOptions().timeZone,

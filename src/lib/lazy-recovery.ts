@@ -96,10 +96,42 @@ let quietLoads = 0;
  * (and keeps its token) while the chunk loads.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function lazyWithRetry<T extends ComponentType<any>>(
+type AnyComponent = ComponentType<any>;
+
+type ComponentExportKeys<M extends object> = {
+  [K in keyof M & string]: M[K] extends AnyComponent ? K : never;
+}[keyof M & string];
+
+export function lazyWithRetry<T extends AnyComponent>(
   loader: () => Promise<{ default: T }>,
   options?: LazyWithRetryOptions,
-): ComponentType<ComponentProps<T>> {
+): ComponentType<ComponentProps<T>>;
+export function lazyWithRetry<
+  M extends object,
+  K extends ComponentExportKeys<M>,
+>(
+  loader: () => Promise<M>,
+  exportName: K,
+  options?: LazyWithRetryOptions,
+): ComponentType<M[K] extends AnyComponent ? ComponentProps<M[K]> : never>;
+export function lazyWithRetry(
+  loader: () => Promise<Record<string, unknown>>,
+  exportNameOrOptions?: string | LazyWithRetryOptions,
+  maybeOptions?: LazyWithRetryOptions,
+): ComponentType<Record<string, unknown>> {
+  const exportName =
+    typeof exportNameOrOptions === 'string' ? exportNameOrOptions : undefined;
+  const options =
+    typeof exportNameOrOptions === 'string'
+      ? maybeOptions
+      : exportNameOrOptions;
+  const loadDefault: () => Promise<{ default: AnyComponent }> =
+    exportName === undefined
+      ? (loader as () => Promise<{ default: AnyComponent }>)
+      : () =>
+          loader().then((module) => ({
+            default: module[exportName] as AnyComponent,
+          }));
   const key = options?.key ?? 'chunk';
   let failed = false;
   // Retry tokens of the boundaries that rendered the current lazy.
@@ -116,7 +148,7 @@ export function lazyWithRetry<T extends ComponentType<any>>(
       const settle = () => {
         if (silent) quietLoads -= 1;
       };
-      return loader().then(
+      return loadDefault().then(
         (module) => {
           settle();
           clearSessionReload(key);
@@ -130,7 +162,7 @@ export function lazyWithRetry<T extends ComponentType<any>>(
             trySessionReload(key, options?.reload)
           ) {
             // The page is reloading; stay suspended until it does.
-            return new Promise<{ default: T }>(() => {});
+            return new Promise<{ default: AnyComponent }>(() => {});
           }
           failed = true;
           throw error;
@@ -149,7 +181,7 @@ export function lazyWithRetry<T extends ComponentType<any>>(
     return Inner;
   }
 
-  function RetryableLazy(props: ComponentProps<T>) {
+  function RetryableLazy(props: Record<string, unknown>) {
     return createElement(lazyFor(useContext(LazyRetryContext)), props);
   }
 

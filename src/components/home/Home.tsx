@@ -52,10 +52,8 @@ import './home.css';
 
 // The latest week's favorite: its own chunk, loaded as it nears the screen.
 const WeekFavorite = lazyWithRetry(
-  () =>
-    import('./WeekFavorite').then((module) => ({
-      default: module.WeekFavorite,
-    })),
+  () => import('./WeekFavorite'),
+  'WeekFavorite',
   { key: 'home-week-favorite' },
 );
 

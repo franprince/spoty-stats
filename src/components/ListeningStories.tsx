@@ -9,13 +9,13 @@ import {
 } from 'react';
 import { QueryFeedback } from './QueryFeedback';
 import {
-  DisclosureOverrideBadge,
-  DisclosureResetFooter,
   EmptyArchiveState,
   EmptySelectionState,
   ErrorBoundary,
+  Field,
+  Select,
   filtersFromQuery,
-  formatDisclosureOverrides,
+  useHorizontalOverflow,
   type ActiveFilteredViewProps,
 } from './ui';
 import {
@@ -26,6 +26,7 @@ import {
 import { api } from '../api';
 import { navigation } from '../navigation';
 import { lazyWithRetry } from '../lib/lazy-recovery';
+import { formatCalendarMonth } from '../shared/format';
 import { counted } from '../shared/labels';
 import type {
   ListeningStories as StoryData,
@@ -76,10 +77,18 @@ export function ListeningStories({
   filters,
   archive,
   initialMonth,
+  monthSyncVersion,
+  metric,
+  onMonthChange,
+  onMetricChange,
   archiveEmpty,
   recovery,
 }: ActiveFilteredViewProps & {
   initialMonth?: string;
+  monthSyncVersion?: number;
+  metric?: Metric;
+  onMonthChange?: (month: string) => void;
+  onMetricChange?: (metric: Metric) => void;
   archiveEmpty?: boolean;
 }) {
   const result = useQuery({
@@ -120,6 +129,10 @@ export function ListeningStories({
             data={result.data}
             query={query}
             initialMonth={initialMonth}
+            monthSyncVersion={monthSyncVersion}
+            metric={metric}
+            onMonthChange={onMonthChange}
+            onMetricChange={onMetricChange}
           />
         ))}
     </>
@@ -144,12 +157,25 @@ function StoryWorkspace({
   data,
   query,
   initialMonth,
+  monthSyncVersion = 0,
+  metric: controlledMetric,
+  onMonthChange,
+  onMetricChange,
 }: {
   data: StoryData;
   query: string;
   initialMonth?: string;
+  monthSyncVersion?: number;
+  metric?: Metric;
+  onMonthChange?: (month: string) => void;
+  onMetricChange?: (metric: Metric) => void;
 }) {
-  const [metric, setMetric] = useState<Metric>('share');
+  const [localMetric, setLocalMetric] = useState<Metric>('share');
+  const metric = controlledMetric ?? localMetric;
+  const selectMetric = (next: Metric) => {
+    if (controlledMetric === undefined) setLocalMetric(next);
+    onMetricChange?.(next);
+  };
   const [selectedArtist, setSelectedArtist] = useState('');
   const [selectedGenre, setSelectedGenre] = useState('');
   const [turnId, setTurnId] = useState('');
@@ -159,34 +185,48 @@ function StoryWorkspace({
   // panel keeps its metric, selected country and half-filled correction form.
   const [worldSeen, setWorldSeen] = useState(false);
   const [worldOpen, setWorldOpen] = useState(false);
-  const finePrintSummaryRef = useRef<HTMLElement>(null);
   const months = data.months;
-  const finePrintOverrides: string[] = [];
-  if (metric !== 'share') {
-    finePrintOverrides.push(
-      metric === 'hours' ? 'Measured listening hours' : 'Recorded events',
-    );
-  }
-  const { count: finePrintOverrideCount, summary: finePrintOverrideSummary } =
-    formatDisclosureOverrides(finePrintOverrides);
-  const resetFinePrint = () => {
-    setMetric('share');
-    setTurnId('');
-  };
   const { attachRef, ...playback } = useStoryPlayback({
     count: months.length,
-    datasetKey: `${query}:${months[0]?.month}:${metric}`,
+    datasetKey: `${query}:${months[0]?.month}`,
     preservePositionOnResize: true,
     durationMs: Math.max(18000, months.length * 650),
   });
   const { seek } = playback;
-  const seeded = useRef(false);
+  const monthIndexByMonth = useMemo(() => {
+    const map = new Map<string, number>();
+    months.forEach((value, index) => {
+      if (!map.has(value.month)) map.set(value.month, index);
+    });
+    return map;
+  }, [months]);
+  const turningPointsByMonth = useMemo(() => {
+    const map = new Map<
+      string,
+      { first: TurningPoint; byId: Map<string, TurningPoint> }
+    >();
+    for (const item of data.turning_points) {
+      let entry = map.get(item.month);
+      if (!entry) {
+        entry = { first: item, byId: new Map() };
+        map.set(item.month, entry);
+      }
+      if (!entry.byId.has(item.id)) entry.byId.set(item.id, item);
+    }
+    return map;
+  }, [data.turning_points]);
+  const lastSyncVersion = useRef<number | null>(null);
   useEffect(() => {
-    if (seeded.current || !initialMonth) return;
-    seeded.current = true;
-    const index = months.findIndex((m) => m.month === initialMonth);
-    if (index >= 0) seek(index);
-  }, [initialMonth, months, seek]);
+    if (lastSyncVersion.current === monthSyncVersion) return;
+    const isInitial = lastSyncVersion.current === null;
+    lastSyncVersion.current = monthSyncVersion;
+    if (!initialMonth) {
+      if (!isInitial) seek(0);
+      return;
+    }
+    const index = monthIndexByMonth.get(initialMonth);
+    if (index !== undefined) seek(index);
+  }, [initialMonth, monthIndexByMonth, monthSyncVersion, seek]);
   const month = months[playback.index];
   const monthGenres = month?.genres;
   const topGenres = useMemo(
@@ -197,10 +237,9 @@ function StoryWorkspace({
         .slice(0, 3),
     [monthGenres],
   );
+  const monthTurns = month ? turningPointsByMonth.get(month.month) : undefined;
   const turn =
-    data.turning_points.find(
-      (item) => item.id === turnId && item.month === month?.month,
-    ) || data.turning_points.find((item) => item.month === month?.month);
+    (turnId ? monthTurns?.byId.get(turnId) : undefined) ?? monthTurns?.first;
   const unit =
     metric === 'share'
       ? '% of recorded events'
@@ -219,25 +258,38 @@ function StoryWorkspace({
     (index: number) => {
       setTurnId('');
       seek(index);
+      const clamped = Math.max(
+        0,
+        Math.min(months.length - 1, Math.floor(index)),
+      );
+      const target = months[clamped];
+      if (target) onMonthChange?.(target.month);
     },
-    [seek],
+    [months, onMonthChange, seek],
   );
-  function selectTurn(item: TurningPoint) {
-    setTurnId(item.id);
-    const index = months.findIndex((value) => value.month === item.month);
-    if (index >= 0) seek(index);
-  }
-  const visibleTurns = useMemo(() => {
-    const visibleMonths = new Set(months.map((value) => value.month));
-    return data.turning_points
-      .filter((item) => visibleMonths.has(item.month))
-      .map((item) => ({
-        item,
-        rising: item.contributors
-          .toSorted((a, b) => b.change - a.change)
-          .find((value) => value.change > 0 && value.key !== 'other'),
-      }));
-  }, [data.turning_points, months]);
+  const selectTurn = useCallback(
+    (item: TurningPoint) => {
+      setTurnId(item.id);
+      const index = monthIndexByMonth.get(item.month);
+      if (index !== undefined) {
+        seek(index);
+        onMonthChange?.(item.month);
+      }
+    },
+    [monthIndexByMonth, onMonthChange, seek],
+  );
+  const visibleTurns = useMemo(
+    () =>
+      data.turning_points
+        .filter((item) => monthIndexByMonth.has(item.month))
+        .map((item) => ({
+          item,
+          rising: item.contributors
+            .toSorted((a, b) => b.change - a.change)
+            .find((value) => value.change > 0 && value.key !== 'other'),
+        })),
+    [data.turning_points, monthIndexByMonth],
+  );
   const eraNameByMonth = useMemo(() => {
     const map = new Map<string, string>();
     for (const entry of data.era_names) {
@@ -269,6 +321,8 @@ function StoryWorkspace({
       ? undefined
       : month?.genre_artists[selectedGenre]) ??
     [];
+  const { ref: genreShelfRef, more: genreShelfMore } =
+    useHorizontalOverflow<HTMLDivElement>(topGenres.length);
   return (
     <div
       ref={attachRef}
@@ -280,10 +334,7 @@ function StoryWorkspace({
           <div className="story-premiere-date">
             <strong>
               {month
-                ? new Date(`${month.month}-15T12:00:00Z`).toLocaleDateString(
-                    undefined,
-                    { month: 'long', year: 'numeric', timeZone: 'UTC' },
-                  )
+                ? formatCalendarMonth(month.month, 'long')
                 : 'Your archive'}
             </strong>
             <span>
@@ -297,7 +348,9 @@ function StoryWorkspace({
           <StoryControls
             playback={{ ...playback, seek: seekMonth }}
             label="Shared era timeline"
-            valueLabel={month?.month || 'No recorded months'}
+            valueLabel={
+              month ? formatCalendarMonth(month.month) : 'No recorded months'
+            }
           />
         </div>
         <MonthStage
@@ -308,36 +361,15 @@ function StoryWorkspace({
           query={query}
         />
         <details className="story-fine-print">
-          <summary ref={finePrintSummaryRef}>
-            <span className="ui-disclosure-title-row is-inline">
-              <span>Measures & recording details</span>
-              <DisclosureOverrideBadge count={finePrintOverrideCount} />
-            </span>
-            {finePrintOverrideCount > 0 && (
-              <span className="story-fine-print-overrides">
-                {finePrintOverrideSummary}
-              </span>
-            )}
-          </summary>
+          <summary>Recording details & motion</summary>
           <div className="story-fields">
-            <label>
-              Landscape measure
-              <select
-                value={metric}
-                onChange={(event) => setMetric(event.target.value as Metric)}
-              >
-                <option value="share">Recorded event share</option>
-                <option value="events">Recorded events</option>
-                <option value="hours">Measured listening hours</option>
-              </select>
-            </label>
             <MotionPreference />
           </div>
           <p>
             {month
               ? `${counted(month.active_days, 'recorded day')} · ${percent(month.events ? month.measured_events / month.events : 0)} of events have measured duration. ${month.partial ? 'Boundary month may be partial.' : 'Archive completeness is unknown.'}`
               : 'No counted listening events match these filters.'}{' '}
-            The artwork stage uses event share. Missing months remain gaps.
+            Missing months remain gaps.
           </p>
           {data.truncated && (
             <p>The report shows the most recent 240 calendar months.</p>
@@ -359,11 +391,6 @@ function StoryWorkspace({
               means first in the eligible archive, never first ever.
             </p>
           </details>
-          <DisclosureResetFooter
-            count={finePrintOverrideCount}
-            onReset={resetFinePrint}
-            summaryRef={finePrintSummaryRef}
-          />
         </details>
       </section>
       <Favorites query={query} />
@@ -376,11 +403,17 @@ function StoryWorkspace({
             <h2>Genre landscape</h2>
           </div>
           <span>
-            {month?.month || 'No selected month'} ·{' '}
+            {month ? formatCalendarMonth(month.month) : 'No selected month'} ·{' '}
             {percent(month?.genre_coverage || 0)} tagged
           </span>
         </div>
-        <div className="genre-art-cards">
+        <LandscapeMeasureField metric={metric} onChange={selectMetric} />
+        <div
+          ref={genreShelfRef}
+          className="genre-art-cards"
+          data-more-start={genreShelfMore.start ? '' : undefined}
+          data-more-end={genreShelfMore.end ? '' : undefined}
+        >
           {topGenres.map((genre) => {
             const contributors = month?.genre_artists[genre.key] || [];
             return (
@@ -469,7 +502,7 @@ function StoryWorkspace({
             <PeriodRanking
               values={month?.genres || EMPTY_VALUES}
               metric={metric}
-              title={`${month?.month || 'Selected month'} · genres`}
+              title={`${month ? formatCalendarMonth(month.month) : 'Selected month'} · genres`}
               onSelect={setSelectedGenre}
             />
           )}
@@ -483,32 +516,13 @@ function StoryWorkspace({
           </div>
           <span>Turning points & what followed</span>
         </div>
-        <div className="turning-art-cards">
-          {visibleTurns.map(({ item, rising }) => (
-            <button
-              key={item.id}
-              aria-pressed={turn?.id === item.id}
-              onClick={() => selectTurn(item)}
-            >
-              <StoryArtwork
-                media={
-                  rising ? data.media?.[`artist:${rising.key}`] : undefined
-                }
-                name={rising?.name || 'Listening change'}
-                identity={rising?.key}
-              />
-              <span>
-                <small>{item.month}</small>
-                <strong>
-                  {eraNameByMonth.get(item.month) ||
-                    rising?.name ||
-                    'A new direction'}
-                </strong>
-                <em>{item.persistence}</em>
-              </span>
-            </button>
-          ))}
-        </div>
+        <TurningPointCards
+          visibleTurns={visibleTurns}
+          activeTurnId={turn?.id}
+          media={data.media}
+          eraNameByMonth={eraNameByMonth}
+          onSelect={selectTurn}
+        />
         {!visibleTurns.length && (
           <p>No supported turning points in this date range yet.</p>
         )}
@@ -516,7 +530,7 @@ function StoryWorkspace({
           <>
             <div className="turning-moment">
               <span>
-                {turn.kind} observed change · {turn.month}
+                {turn.kind} observed change · {formatCalendarMonth(turn.month)}
               </span>
               <strong>{turn.persistence}</strong>
             </div>
@@ -538,10 +552,11 @@ function StoryWorkspace({
       >
         <summary>
           <span>Musical eras</span>
-          <small>Artist-share landscape & monthly values</small>
+          <small>Artist landscape & monthly values</small>
         </summary>
         {erasOpen && (
           <>
+            <LandscapeMeasureField metric={metric} onChange={selectMetric} />
             <Landscape
               series={data.artist_categories}
               points={artistPoints}
@@ -554,7 +569,7 @@ function StoryWorkspace({
             <PeriodRanking
               values={month?.artists || EMPTY_VALUES}
               metric={metric}
-              title={`${month?.month || 'Selected month'} · artists`}
+              title={`${month ? formatCalendarMonth(month.month) : 'Selected month'} · artists`}
               onSelect={setSelectedArtist}
             />
           </>
@@ -585,6 +600,59 @@ function StoryWorkspace({
   );
 }
 
+type VisibleTurn = {
+  item: TurningPoint;
+  rising: TurningPoint['contributors'][number] | undefined;
+};
+
+const TurningPointCards = memo(function TurningPointCards({
+  visibleTurns,
+  activeTurnId,
+  media,
+  eraNameByMonth,
+  onSelect,
+}: {
+  visibleTurns: VisibleTurn[];
+  activeTurnId?: string;
+  media?: StoryData['media'];
+  eraNameByMonth: Map<string, string>;
+  onSelect: (item: TurningPoint) => void;
+}) {
+  const { ref: turningShelfRef, more: turningShelfMore } =
+    useHorizontalOverflow<HTMLDivElement>(visibleTurns.length);
+  return (
+    <div
+      ref={turningShelfRef}
+      className="turning-art-cards"
+      data-more-start={turningShelfMore.start ? '' : undefined}
+      data-more-end={turningShelfMore.end ? '' : undefined}
+    >
+      {visibleTurns.map(({ item, rising }) => (
+        <button
+          key={item.id}
+          aria-pressed={activeTurnId === item.id}
+          onClick={() => onSelect(item)}
+        >
+          <StoryArtwork
+            media={rising ? media?.[`artist:${rising.key}`] : undefined}
+            name={rising?.name || 'Listening change'}
+            identity={rising?.key}
+          />
+          <span>
+            <small>{formatCalendarMonth(item.month)}</small>
+            <strong>
+              {eraNameByMonth.get(item.month) ||
+                rising?.name ||
+                'A new direction'}
+            </strong>
+            <em>{item.persistence}</em>
+          </span>
+        </button>
+      ))}
+    </div>
+  );
+});
+
 /** Starts the geography with the map's chunk instead of after it. */
 const PrefetchOrigins = memo(function PrefetchOrigins({
   query,
@@ -596,6 +664,29 @@ const PrefetchOrigins = memo(function PrefetchOrigins({
     void client.prefetchQuery(originsQuery(query));
   }, [client, query]);
   return null;
+});
+
+const LandscapeMeasureField = memo(function LandscapeMeasureField({
+  metric,
+  onChange,
+}: {
+  metric: Metric;
+  onChange: (metric: Metric) => void;
+}) {
+  return (
+    <div className="story-fields">
+      <Field label="Landscape measure">
+        <Select
+          value={metric}
+          onChange={(event) => onChange(event.target.value as Metric)}
+        >
+          <option value="share">Recorded event share</option>
+          <option value="events">Recorded events</option>
+          <option value="hours">Measured listening hours</option>
+        </Select>
+      </Field>
+    </div>
+  );
 });
 
 const PeriodRanking = memo(function PeriodRanking({

@@ -654,7 +654,7 @@ it('shows per-field inline validation errors, keeps preview button clickable, cl
   await user.tab();
   expect(start).toHaveAttribute('aria-invalid', 'true');
   expect(start).toHaveAccessibleDescription(
-    `Choose a start date between ${bounds.from} and ${bounds.to}.`,
+    'Choose a start date between Sep 6, 2015 and Sep 12, 2026.',
   );
   expect(formButton).toBeEnabled();
   expect(
@@ -926,7 +926,7 @@ it('surfaces inline errors, focuses the first invalid field, and resets attempte
   await user.click(formButton);
   expect(start).toHaveAttribute('aria-invalid', 'true');
   expect(start).toHaveAccessibleDescription(
-    `Choose a start date between ${bounds.from} and ${bounds.to}.`,
+    'Choose a start date between Sep 6, 2015 and Sep 12, 2026.',
   );
   expect(start).toHaveFocus();
   expect(
@@ -1816,6 +1816,7 @@ it('shows an inline Swap button for in-bounds inverted dates and hides it when d
 
   expect(start).toHaveValue('2022-01-01');
   expect(end).toHaveValue('2024-01-01');
+  expect(start).toHaveFocus();
   expect(end).not.toHaveAttribute('aria-invalid');
   expect(
     screen.queryByText('End date must be on or after the start date.'),

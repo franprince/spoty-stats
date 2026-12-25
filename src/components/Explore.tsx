@@ -11,7 +11,9 @@ import {
   writeUrlCompare,
   writeUrlParam,
   type ComparePeriods,
+  type ContextView,
   type Destination,
+  type StoryMetric,
 } from '../navigation';
 import { SectionShell } from './SectionShell';
 import type { FilteredViewProps } from './ui';
@@ -85,10 +87,18 @@ export function Explore({
   timezone,
   section,
   month,
+  monthSyncVersion,
+  storyMetric,
+  chapter,
   artist,
   compare,
+  contextView,
   onArtistChange,
   onCompareChange,
+  onContextViewChange,
+  onStoryMonthChange,
+  onStoryMetricChange,
+  onChapterChange,
   archiveEmpty,
   journeyLaunch,
   onReturnFromJourney,
@@ -99,10 +109,18 @@ export function Explore({
   timezone?: string;
   section: string;
   month: string;
+  monthSyncVersion?: number;
+  storyMetric?: StoryMetric;
+  chapter?: string;
   artist?: string;
   compare?: ComparePeriods | null;
+  contextView?: ContextView;
   onArtistChange?: (artist: string) => void;
   onCompareChange?: (periods: ComparePeriods) => void;
+  onContextViewChange?: (view: ContextView) => void;
+  onStoryMonthChange?: (month: string) => void;
+  onStoryMetricChange?: (metric: StoryMetric) => void;
+  onChapterChange?: (chapterId: string | null) => void;
   archiveEmpty?: boolean;
   journeyLaunch?: {
     key: string;
@@ -119,9 +137,6 @@ export function Explore({
   const [visited, setVisited] = useState<Set<string>>(() => new Set([section]));
   // Adjusting state during render avoids an empty frame before the tool mounts.
   if (!visited.has(section)) setVisited(new Set([...visited, section]));
-  // A new month from Home re-seeds Stories; switching tabs keeps playback.
-  const [storyMonth, setStoryMonth] = useState(month);
-  if (month && month !== storyMonth) setStoryMonth(month);
   const [prevSection, setPrevSection] = useState(section);
   const [journeyKey, setJourneyKey] = useState(() =>
     artist !== undefined ? artist : readUrlParam('artist', { trim: true }),
@@ -339,6 +354,8 @@ export function Explore({
               filters={filters}
               archive={archive}
               recovery={recovery}
+              chapter={chapter}
+              onChapterChange={onChapterChange}
               onCompare={openCompare}
             />
           </SectionShell>
@@ -418,6 +435,8 @@ export function Explore({
               filters={filters}
               archive={archive}
               recovery={recovery}
+              view={contextView}
+              onViewChange={onContextViewChange}
             />
           </SectionShell>
         )}
@@ -443,16 +462,19 @@ export function Explore({
             name="Stories"
             subject="this tool"
             active={section === 'stories'}
-            resetKey={`${queryOf('stories')}:${storyMonth}`}
+            resetKey={queryOf('stories')}
             loadingLabel="Loading stories…"
           >
             <ListeningStories
-              key={storyMonth}
               active={section === 'stories'}
               query={queryOf('stories')}
               filters={filters}
               archive={archive}
-              initialMonth={storyMonth}
+              initialMonth={month}
+              monthSyncVersion={monthSyncVersion}
+              metric={storyMetric}
+              onMonthChange={onStoryMonthChange}
+              onMetricChange={onStoryMetricChange}
               archiveEmpty={archiveEmpty}
               recovery={recovery}
             />

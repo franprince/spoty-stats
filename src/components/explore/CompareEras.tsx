@@ -12,7 +12,7 @@ import {
 } from '../../navigation';
 import { Artwork } from '../Artwork';
 import { ArtistThumbnail } from '../artwork/ArtistArt';
-import { Button } from '../ui';
+import { Button, DateSwapButton, Field, Input } from '../ui';
 import { ArrowLeftRight } from 'lucide-react';
 import { useEntityDetails } from '../entity-details-context';
 import { identityColor } from '../motion/identityColor';
@@ -83,6 +83,9 @@ export function CompareEras({
   const archiveYear = yearOf(lastBound);
   const last = date(lastBound);
   const id = useId();
+  const earlierFromRef = useRef<HTMLInputElement>(null);
+  const laterFromRef = useRef<HTMLInputElement>(null);
+  const fromInputRefs = { earlier: earlierFromRef, later: laterFromRef };
   const [swapped, setSwapped] = useState(false);
   const order: Which[] = swapped ? ['later', 'earlier'] : ['earlier', 'later'];
   const [showAll, setShowAll] = useState(false);
@@ -250,10 +253,9 @@ export function CompareEras({
                 <fieldset className={`explore-period explore-period-${which}`}>
                   <legend>{eraName}</legend>
                   <div className="explore-period-inputs">
-                    <label>
-                      From{' '}
-                      <input
-                        className="duo-period-input"
+                    <Field label="From">
+                      <Input
+                        ref={fromInputRefs[which]}
                         type="date"
                         value={draftPeriods[`${which}_from`]}
                         aria-invalid={issue !== null || undefined}
@@ -265,11 +267,9 @@ export function CompareEras({
                           })
                         }
                       />
-                    </label>
-                    <label>
-                      Through{' '}
-                      <input
-                        className="duo-period-input"
+                    </Field>
+                    <Field label="Through">
+                      <Input
                         type="date"
                         value={draftPeriods[`${which}_to`]}
                         aria-invalid={issue !== null || undefined}
@@ -281,7 +281,7 @@ export function CompareEras({
                           })
                         }
                       />
-                    </label>
+                    </Field>
                   </div>
                   {issue !== null && (
                     <div className="duo-period-validation">
@@ -295,11 +295,10 @@ export function CompareEras({
                           : `${eraName} needs both a start and end date.`}
                       </span>
                       {issue === 'inverted' && (
-                        <Button
-                          type="button"
-                          size="compact"
+                        <DateSwapButton
                           className="duo-period-swap"
-                          onClick={() =>
+                          focusTargetRef={fromInputRefs[which]}
+                          onSwap={() =>
                             updateDraft({
                               ...draftPeriods,
                               [`${which}_from`]: draftPeriods[`${which}_to`],
@@ -308,7 +307,7 @@ export function CompareEras({
                           }
                         >
                           Swap dates
-                        </Button>
+                        </DateSwapButton>
                       )}
                     </div>
                   )}

@@ -118,7 +118,7 @@ it('loads details with the current filters, shows cache provenance and unknown t
   expect(await screen.findByText('unknown')).toBeInTheDocument();
   expect(screen.getByText('measured hours')).toBeInTheDocument();
   expect(screen.getByRole('dialog', { name: 'Artist' })).toBeInTheDocument();
-  await user.click(screen.getByRole('button', { name: 'Catalog & options' }));
+  await user.click(screen.getByRole('tab', { name: 'Catalog & options' }));
   expect(screen.getByText('rock')).toBeInTheDocument();
   expect(
     screen.getByText(/Original fetch date is unknown/),
@@ -203,7 +203,7 @@ it('keeps an unmatched album cover visible in details without enabling edition-s
       name: 'Album representative cover artwork',
     }),
   ).toHaveAttribute('src', catalog.image);
-  await user.click(screen.getByRole('button', { name: 'Catalog & options' }));
+  await user.click(screen.getByRole('tab', { name: 'Catalog & options' }));
   expect(
     screen.getByText('Representative cover from a saved track on this album.'),
   ).toBeInTheDocument();
@@ -242,7 +242,7 @@ it('handles a slim catalog item in EntityDetails while /api/entity is pending an
       close={vi.fn()}
     />,
   );
-  await user.click(screen.getByRole('button', { name: 'Catalog & options' }));
+  await user.click(screen.getByRole('tab', { name: 'Catalog & options' }));
   expect(screen.getByText('Saved catalog data')).toBeInTheDocument();
   expect(
     screen.queryByText(/No unambiguous catalog match/),

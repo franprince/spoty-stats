@@ -78,8 +78,12 @@ export function LifeChapters({
   filters,
   archive,
   recovery,
+  chapter: controlledChapter,
+  onChapterChange,
   onCompare,
 }: ActiveFilteredViewProps & {
+  chapter?: string;
+  onChapterChange?: (chapterId: string | null) => void;
   onCompare?: (periods: ComparePeriods) => void;
 }) {
   const client = useQueryClient();
@@ -155,7 +159,16 @@ export function LifeChapters({
     () => Math.max(0, ...(read?.months ?? []).map((m) => m.events)),
     [read],
   );
-  const [pulled, setPulled] = useState<string | null>(null);
+  const isChapterControlled = controlledChapter !== undefined;
+  const [localPulled, setLocalPulled] = useState<string | null>(null);
+  const pulled = isChapterControlled ? controlledChapter || null : localPulled;
+  const selectPulled = useCallback(
+    (next: string | null) => {
+      if (!isChapterControlled) setLocalPulled(next);
+      onChapterChange?.(next);
+    },
+    [isChapterControlled, onChapterChange],
+  );
   const current =
     records.find((r) => r.id === pulled) ??
     records.find((r) => r.id === nowId) ??
@@ -266,7 +279,7 @@ export function LifeChapters({
       });
       await client.invalidateQueries({ queryKey: ['chapters'] });
       // Pulled once the shelf has it, then its title takes the focus.
-      setPulled(`chapter:${saved.id}`);
+      selectPulled(`chapter:${saved.id}`);
       focusNext.current = `chapter:${saved.id}`;
       if (from === 'add') {
         setAddDraft(NEW_CHAPTER);
@@ -292,7 +305,7 @@ export function LifeChapters({
         body: JSON.stringify({ id }),
       });
       await client.invalidateQueries({ queryKey: ['chapters'] });
-      setPulled(null);
+      selectPulled(null);
       setEdit(null);
       if (from === 'add') {
         setAddDraft(NEW_CHAPTER);
@@ -319,7 +332,7 @@ export function LifeChapters({
     (id: string) => {
       const record = records.find((r) => r.id === id);
       if (!record) return;
-      setPulled(id);
+      selectPulled(id);
       setEntered(true);
       setError('');
       setEdit((prev) => (prev?.record === id ? prev : null));
@@ -333,7 +346,7 @@ export function LifeChapters({
           behavior: reducedMotion ? 'auto' : 'smooth',
         });
     },
-    [records, play, reducedMotion],
+    [records, selectPulled, play, reducedMotion],
   );
 
   if (!active) return null;

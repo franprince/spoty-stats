@@ -8,9 +8,14 @@ import {
 } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import userEvent from '@testing-library/user-event';
+import App from '../../src/App';
 import { EmptyArchiveState } from '../../src/components/ui';
 import { ReadOnlyContext } from '../../src/read-only';
-import { mountApp as renderApp } from './fixtures/app-harness';
+import {
+  createQueryClient,
+  mountApp as renderApp,
+  renderWithQuery,
+} from './fixtures/app-harness';
 import { emptyTimeline } from './fixtures/home-timeline';
 
 afterEach(() => {
@@ -55,10 +60,14 @@ const emptySummary = {
 function mockApi(
   options: {
     populated?: boolean;
+    spotifyConfigured?: boolean;
+    omitSpotify?: boolean;
     coverage?: Partial<typeof emptyCoverage>;
   } = {},
 ) {
   const populated = !!options.populated;
+  const spotifyConfigured = !!options.spotifyConfigured;
+  const omitSpotify = !!options.omitSpotify;
   const coverage = {
     ...(populated ? populatedCoverage : emptyCoverage),
     ...options.coverage,
@@ -150,13 +159,17 @@ function mockApi(
       body = {
         coverage,
         spotify_attempts: [],
-        spotify: {
-          configured: false,
-          connected: false,
-          enabled: false,
-          interval_minutes: 15,
-          cooldown_until: 0,
-        },
+        ...(omitSpotify
+          ? {}
+          : {
+              spotify: {
+                configured: spotifyConfigured,
+                connected: false,
+                enabled: false,
+                interval_minutes: 15,
+                cooldown_until: 0,
+              },
+            }),
       };
     }
     return new Response(JSON.stringify(body), {
@@ -173,10 +186,10 @@ function mountApp(search = '/') {
 }
 
 describe('empty-archive onboarding and import routing', () => {
-  it('shows the onboarding hero on Home and routes primary and secondary CTAs', async () => {
+  it('shows the onboarding hero on Home, hides Connect Spotify when unconfigured, and routes Import listening history', async () => {
     const user = userEvent.setup();
-    mockApi();
-    mountApp('/');
+    const fetcher = mockApi();
+    const { client } = mountApp('/');
 
     expect(
       await screen.findByRole('heading', {
@@ -186,6 +199,17 @@ describe('empty-archive onboarding and import routing', () => {
     expect(screen.getByText(/Streaming_History_Audio…/)).toBeInTheDocument();
     expect(screen.getByText(/StreamingHistory_music…/)).toBeInTheDocument();
     expect(screen.queryByText('No listening in this selection.')).toBeNull();
+    await waitFor(() =>
+      expect(fetcher.mock.calls.some(([url]) => url === '/api/archive')).toBe(
+        true,
+      ),
+    );
+    await waitFor(() =>
+      expect(client.getQueryState(['archive'])?.status).toBe('success'),
+    );
+    expect(
+      screen.queryByRole('button', { name: 'Connect Spotify' }),
+    ).toBeNull();
 
     await user.click(
       screen.getByRole('button', { name: 'Import listening history' }),
@@ -198,19 +222,56 @@ describe('empty-archive onboarding and import routing', () => {
         name: 'Add your listening history',
       }),
     ).toBeInTheDocument();
+  });
 
-    // Navigate back to Home and follow the secondary Connect Spotify link.
-    await user.click(
-      within(
-        screen.getByRole('navigation', { name: 'Main navigation' }),
-      ).getByRole('link', { name: 'Home' }),
-    );
+  it('shows Connect Spotify on Home onboarding when Spotify is configured and routes to connections', async () => {
+    const user = userEvent.setup();
+    mockApi({ spotifyConfigured: true });
+    mountApp('/');
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Bring in your listening history',
+      }),
+    ).toBeInTheDocument();
     await user.click(
       await screen.findByRole('button', { name: 'Connect Spotify' }),
     );
     await waitFor(() =>
       expect(window.location.search).toBe('?tab=data&section=connections'),
     );
+  });
+
+  it('tolerates /api/archive responses that omit the spotify object on Home', async () => {
+    const fetcher = mockApi({ omitSpotify: true });
+    const client = createQueryClient();
+    client.setQueryData(['archive'], {
+      coverage: emptyCoverage,
+      spotify_attempts: [],
+    });
+    window.history.replaceState(null, '', '/');
+    renderWithQuery(<App />, { client });
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Bring in your listening history',
+      }),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(fetcher.mock.calls.some(([url]) => url === '/api/archive')).toBe(
+        true,
+      ),
+    );
+    await waitFor(() =>
+      expect(client.getQueryState(['archive'])?.fetchStatus).toBe('idle'),
+    );
+    expect(client.getQueryState(['archive'])?.status).toBe('success');
+    expect(
+      screen.getByRole('button', { name: 'Import listening history' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Connect Spotify' }),
+    ).toBeNull();
   });
 
   it('routes top-bar Your data clicks directly to Import & backup', async () => {
@@ -638,7 +699,7 @@ describe('empty-archive onboarding and import routing', () => {
   );
 
   it('preserves filter-mismatch copy when a populated archive has zero events in selection', async () => {
-    mockApi({ populated: true });
+    const homeApi = mockApi({ populated: true });
     mountApp('/');
     expect(
       await screen.findByText('No listening in this selection.'),
@@ -648,6 +709,9 @@ describe('empty-archive onboarding and import routing', () => {
         name: 'Bring in your listening history',
       }),
     ).toBeNull();
+    expect(homeApi.mock.calls.some(([url]) => url === '/api/archive')).toBe(
+      false,
+    );
 
     cleanup();
     mockApi({ populated: true });

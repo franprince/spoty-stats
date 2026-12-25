@@ -120,15 +120,6 @@
   .archive-export-swap {
     flex: none;
     align-self: flex-end;
-    min-height: var(--target-min);
-    padding: var(--space-4) var(--space-12);
-    border-color: color-mix(in srgb, var(--warning-ink) 35%, transparent);
-    background: var(--warning-bg);
-    color: var(--warning-ink);
-  }
-  .archive-export-swap:hover:not(:disabled) {
-    border-color: var(--warning-ink);
-    background: color-mix(in srgb, var(--warning-bg) 80%, var(--warning-ink));
   }
   .archive-export-date-error {
     margin: 0 0 var(--space-8);
@@ -136,6 +127,20 @@
     font-size: var(--fs-meta);
     font-weight: var(--weight-strong);
     line-height: var(--leading-control);
+  }
+  .archive-export-coverage {
+    margin: 0 0 var(--space-8);
+  }
+  .archive-export-notice.ui-notice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-12);
+    margin: var(--space-8) 0 0;
+  }
+  .archive-export-notice.ui-notice > .ui-button {
+    margin-inline-start: 0;
   }
   .archive-disclosure > summary {
     color: var(--text);

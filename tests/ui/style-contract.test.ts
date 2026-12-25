@@ -1687,16 +1687,6 @@ const MIGRATED_ARCHIVE_PANELS = [
   'src/components/archive/SpotifyConnection.tsx',
 ];
 
-const MIGRATED_ARCHIVE_FORM_PANELS = new Set([
-  'src/components/ExportControls.tsx',
-  'src/components/ImportControls.tsx',
-  'src/components/MetadataPanel.tsx',
-  'src/components/archive/ArchiveCoverage.tsx',
-  'src/components/archive/ExclusionsPanel.tsx',
-  'src/components/archive/ScheduledBackups.tsx',
-  'src/components/archive/SpotifyConnection.tsx',
-]);
-
 function jsxStringAttribute(
   node: ts.JsxOpeningLikeElement,
   name: string,
@@ -1723,6 +1713,29 @@ function jsxStringAttribute(
   return undefined;
 }
 
+function isAllowedSpecializedInput(
+  path: string,
+  node: ts.JsxOpeningLikeElement,
+  sourceFile: ts.SourceFile,
+): boolean {
+  const type = jsxStringAttribute(node, 'type', sourceFile);
+  if (type === 'file' || type === 'range') return true;
+  if (jsxStringAttribute(node, 'role', sourceFile) === 'combobox') return true;
+  if (
+    path === 'src/components/listening-stories/Origins.tsx' &&
+    jsxStringAttribute(node, 'className', sourceFile) === 'story-combobox-input'
+  ) {
+    return true;
+  }
+  if (
+    path === 'src/components/motion/StoryControls.tsx' &&
+    type === 'checkbox'
+  ) {
+    return true;
+  }
+  return false;
+}
+
 function findRawArchiveControls(path: string, source: string): string[] {
   const sourceFile = ts.createSourceFile(
     path,
@@ -1731,7 +1744,6 @@ function findRawArchiveControls(path: string, source: string): string[] {
     true,
     ts.ScriptKind.TSX,
   );
-  const checkFormControls = MIGRATED_ARCHIVE_FORM_PANELS.has(path);
   const offenders: string[] = [];
 
   const visit = (node: ts.Node) => {
@@ -1740,11 +1752,9 @@ function findRawArchiveControls(path: string, source: string): string[] {
       const line =
         sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile))
           .line + 1;
-      if (tag === 'button' || tag === 'select') {
+      if (tag === 'button' || tag === 'select' || tag === 'label') {
         offenders.push(`${path}:${line} <${tag}>`);
-      } else if (checkFormControls && tag === 'label') {
-        offenders.push(`${path}:${line} <label>`);
-      } else if (checkFormControls && tag === 'input') {
+      } else if (tag === 'input') {
         const type = jsxStringAttribute(node, 'type', sourceFile);
         const isImportFileInput =
           path === 'src/components/ImportControls.tsx' && type === 'file';
@@ -1753,6 +1763,41 @@ function findRawArchiveControls(path: string, source: string): string[] {
             `${path}:${line} <input${type ? ` type="${type}"` : ''}>`,
           );
         }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+
+  visit(sourceFile);
+  return offenders;
+}
+
+function findRawFormControls(path: string, source: string): string[] {
+  const sourceFile = ts.createSourceFile(
+    path,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TSX,
+  );
+  const offenders: string[] = [];
+
+  const visit = (node: ts.Node) => {
+    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+      const tag = node.tagName.getText(sourceFile);
+      const line =
+        sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile))
+          .line + 1;
+      if (tag === 'select') {
+        offenders.push(`${path}:${line} <select>`);
+      } else if (
+        tag === 'input' &&
+        !isAllowedSpecializedInput(path, node, sourceFile)
+      ) {
+        const type = jsxStringAttribute(node, 'type', sourceFile);
+        offenders.push(
+          `${path}:${line} <input${type ? ` type="${type}"` : ''}>`,
+        );
       }
     }
     ts.forEachChild(node, visit);
@@ -1790,9 +1835,33 @@ it('detects native archive form controls while allowing the import file input', 
   ).toEqual(['src/components/ImportControls.tsx:1 <input type="text">']);
 });
 
+it('detects raw select and standard input controls outside src/components/ui while allowing specialized inputs', () => {
+  expect(
+    findRawFormControls(
+      'src/components/explore/Example.tsx',
+      '<div><select /><input /><input type="date" /><input type="url" /><input type="file" /><input type="range" /><input type="search" role="combobox" /></div>',
+    ),
+  ).toEqual([
+    'src/components/explore/Example.tsx:1 <select>',
+    'src/components/explore/Example.tsx:1 <input>',
+    'src/components/explore/Example.tsx:1 <input type="date">',
+    'src/components/explore/Example.tsx:1 <input type="url">',
+  ]);
+});
+
 it('uses shared UI primitives instead of raw controls in migrated archive panels', () => {
   const offenders = MIGRATED_ARCHIVE_PANELS.flatMap((path) =>
     findRawArchiveControls(path, read(path)),
+  );
+  expect(offenders).toEqual([]);
+});
+
+it('uses shared form primitives instead of raw select or standard input across all components outside src/components/ui', () => {
+  const componentFiles = files('src/components', '.tsx').filter(
+    (path) => !path.startsWith('src/components/ui/'),
+  );
+  const offenders = componentFiles.flatMap((path) =>
+    findRawFormControls(path, read(path)),
   );
   expect(offenders).toEqual([]);
 });
@@ -1816,4 +1885,109 @@ it('lets the import retry button wrap long export names inside its spine', () =>
   expect(retryDecls['white-space']).toBe('normal');
   expect(retryDecls['overflow-wrap']).toBe('anywhere');
   expect(retryDecls['max-width']).toBe('100%');
+});
+
+it('keeps the listening context view switcher on one scrollable mobile row', () => {
+  const declarations = sheet(
+    'src/components/explore/context/context.css',
+  ).declarations;
+  const mobileMedia = '@media (max-width: 750px)';
+  const narrowMedia = '@media (max-width: 480px)';
+
+  const mobileViews = Object.fromEntries(
+    declarations
+      .filter(
+        (d) =>
+          list.comma(d.selector).includes('.context-views') &&
+          d.at.includes(mobileMedia),
+      )
+      .map((d) => [d.name, d.value]),
+  );
+  expect(mobileViews['flex-wrap']).toBe('nowrap');
+  expect(mobileViews['overflow-x']).toBe('auto');
+
+  const mobileChip = Object.fromEntries(
+    declarations
+      .filter(
+        (d) =>
+          list.comma(d.selector).includes('.context-views > .ui-chip') &&
+          d.at.includes(mobileMedia),
+      )
+      .map((d) => [d.name, d.value]),
+  );
+  expect(mobileChip.flex).toBe('1 0 auto');
+
+  const narrowChip = Object.fromEntries(
+    declarations
+      .filter(
+        (d) =>
+          list.comma(d.selector).includes('.context-views > .ui-chip') &&
+          d.at.includes(narrowMedia),
+      )
+      .map((d) => [d.name, d.value]),
+  );
+  expect(narrowChip.padding).toBe('var(--space-6) var(--space-4)');
+});
+
+it('gives selects in the Favorites horizontal field row auto width so labels stay on one line', () => {
+  const declarations = sheet(
+    'src/components/listening-stories/favorites-stage.css',
+  ).declarations;
+  const fieldDecls = Object.fromEntries(
+    declarations
+      .filter(
+        (d) =>
+          d.at.includes('@layer sections') &&
+          list
+            .comma(d.selector)
+            .includes('.favorites-panel > .story-fields > label'),
+      )
+      .map((d) => [d.name, d.value]),
+  );
+  expect(fieldDecls['flex-direction']).toBe('row');
+
+  const selectDecls = Object.fromEntries(
+    declarations
+      .filter(
+        (d) =>
+          d.at.includes('@layer sections') &&
+          list
+            .comma(d.selector)
+            .includes('.favorites-panel > .story-fields > label > select'),
+      )
+      .map((d) => [d.name, d.value]),
+  );
+  expect(selectDecls.width).toBe('auto');
+});
+
+it('gives selects in story-panel horizontal field rows auto width so labels stay on one line', () => {
+  const declarations = sheet(
+    'src/components/listening-stories.css',
+  ).declarations;
+  const fieldDecls = Object.fromEntries(
+    declarations
+      .filter(
+        (d) =>
+          d.at.includes('@layer sections') &&
+          list
+            .comma(d.selector)
+            .includes('.story-panel > .story-fields > label'),
+      )
+      .map((d) => [d.name, d.value]),
+  );
+  expect(fieldDecls['flex-direction']).toBe('row');
+  expect(fieldDecls['align-items']).toBe('center');
+
+  const selectDecls = Object.fromEntries(
+    declarations
+      .filter(
+        (d) =>
+          d.at.includes('@layer sections') &&
+          list
+            .comma(d.selector)
+            .includes('.story-panel > .story-fields > label > select'),
+      )
+      .map((d) => [d.name, d.value]),
+  );
+  expect(selectDecls.width).toBe('auto');
 });

@@ -4,7 +4,7 @@ import { FingerprintPattern, Trash2 } from 'lucide-react';
 import { api, notifySessionLost } from '../api';
 import { addPasskey, passkeyBrowserIssue, passkeyError } from '../passkeys';
 import type { PasskeyList, SavedPasskey, SessionStatus } from '../shared/auth';
-import { Button } from './ui';
+import { Button, Field, Input } from './ui';
 
 export function PasskeyPanel() {
   const client = useQueryClient();
@@ -185,9 +185,8 @@ export function PasskeyPanel() {
                   </p>
                 </div>
               ) : (
-                <label>
-                  Passkey name
-                  <input
+                <Field label="Passkey name">
+                  <Input
                     value={name}
                     maxLength={80}
                     required
@@ -196,11 +195,10 @@ export function PasskeyPanel() {
                     disabled={busy}
                     onChange={(e) => setName(e.target.value)}
                   />
-                </label>
+                </Field>
               )}
-              <label>
-                Confirm archive password
-                <input
+              <Field label="Confirm archive password">
+                <Input
                   ref={passwordInputRef}
                   type="password"
                   autoComplete="current-password"
@@ -209,7 +207,7 @@ export function PasskeyPanel() {
                   disabled={busy}
                   onChange={(e) => setPassword(e.target.value)}
                 />
-              </label>
+              </Field>
               <div className="ui-actions">
                 <Button
                   type="submit"

@@ -1,7 +1,7 @@
-import { useId, type SubmitEvent } from 'react';
+import { useId, useRef, type SubmitEvent } from 'react';
 import { ArrowLeftRight } from 'lucide-react';
 import { isInvertedDateRange } from '../../../shared/calendar';
-import { Button, Textarea } from '../../ui';
+import { DateSwapButton, Field, Input, Textarea } from '../../ui';
 import type { ChapterDraft } from './draft';
 
 /**
@@ -25,6 +25,7 @@ export function ChapterForm({
   onCancel?: () => void;
 }) {
   const id = useId();
+  const fromInputRef = useRef<HTMLInputElement>(null);
   const titleId = `${id}-title`;
   const fromId = `${id}-from`;
   const toId = `${id}-to`;
@@ -42,14 +43,16 @@ export function ChapterForm({
   };
   return (
     <form className="disco-form" onSubmit={submit}>
-      <div className="disco-form-field">
-        <span className="disco-form-label">
-          <label htmlFor={titleId}>Chapter name</label>
+      <Field
+        htmlFor={titleId}
+        label="Chapter name"
+        labelSuffix={
           <span className="disco-required" aria-hidden="true">
             *
           </span>
-        </span>
-        <input
+        }
+      >
+        <Input
           id={titleId}
           required
           maxLength={100}
@@ -57,20 +60,23 @@ export function ChapterForm({
           onChange={(event) => set('title')(event.target.value)}
           placeholder="A new city, a new soundtrack"
         />
-      </div>
+      </Field>
       <div
         className={
           inverted ? 'disco-form-dates is-inverted' : 'disco-form-dates'
         }
       >
-        <div className="disco-form-field">
-          <span className="disco-form-label">
-            <label htmlFor={fromId}>From</label>
+        <Field
+          htmlFor={fromId}
+          label="From"
+          labelSuffix={
             <span className="disco-required" aria-hidden="true">
               *
             </span>
-          </span>
-          <input
+          }
+        >
+          <Input
+            ref={fromInputRef}
             id={fromId}
             required
             type="date"
@@ -79,14 +85,13 @@ export function ChapterForm({
             aria-describedby={inverted ? errorId : undefined}
             onChange={(event) => set('from_day')(event.target.value)}
           />
-        </div>
+        </Field>
         {inverted && (
-          <Button
-            type="button"
-            size="compact"
+          <DateSwapButton
             className="disco-form-swap"
             title="Swap start and end dates"
-            onClick={() =>
+            focusTargetRef={fromInputRef}
+            onSwap={() =>
               onChange({
                 ...draft,
                 from_day: draft.to_day,
@@ -96,16 +101,18 @@ export function ChapterForm({
           >
             <ArrowLeftRight size={14} aria-hidden="true" />
             Swap
-          </Button>
+          </DateSwapButton>
         )}
-        <div className="disco-form-field">
-          <span className="disco-form-label">
-            <label htmlFor={toId}>Through</label>
+        <Field
+          htmlFor={toId}
+          label="Through"
+          labelSuffix={
             <span className="disco-required" aria-hidden="true">
               *
             </span>
-          </span>
-          <input
+          }
+        >
+          <Input
             id={toId}
             required
             type="date"
@@ -114,17 +121,16 @@ export function ChapterForm({
             aria-describedby={inverted ? errorId : undefined}
             onChange={(event) => set('to_day')(event.target.value)}
           />
-        </div>
+        </Field>
       </div>
-      <label>
-        Private note{' '}
+      <Field label="Private note">
         <Textarea
           maxLength={2000}
           rows={3}
           value={draft.note}
           onChange={(event) => set('note')(event.target.value)}
         />
-      </label>
+      </Field>
       {inverted && (
         <p id={errorId} role="alert" className="ui-notice is-error">
           Choose a start date on or before the end date.

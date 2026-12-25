@@ -135,9 +135,23 @@
   .insights-metrics .metric strong {
     font-size: var(--fs-panel);
   }
+  .heatmap-frame {
+    position: relative;
+  }
+  .heatmap-frame[data-more-end]::after {
+    content: '';
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: var(--space-32);
+    pointer-events: none;
+    z-index: 3;
+    background: linear-gradient(to left, var(--surface), transparent);
+  }
   .heatmap-scroll {
     overflow-x: auto;
-    padding: var(--space-8) var(--space-4);
+    overscroll-behavior-x: contain;
+    scroll-padding-inline-start: var(--space-56);
+    padding: var(--space-8) var(--space-4) var(--space-8) 0;
   }
   .listening-heatmap {
     display: grid;
@@ -153,6 +167,39 @@
     font-size: var(--fs-meta);
     color: var(--muted);
     align-self: center;
+  }
+  .heatmap-day,
+  .heatmap-corner {
+    position: sticky;
+    left: 0;
+    z-index: 2;
+    align-self: stretch;
+    background: var(--surface);
+    border-inline-end: 1px solid transparent;
+  }
+  .heatmap-day {
+    display: flex;
+    align-items: center;
+  }
+  .heatmap-frame[data-more-start] .heatmap-day,
+  .heatmap-frame[data-more-start] .heatmap-corner {
+    border-inline-end-color: var(--line);
+  }
+  .heatmap-legend {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-6);
+    font-size: var(--fs-meta);
+    color: var(--muted);
+  }
+  .heatmap-legend-swatch {
+    flex: 0 0 auto;
+    width: 12px;
+    height: 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-round);
+    background: rgb(var(--heatmap-rgb) / var(--cell-strength));
   }
   .heatmap-cell {
     display: block;
@@ -432,28 +479,66 @@
     }
   }
   .section-index {
+    position: sticky;
+    top: 0;
+    z-index: 10;
     display: flex;
+    align-items: center;
     gap: var(--space-8);
     flex-wrap: wrap;
-    margin-bottom: var(--space-24);
+    padding: var(--space-12) 0;
+    background: var(--bg);
+    border-bottom: 1px solid var(--line);
   }
   .section-index > a {
     color: var(--text);
     font-size: var(--fs-meta);
-    border: 1px solid var(--line);
+    border: 1px solid var(--line-strong);
     background: transparent;
     padding: var(--space-8) var(--space-16);
     border-radius: var(--radius-pill);
     text-decoration: none;
     font-weight: 600;
-    border-color: var(--line-strong);
+    transition:
+      background var(--motion-quick),
+      border-color var(--motion-quick),
+      color var(--motion-quick);
   }
   .section-index > a:hover {
     border-color: var(--text);
     color: var(--text);
   }
+  .section-index > a[aria-current='location'],
+  .section-index > a[aria-current='location']:hover {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--on-accent);
+  }
+  @media (max-width: 750px) {
+    .section-index {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      overscroll-behavior-x: contain;
+      scrollbar-width: none;
+    }
+    .section-index > a {
+      flex: 0 0 auto;
+      white-space: nowrap;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .section-index > a {
+      transition: none;
+    }
+  }
+  :root[data-reduce-motion] .section-index > a {
+    transition: none;
+  }
   .insight-section {
-    scroll-margin-top: 20px;
+    scroll-margin-top: calc(var(--space-56) + var(--space-24));
+  }
+  .insight-section:focus {
+    outline: none;
   }
   .insight-section .ui-panel {
     border: 0;

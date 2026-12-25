@@ -5,6 +5,7 @@ import { cx } from './classes';
 /** A label over its control, with optional help and error text. */
 export function Field({
   label,
+  labelSuffix,
   help,
   error,
   htmlFor,
@@ -14,6 +15,7 @@ export function Field({
   children,
 }: {
   label: ReactNode;
+  labelSuffix?: ReactNode;
   help?: ReactNode;
   error?: ReactNode;
   htmlFor?: string;
@@ -36,7 +38,14 @@ export function Field({
   if (htmlFor) {
     return (
       <div className={cx('ui-field', className)}>
-        <label htmlFor={htmlFor}>{label}</label>
+        {labelSuffix ? (
+          <span className="ui-field-label">
+            <label htmlFor={htmlFor}>{label}</label>
+            {labelSuffix}
+          </span>
+        ) : (
+          <label htmlFor={htmlFor}>{label}</label>
+        )}
         {children}
         {help && <span className="ui-field-help">{help}</span>}
         {errorEl}

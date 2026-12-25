@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { screen } from '@testing-library/react';
+import { fireEvent, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import '@testing-library/jest-dom/vitest';
 import userEvent from '@testing-library/user-event';
@@ -13,6 +13,7 @@ import { Insights } from '../../src/components/Insights';
 import { Explore } from '../../src/components/Explore';
 import App from '../../src/App';
 import { renderWithQuery } from './fixtures/query-harness';
+import { stubObserver, stubResizeObserver } from './fixtures/observer';
 
 function render(ui: ReactNode) {
   return renderWithQuery(ui, {
@@ -196,6 +197,33 @@ it('makes heatmap cells selectable by keyboard-accessible buttons and explains e
   ).toBeInTheDocument();
 });
 
+it('renders a theme-agnostic swatch legend on WeeklyPulse instead of the brightness badge', () => {
+  render(<Insights report={report} query="content=music" />);
+  expect(screen.queryByText('Brighter = more events')).not.toBeInTheDocument();
+
+  const legend = screen.getByRole('img', {
+    name: 'Listening intensity from fewer to more events',
+  });
+  expect(legend).toHaveClass('heatmap-legend');
+  expect(legend).toHaveTextContent('Fewer');
+  expect(legend).toHaveTextContent('More');
+
+  const swatches = [
+    ...legend.querySelectorAll<HTMLElement>('.heatmap-legend-swatch'),
+  ];
+  expect(swatches).toHaveLength(5);
+  expect(swatches.map((el) => el.getAttribute('aria-hidden'))).toEqual([
+    'true',
+    'true',
+    'true',
+    'true',
+    'true',
+  ]);
+  expect(
+    swatches.map((el) => el.style.getPropertyValue('--cell-strength')),
+  ).toEqual(['0', '0.25', '0.5', '0.75', '1']);
+});
+
 it('navigates WeeklyPulse as a single Tab stop with arrow keys, Home, End, and Enter', async () => {
   const user = userEvent.setup();
   render(<Insights report={report} query="content=music" />);
@@ -238,6 +266,132 @@ it('navigates WeeklyPulse as a single Tab stop with arrow keys, Home, End, and E
   // Tab exits the 168-cell heatmap in a single stop.
   await user.tab();
   expect(document.activeElement).not.toHaveClass('heatmap-cell');
+});
+
+it('tracks WeeklyPulse horizontal overflow attributes and renders sticky corner markup', () => {
+  const ro = stubResizeObserver();
+  render(<Insights report={report} query="content=music" />);
+
+  const frame = document.querySelector<HTMLDivElement>('.heatmap-frame');
+  const scroller = document.querySelector<HTMLDivElement>('.heatmap-scroll');
+  const corner = document.querySelector<HTMLSpanElement>('.heatmap-corner');
+  expect(frame).toBeInTheDocument();
+  expect(scroller).toBeInTheDocument();
+  expect(corner).toBeInTheDocument();
+
+  const measure = (
+    scrollLeft: number,
+    clientWidth = 342,
+    scrollWidth = 548,
+  ) => {
+    Object.defineProperties(scroller!, {
+      scrollLeft: { configurable: true, value: scrollLeft },
+      clientWidth: { configurable: true, value: clientWidth },
+      scrollWidth: { configurable: true, value: scrollWidth },
+    });
+    ro.trigger();
+  };
+
+  // No overflow (desktop): neither edge cue is set.
+  measure(0, 720, 720);
+  expect(frame).not.toHaveAttribute('data-more-start');
+  expect(frame).not.toHaveAttribute('data-more-end');
+
+  // Overflowing at start: only right fade is active.
+  measure(0, 342, 548);
+  expect(frame).not.toHaveAttribute('data-more-start');
+  expect(frame).toHaveAttribute('data-more-end');
+
+  // Scrolled mid-way via scroll event: both start divider and right fade are active.
+  Object.defineProperty(scroller!, 'scrollLeft', {
+    configurable: true,
+    value: 100,
+  });
+  fireEvent.scroll(scroller!);
+  expect(frame).toHaveAttribute('data-more-start');
+  expect(frame).toHaveAttribute('data-more-end');
+
+  // Scrolled to the end: only start divider is active.
+  measure(206, 342, 548);
+  expect(frame).toHaveAttribute('data-more-start');
+  expect(frame).not.toHaveAttribute('data-more-end');
+});
+
+it('centers the initial peak hour inside the heatmap scroller when overflowing and keeps manual selections intact', async () => {
+  const user = userEvent.setup();
+  const scrollTo = vi.fn();
+  const pageScroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+  const originalScrollWidth = Object.getOwnPropertyDescriptor(
+    HTMLElement.prototype,
+    'scrollWidth',
+  );
+  const originalClientWidth = Object.getOwnPropertyDescriptor(
+    HTMLElement.prototype,
+    'clientWidth',
+  );
+
+  Object.defineProperty(HTMLElement.prototype, 'scrollWidth', {
+    configurable: true,
+    get() {
+      return this.classList?.contains('heatmap-scroll') ? 548 : 0;
+    },
+  });
+  Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+    configurable: true,
+    get() {
+      return this.classList?.contains('heatmap-scroll') ? 342 : 0;
+    },
+  });
+  Object.defineProperty(HTMLElement.prototype, 'scrollTo', {
+    configurable: true,
+    value: scrollTo,
+  });
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+    function (this: HTMLElement) {
+      const box = (left: number, width: number) =>
+        ({ left, right: left + width, width, top: 0, bottom: 28 }) as DOMRect;
+      if (this.classList.contains('heatmap-scroll')) return box(20, 342);
+      if (this.classList.contains('heatmap-corner')) return box(20, 38);
+      if (this.getAttribute('aria-pressed') === 'true') return box(320, 16);
+      return box(20, 16);
+    },
+  );
+
+  try {
+    const { rerender } = render(
+      <Insights report={report} query="content=music" />,
+    );
+    // Peak cell left offset inside scroller: 320 - 20 = 300.
+    // Centered in visible area right of 38px sticky column: 300 - (342 + 38 - 16) / 2 = 118.
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+    expect(scrollTo).toHaveBeenCalledWith({ left: 118 });
+    expect(pageScroll).not.toHaveBeenCalled();
+
+    // Selecting another cell must not snap scroll back to the peak hour on re-renders.
+    scrollTo.mockClear();
+    await user.click(
+      screen.getByRole('button', { name: 'Tuesday 04:00: 0 events' }),
+    );
+    rerender(<Insights report={{ ...report }} query="content=music" />);
+    expect(scrollTo).not.toHaveBeenCalled();
+  } finally {
+    if (originalScrollWidth)
+      Object.defineProperty(
+        HTMLElement.prototype,
+        'scrollWidth',
+        originalScrollWidth,
+      );
+    else Reflect.deleteProperty(HTMLElement.prototype, 'scrollWidth');
+    if (originalClientWidth)
+      Object.defineProperty(
+        HTMLElement.prototype,
+        'clientWidth',
+        originalClientWidth,
+      );
+    else Reflect.deleteProperty(HTMLElement.prototype, 'clientWidth');
+    Reflect.deleteProperty(HTMLElement.prototype, 'scrollTo');
+    vi.restoreAllMocks();
+  }
 });
 
 it('switches monthly years and preserves filters in entity drilldowns', async () => {
@@ -598,4 +752,196 @@ it('resolves stale chart selections after filtering and shows finite empty state
     screen.getByText(/No boomerangs in this selection/),
   ).toBeInTheDocument();
   expect(screen.queryByText(/NaN|Infinity/)).not.toBeInTheDocument();
+});
+
+it('tracks the active Habits section with IntersectionObserver scrollspy', () => {
+  const io = stubObserver();
+  render(<Insights report={report} query="content=music" />);
+
+  const nav = screen.getByRole('navigation', { name: 'Insights sections' });
+  const links = [...nav.querySelectorAll<HTMLAnchorElement>('a')];
+  expect(links).toHaveLength(5);
+  expect(
+    links.filter((link) => link.getAttribute('aria-current') === 'location'),
+  ).toHaveLength(1);
+  expect(screen.getByRole('link', { name: 'Patterns' })).toHaveAttribute(
+    'aria-current',
+    'location',
+  );
+
+  const rhythm = document.getElementById('insights-rhythm')!;
+  const evolution = document.getElementById('insights-evolution')!;
+  expect(io.observe).toHaveBeenCalledWith(rhythm);
+  expect(io.observe).toHaveBeenCalledWith(evolution);
+
+  io.notify({ target: rhythm, isIntersecting: true });
+  expect(screen.getByRole('link', { name: 'Rhythms' })).toHaveAttribute(
+    'aria-current',
+    'location',
+  );
+  expect(screen.getByRole('link', { name: 'Patterns' })).not.toHaveAttribute(
+    'aria-current',
+  );
+
+  io.notify({ target: rhythm, isIntersecting: false });
+  io.notify({ target: evolution, isIntersecting: true });
+  expect(screen.getByRole('link', { name: 'Evolution' })).toHaveAttribute(
+    'aria-current',
+    'location',
+  );
+  expect(
+    links.filter((link) => link.getAttribute('aria-current') === 'location'),
+  ).toHaveLength(1);
+});
+
+it('jumps to sections smoothly and respects reduced motion preferences', async () => {
+  const user = userEvent.setup();
+  const scrollIntoView = vi.fn();
+  const originalScrollIntoView = Object.getOwnPropertyDescriptor(
+    HTMLElement.prototype,
+    'scrollIntoView',
+  );
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+    configurable: true,
+    value: scrollIntoView,
+  });
+
+  try {
+    render(<Insights report={report} query="content=music" />);
+    const returnsLink = screen.getByRole('link', { name: 'Returns' });
+    await user.click(returnsLink);
+    expect(returnsLink).toHaveAttribute('aria-current', 'location');
+    expect(scrollIntoView).toHaveBeenCalledWith({
+      block: 'start',
+      behavior: 'smooth',
+    });
+    expect(window.location.hash).toBe('#insights-returns');
+
+    scrollIntoView.mockClear();
+    document.documentElement.setAttribute('data-reduce-motion', '');
+    await user.click(screen.getByRole('link', { name: 'Rhythms' }));
+    expect(screen.getByRole('link', { name: 'Rhythms' })).toHaveAttribute(
+      'aria-current',
+      'location',
+    );
+    expect(scrollIntoView).toHaveBeenCalledWith({
+      block: 'start',
+      behavior: 'auto',
+    });
+    document.documentElement.removeAttribute('data-reduce-motion');
+
+    scrollIntoView.mockClear();
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((query: string) => ({
+        matches: query === '(prefers-reduced-motion: reduce)',
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    );
+    await user.click(screen.getByRole('link', { name: 'Evolution' }));
+    expect(scrollIntoView).toHaveBeenCalledWith({
+      block: 'start',
+      behavior: 'auto',
+    });
+  } finally {
+    document.documentElement.removeAttribute('data-reduce-motion');
+    if (originalScrollIntoView) {
+      Object.defineProperty(
+        HTMLElement.prototype,
+        'scrollIntoView',
+        originalScrollIntoView,
+      );
+    } else {
+      Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+    }
+  }
+});
+
+it('keeps the active pill scrolled into view on horizontally overflowing mobile strips', () => {
+  const io = stubObserver();
+  const scrollTo = vi.fn();
+  const originalScrollWidth = Object.getOwnPropertyDescriptor(
+    HTMLElement.prototype,
+    'scrollWidth',
+  );
+  const originalClientWidth = Object.getOwnPropertyDescriptor(
+    HTMLElement.prototype,
+    'clientWidth',
+  );
+
+  Object.defineProperty(HTMLElement.prototype, 'scrollWidth', {
+    configurable: true,
+    get() {
+      return this.classList?.contains('section-index') ? 520 : 0;
+    },
+  });
+  Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+    configurable: true,
+    get() {
+      return this.classList?.contains('section-index') ? 320 : 0;
+    },
+  });
+  Object.defineProperty(HTMLElement.prototype, 'scrollTo', {
+    configurable: true,
+    value: scrollTo,
+  });
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+    function (this: HTMLElement) {
+      const box = (left: number, width: number) =>
+        ({ left, right: left + width, width, top: 0, bottom: 40 }) as DOMRect;
+      if (this.classList.contains('section-index')) return box(0, 320);
+      if (this.getAttribute('href') === '#insights-evolution')
+        return box(420, 90);
+      return box(0, 80);
+    },
+  );
+
+  try {
+    render(<Insights report={report} query="content=music" />);
+    scrollTo.mockClear();
+    const evolution = document.getElementById('insights-evolution')!;
+    io.notify({ target: evolution, isIntersecting: true });
+    expect(scrollTo).toHaveBeenCalledWith({
+      left: 305,
+      behavior: 'smooth',
+    });
+  } finally {
+    if (originalScrollWidth)
+      Object.defineProperty(
+        HTMLElement.prototype,
+        'scrollWidth',
+        originalScrollWidth,
+      );
+    else Reflect.deleteProperty(HTMLElement.prototype, 'scrollWidth');
+    if (originalClientWidth)
+      Object.defineProperty(
+        HTMLElement.prototype,
+        'clientWidth',
+        originalClientWidth,
+      );
+    else Reflect.deleteProperty(HTMLElement.prototype, 'clientWidth');
+    Reflect.deleteProperty(HTMLElement.prototype, 'scrollTo');
+    vi.restoreAllMocks();
+  }
+});
+
+it('moves focus to the target section on keyboard jump so Tab continues inside that section', async () => {
+  const user = userEvent.setup();
+  render(<Insights report={report} query="content=music" />);
+
+  const evolutionLink = screen.getByRole('link', { name: 'Evolution' });
+  const evolutionSection = document.getElementById('insights-evolution')!;
+  const focusSpy = vi.spyOn(evolutionSection, 'focus');
+
+  evolutionLink.focus();
+  expect(evolutionLink).toHaveFocus();
+
+  await user.keyboard('{Enter}');
+  expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true });
+  expect(evolutionSection).toHaveFocus();
+
+  await user.tab();
+  expect(screen.getByRole('combobox', { name: 'Insights year' })).toHaveFocus();
 });

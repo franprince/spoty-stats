@@ -548,34 +548,6 @@
     padding: var(--space-16);
     background: var(--surface-soft);
   }
-  .disco-form > label,
-  .disco-form-field {
-    display: grid;
-    gap: var(--space-6);
-    color: var(--muted);
-    font-size: var(--fs-meta);
-    font-weight: 600;
-  }
-  .disco-form-label {
-    display: inline-flex;
-    align-items: baseline;
-    gap: var(--space-4);
-  }
-  .disco-form-label > label {
-    display: inline;
-    color: inherit;
-    font-size: inherit;
-    font-weight: inherit;
-  }
-  .disco-form > label > textarea,
-  .disco-form-field > input {
-    width: 100%;
-    min-width: 0;
-  }
-  .disco-form input[aria-invalid='true'] {
-    border-color: var(--danger);
-    background: var(--danger-soft);
-  }
   .disco-required {
     color: var(--accent);
   }
@@ -595,15 +567,6 @@
   }
   .disco-form-swap {
     flex: none;
-    min-height: var(--target-min);
-    padding: var(--space-4) var(--space-12);
-    border-color: color-mix(in srgb, var(--warning-ink) 35%, transparent);
-    background: var(--warning-bg);
-    color: var(--warning-ink);
-  }
-  .disco-form-swap:hover:not(:disabled) {
-    border-color: var(--warning-ink);
-    background: color-mix(in srgb, var(--warning-bg) 80%, var(--warning-ink));
   }
   .disco-form-row {
     display: flex;

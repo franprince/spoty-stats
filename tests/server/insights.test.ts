@@ -1230,3 +1230,229 @@ test('createPatternCollector.finish uses bounded topK without sorting ineligible
     ),
   );
 });
+
+test('createPatternCollector uses sharedMonths without building duplicate monthly maps and matches standalone output', () => {
+  const makeEntity = (key: string, name: string) => ({
+    key,
+    name,
+    artist: name,
+    uri: null,
+    content_type: 'music' as const,
+  });
+  const alpha = makeEntity('alpha', 'Alpha');
+  const beta = makeEntity('beta', 'Beta');
+
+  // Empty sharedMonths proves observe() does not build a duplicate internal monthly map
+  const emptyShared = new Map<
+    'music' | 'podcast' | 'audiobook' | 'unknown',
+    Map<string, Map<number, number>>
+  >();
+  const sharedEmptyCollector = createPatternCollector({
+    sharedMonths: emptyShared,
+  });
+  const standaloneCollector = createPatternCollector();
+  const populatedShared = new Map<
+    'music' | 'podcast' | 'audiobook' | 'unknown',
+    Map<string, Map<number, number>>
+  >();
+  const musicMonths = new Map<string, Map<number, number>>();
+  populatedShared.set('music', musicMonths);
+  const sharedCollector = createPatternCollector({
+    sharedMonths: populatedShared,
+  });
+
+  const recordShared = (month: string, id: number) => {
+    let counts = musicMonths.get(month);
+    if (!counts) {
+      counts = new Map<number, number>();
+      musicMonths.set(month, counts);
+    }
+    counts.set(id, (counts.get(id) ?? 0) + 1);
+  };
+
+  for (let i = 0; i < 25; i++) {
+    const day1 = `2026-01-${String((i % 20) + 1).padStart(2, '0')}`;
+    const day2 = `2026-02-${String((i % 20) + 1).padStart(2, '0')}`;
+    const h1 = i % 24;
+    const h2 = (i * 5) % 24;
+    const a1 = i < 20 ? alpha : beta;
+    const id1 = i < 20 ? 1 : 2;
+    const a2 = i < 5 ? alpha : beta;
+    const id2 = i < 5 ? 1 : 2;
+
+    standaloneCollector.observe('music', a1, day1, h1, id1);
+    sharedEmptyCollector.observe('music', a1, day1, h1, id1);
+    sharedCollector.observe('music', a1, day1, h1, id1);
+    recordShared('2026-01', id1);
+
+    standaloneCollector.observe('music', a2, day2, h2, id2);
+    sharedEmptyCollector.observe('music', a2, day2, h2, id2);
+    sharedCollector.observe('music', a2, day2, h2, id2);
+    recordShared('2026-02', id2);
+  }
+
+  expect(sharedEmptyCollector.finish().taste_shifts).toEqual([]);
+  expect(sharedCollector.finish()).toEqual(standaloneCollector.finish());
+});
+
+test('compact accumulators preserve exact ListeningInsights parity across spelling variants, non-monotonic DST boundaries, tied timestamps, and high-cardinality single-play artists', () => {
+  const rows: Observation[] = [];
+  let seq = 0;
+  const push = (
+    occurredAt: number,
+    artist: string,
+    title: string,
+    opts?: {
+      content_type?: Observation['content_type'];
+      uri?: string | null;
+      ms_played?: number | null;
+    },
+  ) => {
+    const id = `cmp-${seq++}`;
+    rows.push({
+      id,
+      source: 'extended',
+      content_type: opts?.content_type ?? 'music',
+      occurred_at: occurredAt,
+      timestamp_kind: 'end',
+      precision: 'second',
+      title,
+      artist,
+      album: 'Album',
+      uri: opts?.uri === undefined ? `spotify:track:${title}` : opts.uri,
+      ms_played: opts?.ms_played === undefined ? 60_000 : opts.ms_played,
+      track_duration_ms: 180_000,
+      skipped: 0,
+      reason_end: null,
+      match_key: '',
+      identity_key: '',
+      occurrence: 0,
+      raw_json: '',
+    });
+  };
+
+  // 1. Primary vs variant spellings across months, dayparts, connections, and boomerangs
+  // Month 2026-09: Alpha primary spelling 'alpha' in Evening, Beta primary 'Beta'
+  let t = Date.parse('2026-09-01T20:00:00Z');
+  for (let i = 0; i < 22; i++) {
+    push(t, i % 2 === 0 ? 'alpha' : 'Beta', `Sep-${i % 3}`);
+    t += 5 * 60_000;
+  }
+
+  // Month 2026-10: First occurrence of Alpha in October uses variant ' ALPHA '
+  // and first occurrence of Alpha in Morning uses ' ALPHA ' (before later 'Alpha').
+  // Also include a tied timestamp group that must break adjacency for connections/boomerangs.
+  t = Date.parse('2026-10-05T08:00:00Z'); // Monday Morning
+  push(t, ' ALPHA ', 'Oct-A1');
+  push(t + 4 * 60_000, 'Gamma', 'Oct-G1');
+  push(t + 8 * 60_000, ' ALPHA ', 'Oct-A2'); // Boomerang ALPHA -> Gamma -> ALPHA
+  // Tied timestamp pair: must NOT form connection or boomerang
+  const tieTs = Date.parse('2026-10-06T08:00:00Z');
+  push(tieTs, 'TieLeft', 'Tie-1');
+  push(tieTs, 'TieRight', 'Tie-2');
+  push(tieTs + 4 * 60_000, 'TieLeft', 'Tie-3');
+
+  // Later Monday Morning with a different variant 'Alpha' (must keep ' ALPHA ' for Morning)
+  t = Date.parse('2026-10-12T06:00:00Z');
+  for (let i = 0; i < 20; i++) {
+    push(t + i * 5 * 60_000, i % 3 === 0 ? 'Alpha' : 'Gamma', `Oct-${i % 4}`);
+  }
+
+  // 2. Non-monotonic DST month + day fallback (2026-11-01 00:10 -> 2026-10-31 23:10)
+  // Exercises inline days (4 -> 5 Set promotion with repeated day), depth active_months
+  // monotonic fallback, and pair day table overflow.
+  // Give DstArtist plays on 4 distinct days before DST fallback + 1 new day after = 5 days,
+  // and 10 total plays spanning hour 0 and hour 23 to test packedHours unpacking.
+  push(Date.parse('2026-10-20T00:10:00Z'), 'DstArtist', 'Dst-0');
+  push(Date.parse('2026-10-21T00:20:00Z'), 'DstArtist', 'Dst-1');
+  push(Date.parse('2026-10-22T23:10:00Z'), 'DstArtist', 'Dst-2');
+  push(Date.parse('2026-10-23T00:30:00Z'), 'DstArtist', 'Dst-3');
+  push(Date.parse('2026-10-23T00:35:00Z'), 'DstPartner', 'Dst-P1');
+  push(Date.parse('2026-10-23T00:40:00Z'), 'DstArtist', 'Dst-4');
+  // 2026-11-01 00:10 local (5th distinct day, 2nd month)
+  push(Date.parse('2026-11-01T04:10:00Z'), 'DstArtist', 'Dst-5');
+  push(Date.parse('2026-11-01T04:15:00Z'), 'DstPartner', 'Dst-P2');
+  push(Date.parse('2026-11-01T04:20:00Z'), 'DstArtist', 'Dst-6');
+  // Falls back to 2026-10-31 23:10 local (6th distinct day, steps back to month 2026-10)
+  push(Date.parse('2026-11-01T05:10:00Z'), 'DstArtist', 'Dst-7');
+  push(Date.parse('2026-11-01T05:15:00Z'), 'DstPartner', 'Dst-P3');
+  push(Date.parse('2026-11-01T05:20:00Z'), 'DstArtist', 'Dst-8');
+  // 10th play for DstArtist triggers packedHours -> 24-element hours array promotion
+  push(Date.parse('2026-11-02T00:15:00Z'), 'DstArtist', 'Dst-9');
+
+  // 3. High-cardinality single-play and low-count artists (1..4 plays, 5..9 plays)
+  let tailTs = Date.parse('2026-11-03T10:00:00Z');
+  for (let i = 0; i < 600; i++) {
+    tailTs += 35 * 60_000; // non-adjacent
+    const plays = i < 500 ? 1 : i < 560 ? 4 : i < 590 ? 5 : 9;
+    for (let p = 0; p < plays; p++) {
+      push(tailTs + p * 35 * 60_000, `TailArtist-${i}`, `TailTrack-${i}-${p}`);
+    }
+    tailTs += plays * 35 * 60_000;
+  }
+
+  rows.sort((a, b) => a.occurred_at - b.occurred_at);
+
+  const dstLocal = (timestamp: number) => {
+    const iso = new Date(timestamp).toISOString();
+    if (iso.startsWith('2026-11-01T04:')) return { day: '2026-11-01', hour: 0 };
+    if (iso.startsWith('2026-11-01T05:'))
+      return { day: '2026-10-31', hour: 23 };
+    return { day: iso.slice(0, 10), hour: Number(iso.slice(11, 13)) };
+  };
+
+  const insights = buildInsights(rows, rows, dstLocal);
+
+  // Month 2026-10 leader preserves first-seen spelling or winning artist cleanly
+  const octMonth = insights.months.find((m) => m.month === '2026-10');
+  expect(octMonth).toBeDefined();
+  // Morning daypart preserves ' ALPHA ' (first seen in Morning) over later 'Alpha'
+  const morningAlpha = insights.dayparts[1].artists.find(
+    (a) => a.entity.key === 'alpha',
+  );
+  expect(morningAlpha?.entity.name).toBe(' ALPHA ');
+  // Tied timestamp pair must NOT appear in connections or boomerangs
+  expect(
+    insights.connections.some(
+      (c) => c.left.key === 'tieleft' || c.right.key === 'tieright',
+    ),
+  ).toBe(false);
+  expect(
+    insights.patterns.boomerangs.some(
+      (b) => b.home.key === 'tieleft' || b.away.key === 'tieright',
+    ),
+  ).toBe(false);
+  // Connection & boomerang for (ALPHA, Gamma) preserve first-seen variant ' ALPHA '
+  const alphaGammaConn = insights.connections.find(
+    (c) => c.left.key === 'alpha' && c.right.key === 'gamma',
+  );
+  expect(alphaGammaConn?.left.name).toBe(' ALPHA ');
+  const alphaGammaBoom = insights.patterns.boomerangs.find(
+    (b) => b.home.key === 'alpha' && b.away.key === 'gamma',
+  );
+  expect(alphaGammaBoom?.home.name).toBe(' ALPHA ');
+  // DstArtist: 10 plays (hours unpacked accurately including hour 0 and 23), 2 active months
+  const dstClock = insights.patterns.clocks.find(
+    (c) => c.entity.key === 'dstartist',
+  );
+  expect(dstClock?.count).toBe(10);
+  expect(dstClock?.hours[0]).toBe(7);
+  expect(dstClock?.hours[23]).toBe(3);
+  expect(dstClock?.hours.reduce((s, n) => s + n, 0)).toBe(10);
+  const dstDepth = insights.artist_depth.find(
+    (d) => d.entity.key === 'dstartist',
+  );
+  expect(dstDepth).toMatchObject({
+    count: 10,
+    unique_tracks: 10,
+    active_months: 2,
+  });
+  // DstArtist <-> DstPartner connection spans 3 distinct days despite DST fallback
+  const dstConn = insights.connections.find(
+    (c) => c.left.key === 'dstartist' && c.right.key === 'dstpartner',
+  );
+  expect(dstConn?.days).toBe(3);
+  // Single-play and 4-play tail artists are excluded from artist_depth and clocks
+  expect(insights.artist_depth.every((d) => d.count >= 5)).toBe(true);
+  expect(insights.patterns.clocks.every((c) => c.count >= 10)).toBe(true);
+});

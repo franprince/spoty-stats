@@ -11,6 +11,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeftRight, ChevronDown } from 'lucide-react';
 import { api } from '../api';
 import { isInvertedDateRange as hasInvertedDateRange } from '../shared/calendar';
+import { formatCalendarDate } from '../shared/format';
 import type {
   SoundtrackJob,
   SoundtrackOptions,
@@ -29,6 +30,7 @@ import {
   Button,
   ButtonLink,
   Checkbox,
+  DateSwapButton,
   DisclosureOverrideBadge,
   DisclosureResetFooter,
   ErrorBoundary,
@@ -153,7 +155,7 @@ export function SoundtrackStudio({
       ? !options.from
         ? 'Choose a start date.'
         : options.from < boundsFrom || options.from > boundsTo
-          ? `Choose a start date between ${boundsFrom} and ${boundsTo}.`
+          ? `Choose a start date between ${formatCalendarDate(boundsFrom)} and ${formatCalendarDate(boundsTo)}.`
           : ''
       : '';
   const toError =
@@ -161,7 +163,7 @@ export function SoundtrackStudio({
       ? !options.to
         ? 'Choose an end date.'
         : options.to < boundsFrom || options.to > boundsTo
-          ? `Choose an end date between ${boundsFrom} and ${boundsTo}.`
+          ? `Choose an end date between ${formatCalendarDate(boundsFrom)} and ${formatCalendarDate(boundsTo)}.`
           : hasInvertedDateRange(options.from, options.to)
             ? 'End date must be on or after the start date.'
             : ''
@@ -426,12 +428,11 @@ export function SoundtrackStudio({
                   />
                 </Field>
                 {canSwapDates && (
-                  <Button
-                    type="button"
-                    size="compact"
+                  <DateSwapButton
                     className="soundtrack-date-swap"
                     title="Swap start and end dates"
-                    onClick={() =>
+                    focusTargetRef={fromInputRef}
+                    onSwap={() =>
                       setSettings((old) => ({
                         ...old,
                         from: options.to,
@@ -441,7 +442,7 @@ export function SoundtrackStudio({
                   >
                     <ArrowLeftRight size={14} aria-hidden="true" />
                     Swap
-                  </Button>
+                  </DateSwapButton>
                 )}
                 <Field
                   label="Video ends"

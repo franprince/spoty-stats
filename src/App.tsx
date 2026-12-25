@@ -35,6 +35,7 @@ import type { CustomDateDraftSeed } from './components/filters/PeriodPicker';
 import { selectionLabel } from './components/filters/selection-label';
 import { EntityDetailsProvider } from './components/entity-details-context';
 import { useReduceMotionAttribute } from './components/motion/motion-preference';
+import { FILTERS_KEY, syncStoredPreference } from './preference-storage';
 import {
   PreferenceContext,
   useArchivePreferences,
@@ -138,7 +139,7 @@ function initialFilters(hydrating: boolean): Filters {
   const urlFilters = hydrating ? {} : readLocation().filters;
   let timezone = defaults.timezone;
   try {
-    const saved = JSON.parse(localStorage.getItem('archive-filters') || '{}');
+    const saved = JSON.parse(localStorage.getItem(FILTERS_KEY) || '{}');
     if (saved.timezone) timezone = saved.timezone;
   } catch {
     /* Local storage may be unavailable. */
@@ -863,21 +864,16 @@ function Workspace({
     setBeforeSpan(null);
     setInvalidUrlPeriod(null);
   }
-  function writeStoredTimezone(timezone: string) {
-    try {
-      localStorage.setItem('archive-filters', JSON.stringify({ timezone }));
-    } catch {
-      /* Local storage may be unavailable. */
-    }
-  }
   function persistTimezone(timezone: string, previousTimezone: string) {
     if (!preferences) {
-      writeStoredTimezone(timezone);
+      syncStoredPreference({ timezone });
       return;
     }
     void preferences.save({ timezone }).then(
       () => {
-        writeStoredTimezone(timezone);
+        if (!preferences.syncsStorage) {
+          syncStoredPreference({ timezone });
+        }
       },
       () => {
         const confirmedTimezone = client.getQueryData<SessionStatus>([

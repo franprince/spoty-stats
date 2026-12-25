@@ -1,22 +1,16 @@
 import { useLayoutEffect, useState } from 'react';
 
 import { useHydrating } from './hydration';
+import { THEME_KEY, syncStoredPreference } from './preference-storage';
 import { usePreferences } from './preferences';
+export { THEME_KEY } from './preference-storage';
 export type Theme = 'light' | 'dark';
-export const THEME_KEY = 'spotystats-theme';
 export function readTheme(): Theme {
   try {
     // Dark is the default; only a saved light choice changes it.
     return localStorage.getItem(THEME_KEY) === 'light' ? 'light' : 'dark';
   } catch {
     return 'dark';
-  }
-}
-function writeTheme(value: Theme) {
-  try {
-    localStorage.setItem(THEME_KEY, value);
-  } catch {
-    /* The toggle also works without storage. */
   }
 }
 export function useTheme() {
@@ -34,13 +28,15 @@ export function useTheme() {
     const next = theme === 'light' ? 'dark' : 'light';
     if (!preferences) {
       setTheme(next);
-      writeTheme(next);
+      syncStoredPreference({ theme: next });
       return;
     }
     void preferences.save({ theme: next }).then(
       () => {
         setTheme(next);
-        writeTheme(next);
+        if (!preferences.syncsStorage) {
+          syncStoredPreference({ theme: next });
+        }
       },
       () => {
         /* useArchivePreferences restores the confirmed session value and storage. */

@@ -14,6 +14,8 @@ import {
   EmptyArchiveState,
   EmptySelectionState,
   ErrorBoundary,
+  Field,
+  Select,
   filtersFromQuery,
   formatDisclosureOverrides,
   useHorizontalOverflow,
@@ -27,6 +29,7 @@ import {
 import { api } from '../api';
 import { navigation } from '../navigation';
 import { lazyWithRetry } from '../lib/lazy-recovery';
+import { formatCalendarMonth } from '../shared/format';
 import { counted } from '../shared/labels';
 import type {
   ListeningStories as StoryData,
@@ -285,10 +288,7 @@ function StoryWorkspace({
           <div className="story-premiere-date">
             <strong>
               {month
-                ? new Date(`${month.month}-15T12:00:00Z`).toLocaleDateString(
-                    undefined,
-                    { month: 'long', year: 'numeric', timeZone: 'UTC' },
-                  )
+                ? formatCalendarMonth(month.month, 'long')
                 : 'Your archive'}
             </strong>
             <span>
@@ -302,7 +302,9 @@ function StoryWorkspace({
           <StoryControls
             playback={{ ...playback, seek: seekMonth }}
             label="Shared era timeline"
-            valueLabel={month?.month || 'No recorded months'}
+            valueLabel={
+              month ? formatCalendarMonth(month.month) : 'No recorded months'
+            }
           />
         </div>
         <MonthStage
@@ -325,17 +327,16 @@ function StoryWorkspace({
             )}
           </summary>
           <div className="story-fields">
-            <label>
-              Landscape measure
-              <select
+            <Field label="Landscape measure">
+              <Select
                 value={metric}
                 onChange={(event) => setMetric(event.target.value as Metric)}
               >
                 <option value="share">Recorded event share</option>
                 <option value="events">Recorded events</option>
                 <option value="hours">Measured listening hours</option>
-              </select>
-            </label>
+              </Select>
+            </Field>
             <MotionPreference />
           </div>
           <p>
@@ -381,7 +382,7 @@ function StoryWorkspace({
             <h2>Genre landscape</h2>
           </div>
           <span>
-            {month?.month || 'No selected month'} ·{' '}
+            {month ? formatCalendarMonth(month.month) : 'No selected month'} ·{' '}
             {percent(month?.genre_coverage || 0)} tagged
           </span>
         </div>
@@ -479,7 +480,7 @@ function StoryWorkspace({
             <PeriodRanking
               values={month?.genres || EMPTY_VALUES}
               metric={metric}
-              title={`${month?.month || 'Selected month'} · genres`}
+              title={`${month ? formatCalendarMonth(month.month) : 'Selected month'} · genres`}
               onSelect={setSelectedGenre}
             />
           )}
@@ -513,7 +514,7 @@ function StoryWorkspace({
                 identity={rising?.key}
               />
               <span>
-                <small>{item.month}</small>
+                <small>{formatCalendarMonth(item.month)}</small>
                 <strong>
                   {eraNameByMonth.get(item.month) ||
                     rising?.name ||
@@ -531,7 +532,7 @@ function StoryWorkspace({
           <>
             <div className="turning-moment">
               <span>
-                {turn.kind} observed change · {turn.month}
+                {turn.kind} observed change · {formatCalendarMonth(turn.month)}
               </span>
               <strong>{turn.persistence}</strong>
             </div>
@@ -569,7 +570,7 @@ function StoryWorkspace({
             <PeriodRanking
               values={month?.artists || EMPTY_VALUES}
               metric={metric}
-              title={`${month?.month || 'Selected month'} · artists`}
+              title={`${month ? formatCalendarMonth(month.month) : 'Selected month'} · artists`}
               onSelect={setSelectedArtist}
             />
           </>

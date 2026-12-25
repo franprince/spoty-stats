@@ -97,6 +97,7 @@ export function WeeklyPulse({
         </div>
         <div
           className="heatmap-legend"
+          role="img"
           aria-label="Listening intensity from fewer to more events"
         >
           <span>Fewer</span>

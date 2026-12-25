@@ -3,6 +3,7 @@ import type { ListeningPatterns } from '../../shared/insights';
 import { number } from '../../api';
 import type { ArtistName } from './types';
 import { entityKey, fixed } from './format';
+import { Field, Select } from '../ui';
 
 export function SharedDays({
   shared_days,
@@ -29,9 +30,8 @@ export function SharedDays({
       </p>
       {pair ? (
         <>
-          <label className="pattern-select">
-            Explore a pairing
-            <select
+          <Field label="Explore a pairing" className="pattern-select">
+            <Select
               value={pairId(pair)}
               onChange={(e) => setPairKey(e.target.value)}
             >
@@ -40,8 +40,8 @@ export function SharedDays({
                   {p.left.name} + {p.right.name} · {p.left.content_type}
                 </option>
               ))}
-            </select>
-          </label>
+            </Select>
+          </Field>
           <div className="shared-days-story">
             <div className="shared-days-artists">
               <div className="shared-days-artist">

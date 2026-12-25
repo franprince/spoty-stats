@@ -68,7 +68,7 @@ it('prepares, downloads, verifies byte size, and releases slot in one click when
   expect(helpDetails).not.toHaveAttribute('open');
   await user.click(screen.getByRole('button', { name: 'Export selection' }));
   expect(
-    await screen.findByText(`Exported 3 observations (${file.length} bytes).`),
+    await screen.findByText(`Exported 3 observations (${file.length} B).`),
   ).toBeInTheDocument();
   expect(clicked).toEqual([
     { href: 'blob:prepared-export-1', filename: prepared.filename },
@@ -125,7 +125,7 @@ it('downloads incremental exports and requires explicit saved confirmation or ca
   await user.click(screen.getByRole('button', { name: 'Export selection' }));
   expect(
     await screen.findByText(
-      `3 observations · ${file.length} bytes (exact JSON size)`,
+      `3 observations · ${file.length} B (exact JSON size)`,
     ),
   ).toBeInTheDocument();
   expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toEqual({
@@ -149,7 +149,7 @@ it('downloads incremental exports and requires explicit saved confirmation or ca
   );
   expect(
     screen.getByText(
-      /Prepared selection: standard; 2024-02-29 to 2024-03-01 \(UTC\); new observations since confirmed export\. Expires 2099-01-01T12:00:00\.000Z\./,
+      /Prepared selection: Standard history; Feb 29, 2024 to Mar 1, 2024 \(UTC\); new observations since confirmed export\. Expires Jan 1, 2099, 12:00 UTC\./,
     ),
   ).toBeInTheDocument();
   // The browser can't tell a saved file from a cancelled Save dialog, so the
@@ -438,7 +438,7 @@ it('reports a single exported observation in the singular', async () => {
   render(<ExportControls />);
   await user.click(screen.getByRole('button', { name: 'Export selection' }));
   expect(
-    await screen.findByText(`Exported 1 observation (${file.length} bytes).`),
+    await screen.findByText(`Exported 1 observation (${file.length} B).`),
   ).toBeInTheDocument();
 });
 
@@ -500,7 +500,7 @@ it('blocks inverted UTC date ranges on the client and recovers via inline Swap',
 
   await user.click(submit);
   expect(
-    await screen.findByText(`Exported 3 observations (${file.length} bytes).`),
+    await screen.findByText(`Exported 3 observations (${file.length} B).`),
   ).toBeInTheDocument();
   expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toEqual({
     source: 'recent',
@@ -534,7 +534,7 @@ it('allows single-bound UTC exports with only From or only To filled', async () 
   expect(submit).toBeEnabled();
 
   await user.click(submit);
-  await screen.findByText(`Exported 3 observations (${file.length} bytes).`);
+  await screen.findByText(`Exported 3 observations (${file.length} B).`);
   expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toEqual({
     source: 'recent',
     from: '2025-06-15',
@@ -606,6 +606,33 @@ it('renders migrated UI primitives across normal and inverted UTC date states', 
 
   await user.click(submit);
   expect(
-    await screen.findByText(`Exported 3 observations (${file.length} bytes).`),
+    await screen.findByText(`Exported 3 observations (${file.length} B).`),
+  ).toBeInTheDocument();
+});
+
+it('shows exact byte count alongside rounded KB size in incremental export confirmation', async () => {
+  const user = userEvent.setup();
+  const largeFile = `{"padding":"${'x'.repeat(1523)}"}`;
+  expect(largeFile.length).toBe(1537);
+  const largePrepared: PreparedExport = {
+    ...prepared,
+    incremental: true,
+    bytes: largeFile.length,
+  };
+  const fetcher = vi.fn(async (url: string) =>
+    url === '/api/exports' ? json(largePrepared) : new Response(largeFile),
+  );
+  vi.stubGlobal('fetch', fetcher);
+
+  render(<ExportControls />);
+  await user.click(
+    screen.getByLabelText('New observations since confirmed export'),
+  );
+  await user.click(screen.getByRole('button', { name: 'Export selection' }));
+
+  expect(
+    await screen.findByText(
+      '3 observations · 1.5 KB (1,537 bytes, exact JSON size)',
+    ),
   ).toBeInTheDocument();
 });

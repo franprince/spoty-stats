@@ -46,6 +46,7 @@
     font-size: var(--fs-meta);
   }
   .favorites-panel > .story-fields > label > select {
+    width: auto;
     font-size: var(--fs-meta);
   }
   /* The timeline is requested when this stage is shown. Its placeholder stands

@@ -3,6 +3,7 @@ import type { ListeningPatterns } from '../../shared/insights';
 import { number } from '../../api';
 import type { ArtistName } from './types';
 import { fixed } from './format';
+import { Field, Select } from '../ui';
 
 export function TasteShifts({
   taste_shifts,
@@ -44,9 +45,8 @@ export function TasteShifts({
       {shift ? (
         <>
           <div className="pattern-controls">
-            <label>
-              Content
-              <select
+            <Field label="Content">
+              <Select
                 aria-label="Taste shift content"
                 value={type}
                 onChange={(e) => setSelectedType(e.target.value)}
@@ -54,11 +54,10 @@ export function TasteShifts({
                 {types.map((t) => (
                   <option key={t}>{t}</option>
                 ))}
-              </select>
-            </label>
-            <label>
-              Year
-              <select
+              </Select>
+            </Field>
+            <Field label="Year">
+              <Select
                 aria-label="Taste shift year"
                 value={year}
                 onChange={(e) => setSelectedYear(e.target.value)}
@@ -66,8 +65,8 @@ export function TasteShifts({
                 {years.map((y) => (
                   <option key={y}>{y}</option>
                 ))}
-              </select>
-            </label>
+              </Select>
+            </Field>
           </div>
           <div
             className="shift-chart"

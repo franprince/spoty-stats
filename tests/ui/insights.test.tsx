@@ -201,9 +201,9 @@ it('renders a theme-agnostic swatch legend on WeeklyPulse instead of the brightn
   render(<Insights report={report} query="content=music" />);
   expect(screen.queryByText('Brighter = more events')).not.toBeInTheDocument();
 
-  const legend = screen.getByLabelText(
-    'Listening intensity from fewer to more events',
-  );
+  const legend = screen.getByRole('img', {
+    name: 'Listening intensity from fewer to more events',
+  });
   expect(legend).toHaveClass('heatmap-legend');
   expect(legend).toHaveTextContent('Fewer');
   expect(legend).toHaveTextContent('More');

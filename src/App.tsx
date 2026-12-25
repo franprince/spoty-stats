@@ -15,6 +15,7 @@ import {
   retryGateway,
 } from './lib/gateway-retry';
 import { habitsQuery } from './components/explore/habits-query';
+import { formatCalendarDate } from './shared/format';
 import type { DashboardReport, Filters } from './shared/types';
 import type { ArchiveData } from './components/archive/types';
 import { ThemeToggle } from './components/ThemeToggle';
@@ -804,12 +805,19 @@ function Workspace({
       <div className="coverage-banner-text">
         {c.last ? (
           <>
-            Archive records span <strong>{c.first?.slice(0, 10)}</strong> to{' '}
-            <strong>{c.last.slice(0, 10)}</strong> (UTC).{' '}
+            Archive records span{' '}
+            <strong>
+              {c.first ? formatCalendarDate(c.first.slice(0, 10)) : undefined}
+            </strong>{' '}
+            to <strong>{formatCalendarDate(c.last.slice(0, 10))}</strong> (UTC).{' '}
             {selectedWindow?.from && (
               <>
-                Selected window: {selectedWindow.from} through{' '}
-                {selectedWindow.to}.{' '}
+                Selected window: {formatCalendarDate(selectedWindow.from)}{' '}
+                through{' '}
+                {selectedWindow.to
+                  ? formatCalendarDate(selectedWindow.to)
+                  : undefined}
+                .{' '}
               </>
             )}
             Coverage may contain gaps.
@@ -833,7 +841,7 @@ function Workspace({
         </Button>
       </div>
     </div>
-  ) : activeScope && !view.coverageBanner ? (
+  ) : activeScope?.railLabel && !view.coverageBanner ? (
     <div className="coverage-banner coverage-banner-scope-only">
       <span className="coverage-banner-scope">{activeScope.label}</span>
     </div>

@@ -4,7 +4,7 @@ import {
   createArchiveTriggers,
   dropArchiveTriggers,
 } from '../database';
-import { exportExclusions, restoreExclusions } from '../exclusions';
+import { listExclusions, restoreExclusions } from '../exclusions';
 import { listEraNames, restoreEraNames } from '../listening-stories-eras';
 import type { Database } from 'bun:sqlite';
 import { isRecord } from '../../shared/guards';
@@ -38,7 +38,7 @@ export function exportBackup(db: Database) {
   return db.transaction(() => ({
     format: 'spoty-stats-archive',
     version: 9,
-    exclusions: exportExclusions(db),
+    exclusions: listExclusions(db),
     ...exportArtistSettings(db),
     chapters: listChapters(db),
     artist_origins: listArtistOrigins(db),

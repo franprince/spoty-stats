@@ -1959,3 +1959,35 @@ it('gives selects in the Favorites horizontal field row auto width so labels sta
   );
   expect(selectDecls.width).toBe('auto');
 });
+
+it('gives selects in story-panel horizontal field rows auto width so labels stay on one line', () => {
+  const declarations = sheet(
+    'src/components/listening-stories.css',
+  ).declarations;
+  const fieldDecls = Object.fromEntries(
+    declarations
+      .filter(
+        (d) =>
+          d.at.includes('@layer sections') &&
+          list
+            .comma(d.selector)
+            .includes('.story-panel > .story-fields > label'),
+      )
+      .map((d) => [d.name, d.value]),
+  );
+  expect(fieldDecls['flex-direction']).toBe('row');
+  expect(fieldDecls['align-items']).toBe('center');
+
+  const selectDecls = Object.fromEntries(
+    declarations
+      .filter(
+        (d) =>
+          d.at.includes('@layer sections') &&
+          list
+            .comma(d.selector)
+            .includes('.story-panel > .story-fields > label > select'),
+      )
+      .map((d) => [d.name, d.value]),
+  );
+  expect(selectDecls.width).toBe('auto');
+});

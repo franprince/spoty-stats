@@ -592,15 +592,14 @@ it('updates Landscape charts, monthly tables, and MonthStage scale when date ran
     .querySelector('.month-rank-track span') as HTMLElement;
   expect(artistABarBefore.style.width).toBe('50%');
 
-  // Open Measures & recording details and switch measure to events.
-  await user.click(screen.getByText('Measures & recording details'));
+  // Open Monthly values in Genre landscape.
   await user.click(within(genreSection).getByText(/^Monthly values/));
   expect(within(genreSection).getAllByRole('row')).toHaveLength(4); // header + 3 months
 
   // Change measure to events and verify both Landscape tables update.
   await user.click(screen.getByText('Musical eras'));
   await user.selectOptions(
-    screen.getByLabelText('Landscape measure'),
+    within(genreSection).getByLabelText('Landscape measure'),
     'events',
   );
   expect(
@@ -772,9 +771,9 @@ it('gates PeriodRanking on genresOpen and skips genre ranking sorts while collap
     .map((li) => li.textContent);
   expect(itemsMar).toEqual(['Jazz80%', 'Rock20%']);
 
-  // Unrelated state updates (toggling Measures details) do not re-run PeriodRanking sort.
+  // Unrelated state updates (toggling Recording details & motion) do not re-run PeriodRanking sort.
   valueOfSpy.mockClear();
-  await user.click(screen.getByText('Measures & recording details'));
+  await user.click(screen.getByText('Recording details & motion'));
   expect(valueOfSpy).not.toHaveBeenCalled();
 
   view.unmount();

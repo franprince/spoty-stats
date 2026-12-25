@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { usePreferences } from '../../preferences';
@@ -109,12 +109,22 @@ export function useArtistFrame(artistKey: string) {
     key: string;
     frame: ArtistFrame | null;
   } | null>(null);
+  // The last edit queued by update(), which may not have rendered yet.
+  const queued = useRef<typeof edit>(null);
   if (edit && edit.key !== key) setEdit(null);
   const editing = !readOnly && edit?.key === key;
   const pendingReset = editing && edit?.frame === null;
   const frame = editing ? (edit.frame ?? base(finish)) : saved;
   const update = (patch: Partial<ArtistFrame>) => {
-    if (!readOnly) setEdit({ key, frame: { ...frame, ...patch } });
+    if (readOnly) return;
+    // Only skip against the rendered frame when no newer edit is waiting.
+    if (!pendingReset && (!queued.current || queued.current === edit)) {
+      const keys = Object.keys(patch) as (keyof ArtistFrame)[];
+      if (keys.every((field) => Object.is(frame[field], patch[field]))) return;
+    }
+    const next = { key, frame: { ...frame, ...patch } };
+    queued.current = next;
+    setEdit(next);
   };
   const save = async (makeDefault: boolean) => {
     if (readOnly || !edit || !editing) return;

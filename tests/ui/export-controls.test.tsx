@@ -11,6 +11,7 @@ import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { ExportControls } from '../../src/components/ExportControls';
 import type { PreparedExport } from '../../src/shared/archive-export';
+import type { Coverage } from '../../src/shared/types';
 import { json } from './fixtures/query-harness';
 
 const file = '{"format":"spoty-stats-archive","version":5}';
@@ -299,12 +300,13 @@ it('shows browser handoff failures without enabling confirmation', async () => {
   ).toBeDisabled();
 });
 
-it('shows preparation failures and empty selections cleanly', async () => {
+it('shows preparation failures and guards zero-observation non-incremental exports', async () => {
   const user = userEvent.setup();
+  let exportRequests = 0;
   const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
     if (url === '/api/exports') {
-      return fetcher.mock.calls.filter(([u]) => u === '/api/exports').length ===
-        1
+      exportRequests += 1;
+      return exportRequests === 1
         ? json({ error: 'Invalid export date.' }, 400)
         : json({ ...prepared, observations: 0 });
     }
@@ -318,7 +320,20 @@ it('shows preparation failures and empty selections cleanly', async () => {
     'Invalid export date',
   );
   expect(createObjectURL).not.toHaveBeenCalled();
+
   await user.click(screen.getByRole('button', { name: 'Export selection' }));
+  expect(
+    await screen.findByText(/No observations match this selection/),
+  ).toBeInTheDocument();
+  expect(createObjectURL).not.toHaveBeenCalled();
+  expect(fetcher).toHaveBeenCalledWith(
+    `/api/exports/${prepared.id}`,
+    expect.objectContaining({ method: 'DELETE' }),
+  );
+
+  await user.click(
+    screen.getByRole('button', { name: 'Download empty file anyway' }),
+  );
   expect(
     await screen.findByText(/empty partial export is still importable/),
   ).toBeInTheDocument();
@@ -635,4 +650,232 @@ it('shows exact byte count alongside rounded KB size in incremental export confi
       '3 observations · 1.5 KB (1,537 bytes, exact JSON size)',
     ),
   ).toBeInTheDocument();
+});
+
+function makeCoverage(overrides: Partial<Coverage> = {}): Coverage {
+  return {
+    first: '2020-01-01T00:00:00.000Z',
+    last: '2025-01-01T00:00:00.000Z',
+    observations: 0,
+    effective: 0,
+    sources: [],
+    reconciled: 0,
+    review: 0,
+    rejected: 0,
+    revision: 1,
+    ...overrides,
+  };
+}
+
+it('defaults to the single populated source and formats per-source counts', async () => {
+  const user = userEvent.setup();
+  const extendedOnly = makeCoverage({
+    observations: 4323,
+    effective: 4323,
+    sources: [
+      {
+        source: 'extended',
+        count: 4323,
+        first: '2020-01-01T00:00:00.000Z',
+        last: '2025-01-01T00:00:00.000Z',
+      },
+    ],
+  });
+  const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === '/api/exports')
+      return json({ ...prepared, source: 'extended', observations: 4323 });
+    if (init?.method === 'DELETE') return json({ discarded: true });
+    return new Response(file);
+  });
+  vi.stubGlobal('fetch', fetcher);
+
+  render(<ExportControls coverage={extendedOnly} />);
+  const sourceSelect = screen.getByLabelText('Export source');
+  expect(sourceSelect).toHaveValue('extended');
+
+  const options = Array.from(
+    sourceSelect.querySelectorAll('option'),
+    (option) => option.textContent,
+  );
+  expect(options).toEqual([
+    'Recent activity (Spotify API) (0)',
+    'All sources (4,323)',
+    'Standard history (0)',
+    'Extended history (4,323)',
+  ]);
+
+  await user.click(screen.getByRole('button', { name: 'Export selection' }));
+  expect(
+    await screen.findByText(`Exported 4,323 observations (${file.length} B).`),
+  ).toBeInTheDocument();
+  expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toEqual({
+    source: 'extended',
+    incremental: false,
+  });
+});
+
+it('defaults to all sources when multiple sources are populated', () => {
+  const multiSource = makeCoverage({
+    observations: 4523,
+    effective: 4523,
+    sources: [
+      {
+        source: 'extended',
+        count: 4323,
+        first: '2020-01-01T00:00:00.000Z',
+        last: '2024-12-31T00:00:00.000Z',
+      },
+      {
+        source: 'recent',
+        count: 200,
+        first: '2025-01-01T00:00:00.000Z',
+        last: '2025-02-01T00:00:00.000Z',
+      },
+    ],
+  });
+
+  render(<ExportControls coverage={multiSource} />);
+  const sourceSelect = screen.getByLabelText('Export source');
+  expect(sourceSelect).toHaveValue('all');
+  const options = Array.from(
+    sourceSelect.querySelectorAll('option'),
+    (option) => option.textContent,
+  );
+  expect(options).toEqual([
+    'Recent activity (Spotify API) (200)',
+    'All sources (4,523)',
+    'Standard history (0)',
+    'Extended history (4,323)',
+  ]);
+});
+
+it('defaults to all sources on an empty archive without offering a switch button', () => {
+  const emptyArchive = makeCoverage({
+    first: null,
+    last: null,
+    observations: 0,
+    effective: 0,
+    sources: [],
+  });
+
+  render(<ExportControls coverage={emptyArchive} />);
+  expect(screen.getByLabelText('Export source')).toHaveValue('all');
+  expect(
+    screen.getByText('This archive has 0 observations to export.'),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: /^Switch to / }),
+  ).not.toBeInTheDocument();
+});
+
+it('updates default source when coverage arrives asynchronously without overwriting manual choices', async () => {
+  const user = userEvent.setup();
+  const extendedOnly = makeCoverage({
+    observations: 4323,
+    effective: 4323,
+    sources: [
+      {
+        source: 'extended',
+        count: 4323,
+        first: '2020-01-01T00:00:00.000Z',
+        last: '2025-01-01T00:00:00.000Z',
+      },
+    ],
+  });
+
+  const firstRender = render(<ExportControls />);
+  expect(screen.getByLabelText('Export source')).toHaveValue('recent');
+  firstRender.rerender(<ExportControls coverage={extendedOnly} />);
+  expect(screen.getByLabelText('Export source')).toHaveValue('extended');
+  firstRender.unmount();
+
+  const manualRender = render(<ExportControls />);
+  await user.selectOptions(screen.getByLabelText('Export source'), 'standard');
+  manualRender.rerender(<ExportControls coverage={extendedOnly} />);
+  expect(screen.getByLabelText('Export source')).toHaveValue('standard');
+});
+
+it('shows an inline notice and one-click switch button when an empty source is chosen', async () => {
+  const user = userEvent.setup();
+  const extendedOnly = makeCoverage({
+    observations: 4323,
+    effective: 4323,
+    sources: [
+      {
+        source: 'extended',
+        count: 4323,
+        first: '2020-01-01T00:00:00.000Z',
+        last: '2025-01-01T00:00:00.000Z',
+      },
+    ],
+  });
+
+  render(<ExportControls coverage={extendedOnly} />);
+  const sourceSelect = screen.getByLabelText('Export source');
+  await user.selectOptions(sourceSelect, 'recent');
+
+  expect(
+    screen.getByText(
+      'Recent activity (Spotify API) has 0 observations in this archive.',
+    ),
+  ).toBeInTheDocument();
+  const switchButton = screen.getByRole('button', {
+    name: 'Switch to Extended history',
+  });
+  await user.click(switchButton);
+
+  expect(sourceSelect).toHaveValue('extended');
+  expect(sourceSelect).toHaveFocus();
+  expect(
+    screen.queryByText(/has 0 observations in this archive/),
+  ).not.toBeInTheDocument();
+});
+
+it('clears the zero-match export guard notice when filters are edited', async () => {
+  const user = userEvent.setup();
+  const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === '/api/exports')
+      return json({
+        ...prepared,
+        source: 'extended',
+        from: '2018-01-01',
+        to: '2018-01-02',
+        observations: 0,
+      });
+    if (init?.method === 'DELETE') return json({ discarded: true });
+    return new Response(file);
+  });
+  vi.stubGlobal('fetch', fetcher);
+
+  const extendedOnly = makeCoverage({
+    observations: 4323,
+    effective: 4323,
+    sources: [
+      {
+        source: 'extended',
+        count: 4323,
+        first: '2020-01-01T00:00:00.000Z',
+        last: '2025-01-01T00:00:00.000Z',
+      },
+    ],
+  });
+
+  render(<ExportControls coverage={extendedOnly} />);
+  const fromInput = screen.getByLabelText('From date (UTC)');
+  const toInput = screen.getByLabelText('To date (UTC)');
+  await user.type(fromInput, '2018-01-01');
+  await user.type(toInput, '2018-01-02');
+  await user.click(screen.getByRole('button', { name: 'Export selection' }));
+
+  expect(
+    await screen.findByText(
+      /No observations match this selection \(Extended history; Jan 1, 2018 to Jan 2, 2018 UTC\)\. No file was downloaded\./,
+    ),
+  ).toBeInTheDocument();
+  expect(createObjectURL).not.toHaveBeenCalled();
+
+  await user.clear(fromInput);
+  expect(
+    screen.queryByText(/No observations match this selection/),
+  ).not.toBeInTheDocument();
 });

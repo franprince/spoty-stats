@@ -91,34 +91,119 @@ it('keeps a quiet title accessible without drawing another record', () => {
 it('Tabs marks the current tab and selects another on click', async () => {
   const user = userEvent.setup();
   render(<TabsExample />);
-  const row = screen.getByRole('navigation', { name: 'Explore sections' });
-  const tabs = within(row).getAllByRole('button');
+  const row = screen.getByRole('tablist', { name: 'Explore sections' });
+  expect(row).toHaveAttribute('aria-orientation', 'horizontal');
+  const tabs = within(row).getAllByRole('tab');
   expect(tabs.map((tab) => tab.textContent)).toEqual([
     'Compare eras',
     'Habits',
     'Stories',
   ]);
-  expect(tabs[0]).toHaveAttribute('aria-current', 'page');
+  expect(tabs[0]).toHaveAttribute('aria-selected', 'true');
+  expect(tabs[0]).toHaveAttribute('tabindex', '0');
   expect(tabs[0]).toHaveAttribute('title', 'See what changed');
-  await user.click(screen.getByRole('button', { name: 'Stories' }));
-  expect(screen.getByRole('button', { name: 'Stories' })).toHaveAttribute(
-    'aria-current',
-    'page',
-  );
   expect(tabs[0]).not.toHaveAttribute('aria-current');
+  expect(tabs[0]).not.toHaveAttribute('aria-controls');
+  expect(tabs[1]).toHaveAttribute('aria-selected', 'false');
+  expect(tabs[1]).toHaveAttribute('tabindex', '-1');
+  expect(tabs[2]).toHaveAttribute('aria-selected', 'false');
+  expect(tabs[2]).toHaveAttribute('tabindex', '-1');
+  await user.click(screen.getByRole('tab', { name: 'Stories' }));
+  expect(screen.getByRole('tab', { name: 'Stories' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  expect(screen.getByRole('tab', { name: 'Stories' })).toHaveAttribute(
+    'tabindex',
+    '0',
+  );
+  expect(tabs[0]).toHaveAttribute('aria-selected', 'false');
+  expect(tabs[0]).toHaveAttribute('tabindex', '-1');
 });
 
-it('Tabs reaches every tab from the keyboard', async () => {
+it('Tabs uses roving tabIndex and Arrow/Home/End keyboard navigation with wrapping', async () => {
   const user = userEvent.setup();
-  render(<TabsExample />);
-  await user.tab();
-  expect(screen.getByRole('button', { name: 'Compare eras' })).toHaveFocus();
-  await user.tab();
-  await user.keyboard('{Enter}');
-  expect(screen.getByRole('button', { name: 'Habits' })).toHaveAttribute(
-    'aria-current',
-    'page',
+  render(
+    <>
+      <TabsExample />
+      <button type="button">After tabs</button>
+    </>,
   );
+  const compare = screen.getByRole('tab', { name: 'Compare eras' });
+  const habits = screen.getByRole('tab', { name: 'Habits' });
+  const stories = screen.getByRole('tab', { name: 'Stories' });
+
+  await user.tab();
+  expect(compare).toHaveFocus();
+
+  await user.keyboard('{ArrowRight}');
+  expect(habits).toHaveFocus();
+  expect(habits).toHaveAttribute('aria-selected', 'true');
+  expect(habits).toHaveAttribute('tabindex', '0');
+  expect(compare).toHaveAttribute('tabindex', '-1');
+
+  await user.keyboard('{ArrowRight}');
+  expect(stories).toHaveFocus();
+  expect(stories).toHaveAttribute('aria-selected', 'true');
+
+  // ArrowRight wraps from last tab to first.
+  await user.keyboard('{ArrowRight}');
+  expect(compare).toHaveFocus();
+  expect(compare).toHaveAttribute('aria-selected', 'true');
+
+  // ArrowLeft wraps from first tab to last.
+  await user.keyboard('{ArrowLeft}');
+  expect(stories).toHaveFocus();
+  expect(stories).toHaveAttribute('aria-selected', 'true');
+
+  // Home jumps to first tab; End jumps to last tab.
+  await user.keyboard('{Home}');
+  expect(compare).toHaveFocus();
+  expect(compare).toHaveAttribute('aria-selected', 'true');
+
+  await user.keyboard('{End}');
+  expect(stories).toHaveFocus();
+  expect(stories).toHaveAttribute('aria-selected', 'true');
+
+  // Tab exits the tablist directly to the next focusable control.
+  await user.tab();
+  expect(screen.getByRole('button', { name: 'After tabs' })).toHaveFocus();
+});
+
+it('Tabs wires optional tab and panel IDs and handles unmatched current or single-item lists', async () => {
+  const user = userEvent.setup();
+  const onSelect = vi.fn();
+  const { rerender } = render(
+    <Tabs
+      label="Sections"
+      items={SECTIONS}
+      current="missing"
+      tabId={(id) => `tab-${id}`}
+      panelId={(id) => `panel-${id}`}
+      onSelect={onSelect}
+    />,
+  );
+  const tabs = screen.getAllByRole('tab');
+  expect(tabs[0]).toHaveAttribute('id', 'tab-compare');
+  expect(tabs[0]).toHaveAttribute('aria-controls', 'panel-compare');
+  // Unmatched current leaves tabIndex={0} on the first tab so it stays reachable.
+  expect(tabs[0]).toHaveAttribute('tabindex', '0');
+  expect(tabs[0]).toHaveAttribute('aria-selected', 'false');
+  expect(tabs[1]).toHaveAttribute('tabindex', '-1');
+
+  // Single-item tablist ignores arrow keys.
+  rerender(
+    <Tabs
+      label="Single"
+      items={[SECTIONS[0]]}
+      current="compare"
+      onSelect={onSelect}
+    />,
+  );
+  const only = screen.getByRole('tab', { name: 'Compare eras' });
+  only.focus();
+  await user.keyboard('{ArrowRight}{ArrowLeft}{Home}{End}');
+  expect(onSelect).not.toHaveBeenCalled();
 });
 
 it('Tabs scrolls its own row, not the page, to show a current tab that is off screen', () => {
@@ -127,7 +212,7 @@ it('Tabs scrolls its own row, not the page, to show a current tab that is off sc
     function (this: HTMLElement) {
       const box = (left: number, width: number) =>
         ({ left, right: left + width, width, top: 0, bottom: 44 }) as DOMRect;
-      if (this.tagName === 'NAV') return box(16, 344);
+      if (this.getAttribute('role') === 'tablist') return box(16, 344);
       // The last tab starts far to the right of the row's 344px window.
       return this.textContent === 'Stories' ? box(756, 47) : box(16, 110);
     },
@@ -153,7 +238,9 @@ it('Tabs leaves the row alone when the current tab is already in view', () => {
     function (this: HTMLElement) {
       const box = (left: number, width: number) =>
         ({ left, right: left + width, width, top: 0, bottom: 44 }) as DOMRect;
-      return this.tagName === 'NAV' ? box(16, 344) : box(16, 110);
+      return this.getAttribute('role') === 'tablist'
+        ? box(16, 344)
+        : box(16, 110);
     },
   );
   Object.defineProperty(HTMLElement.prototype, 'scrollTo', {
@@ -171,7 +258,7 @@ it('Tabs leaves the row alone when the current tab is already in view', () => {
 it('Tabs fades the edge that hides more tabs', () => {
   const ro = stubResizeObserver();
   render(<TabsExample />);
-  const row = screen.getByRole('navigation', { name: 'Explore sections' });
+  const row = screen.getByRole('tablist', { name: 'Explore sections' });
   const measure = (scrollLeft: number) => {
     Object.defineProperties(row, {
       scrollLeft: { configurable: true, value: scrollLeft },

@@ -12,6 +12,13 @@ export function readTheme(): Theme {
     return 'dark';
   }
 }
+function writeTheme(value: Theme) {
+  try {
+    localStorage.setItem(THEME_KEY, value);
+  } catch {
+    /* The toggle also works without storage. */
+  }
+}
 export function useTheme() {
   const preferences = usePreferences();
   const [localTheme, setTheme] = useState<Theme>(readTheme);
@@ -25,13 +32,20 @@ export function useTheme() {
   }, [theme]);
   function toggleTheme() {
     const next = theme === 'light' ? 'dark' : 'light';
-    setTheme(next);
-    void preferences?.save({ theme: next }).catch(() => {});
-    try {
-      localStorage.setItem(THEME_KEY, next);
-    } catch {
-      /* The toggle also works without storage. */
+    if (!preferences) {
+      setTheme(next);
+      writeTheme(next);
+      return;
     }
+    void preferences.save({ theme: next }).then(
+      () => {
+        setTheme(next);
+        writeTheme(next);
+      },
+      () => {
+        /* useArchivePreferences restores the confirmed session value and storage. */
+      },
+    );
   }
   return { theme, toggleTheme };
 }

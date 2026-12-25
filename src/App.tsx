@@ -24,6 +24,7 @@ import {
   EmptyArchiveState,
   EmptySelectionState,
   ErrorBoundary,
+  InlineError,
   Notice,
   PageHeading,
   type FilterRecoveryActions,
@@ -822,7 +823,38 @@ function Workspace({
     setBeforeSpan(null);
     setInvalidUrlPeriod(null);
   }
+  function writeStoredTimezone(timezone: string) {
+    try {
+      localStorage.setItem('archive-filters', JSON.stringify({ timezone }));
+    } catch {
+      /* Local storage may be unavailable. */
+    }
+  }
+  function persistTimezone(timezone: string, previousTimezone: string) {
+    if (!preferences) {
+      writeStoredTimezone(timezone);
+      return;
+    }
+    void preferences.save({ timezone }).then(
+      () => {
+        writeStoredTimezone(timezone);
+      },
+      () => {
+        const confirmedTimezone = client.getQueryData<SessionStatus>([
+          'session',
+        ])?.preferences?.timezone;
+        const restored = confirmedTimezone ?? previousTimezone;
+        setFilters((current) => {
+          if (current.timezone !== timezone) return current;
+          const reverted = { ...current, timezone: restored };
+          localFiltersRef.current = reverted;
+          return reverted;
+        });
+      },
+    );
+  }
   function update<K extends keyof Filters>(key: K, value: Filters[K]) {
+    const previousTimezone = localFiltersRef.current.timezone;
     const next = { ...localFiltersRef.current, [key]: value };
     if (key === 'timezone') {
       localFiltersRef.current = next;
@@ -834,15 +866,7 @@ function Workspace({
       setInvalidUrlPeriod(null);
     }
     if (key === 'timezone' && typeof value === 'string') {
-      void preferences?.save({ timezone: value }).catch(() => {});
-      try {
-        localStorage.setItem(
-          'archive-filters',
-          JSON.stringify({ timezone: value }),
-        );
-      } catch {
-        /* Local storage may be unavailable. */
-      }
+      persistTimezone(value, previousTimezone);
     }
   }
   if (session.isPending)
@@ -957,17 +981,7 @@ function Workspace({
       setInvalidUrlPeriod(null);
     }
     if (timezoneChanged) {
-      void preferences
-        ?.save({ timezone: resolvedDefaultTimezone })
-        .catch(() => {});
-      try {
-        localStorage.setItem(
-          'archive-filters',
-          JSON.stringify({ timezone: resolvedDefaultTimezone }),
-        );
-      } catch {
-        /* Local storage may be unavailable. */
-      }
+      persistTimezone(resolvedDefaultTimezone, currentFilters.timezone);
     }
   };
   const filterRecovery: FilterRecoveryActions = {
@@ -1247,6 +1261,16 @@ function Workspace({
             data-subsection={section || undefined}
             tabIndex={-1}
           >
+            {preferences?.failedChange && (
+              <InlineError
+                className="app-preference-error"
+                title={`Could not save ${preferences.failedChange.label}`}
+                message="Your previous setting was restored because the server could not save the change."
+                onRetry={preferences.retry}
+                retryDisabled={Boolean(preferences.retrying)}
+                onDismiss={preferences.dismiss}
+              />
+            )}
             <PageHeading
               quiet={tab === 'home' || topListsView}
               icon={currentSection?.icon}
@@ -1571,11 +1595,6 @@ function Workspace({
                   />
                 )}
               </SectionShell>
-            )}
-            {preferences?.failed && (
-              <Notice tone="error" role="alert">
-                Could not sync display settings. Try the change again.
-              </Notice>
             )}
             {freshness.isError && (
               <Notice tone="error">

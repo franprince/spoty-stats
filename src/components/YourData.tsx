@@ -57,7 +57,10 @@ export function YourData({
   archiveEmpty?: boolean;
   coverageYear?: number | null;
   coverageDay?: string;
-  onCoverageYearChange?: (year: number | null) => void;
+  onCoverageYearChange?: (
+    year: number | null,
+    options?: { historyMode?: 'push' | 'replace' },
+  ) => void;
   onCoverageDayChange?: (day: string) => void;
   onOpenImport?: () => void;
 }) {

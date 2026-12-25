@@ -105,7 +105,10 @@ export function CoverageCalendar({
   sources?: Coverage['sources'];
   year?: number | null;
   selectedDay?: string;
-  onYearChange?: (year: number | null) => void;
+  onYearChange?: (
+    year: number | null,
+    options?: { historyMode?: 'push' | 'replace' },
+  ) => void;
   onSelectDayChange?: (day: string) => void;
 }) {
   const isYearControlled = controlledYear !== undefined;
@@ -250,7 +253,15 @@ export function CoverageCalendar({
 
   const load = (
     next: number,
-    { scroll = false, tell = true }: { scroll?: boolean; tell?: boolean } = {},
+    {
+      scroll = false,
+      tell = true,
+      historyMode = 'push',
+    }: {
+      scroll?: boolean;
+      tell?: boolean;
+      historyMode?: 'push' | 'replace';
+    } = {},
   ) => {
     if (next !== shown) {
       clearTimeout(wind.current);
@@ -260,7 +271,7 @@ export function CoverageCalendar({
       }
       if (!isYearControlled) setLocalYear(next);
       if (!isDayControlled) setLocalSelectedDay('');
-      onYearChange?.(next);
+      onYearChange?.(next, { historyMode });
     }
     setTold(tell ? next : null);
     // On a phone the deck sits above the tower: bring it into view, for a
@@ -380,7 +391,9 @@ export function CoverageCalendar({
                     }))}
                     year={shown}
                     valueText={`${shown}: ${said(shownStatus, summary)}`}
-                    onPick={(next) => load(next, { tell: false })}
+                    onPick={(next) =>
+                      load(next, { tell: false, historyMode: 'replace' })
+                    }
                   />
                 </TapeDeck>
               </div>

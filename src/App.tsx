@@ -663,28 +663,39 @@ function Workspace({
     },
     [updateSectionParam],
   );
-  const setCoverageYear = useCallback((nextYear: number | null) => {
-    const currentLoc = readLocation();
-    if (currentLoc.tab !== 'data' || currentLoc.section !== 'coverage') return;
-    const normalized = isValidCoverageYear(nextYear) ? nextYear : null;
-    const search = locationSearch({
-      ...currentLoc,
-      coverageYear: normalized,
-      coverageDay: '',
-      filters: localFiltersRef.current,
-    });
-    if (search !== window.location.search) {
-      history.pushState(null, '', search);
-    }
-    setLocation((was) =>
-      was.tab === 'data' &&
-      was.section === 'coverage' &&
-      was.coverageYear === normalized &&
-      was.coverageDay === ''
-        ? was
-        : { ...was, coverageYear: normalized, coverageDay: '' },
-    );
-  }, []);
+  const setCoverageYear = useCallback(
+    (
+      nextYear: number | null,
+      options?: { historyMode?: 'push' | 'replace' },
+    ) => {
+      const currentLoc = readLocation();
+      if (currentLoc.tab !== 'data' || currentLoc.section !== 'coverage')
+        return;
+      const normalized = isValidCoverageYear(nextYear) ? nextYear : null;
+      const search = locationSearch({
+        ...currentLoc,
+        coverageYear: normalized,
+        coverageDay: '',
+        filters: localFiltersRef.current,
+      });
+      if (search !== window.location.search) {
+        if (options?.historyMode === 'replace') {
+          history.replaceState(null, '', search);
+        } else {
+          history.pushState(null, '', search);
+        }
+      }
+      setLocation((was) =>
+        was.tab === 'data' &&
+        was.section === 'coverage' &&
+        was.coverageYear === normalized &&
+        was.coverageDay === ''
+          ? was
+          : { ...was, coverageYear: normalized, coverageDay: '' },
+      );
+    },
+    [],
+  );
   const setCoverageDay = useCallback((nextDay: string) => {
     const currentLoc = readLocation();
     if (currentLoc.tab !== 'data' || currentLoc.section !== 'coverage') return;

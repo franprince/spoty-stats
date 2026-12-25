@@ -1874,3 +1874,79 @@ it('keeps Listening stories playback position and playing state when changing me
   expect(screen.getByText('February 2024')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Pause' })).toBeInTheDocument();
 });
+
+it('replaces history when scrubbing the Coverage year slider but pushes history for transport buttons and the year list', async () => {
+  const user = userEvent.setup();
+  createFetchMock();
+  window.history.replaceState(null, '', '/?tab=data&section=activity');
+
+  mountApp();
+  const dataNav = await screen.findByRole('navigation', {
+    name: 'Your data sections',
+  });
+  await user.click(
+    within(dataNav).getByRole('link', { name: 'Coverage calendar' }),
+  );
+  await screen.findByRole('heading', {
+    name: 'In the deck: 2026, month by month',
+  });
+  expect(window.location.search).toBe('?tab=data&section=coverage');
+
+  const scrub = screen.getByLabelText('Wind to a year');
+  const pushSpy = vi.spyOn(window.history, 'pushState');
+  const replaceSpy = vi.spyOn(window.history, 'replaceState');
+
+  // Scrubbing across multiple years replaces the current history entry without pushing new ones.
+  fireEvent.change(scrub, { target: { value: '1' } });
+  await screen.findByRole('heading', {
+    name: 'In the deck: 2025, month by month',
+  });
+  expect(window.location.search).toBe('?tab=data&section=coverage&year=2025');
+
+  fireEvent.change(scrub, { target: { value: '0' } });
+  await screen.findByRole('heading', {
+    name: 'In the deck: 2024, month by month',
+  });
+  expect(window.location.search).toBe('?tab=data&section=coverage&year=2024');
+  expect(pushSpy).not.toHaveBeenCalled();
+  expect(replaceSpy).toHaveBeenCalledTimes(2);
+
+  // Clicking a transport button pushes a new history entry.
+  await user.click(screen.getByRole('button', { name: 'Later' }));
+  await screen.findByRole('heading', {
+    name: 'In the deck: 2025, month by month',
+  });
+  expect(window.location.search).toBe('?tab=data&section=coverage&year=2025');
+  expect(pushSpy).toHaveBeenCalledTimes(1);
+
+  // Picking a year from the list pushes a new history entry.
+  const tower = screen.getByRole('list', { name: 'Every year on the tape' });
+  await user.click(within(tower).getByRole('button', { name: /2026/ }));
+  await screen.findByRole('heading', {
+    name: 'In the deck: 2026, month by month',
+  });
+  expect(window.location.search).toBe('?tab=data&section=coverage&year=2026');
+  expect(pushSpy).toHaveBeenCalledTimes(2);
+
+  // Back walks through the list pick, the transport button, and then straight out of Coverage
+  // without stepping through intermediate scrubbed years.
+  window.history.back();
+  await screen.findByRole('heading', {
+    name: 'In the deck: 2025, month by month',
+  });
+  expect(window.location.search).toBe('?tab=data&section=coverage&year=2025');
+
+  window.history.back();
+  await screen.findByRole('heading', {
+    name: 'In the deck: 2024, month by month',
+  });
+  expect(window.location.search).toBe('?tab=data&section=coverage&year=2024');
+
+  window.history.back();
+  await waitFor(() =>
+    expect(window.location.search).toBe('?tab=data&section=activity'),
+  );
+
+  pushSpy.mockRestore();
+  replaceSpy.mockRestore();
+});

@@ -97,9 +97,20 @@ export interface ContextBucket {
   name: string;
   count: number;
 }
+export interface ContextRawValue {
+  name: string;
+  label: string;
+  count: number;
+}
+export interface ContextRawOverflow {
+  values: number;
+  events: number;
+}
 export interface ContextField {
   supplied: number;
   values: ContextBucket[];
+  raw?: ContextRawValue[];
+  raw_more?: ContextRawOverflow;
 }
 
 export interface SessionOpener {

@@ -143,14 +143,15 @@ export function ExclusionsPanel() {
                         </details>
                       </td>
                       <td className="ui-table-stacked-action">
-                        <button
+                        <Button
+                          variant="secondary"
                           disabled={busy !== null}
                           onClick={() => void remove(entry)}
                           aria-label={`Remove exclusion for ${entry.name}`}
                         >
                           <RotateCcw size={16} aria-hidden="true" />{' '}
                           {busy === entry.id ? 'Removing…' : 'Remove exclusion'}
-                        </button>
+                        </Button>
                       </td>
                     </tr>
                   ))}

@@ -1,6 +1,6 @@
 import { StrictMode, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, screen } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { ImportControls } from '../../src/components/ImportControls';
@@ -709,6 +709,366 @@ describe('background import controls', () => {
     await tick(60000);
     expect(fetcher).toHaveBeenCalledTimes(callCount);
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('shows each selected file and its live status in the queue panel above the job rack, and omits it for single files', async () => {
+    const upload = deferred<Response>();
+    const first = file('Streaming_History_Audio_0.json');
+    const second = file('Streaming_History_Audio_1.json');
+    const jobs: ImportJob[] = [];
+    mockApi((url, init) => {
+      if (url === '/api/import-jobs') return { jobs };
+      if (init.method === 'POST') {
+        if (jobs.length === 0) return upload.promise;
+        const accepted = job({
+          id: `job-${jobs.length + 1}`,
+          name: (init.body as File).name,
+        });
+        jobs.push(accepted);
+        return json(accepted, 202);
+      }
+      return jobs.find((item) => url.endsWith('/' + item.id));
+    });
+    await mount();
+    await select([first.value, second.value]);
+
+    const queue = screen.getByRole('region', { name: 'Import queue' });
+    expect(
+      within(queue).getByText('Import queue (2 files)'),
+    ).toBeInTheDocument();
+    expect(
+      within(queue).getByText('Streaming_History_Audio_0.json'),
+    ).toBeInTheDocument();
+    expect(within(queue).getByText('Uploading')).toBeInTheDocument();
+    expect(
+      within(queue).getByText('Streaming_History_Audio_1.json'),
+    ).toBeInTheDocument();
+    expect(within(queue).getByText('Waiting')).toBeInTheDocument();
+
+    const job1 = job({ id: 'job-1', name: first.value.name });
+    jobs.push(job1);
+    upload.resolve(json(job1, 202));
+    await tick();
+
+    expect(within(queue).getByText('Processing')).toBeInTheDocument();
+    expect(
+      within(queue).getByText(/Stops after current file finishes/),
+    ).toBeInTheDocument();
+    const rack = screen.getByRole('list', { name: 'Import jobs' });
+    expect(
+      queue.compareDocumentPosition(rack) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    jobs[0] = complete(jobs[0], { rejected: 0 });
+    await tick(1010);
+    expect(within(queue).getByText('Done')).toBeInTheDocument();
+
+    jobs[1] = complete(jobs[1], { rejected: 0 });
+    await tick(1010);
+    expect(
+      screen.queryByRole('region', { name: 'Import queue' }),
+    ).not.toBeInTheDocument();
+
+    // Single-file imports start immediately without showing the multi-file queue panel.
+    await select([file('single.json').value]);
+    expect(
+      screen.queryByRole('region', { name: 'Import queue' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('aborts an active HTTP upload when Stop queue is clicked and keeps remaining files paused', async () => {
+    const user = userEvent.setup({ delay: null });
+    let uploadSignal: AbortSignal | undefined;
+    const fetcher = mockApi((url, init) => {
+      if (url === '/api/import-jobs') return { jobs: [] };
+      if (init.method === 'POST') {
+        uploadSignal = init.signal!;
+        return new Promise((_resolve, reject) => {
+          uploadSignal!.addEventListener(
+            'abort',
+            () => reject(new DOMException('Aborted', 'AbortError')),
+            { once: true },
+          );
+        });
+      }
+      throw new Error(`Unexpected request: ${url}`);
+    });
+    await mount();
+    await select([file('one.json').value, file('two.json').value]);
+
+    const queue = screen.getByRole('region', { name: 'Import queue' });
+    expect(uploadSignal?.aborted).toBe(false);
+    await user.click(within(queue).getByRole('button', { name: 'Stop queue' }));
+    await tick();
+
+    expect(uploadSignal?.aborted).toBe(true);
+    expect(
+      fetcher.mock.calls.filter(([, init]) => init.method === 'POST'),
+    ).toHaveLength(1);
+    expect(within(queue).getByText(/Stopped · 2 waiting/)).toBeInTheDocument();
+    expect(
+      within(queue).getByRole('button', { name: 'Continue remaining' }),
+    ).toBeEnabled();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(uploadButton()).toBeEnabled();
+  });
+
+  it('lets the active server job settle cleanly and skips remaining uploads when Stop queue is clicked during processing', async () => {
+    const user = userEvent.setup({ delay: null });
+    const jobs: ImportJob[] = [];
+    const fetcher = mockApi((url, init) => {
+      if (url === '/api/import-jobs') return { jobs };
+      if (init.method === 'POST') {
+        const accepted = job({
+          id: `job-${jobs.length + 1}`,
+          name: (init.body as File).name,
+        });
+        jobs.push(accepted);
+        return json(accepted, 202);
+      }
+      return jobs.find((item) => url.endsWith('/' + item.id));
+    });
+    await mount();
+    await select([
+      file('Streaming_History_Audio_0.json').value,
+      file('Streaming_History_Audio_1.json').value,
+    ]);
+
+    const queue = screen.getByRole('region', { name: 'Import queue' });
+    expect(
+      within(queue).getByText(/Stops after current file finishes/),
+    ).toBeInTheDocument();
+    const stopButton = within(queue).getByRole('button', {
+      name: 'Stop queue',
+    });
+    await user.click(stopButton);
+    expect(stopButton).toBeDisabled();
+    expect(
+      within(queue).getByText(/Stopping after current file finishes/),
+    ).toBeInTheDocument();
+
+    jobs[0] = complete(jobs[0], { rejected: 0 });
+    await tick(1010);
+
+    expect(
+      fetcher.mock.calls.filter(([, init]) => init.method === 'POST'),
+    ).toHaveLength(1);
+    expect(
+      screen.getByText('Streaming_History_Audio_0.json: 3 observations added'),
+    ).toBeInTheDocument();
+    expect(within(queue).getByText('Done')).toBeInTheDocument();
+    expect(within(queue).getByText('Waiting')).toBeInTheDocument();
+    expect(
+      within(queue).getByRole('button', { name: 'Continue remaining' }),
+    ).toBeEnabled();
+    expect(uploadButton()).toBeEnabled();
+  });
+
+  it('removes a waiting file from the queue while an earlier file is running', async () => {
+    const user = userEvent.setup({ delay: null });
+    const jobs: ImportJob[] = [];
+    const fetcher = mockApi((url, init) => {
+      if (url === '/api/import-jobs') return { jobs };
+      if (init.method === 'POST') {
+        const accepted = job({
+          id: `job-${jobs.length + 1}`,
+          name: (init.body as File).name,
+        });
+        jobs.push(accepted);
+        return json(accepted, 202);
+      }
+      return jobs.find((item) => url.endsWith('/' + item.id));
+    });
+    await mount();
+    await select([
+      file('Streaming_History_Audio_0.json').value,
+      file('Playlist1.json').value,
+      file('Streaming_History_Audio_1.json').value,
+    ]);
+
+    const queue = screen.getByRole('region', { name: 'Import queue' });
+    await user.click(
+      within(queue).getByRole('button', { name: 'Remove Playlist1.json' }),
+    );
+    expect(within(queue).queryByText('Playlist1.json')).not.toBeInTheDocument();
+
+    jobs[0] = complete(jobs[0], { rejected: 0 });
+    await tick(1010);
+    jobs[1] = complete(jobs[1], { rejected: 0 });
+    await tick(1010);
+
+    const postedNames = fetcher.mock.calls
+      .filter(([, init]) => init.method === 'POST')
+      .map(([, init]) => (init.body as File).name);
+    expect(postedNames).toEqual([
+      'Streaming_History_Audio_0.json',
+      'Streaming_History_Audio_1.json',
+    ]);
+  });
+
+  it('keeps waiting files after an error and uploads them via Continue remaining, or retries/clears from the queue', async () => {
+    const user = userEvent.setup({ delay: null });
+    const first = file('Streaming_History_Audio_0.json');
+    const broken = file('Streaming_History_Audio_1.json');
+    const third = file('Streaming_History_Audio_2.json');
+    const jobs: ImportJob[] = [];
+    let failBroken = true;
+    const fetcher = mockApi((url, init) => {
+      if (url === '/api/import-jobs') return { jobs };
+      if (init.method === 'POST') {
+        const uploaded = init.body as File;
+        if (uploaded.name === broken.value.name && failBroken) {
+          return json({ error: 'Files must be no larger than 512 MiB.' }, 413);
+        }
+        const accepted = job({
+          id: `job-${jobs.length + 1}`,
+          name: uploaded.name,
+        });
+        jobs.push(accepted);
+        return json(accepted, 202);
+      }
+      return jobs.find((item) => url.endsWith('/' + item.id));
+    });
+    await mount();
+    await select([first.value, broken.value, third.value]);
+
+    jobs[0] = complete(jobs[0], { rejected: 0 });
+    await tick(1010);
+
+    const queue = screen.getByRole('region', { name: 'Import queue' });
+    expect(
+      within(queue).getByText('Paused on 1 failed file · 1 waiting'),
+    ).toBeInTheDocument();
+    expect(
+      within(queue).getByText('Files must be no larger than 512 MiB.'),
+    ).toBeInTheDocument();
+    expect(
+      within(queue).getByText('Streaming_History_Audio_2.json'),
+    ).toBeInTheDocument();
+
+    // Retry the failed file directly from the queue card (still fails once, then skip via Continue remaining).
+    await user.click(within(queue).getByRole('button', { name: 'Retry' }));
+    await tick();
+    expect(within(queue).getByText('Failed')).toBeInTheDocument();
+
+    failBroken = false;
+    await user.click(
+      within(queue).getByRole('button', { name: 'Continue remaining' }),
+    );
+    await tick();
+    expect(within(queue).getByText('Skipped')).toBeInTheDocument();
+
+    jobs[1] = complete(jobs[1], { rejected: 0 });
+    await tick(1010);
+
+    expect(
+      screen.getByText('Streaming_History_Audio_2.json: 3 observations added'),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('region', { name: 'Import queue' }),
+    ).not.toBeInTheDocument();
+    const postedNames = fetcher.mock.calls
+      .filter(([, init]) => init.method === 'POST')
+      .map(([, init]) => (init.body as File).name);
+    expect(postedNames).toEqual([
+      'Streaming_History_Audio_0.json',
+      'Streaming_History_Audio_1.json',
+      'Streaming_History_Audio_1.json',
+      'Streaming_History_Audio_2.json',
+    ]);
+  });
+
+  it('dismisses a paused queue when Clear queue is clicked', async () => {
+    const user = userEvent.setup({ delay: null });
+    mockApi((url) =>
+      url === '/api/import-jobs'
+        ? { jobs: [] }
+        : json({ error: 'Import queue is full.' }, 429),
+    );
+    await mount();
+    await select([file('a.json').value, file('b.json').value]);
+
+    const queue = screen.getByRole('region', { name: 'Import queue' });
+    await user.click(
+      within(queue).getByRole('button', { name: 'Clear queue' }),
+    );
+    expect(
+      screen.queryByRole('region', { name: 'Import queue' }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('appends newly selected files to a paused queue and preserves original waiting files', async () => {
+    const user = userEvent.setup({ delay: null });
+    const first = file('Streaming_History_Audio_0.json');
+    const second = file('Streaming_History_Audio_1.json');
+    const added = file('Streaming_History_Audio_2.json');
+    const jobs: ImportJob[] = [];
+    const fetcher = mockApi((url, init) => {
+      if (url === '/api/import-jobs') return { jobs };
+      if (init.method === 'POST') {
+        const accepted = job({
+          id: `job-${jobs.length + 1}`,
+          name: (init.body as File).name,
+        });
+        jobs.push(accepted);
+        return json(accepted, 202);
+      }
+      return jobs.find((item) => url.endsWith('/' + item.id));
+    });
+    await mount();
+    await select([first.value, second.value]);
+
+    const queue = screen.getByRole('region', { name: 'Import queue' });
+    await user.click(within(queue).getByRole('button', { name: 'Stop queue' }));
+    jobs[0] = complete(jobs[0], { rejected: 0 });
+    await tick(1010);
+
+    expect(within(queue).getByText(/Stopped · 1 waiting/)).toBeInTheDocument();
+    expect(
+      within(queue).getByText('Streaming_History_Audio_1.json'),
+    ).toBeInTheDocument();
+
+    // Selecting another file while paused must keep original pending files available.
+    await select([added.value]);
+
+    const updatedQueue = screen.getByRole('region', { name: 'Import queue' });
+    expect(
+      within(updatedQueue).getByText('Import queue (3 files)'),
+    ).toBeInTheDocument();
+    expect(
+      within(updatedQueue).getByText(/Stopped · 2 waiting/),
+    ).toBeInTheDocument();
+    expect(
+      within(updatedQueue).getByText('Streaming_History_Audio_1.json'),
+    ).toBeInTheDocument();
+    expect(
+      within(updatedQueue).getByText('Streaming_History_Audio_2.json'),
+    ).toBeInTheDocument();
+    expect(
+      fetcher.mock.calls.filter(([, init]) => init.method === 'POST'),
+    ).toHaveLength(1);
+
+    await user.click(
+      within(updatedQueue).getByRole('button', { name: 'Continue remaining' }),
+    );
+    await tick();
+    jobs[1] = complete(jobs[1], { rejected: 0 });
+    await tick(1010);
+    jobs[2] = complete(jobs[2], { rejected: 0 });
+    await tick(1010);
+
+    const postedNames = fetcher.mock.calls
+      .filter(([, init]) => init.method === 'POST')
+      .map(([, init]) => (init.body as File).name);
+    expect(postedNames).toEqual([
+      'Streaming_History_Audio_0.json',
+      'Streaming_History_Audio_1.json',
+      'Streaming_History_Audio_2.json',
+    ]);
+    expect(
+      screen.queryByRole('region', { name: 'Import queue' }),
+    ).not.toBeInTheDocument();
   });
 });
 

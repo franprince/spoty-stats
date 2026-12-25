@@ -59,6 +59,16 @@
   .artist-tools h3:focus {
     outline: none;
   }
+  .artist-status {
+    margin: 0 0 var(--space-16);
+    padding: var(--space-8) var(--space-12);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-control);
+    background: var(--surface-soft);
+    color: var(--text);
+    font-size: var(--fs-meta);
+    line-height: var(--leading-control);
+  }
   .artist-options-grid {
     margin: 0 0 var(--space-16);
     padding: 0;

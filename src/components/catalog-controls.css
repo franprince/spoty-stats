@@ -43,17 +43,6 @@
     justify-content: space-between;
     gap: var(--space-12);
   }
-  .group-card-heading > label {
-    display: flex;
-    align-items: center;
-    gap: var(--space-12);
-    cursor: pointer;
-  }
-  .group-card-heading > label > input {
-    flex-shrink: 0;
-    width: 18px;
-    height: 18px;
-  }
   .group-card-heading h3 {
     margin: 0;
   }

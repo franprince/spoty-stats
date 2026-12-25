@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api';
+import { Field, Input } from '../ui';
 
 type EraNameAction =
   | { kind: 'save'; name: string; input: string }
@@ -74,9 +75,8 @@ export function EraName({
         );
       }}
     >
-      <label>
-        Your name for this observed era
-        <input
+      <Field label="Your name for this observed era">
+        <Input
           maxLength={100}
           value={name}
           placeholder="Optional personal title"
@@ -88,7 +88,7 @@ export function EraName({
             setName(next);
           }}
         />
-      </label>
+      </Field>
       <button disabled={save.isPending || !canSubmit}>
         {isRemoving ? 'Remove era name' : 'Save era name'}
       </button>

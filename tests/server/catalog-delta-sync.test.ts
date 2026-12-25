@@ -891,3 +891,271 @@ test('benchmark: single mergeCatalog + catalog.snapshot() completes in under 5 m
     db.close();
   }
 });
+
+test('delta updates flush deferred artist renames, credit removals, and final unstored credit deletion', () => {
+  const db = memory();
+  const storedArtistId = idOf('art', 1);
+  const unstoredArtistId = idOf('art', 2);
+  const rivalArtistId = idOf('art', 3);
+  const albumId = idOf('alb', 1);
+  const trackId = idOf('trk', 1);
+  const rivalTrackId = idOf('trk', 2);
+
+  // Seed enough filler rows so single-item updates take the incremental delta path.
+  for (let i = 10; i < 25; i++) {
+    mergeCatalog(
+      db,
+      'track',
+      idOf('trk', i),
+      { name: `Filler ${i}`, artist: `Filler Artist ${i}`, image: null },
+      'spotify-api',
+    );
+  }
+  mergeCatalog(
+    db,
+    'artist',
+    storedArtistId,
+    {
+      name: 'Original Stored',
+      image: 'https://i.scdn.co/image/stored1',
+      genres: ['rock'],
+    },
+    'spotify-api',
+  );
+  mergeCatalog(
+    db,
+    'album',
+    albumId,
+    {
+      name: 'Credit Album',
+      artist: 'Credit Album Name',
+      artists: [{ id: unstoredArtistId, name: 'Credit Album Name' }],
+    },
+    'spotify-api',
+  );
+  mergeCatalog(
+    db,
+    'track',
+    trackId,
+    {
+      name: 'Credit Track',
+      artist: 'Credit Track Name',
+      artists: [{ id: unstoredArtistId, name: 'Credit Track Name' }],
+    },
+    'spotify-api',
+  );
+  mergeCatalog(
+    db,
+    'track',
+    rivalTrackId,
+    {
+      name: 'Rival Track',
+      artist: 'Credit Track Name',
+      artists: [{ id: rivalArtistId, name: 'Credit Track Name' }],
+    },
+    'spotify-api',
+  );
+
+  const inc = createCatalog(db);
+  // Warm incremental catalog.
+  expect(inc.artistById(unstoredArtistId)?.name).toBe('Credit Album Name');
+  expect(inc.find('artist', 'Credit Track Name', '')).toBeNull();
+
+  let fullScans = 0;
+  let deltaScans = 0;
+  const origQuery = db.query.bind(db);
+  (db as unknown as { query: typeof db.query }).query = ((
+    sql: string,
+    ...rest: unknown[]
+  ) => {
+    if (sql.includes('SELECT data_json FROM catalog WHERE updated_rev >'))
+      deltaScans++;
+    else if (sql.includes('SELECT data_json FROM catalog ORDER BY kind,id'))
+      fullScans++;
+    return origQuery(sql, ...(rest as []));
+  }) as typeof db.query;
+
+  const assertArtistParity = () => {
+    const scansBefore = fullScans;
+    const fresh = createCatalog(db);
+    for (const aid of [storedArtistId, unstoredArtistId, rivalArtistId]) {
+      expect(inc.artistById(aid)).toEqual(fresh.artistById(aid));
+    }
+    for (const name of [
+      'Original Stored',
+      'Renamed Stored',
+      'Credit Album Name',
+      'Credit Track Name',
+    ]) {
+      expect(inc.find('artist', name, '')).toEqual(
+        fresh.find('artist', name, ''),
+      );
+      expect(inc.artistCandidates([name])).toEqual(
+        fresh.artistCandidates([name]),
+      );
+    }
+    // Only the fresh catalog should have performed a full scan.
+    expect(fullScans).toBe(scansBefore + 1);
+  };
+
+  // 1. Rename stored artist: old alias is cleared, new alias resolves.
+  const scansBeforeStep1 = fullScans;
+  mergeCatalog(
+    db,
+    'artist',
+    storedArtistId,
+    { name: 'Renamed Stored' },
+    'spotify-api',
+  );
+  expect(inc.find('artist', 'Original Stored', '')).toBeNull();
+  expect(inc.find('artist', 'Renamed Stored', '')?.id).toBe(storedArtistId);
+  expect(fullScans).toBe(scansBeforeStep1);
+  expect(deltaScans).toBe(1);
+  assertArtistParity();
+
+  // 2. Replace album credit so unstoredArtistId loses its album credit: falls back to track credit name and clears old album alias.
+  const scansBeforeStep2 = fullScans;
+  const replacementArtistId = idOf('art', 4);
+  mergeCatalog(
+    db,
+    'album',
+    albumId,
+    { artists: [{ id: replacementArtistId, name: 'Replacement Artist' }] },
+    'spotify-api',
+  );
+  expect(inc.artistById(unstoredArtistId)?.name).toBe('Credit Track Name');
+  expect(inc.find('artist', 'Credit Album Name', '')).toBeNull();
+  expect(inc.find('artist', 'Credit Track Name', '')).toBeNull(); // still ambiguous with rival
+  expect(inc.find('artist', 'Replacement Artist', '')?.id).toBe(
+    replacementArtistId,
+  );
+  expect(fullScans).toBe(scansBeforeStep2);
+  expect(deltaScans).toBe(2);
+  assertArtistParity();
+
+  // 3. Replace final credit of unstoredArtistId: deletes synthetic byId entry and disambiguates rival alias.
+  const scansBeforeStep3 = fullScans;
+  mergeCatalog(
+    db,
+    'track',
+    trackId,
+    { artists: [{ id: replacementArtistId, name: 'Replacement Artist' }] },
+    'spotify-api',
+  );
+  expect(inc.artistById(unstoredArtistId)).toBeNull();
+  expect(inc.find('artist', 'Credit Track Name', '')?.id).toBe(rivalArtistId);
+  expect(fullScans).toBe(scansBeforeStep3);
+  expect(deltaScans).toBe(3);
+  assertArtistParity();
+
+  // 4. Replace final credit of rivalArtistId: deletes synthetic byId entry and clears alias completely.
+  const scansBeforeStep4 = fullScans;
+  mergeCatalog(
+    db,
+    'track',
+    rivalTrackId,
+    { artists: [{ id: replacementArtistId, name: 'Replacement Artist' }] },
+    'spotify-api',
+  );
+  expect(inc.artistById(rivalArtistId)).toBeNull();
+  expect(inc.find('artist', 'Credit Track Name', '')).toBeNull();
+  expect(inc.artistCandidates(['Credit Track Name'])).toEqual([]);
+  expect(fullScans).toBe(scansBeforeStep4);
+  expect(deltaScans).toBe(4);
+  assertArtistParity();
+});
+
+test('cold fullLoad scales linearly for prolific unstored artists and album-first stored artists', () => {
+  const buildProlificDb = (trackCount: number) => {
+    const db = memory();
+    const unstoredId = idOf('art', 1);
+    const storedId = idOf('art', 2);
+    const recoveredAt = '2026-01-01T00:00:00Z';
+
+    db.transaction(() => {
+      const insert = db.query(
+        'INSERT INTO catalog (kind, id, data_json, updated_rev) VALUES (?,?,?,1)',
+      );
+      insert.run(
+        'artist',
+        storedId,
+        JSON.stringify({
+          kind: 'artist',
+          id: storedId,
+          name: 'Stored Prolific',
+          artist: 'Stored Prolific',
+          album: null,
+          album_id: null,
+          image: 'https://i.scdn.co/image/storedprolific',
+          genres: ['electronic'],
+          release_date: null,
+          source: 'spotify-api',
+          recovered_at: recoveredAt,
+        }),
+      );
+      for (let i = 0; i < trackCount; i++) {
+        const tid = idOf('trk', i);
+        insert.run(
+          'track',
+          tid,
+          JSON.stringify({
+            kind: 'track',
+            id: tid,
+            name: `Track ${i}`,
+            artist: 'Unstored Prolific',
+            album: `Album ${i % 50}`,
+            album_id: null,
+            image: null,
+            genres: [],
+            release_date: '2022-01-01',
+            source: 'spotify-api',
+            recovered_at: recoveredAt,
+            artists: [{ id: unstoredId, name: 'Unstored Prolific' }],
+          }),
+        );
+      }
+      for (let i = 0; i < trackCount / 2; i++) {
+        const aid = idOf('alb', i);
+        insert.run(
+          'album',
+          aid,
+          JSON.stringify({
+            kind: 'album',
+            id: aid,
+            name: `Stored Album ${i}`,
+            artist: 'Stored Prolific',
+            album: `Stored Album ${i}`,
+            album_id: aid,
+            image: null,
+            genres: [],
+            release_date: '2022-01-01',
+            source: 'spotify-api',
+            recovered_at: recoveredAt,
+            artists: [{ id: storedId, name: 'Stored Prolific' }],
+          }),
+        );
+      }
+      writeState(db, 'catalog_revision', '1');
+    })();
+
+    return { db, unstoredId, storedId };
+  };
+
+  const { db, unstoredId, storedId } = buildProlificDb(4_000);
+  try {
+    const t0 = performance.now();
+    const snap = createCatalog(db).snapshot();
+    const elapsedMs = performance.now() - t0;
+
+    expect(snap.artistById(unstoredId)?.name).toBe('Unstored Prolific');
+    expect(snap.find('artist', 'Unstored Prolific', '')?.id).toBe(unstoredId);
+    expect(snap.artistById(storedId)?.image).toBe(
+      'https://i.scdn.co/image/storedprolific',
+    );
+    expect(snap.find('artist', 'Stored Prolific', '')?.id).toBe(storedId);
+    // Previously quadratic O(K^2) took ~800-1000+ ms at 4k tracks; deferred flush is linear (~100 ms).
+    expect(elapsedMs).toBeLessThan(500);
+  } finally {
+    db.close();
+  }
+});

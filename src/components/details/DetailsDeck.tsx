@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useId, useRef, type CSSProperties } from 'react';
+import { useId, type CSSProperties } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { hours, number } from '../../api';
 import { createFormatterCache } from '../../shared/intl-cache';
@@ -25,8 +25,10 @@ import { Waveform } from '../motion/Waveform';
 import { ArtistArt } from '../artwork/ArtistArt';
 import { useArtistFrame } from '../artwork/frames';
 import { FrameToggle } from '../artwork/FrameToggle';
-import { lazyWithRetry } from '../../lib/lazy-recovery';
-import { ErrorBoundary } from '../ui';
+import {
+  FrameEditorPanel,
+  useFrameFocusReturn,
+} from '../artwork/FrameEditorPanel';
 import {
   busiestMonth,
   certification,
@@ -43,14 +45,6 @@ const mediumDateFormat = createFormatterCache(
       timeZone,
       dateStyle: 'medium',
     }),
-);
-
-const FrameEditor = lazyWithRetry(
-  () =>
-    import('../artwork/FrameEditor').then((module) => ({
-      default: module.FrameEditor,
-    })),
-  { key: 'frame-editor' },
 );
 
 const KIND_NAME: Record<CatalogKind, string> = {
@@ -78,6 +72,243 @@ const WAVE_MONTHS = 3;
 const measuredHours = (ms: number) =>
   ms < 36_000_000 ? hours(ms) : number(Math.round(ms / 3_600_000));
 const ordinal = (rank: number) => `#${number(rank)}`;
+
+function DetailsDeckTop({
+  kind,
+  item,
+  data,
+  catalog,
+  albumArtwork,
+  query,
+  allHistory,
+  onOpenJourney,
+  name,
+  artist,
+  identity,
+}: {
+  kind: CatalogKind;
+  item: EntityDetailItem;
+  data: Detail | undefined;
+  catalog: CatalogListItem | null | undefined;
+  albumArtwork: AlbumArtwork | null | undefined;
+  query: string;
+  allHistory: boolean;
+  onOpenJourney?: () => void;
+  name: string;
+  artist: string;
+  identity: string;
+}) {
+  const framing = useArtistFrame(kind === 'artist' ? identity : '');
+  const isFraming = kind === 'artist' && framing.editing;
+  const frameTriggerRef = useFrameFocusReturn(
+    kind === 'artist' ? identity : null,
+    isFraming,
+  );
+  const fit = nameFit(name);
+  const image =
+    catalog?.overrides?.image === null
+      ? null
+      : catalog?.image || albumArtwork?.image || null;
+  const album =
+    catalog && 'album' in catalog && typeof catalog.album === 'string'
+      ? catalog.album
+      : null;
+  const cert = data && certification(kind, data.events, allHistory);
+
+  return (
+    <div className="details-deck-top" data-framing={isFraming ? '' : undefined}>
+      <div className="details-art">
+        {kind === 'artist' ? (
+          <ArtistArt
+            control={framing}
+            artistKey={identity}
+            image={image}
+            name={name}
+          />
+        ) : image ? (
+          <Artwork
+            item={catalog}
+            fallbackImage={albumArtwork?.image}
+            name={name}
+            large
+          />
+        ) : (
+          // No saved picture: the initials on its colour, as Home's deck.
+          <Frame image={null} name={name} identity={identity} width="220px" />
+        )}
+      </div>
+      <div className="details-meta">
+        {isFraming ? (
+          <>
+            <h2 id="entity-title" className="sr-only" tabIndex={-1}>
+              {name}
+            </h2>
+            <FrameEditorPanel
+              artistKey={identity}
+              name={name}
+              control={framing}
+            />
+          </>
+        ) : (
+          <>
+            <p className="details-kicker">
+              <Equalizer share={1} bars={4} />{' '}
+              <strong>{KIND_NAME[kind]}</strong> ·{' '}
+              <span>{selectionLabel(query)}</span>
+            </p>
+            <h2
+              id="entity-title"
+              className="details-name"
+              // Focus lands here when going Back removes the control that had it.
+              tabIndex={-1}
+              data-cjk={fit.cjk ? '' : undefined}
+              data-long={fit.long ? '' : undefined}
+            >
+              {name}
+            </h2>
+            {kind === 'artist' && (
+              <div className="details-actions">
+                <FrameToggle control={framing} buttonRef={frameTriggerRef} />
+                {onOpenJourney && (
+                  <button
+                    type="button"
+                    className="details-journey-pill"
+                    onClick={onOpenJourney}
+                  >
+                    <span>Discovery journey</span>
+                    <ArrowRight size={14} aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            )}
+            {kind !== 'artist' && (
+              <p className="details-by">
+                {artist}
+                {kind === 'track' && album && (
+                  <>
+                    {' '}
+                    · <span>{album}</span>
+                  </>
+                )}
+              </p>
+            )}
+            {data && (
+              <dl className="details-figs">
+                {!!data.selection_events && (
+                  <div className="details-share">
+                    <dt>
+                      of your{' '}
+                      {sentence(data.selection_events, 'counted listen')}
+                    </dt>
+                    <dd>
+                      <Odometer
+                        value={shareText(data.events / data.selection_events)}
+                      />
+                    </dd>
+                  </div>
+                )}
+                <div>
+                  <dt>counted listens</dt>
+                  <dd>{number(data.events)}</dd>
+                </div>
+                <div>
+                  <dt>
+                    measured hours
+                    {data.measured_events > 0 &&
+                      ` over ${sentence(data.measured_events, 'timed listen')}`}
+                  </dt>
+                  <dd>
+                    {data.measured_events
+                      ? measuredHours(data.measured_ms)
+                      : 'unknown'}
+                  </dd>
+                </div>
+              </dl>
+            )}
+            {data && cert && (
+              <div className="details-cert">
+                {/* The record repeats the picture: the words beside it are read. */}
+                <span className="details-vinyl" aria-hidden="true">
+                  <Vinyl
+                    size="60px"
+                    tier={cert.tier ?? undefined}
+                    progress={cert.progress}
+                    spin={cert.tier !== null}
+                    turn="4800ms"
+                    label={
+                      kind === 'artist' ? (
+                        <ArtistArt
+                          control={framing}
+                          artistKey={identity}
+                          name={name}
+                          image={image}
+                          compact
+                          width="32px"
+                        />
+                      ) : (
+                        <Frame
+                          image={image}
+                          name={name}
+                          identity={identity}
+                          width="32px"
+                        />
+                      )
+                    }
+                  />
+                </span>
+                <p className="details-cert-words">
+                  {cert.tier && cert.mark !== null ? (
+                    <>
+                      <TierPill
+                        tier={cert.tier}
+                        text={pillText({
+                          kind: cert.rule,
+                          threshold: cert.mark,
+                        })}
+                        spoken={`Certified ${TIER_NAME[cert.tier].toLowerCase()} at ${number(cert.mark)} counted listens`}
+                      />{' '}
+                      <b aria-hidden="true">{TIER_NAME[cert.tier]}</b>
+                    </>
+                  ) : (
+                    <b>
+                      {cert.next === null
+                        ? 'Not certified in this selection'
+                        : 'Not certified yet'}
+                    </b>
+                  )}
+                  {cert.next !== null && (
+                    <span>
+                      <span aria-hidden="true">
+                        {number(cert.next - data.events)} more to{' '}
+                        {pillText({ kind: cert.rule, threshold: cert.next })}
+                      </span>
+                      <span className="sr-only">
+                        {number(cert.next - data.events)} more to{' '}
+                        {number(cert.next)} counted listens
+                      </span>
+                    </span>
+                  )}
+                  <span className="details-cert-rule">
+                    {kind === 'track' ? 'A song' : `An ${kind}`} is certified at{' '}
+                    {kind === 'track'
+                      ? '250, 500 and 1,000'
+                      : '1,000, 5,000 and 10,000'}{' '}
+                    counted listens.
+                  </span>
+                </p>
+              </div>
+            )}
+            <SpotifyLink
+              item={catalog}
+              uri={kind === 'track' ? (item.uri ?? null) : null}
+              name={name}
+            />
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
 
 /**
  * The details' head as Home's Now playing deck: one tile lit in the entity's
@@ -115,33 +346,9 @@ export function DetailsDeck({
     artist,
   });
   const color = identityColor(identity);
-  const framing = useArtistFrame(kind === 'artist' ? identity : '');
-  const isFraming = kind === 'artist' && framing.editing;
-  const frameTriggerRef = useRef<HTMLButtonElement>(null);
-  const framingKey = useRef<string | null>(null);
-  useEffect(() => {
-    if (
-      framingKey.current &&
-      framingKey.current === identity &&
-      !framing.editing
-    ) {
-      frameTriggerRef.current?.focus({ preventScroll: true });
-    }
-    framingKey.current = isFraming ? identity : null;
-  }, [framing.editing, identity, isFraming]);
-  const fit = nameFit(name);
-  const image =
-    catalog?.overrides?.image === null
-      ? null
-      : catalog?.image || albumArtwork?.image || null;
-  const album =
-    catalog && 'album' in catalog && typeof catalog.album === 'string'
-      ? catalog.album
-      : null;
   const months = data?.months ?? [];
   const busiest = busiestMonth(months);
   const peak = chartPeak(months);
-  const cert = data && certification(kind, data.events, allHistory);
   const date = (s: string) =>
     mediumDateFormat.get(timezone).format(new Date(s));
   return (
@@ -149,206 +356,19 @@ export function DetailsDeck({
       className="details-deck"
       style={{ '--deck-color': color } as CSSProperties}
     >
-      <div
-        className="details-deck-top"
-        data-framing={isFraming ? '' : undefined}
-      >
-        <div className="details-art">
-          {kind === 'artist' ? (
-            <ArtistArt
-              control={framing}
-              artistKey={identity}
-              image={image}
-              name={name}
-            />
-          ) : image ? (
-            <Artwork
-              item={catalog}
-              fallbackImage={albumArtwork?.image}
-              name={name}
-              large
-            />
-          ) : (
-            // No saved picture: the initials on its colour, as Home's deck.
-            <Frame image={null} name={name} identity={identity} width="220px" />
-          )}
-        </div>
-        <div className="details-meta">
-          {isFraming ? (
-            <>
-              <h2 id="entity-title" className="sr-only" tabIndex={-1}>
-                {name}
-              </h2>
-              <ErrorBoundary
-                tier="widget"
-                name="Artwork frame"
-                resetKey={identity}
-                onDismiss={framing.cancel}
-              >
-                <Suspense fallback={null}>
-                  <FrameEditor key={identity} name={name} control={framing} />
-                </Suspense>
-              </ErrorBoundary>
-            </>
-          ) : (
-            <>
-              <p className="details-kicker">
-                <Equalizer share={1} bars={4} />{' '}
-                <strong>{KIND_NAME[kind]}</strong> ·{' '}
-                <span>{selectionLabel(query)}</span>
-              </p>
-              <h2
-                id="entity-title"
-                className="details-name"
-                // Focus lands here when going Back removes the control that had it.
-                tabIndex={-1}
-                data-cjk={fit.cjk ? '' : undefined}
-                data-long={fit.long ? '' : undefined}
-              >
-                {name}
-              </h2>
-              {kind === 'artist' && (
-                <div className="details-actions">
-                  <FrameToggle control={framing} buttonRef={frameTriggerRef} />
-                  {onOpenJourney && (
-                    <button
-                      type="button"
-                      className="details-journey-pill"
-                      onClick={onOpenJourney}
-                    >
-                      <span>Discovery journey</span>
-                      <ArrowRight size={14} aria-hidden="true" />
-                    </button>
-                  )}
-                </div>
-              )}
-              {kind !== 'artist' && (
-                <p className="details-by">
-                  {artist}
-                  {kind === 'track' && album && (
-                    <>
-                      {' '}
-                      · <span>{album}</span>
-                    </>
-                  )}
-                </p>
-              )}
-              {data && (
-                <dl className="details-figs">
-                  {!!data.selection_events && (
-                    <div className="details-share">
-                      <dt>
-                        of your{' '}
-                        {sentence(data.selection_events, 'counted listen')}
-                      </dt>
-                      <dd>
-                        <Odometer
-                          value={shareText(data.events / data.selection_events)}
-                        />
-                      </dd>
-                    </div>
-                  )}
-                  <div>
-                    <dt>counted listens</dt>
-                    <dd>{number(data.events)}</dd>
-                  </div>
-                  <div>
-                    <dt>
-                      measured hours
-                      {data.measured_events > 0 &&
-                        ` over ${sentence(data.measured_events, 'timed listen')}`}
-                    </dt>
-                    <dd>
-                      {data.measured_events
-                        ? measuredHours(data.measured_ms)
-                        : 'unknown'}
-                    </dd>
-                  </div>
-                </dl>
-              )}
-              {data && cert && (
-                <div className="details-cert">
-                  {/* The record repeats the picture: the words beside it are read. */}
-                  <span className="details-vinyl" aria-hidden="true">
-                    <Vinyl
-                      size="60px"
-                      tier={cert.tier ?? undefined}
-                      progress={cert.progress}
-                      spin={cert.tier !== null}
-                      turn="4800ms"
-                      label={
-                        kind === 'artist' ? (
-                          <ArtistArt
-                            control={framing}
-                            artistKey={identity}
-                            name={name}
-                            image={image}
-                            compact
-                            width="32px"
-                          />
-                        ) : (
-                          <Frame
-                            image={image}
-                            name={name}
-                            identity={identity}
-                            width="32px"
-                          />
-                        )
-                      }
-                    />
-                  </span>
-                  <p className="details-cert-words">
-                    {cert.tier && cert.mark !== null ? (
-                      <>
-                        <TierPill
-                          tier={cert.tier}
-                          text={pillText({
-                            kind: cert.rule,
-                            threshold: cert.mark,
-                          })}
-                          spoken={`Certified ${TIER_NAME[cert.tier].toLowerCase()} at ${number(cert.mark)} counted listens`}
-                        />{' '}
-                        <b aria-hidden="true">{TIER_NAME[cert.tier]}</b>
-                      </>
-                    ) : (
-                      <b>
-                        {cert.next === null
-                          ? 'Not certified in this selection'
-                          : 'Not certified yet'}
-                      </b>
-                    )}
-                    {cert.next !== null && (
-                      <span>
-                        <span aria-hidden="true">
-                          {number(cert.next - data.events)} more to{' '}
-                          {pillText({ kind: cert.rule, threshold: cert.next })}
-                        </span>
-                        <span className="sr-only">
-                          {number(cert.next - data.events)} more to{' '}
-                          {number(cert.next)} counted listens
-                        </span>
-                      </span>
-                    )}
-                    <span className="details-cert-rule">
-                      {kind === 'track' ? 'A song' : `An ${kind}`} is certified
-                      at{' '}
-                      {kind === 'track'
-                        ? '250, 500 and 1,000'
-                        : '1,000, 5,000 and 10,000'}{' '}
-                      counted listens.
-                    </span>
-                  </p>
-                </div>
-              )}
-              <SpotifyLink
-                item={catalog}
-                uri={kind === 'track' ? (item.uri ?? null) : null}
-                name={name}
-              />
-            </>
-          )}
-        </div>
-      </div>
+      <DetailsDeckTop
+        kind={kind}
+        item={item}
+        data={data}
+        catalog={catalog}
+        albumArtwork={albumArtwork}
+        query={query}
+        allHistory={allHistory}
+        onOpenJourney={onOpenJourney}
+        name={name}
+        artist={artist}
+        identity={identity}
+      />
       {data && (
         <div className="details-wave">
           {months.length >= WAVE_MONTHS && (

@@ -225,8 +225,8 @@ test('podcasts and audiobooks stay apart; music, unidentified records and music 
   // Owner exclusions are music rules: the same-named show and book are untouched.
   addExclusion(db, { kind: 'artist', key: 'echo' });
   expect(
-    analytics.report(parseFilters(new URLSearchParams('timezone=UTC'))).summary
-      .events,
+    analytics.dashboard(parseFilters(new URLSearchParams('timezone=UTC')))
+      .summary.events,
   ).toBe(0);
   expect(service.overview(filters())).toEqual(before);
 });

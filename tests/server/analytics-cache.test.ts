@@ -764,7 +764,7 @@ test('compressed analytics retain private headers, raw byte accounting and revis
   expect((await get(cache)).headers.get('Content-Encoding')).toBeNull();
 });
 
-test('dashboard results omit insights, match the full report and cache each view separately', async () => {
+test('/api/report returns dashboard payload and ignores legacy insights query parameters on a single cache entry', async () => {
   const { db } = database();
   importHistory(
     db,
@@ -772,33 +772,22 @@ test('dashboard results omit insights, match the full report and cache each view
     Array.from({ length: 30 }, (_, i) => row(i)),
   );
   const cache = service(db);
-  const dashboard = await (await get(cache, '/api/report?insights=0')).json();
-  expect(dashboard.insights).toBeUndefined();
-  expect(dashboard.daily).toBeUndefined();
-  expect(dashboard.hours).toBeUndefined();
-  expect(dashboard.weekly).toBeUndefined();
-  const full = await (await get(cache)).json();
-  expect(full.insights.totals.events).toBe(30);
-  const expected = { ...full };
-  delete expected.insights;
-  delete expected.daily;
-  delete expected.hours;
-  delete expected.weekly;
-  expect(dashboard).toEqual(expected);
-  expect(
-    (await get(cache, '/api/report?insights=1')).headers.get(
-      'X-Analytics-Cache',
-    ),
-  ).toBe('hit');
-  expect(
-    (await get(cache, '/api/report?insights=0')).headers.get(
-      'X-Analytics-Cache',
-    ),
-  ).toBe('hit');
-  expect(cache.stats.computations).toBe(2);
-  await expect(get(cache, '/api/report?insights=maybe')).rejects.toThrow(
-    'Invalid report insights option',
-  );
+  const report = await (await get(cache, '/api/report')).json();
+  expect(report.summary.events).toBe(30);
+  expect(report.insights).toBeUndefined();
+  expect(report.daily).toBeUndefined();
+  expect(report.hours).toBeUndefined();
+  expect(report.weekly).toBeUndefined();
+  const legacyOff = await get(cache, '/api/report?insights=0');
+  expect(legacyOff.headers.get('X-Analytics-Cache')).toBe('hit');
+  expect(await legacyOff.json()).toEqual(report);
+  const legacyOn = await get(cache, '/api/report?insights=1');
+  expect(legacyOn.headers.get('X-Analytics-Cache')).toBe('hit');
+  expect(await legacyOn.json()).toEqual(report);
+  const legacyOther = await get(cache, '/api/report?insights=maybe');
+  expect(legacyOther.headers.get('X-Analytics-Cache')).toBe('hit');
+  expect(await legacyOther.json()).toEqual(report);
+  expect(cache.stats.computations).toBe(1);
 });
 
 test('startup warms default views, preserves gzip parity and still invalidates on archive changes', async () => {
@@ -821,7 +810,7 @@ test('startup warms default views, preserves gzip parity and still invalidates o
   expect(cache.stats.computations).toBe(5);
   for (const path of [
     '/api/home-timeline',
-    '/api/report?insights=0',
+    '/api/report',
     '/api/listening-stories',
     '/api/explore/habits',
   ]) {
@@ -856,10 +845,7 @@ test('startup warms default views, preserves gzip parity and still invalidates o
     ).headers.get('X-Analytics-Cache'),
   ).toBe('miss');
   importHistory(db, 'warmup-new.json', [row(31)]);
-  const fresh = await get(
-    cache,
-    '/api/report?insights=0&timezone=America/Buenos_Aires',
-  );
+  const fresh = await get(cache, '/api/report?timezone=America/Buenos_Aires');
   expect(fresh.headers.get('X-Analytics-Cache')).toBe('miss');
   expect((await fresh.json()).summary.events).toBe(31);
 });
@@ -927,15 +913,11 @@ test('file-backed startup warming leaves HTTP health and authentication availabl
   expect(health.status).toBe(200);
   expect(performance.now() - started).toBeLessThan(1000);
   await warming;
-  const unauthorized = await app.handle(
-    new Request(base + '/api/report?insights=0'),
-  );
+  const unauthorized = await app.handle(new Request(base + '/api/report'));
   expect(unauthorized.status).toBe(401);
   expect(cache.diagnostics().warmup.state).toBe('complete');
   expect(
-    (await get(cache, '/api/report?insights=0')).headers.get(
-      'X-Analytics-Cache',
-    ),
+    (await get(cache, '/api/report')).headers.get('X-Analytics-Cache'),
   ).toBe('hit');
 });
 
@@ -1011,7 +993,7 @@ test('the real server startup honors the warm timezone without an owner visit', 
     }
     expect(state).toBe('complete');
     for (const endpoint of [
-      '/api/report?insights=0',
+      '/api/report',
       '/api/listening-stories',
       '/api/explore/habits',
       '/api/listening-stories/favorites',
@@ -1843,4 +1825,229 @@ test('fetched Redis entries larger than 16 MiB are ignored and healthy hits neve
   expect(store.diagnostics().misses).toBe(1);
   expect(store.diagnostics().bypasses).toBe(0);
   expect(store.memory.size).toBe(0);
+});
+
+function instrumentCatalogQueries(db: ReturnType<typeof openDatabase>) {
+  let fullExports = 0;
+  let deltaQueries = 0;
+  const originalQuery = db.query.bind(db);
+  (db as unknown as { query: typeof db.query }).query = ((sql: string) => {
+    if (sql.includes('SELECT data_json FROM catalog ORDER BY kind,id')) {
+      fullExports++;
+    } else if (sql.includes('FROM catalog WHERE updated_rev > ?')) {
+      deltaQueries++;
+    }
+    return originalQuery(sql);
+  }) as typeof db.query;
+  return {
+    counts: () => ({ fullExports, deltaQueries }),
+    reset: () => {
+      fullExports = 0;
+      deltaQueries = 0;
+    },
+  };
+}
+
+function seedCatalogTracks(db: ReturnType<typeof openDatabase>, count: number) {
+  const insert = db.query(
+    'INSERT INTO catalog (kind, id, data_json, updated_rev, has_image, has_album_id, has_release_date) VALUES (?, ?, ?, 1, 1, 1, 1)',
+  );
+  db.transaction(() => {
+    for (let i = 0; i < count; i++) {
+      const id = String(i).padStart(22, '0');
+      insert.run(
+        'track',
+        id,
+        JSON.stringify({
+          kind: 'track',
+          id,
+          name: `Track ${i}`,
+          artist: `Artist ${i % 3}`,
+          album: 'Album',
+          album_id: String(i % 5).padStart(22, '0'),
+          image: `https://i.scdn.co/image/initial${i}`,
+          release_date: '2024-01-15',
+          duration_ms: 180000,
+          source: 'spotify-api',
+          recovered_at: '2026-01-01T00:00:00.000Z',
+        }),
+      );
+    }
+    db.run("UPDATE state SET value = '1' WHERE key = 'catalog_revision'");
+  })();
+}
+
+test('createCalculator preserves warm catalog across revision bumps and 5-track incremental deltas', async () => {
+  const { db } = database();
+  importHistory(
+    db,
+    'warm-catalog.json',
+    Array.from({ length: 12 }, (_, i) => row(i)),
+  );
+  seedCatalogTracks(db, 50);
+
+  const spy = instrumentCatalogQueries(db);
+  const calculate = createCalculator(db);
+  const request = calculationFor(new URL('/api/report', base))!;
+  const now = Date.UTC(2026, 2, 1, 12, 0, 0);
+
+  const first = await calculate(request, now);
+  expect(spy.counts().fullExports).toBe(1);
+  expect(spy.counts().deltaQueries).toBe(0);
+  const firstPayload = JSON.parse(new TextDecoder().decode(first.bytes));
+  expect(
+    firstPayload.tracks.find(
+      (t: { uri?: string }) => t.uri === 'spotify:track:0000000000000000000000',
+    ).catalog.image,
+  ).toBe('https://i.scdn.co/image/initial0');
+
+  // Archive-only revision bump should not reload the catalog.
+  spy.reset();
+  bumpRevision(db);
+  const afterBump = await calculate(request, now);
+  expect(spy.counts().fullExports).toBe(0);
+  expect(spy.counts().deltaQueries).toBe(0);
+  expect(afterBump.stamp.revision).toBe(first.stamp.revision + 1);
+  const afterBumpPayload = JSON.parse(
+    new TextDecoder().decode(afterBump.bytes),
+  );
+  expect(afterBumpPayload.coverage.revision).toBe(first.stamp.revision + 1);
+  expect(afterBumpPayload.tracks).toEqual(firstPayload.tracks);
+
+  // 5-track catalog delta plus revision bump should use incremental reload, not full export.
+  spy.reset();
+  for (let i = 0; i < 5; i++) {
+    mergeCatalog(
+      db,
+      'track',
+      String(i).padStart(22, '0'),
+      {
+        name: `Track ${i}`,
+        artist: `Artist ${i % 3}`,
+        image: `https://i.scdn.co/image/delta${i}`,
+      },
+      'spotify-api',
+    );
+  }
+  bumpRevision(db);
+  const afterDelta = await calculate(request, now);
+  expect(spy.counts().fullExports).toBe(0);
+  expect(spy.counts().deltaQueries).toBeGreaterThan(0);
+  const deltaPayload = JSON.parse(new TextDecoder().decode(afterDelta.bytes));
+  expect(
+    deltaPayload.tracks.find(
+      (t: { uri?: string }) => t.uri === 'spotify:track:0000000000000000000000',
+    ).catalog.image,
+  ).toBe('https://i.scdn.co/image/delta0');
+});
+
+test('createCalculator forces a full catalog reload when catalog_lineage rotates at the same catalog_revision', async () => {
+  const { db } = database();
+  importHistory(
+    db,
+    'lineage-reset.json',
+    Array.from({ length: 12 }, (_, i) => row(i)),
+  );
+  seedCatalogTracks(db, 20);
+
+  const spy = instrumentCatalogQueries(db);
+  const calculate = createCalculator(db);
+  const request = calculationFor(new URL('/api/report', base))!;
+  const now = Date.UTC(2026, 2, 1, 12, 0, 0);
+
+  await calculate(request, now);
+  expect(spy.counts().fullExports).toBe(1);
+
+  // Simulate a restored archive whose catalog_revision matches but catalog_lineage differs.
+  spy.reset();
+  const trackId = '0'.repeat(22);
+  db.query('UPDATE catalog SET data_json = ? WHERE kind = ? AND id = ?').run(
+    JSON.stringify({
+      kind: 'track',
+      id: trackId,
+      name: 'Track 0',
+      artist: 'Artist 0',
+      album: 'Album',
+      album_id: '0'.repeat(22),
+      image: 'https://i.scdn.co/image/restoredbackup0',
+      release_date: '2024-01-15',
+      duration_ms: 180000,
+      source: 'spotify-api',
+      recovered_at: '2026-01-01T00:00:00.000Z',
+    }),
+    'track',
+    trackId,
+  );
+  writeState(db, 'catalog_lineage', 'restored-catalog-lineage-token');
+
+  const afterRestore = await calculate(request, now);
+  expect(spy.counts().fullExports).toBe(1);
+  const payload = JSON.parse(new TextDecoder().decode(afterRestore.bytes));
+  expect(
+    payload.tracks.find(
+      (t: { uri?: string }) => t.uri === 'spotify:track:0000000000000000000000',
+    ).catalog.image,
+  ).toBe('https://i.scdn.co/image/restoredbackup0');
+});
+
+test('createCalculator resets catalog and services cleanly after a failed transaction', async () => {
+  const { db } = database();
+  importHistory(
+    db,
+    'failed-tx.json',
+    Array.from({ length: 12 }, (_, i) => row(i)),
+  );
+  seedCatalogTracks(db, 20);
+
+  const spy = instrumentCatalogQueries(db);
+  const calculate = createCalculator(db);
+  const reportRequest = calculationFor(new URL('/api/report', base))!;
+  const now = Date.UTC(2026, 2, 1, 12, 0, 0);
+
+  await calculate(reportRequest, now);
+  expect(spy.counts().fullExports).toBe(1);
+
+  // Trigger a failure inside the calculation transaction.
+  spy.reset();
+  await expect(
+    calculate(
+      {
+        kind: '/api/unknown' as never,
+        query: '',
+        timezone: 'UTC',
+        catalog: false,
+        clock: false,
+      },
+      now,
+    ),
+  ).rejects.toThrow('Unknown analytical calculation.');
+
+  // Update a row in place without changing catalog_revision to prove catalog was recreated.
+  const trackId = '0'.repeat(22);
+  db.query('UPDATE catalog SET data_json = ? WHERE kind = ? AND id = ?').run(
+    JSON.stringify({
+      kind: 'track',
+      id: trackId,
+      name: 'Track 0',
+      artist: 'Artist 0',
+      album: 'Album',
+      album_id: '0'.repeat(22),
+      image: 'https://i.scdn.co/image/aftertxreset0',
+      release_date: '2024-01-15',
+      duration_ms: 180000,
+      source: 'spotify-api',
+      recovered_at: '2026-01-01T00:00:00.000Z',
+    }),
+    'track',
+    trackId,
+  );
+
+  const recovered = await calculate(reportRequest, now);
+  expect(spy.counts().fullExports).toBe(1);
+  const payload = JSON.parse(new TextDecoder().decode(recovered.bytes));
+  expect(
+    payload.tracks.find(
+      (t: { uri?: string }) => t.uri === 'spotify:track:0000000000000000000000',
+    ).catalog.image,
+  ).toBe('https://i.scdn.co/image/aftertxreset0');
 });

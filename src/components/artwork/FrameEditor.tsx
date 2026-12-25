@@ -6,7 +6,7 @@ import {
   type ChangeEvent,
 } from 'react';
 import { Check, ImagePlus } from 'lucide-react';
-import { Button, Checkbox, Notice } from '../ui';
+import { Button, Checkbox, Notice, useFocusOnTransition } from '../ui';
 import { useMotionPreference } from '../motion/motion-preference';
 import { center, mats, styles, type FrameControl } from './frames';
 import './frame-editor.css';
@@ -22,6 +22,7 @@ export function FrameEditor({
   const { reducedMotion } = useMotionPreference();
   const editor = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const cancelButton = useRef<HTMLButtonElement>(null);
   const focusEditor = useEffectEvent(() => {
     heading.current?.focus({ preventScroll: true });
     const panel = editor.current;
@@ -52,11 +53,31 @@ export function FrameEditor({
   useEffect(() => {
     focusEditor();
   }, []);
-  const [busy, setBusy] = useState(false);
+  useFocusOnTransition(control.pendingReset, cancelButton);
+  const [pending, setPending] = useState<'idle' | 'saving' | 'loading'>('idle');
+  const busy = pending !== 'idle';
   const [error, setError] = useState('');
   const [makeDefault, setDefault] = useState(false);
+  const primaryLabel =
+    pending === 'saving'
+      ? control.pendingReset
+        ? 'Resetting...'
+        : 'Saving...'
+      : control.pendingReset
+        ? 'Confirm reset'
+        : 'Done';
+  const statusMessage =
+    pending === 'saving'
+      ? control.pendingReset
+        ? 'Resetting artwork frame...'
+        : 'Saving artwork frame...'
+      : pending === 'loading'
+        ? 'Opening photo...'
+        : control.pendingReset
+          ? `Reset staged for ${name}. Choose Confirm reset to remove custom frame and photo, or Cancel to keep them.`
+          : '';
   async function save() {
-    setBusy(true);
+    setPending('saving');
     setError('');
     try {
       await control.save(makeDefault);
@@ -65,7 +86,7 @@ export function FrameEditor({
         'Could not save this frame. Check your connection and browser storage, then try again.',
       );
     } finally {
-      setBusy(false);
+      setPending('idle');
     }
   }
   async function load(e: ChangeEvent<HTMLInputElement>) {
@@ -76,7 +97,7 @@ export function FrameEditor({
       setError('Choose a PNG, JPEG or WebP image.');
       return;
     }
-    setBusy(true);
+    setPending('loading');
     setError('');
     const url = URL.createObjectURL(file);
     try {
@@ -92,7 +113,7 @@ export function FrameEditor({
       setError('This image could not be opened.');
     } finally {
       URL.revokeObjectURL(url);
-      setBusy(false);
+      setPending('idle');
     }
   }
   function slider(
@@ -129,6 +150,7 @@ export function FrameEditor({
         </div>
         <div className="artist-actions">
           <Button
+            ref={cancelButton}
             variant="quiet"
             size="compact"
             disabled={busy}
@@ -139,7 +161,7 @@ export function FrameEditor({
           <Button
             variant="quiet"
             size="compact"
-            disabled={busy}
+            disabled={busy || control.pendingReset}
             onClick={() => {
               control.reset();
               setDefault(false);
@@ -152,20 +174,26 @@ export function FrameEditor({
             variant="primary"
             size="compact"
             disabled={busy}
+            aria-busy={pending === 'saving'}
             onClick={() => void save()}
           >
             <Check size={16} aria-hidden />
-            Done
+            {primaryLabel}
           </Button>
         </div>
       </div>
+      {statusMessage && (
+        <p className="artist-status" role="status" aria-live="polite">
+          {statusMessage}
+        </p>
+      )}
       <fieldset disabled={busy} className="artist-options-grid">
         <div>
           <div className="artist-label">
             Image
             <label className="artist-upload">
               <ImagePlus size={15} aria-hidden />
-              Choose photo
+              {pending === 'loading' ? 'Opening photo...' : 'Choose photo'}
               <input
                 type="file"
                 accept="image/png,image/webp,image/jpeg"
@@ -278,8 +306,7 @@ export function FrameEditor({
             ? 'Drag the photo to reposition it. '
             : ''}
           Frame settings for {name} follow your archive. Photos and their crop
-          stay in this browser, including after sign-out. Choose Reset and then
-          Done to remove this artist’s custom frame and photo.
+          stay in this browser, including after sign-out.
         </p>
       </div>
       {error && (

@@ -11,7 +11,7 @@ import {
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { useState } from 'react';
-import type { Report } from '../../src/shared/types';
+import type { DashboardReport } from '../../src/shared/types';
 import { Explore } from '../../src/components/Explore';
 import { ArtworkLookup } from '../../src/components/explore/ArtworkLookup';
 import { DiscoveryJourneys } from '../../src/components/explore/DiscoveryJourneys';
@@ -34,7 +34,7 @@ const report = {
     minimum_ms: 0,
   },
   summary: { events: 1 },
-} as Report;
+} as DashboardReport;
 
 function ControlledExplore({ initial = 'compare' }: { initial?: string }) {
   const [section, setSection] = useState(initial);
@@ -945,10 +945,12 @@ it('buffers invalid Compare eras dates inline, keeps previous data mounted, and 
   expect(laterFrom).not.toHaveAttribute('aria-invalid');
   expect(laterThrough).not.toHaveAttribute('aria-invalid');
 
-  // Clicking Swap dates fixes the order, clears the alert, and queries the new valid range.
+  // Clicking Swap dates fixes the order, clears the alert, moves focus to Earlier From, and queries the new valid range.
   await user.click(swapButton);
   expect(earlierFrom).toHaveValue('2025-12-31');
   expect(earlierThrough).toHaveValue('2026-06-01');
+  expect(earlierFrom).toHaveFocus();
+  expect(laterFrom).not.toHaveFocus();
   expect(within(earlierFieldset).queryByRole('alert')).not.toBeInTheDocument();
   expect(earlierFrom).not.toHaveAttribute('aria-invalid');
   expect(earlierThrough).not.toHaveAttribute('aria-invalid');
@@ -964,6 +966,17 @@ it('buffers invalid Compare eras dates inline, keeps previous data mounted, and 
   expect(
     await screen.findByText('EARLIER · 2025-12-31 to 2026-06-01'),
   ).toBeInTheDocument();
+
+  // Inverting Later era and clicking its Swap dates focuses Later From (not Earlier From).
+  fireEvent.change(laterFrom, { target: { value: '2026-09-01' } });
+  const laterSwapButton = within(laterFieldset).getByRole('button', {
+    name: 'Swap dates',
+  });
+  await user.click(laterSwapButton);
+  expect(laterFrom).toHaveValue('2026-06-01');
+  expect(laterThrough).toHaveValue('2026-09-01');
+  expect(laterFrom).toHaveFocus();
+  expect(earlierFrom).not.toHaveFocus();
 });
 
 it('commits sequential cross-year edits automatically and keeps previous data while fetching or incomplete', async () => {
@@ -1218,4 +1231,127 @@ it('separates artist search misses in DiscoveryJourneys and restores choices via
   await user.click(inlineClear);
   expect(searchInput).toHaveValue('');
   expect(searchInput).toHaveFocus();
+});
+
+it('labels Discovery journeys quick-pick chips, adds full-name tooltips, and defines desktop wrap and mobile fade rules', async () => {
+  const user = userEvent.setup();
+  const longName = 'King Gizzard & The Lizard Wizard';
+  const defaultChoices = [
+    { key: 'massive', name: 'Massive Attack', events: 24, music_artist: true },
+    { key: 'kendrick', name: 'Kendrick Lamar', events: 18, music_artist: true },
+    { key: 'kglw', name: longName, events: 14, music_artist: true },
+  ];
+  const makeJourney = (key: string, name: string) => ({
+    key,
+    name,
+    first_day: '2025-01-01',
+    last_day: '2026-01-01',
+    events: 24,
+    measured_ms: 120000,
+    months: [{ month: '2025-01', events: 24 }],
+    returns: [],
+    music_artist: true,
+    catalog: null,
+  });
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string) => {
+      const url = new URL(input, 'http://localhost');
+      if (url.searchParams.get('search')) {
+        return Response.json({
+          choices: [defaultChoices[1]],
+          journey: makeJourney('kendrick', 'Kendrick Lamar'),
+        });
+      }
+      return Response.json({
+        choices: defaultChoices,
+        journey: makeJourney('massive', 'Massive Attack'),
+      });
+    }),
+  );
+
+  renderWithQuery(
+    <DiscoveryJourneys
+      active
+      query="timezone=UTC&range=all&content=music&minimum_ms=0"
+      selectedKey=""
+      onSelectKey={() => {}}
+    />,
+  );
+
+  const quickPicksStrip = await screen.findByRole('group', {
+    name: 'Quick picks',
+  });
+  expect(quickPicksStrip).toHaveClass('explore-artist-strip');
+  const label = document.querySelector('.explore-artist-picks-label')!;
+  expect(label).toHaveTextContent('Quick picks');
+  expect(quickPicksStrip.getAttribute('aria-labelledby')).toBe(label.id);
+  expect(
+    within(quickPicksStrip).getByRole('button', { name: /Massive Attack/ }),
+  ).toHaveAttribute('title', 'Massive Attack');
+  expect(
+    within(quickPicksStrip).getByRole('button', { name: new RegExp(longName) }),
+  ).toHaveAttribute('title', longName);
+
+  await user.type(screen.getByLabelText('Find an artist'), 'Kendrick');
+  const topMatchesStrip = await screen.findByRole(
+    'group',
+    { name: 'Top matches' },
+    { timeout: searchDelayMs + 1500 },
+  );
+  expect(label).toHaveTextContent('Top matches');
+  expect(topMatchesStrip.getAttribute('aria-labelledby')).toBe(label.id);
+  expect(
+    within(topMatchesStrip).getByRole('button', { name: /Kendrick Lamar/ }),
+  ).toHaveAttribute('title', 'Kendrick Lamar');
+
+  const desktopDecls = new Map<string, string>();
+  const mobileDecls = new Map<string, string>();
+  parse(readFileSync('src/components/explore.css', 'utf8')).walkDecls(
+    (decl) => {
+      const rule = decl.parent as {
+        selector?: string;
+        parent?: { type?: string; name?: string; params?: string };
+      };
+      const selector = rule.selector ?? '';
+      const isMobile =
+        rule.parent?.type === 'atrule' &&
+        rule.parent.name === 'media' &&
+        rule.parent.params === '(max-width: 750px)';
+      (isMobile ? mobileDecls : desktopDecls).set(
+        `${selector} :: ${decl.prop}`,
+        decl.value,
+      );
+    },
+  );
+  expect(desktopDecls.get('.explore-artist-strip :: flex-wrap')).toBe('wrap');
+  expect(desktopDecls.get('.explore-artist-strip :: overflow-x')).toBe(
+    'visible',
+  );
+  expect(desktopDecls.get('.explore-artist-strip > button :: max-width')).toBe(
+    'min(100%, 260px)',
+  );
+  expect(mobileDecls.get('.explore-artist-strip :: flex-wrap')).toBe('nowrap');
+  expect(mobileDecls.get('.explore-artist-strip :: overflow-x')).toBe('auto');
+  expect(mobileDecls.get('.explore-artist-strip :: scroll-snap-type')).toBe(
+    'x proximity',
+  );
+  expect(mobileDecls.get('.explore-artist-strip :: padding-inline-end')).toBe(
+    'var(--space-32)',
+  );
+  expect(mobileDecls.get('.explore-artist-strip :: mask-image')).toContain(
+    'linear-gradient',
+  );
+  expect(mobileDecls.get('.explore-artist-strip :: mask-image')).toContain(
+    'var(--text)',
+  );
+  expect(mobileDecls.get('.explore-artist-strip :: mask-image')).toContain(
+    'var(--space-32)',
+  );
+  expect(
+    mobileDecls.get('.explore-artist-strip > button :: scroll-snap-align'),
+  ).toBe('start');
+  expect(mobileDecls.get('.explore-artist-strip > button :: max-width')).toBe(
+    'min(78vw, 240px)',
+  );
 });

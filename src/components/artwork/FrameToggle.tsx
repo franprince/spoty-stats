@@ -16,11 +16,11 @@ export function FrameToggle({
       ref={buttonRef}
       className="artist-toggle"
       disabled={!control.ready}
-      aria-expanded={control.editing}
-      onClick={control.editing ? control.cancel : control.open}
+      aria-expanded={false}
+      onClick={control.open}
     >
       <FrameIcon size={16} aria-hidden />
-      {control.editing ? 'Cancel' : 'Frame art'}
+      Frame art
     </Button>
   );
 }

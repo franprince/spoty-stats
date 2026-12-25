@@ -225,7 +225,7 @@ test('a grouped artist is found by any member name and decorated like the report
     expect(response.status).toBe(200);
     return response.json();
   };
-  const report = await get('/api/report?insights=0');
+  const report = await get('/api/report');
   for (const search of ['alpha', 'アルファ', 'my ARTIST']) {
     const page: RankingPage = await get(
       '/api/rankings?kind=artists&search=' + encodeURIComponent(search),

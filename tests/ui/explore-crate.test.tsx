@@ -161,7 +161,10 @@ it('opens track and artist details, separates the Spotify link, and keeps counts
   ).toBeNull();
   expect(front()).toHaveTextContent('Recorded plays11');
   expect(front()).toHaveTextContent('Days away101');
-  expect(front()).toHaveTextContent('Last heard 2025-01-01');
+  expect(front()).toHaveTextContent('Last heard Jan 1, 2025');
+  expect(document.querySelector('.explore-reference')).toHaveTextContent(
+    'Reference day Sep 12, 2026',
+  );
   expect(
     within(front()).getByRole('button', { name: 'Find cover' }),
   ).toBeInTheDocument();

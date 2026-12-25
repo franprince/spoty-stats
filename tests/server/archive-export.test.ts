@@ -399,6 +399,76 @@ describe('streaming full archive export', () => {
     expect(median).toBeLessThan(50);
   });
 
+  test('WAL checkpoint completes while a large archive download reader is paused', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'spotystats-export-wal-'));
+    const dbPath = join(root, 'archive.db');
+    const db = openDatabase(dbPath);
+    const archiveExport = createArchiveExport(db);
+    cleanups.push(async () => {
+      await archiveExport.close();
+      db.close();
+      await rm(root, { recursive: true, force: true });
+    });
+
+    // Seed a large enough archive (>4 MiB JSON) that stdout cannot fit in the
+    // OS pipe buffer, so pausing the reader keeps the worker process alive.
+    const padding = 'x'.repeat(1024);
+    const rows = Array.from({ length: 2500 }, (_, i) => ({
+      ts: new Date(
+        Date.parse('2025-01-01T00:00:00Z') + i * 60_000,
+      ).toISOString(),
+      ms_played: 180_000,
+      master_metadata_track_name: `Track ${i % 200}`,
+      master_metadata_album_artist_name: `Artist ${i % 50}`,
+      master_metadata_album_album_name: `Album ${i % 100}`,
+      spotify_track_uri: `spotify:track:walchk${String(i % 200).padStart(16, '0')}`,
+      padding,
+    }));
+    importHistory(db, 'large.json', rows);
+
+    const response = await archiveExport.stream();
+    expect(response.status).toBe(200);
+    const reader = response.body!.getReader();
+    const first = await reader.read();
+    expect(first.done).toBe(false);
+    expect(first.value!.byteLength).toBeGreaterThan(0);
+    // Worker must still be alive waiting for the paused reader.
+    expect(archiveExport.activeCount()).toBe(1);
+
+    // Write new data while the download reader is paused and checkpoint the WAL.
+    importHistory(db, 'concurrent.json', [
+      {
+        ts: '2026-06-01T12:00:00Z',
+        ms_played: 200_000,
+        master_metadata_track_name: 'Concurrent Track',
+        master_metadata_album_artist_name: 'Concurrent Artist',
+        master_metadata_album_album_name: 'Concurrent Album',
+        spotify_track_uri: 'spotify:track:9999999999999999999999',
+      },
+    ]);
+    const checkpoint = db
+      .query<{ busy: number; log: number; checkpointed: number }, []>(
+        'PRAGMA wal_checkpoint(TRUNCATE)',
+      )
+      .get()!;
+    expect(checkpoint.busy).toBe(0);
+    expect(checkpoint.log).toBe(0);
+    expect(checkpoint.checkpointed).toBe(0);
+
+    // Resume reading the paused download and verify it finishes cleanly.
+    const decoder = new TextDecoder();
+    let text = decoder.decode(first.value, { stream: true });
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      text += decoder.decode(value, { stream: true });
+    }
+    text += decoder.decode();
+    const exported = JSON.parse(text);
+    expect(exported.observations).toHaveLength(2500);
+    expect(archiveExport.activeCount()).toBe(0);
+  }, 30000);
+
   test('in-memory database falls back to synchronous exportBackup with identical headers', async () => {
     const db = openDatabase(':memory:');
     const app = createApp(db, { publicUrl: base });

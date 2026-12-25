@@ -1,17 +1,19 @@
 import { identityColor } from '../motion/identityColor';
 import { calendarJourney } from '../motion/journey';
 import { QueryFeedback } from '../QueryFeedback';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { ArrowRight, CalendarHeart, ChevronLeft, Search } from 'lucide-react';
 import { number } from '../../api';
-import { navigation } from '../../navigation';
+import { navigation, writeUrlParam } from '../../navigation';
 import { useDebouncedValue, useRetainedQuery } from '../../retained-query';
 import { Artwork } from '../Artwork';
 import {
   Button,
   EmptySearchState,
   EmptySelectionState,
+  Field,
   SearchField,
+  Select,
   filtersFromQuery,
   type ActiveFilteredViewProps,
 } from '../ui';
@@ -44,6 +46,7 @@ export function DiscoveryJourneys({
 }) {
   const details = useEntityDetails();
   const openEntity = details?.openEntityDetails;
+  const picksLabelId = useId();
   const [journeySearch, setJourneySearch] = useState('');
   const debouncedSearch = useDebouncedValue(journeySearch.trim());
   const [searchForKey, setSearchForKey] = useState(debouncedSearch);
@@ -59,20 +62,7 @@ export function DiscoveryJourneys({
   const selectArtist = (key: string) => {
     setSearchForKey(debouncedSearch);
     onSelectKey(key);
-    if (typeof window !== 'undefined') {
-      const normalized = key.trim();
-      const params = new URLSearchParams(window.location.search);
-      const current = (params.get('artist') ?? '').trim();
-      if (normalized !== current) {
-        if (normalized) params.set('artist', normalized);
-        else params.delete('artist');
-        const nextSearch = params.toString();
-        const nextUrl = nextSearch
-          ? '?' + nextSearch
-          : window.location.pathname;
-        window.history.replaceState(null, '', nextUrl);
-      }
-    }
+    writeUrlParam('artist', key, 'replace');
   };
   const journeyQuery = new URLSearchParams(query);
   if (activeKey) journeyQuery.set('key', activeKey);
@@ -136,9 +126,8 @@ export function DiscoveryJourneys({
           placeholder="Search recorded artists"
         />
         {!!journeys.data?.choices.length && (
-          <label>
-            Artist
-            <select
+          <Field label="Artist">
+            <Select
               value={journey?.key ?? ''}
               onChange={(event) => selectArtist(event.target.value)}
             >
@@ -147,8 +136,8 @@ export function DiscoveryJourneys({
                   {item.name} · {number(item.events)}
                 </option>
               ))}
-            </select>
-          </label>
+            </Select>
+          </Field>
         )}
       </div>
       <QueryFeedback
@@ -161,23 +150,34 @@ export function DiscoveryJourneys({
         aria-busy={journeys.isPlaceholderData}
       >
         {!!journeys.data?.choices.length && (
-          <div className="explore-artist-strip" aria-label="Artist choices">
-            {journeys.data.choices.slice(0, 6).map((item) => (
-              <button
-                className={journey?.key === item.key ? 'selected' : ''}
-                key={item.key}
-                onClick={() => selectArtist(item.key)}
-                aria-pressed={journey?.key === item.key}
-              >
-                <Artwork
-                  item={item.catalog}
-                  name={item.name}
-                  artistKey={item.key}
-                  linked={false}
-                />
-                <span>{item.name}</span>
-              </button>
-            ))}
+          <div className="explore-artist-picks">
+            <span className="explore-artist-picks-label" id={picksLabelId}>
+              {debouncedSearch ? 'Top matches' : 'Quick picks'}
+            </span>
+            <div
+              className="explore-artist-strip"
+              role="group"
+              aria-labelledby={picksLabelId}
+            >
+              {journeys.data.choices.slice(0, 6).map((item) => (
+                <button
+                  type="button"
+                  className={journey?.key === item.key ? 'selected' : ''}
+                  key={item.key}
+                  onClick={() => selectArtist(item.key)}
+                  aria-pressed={journey?.key === item.key}
+                  title={item.name}
+                >
+                  <Artwork
+                    item={item.catalog}
+                    name={item.name}
+                    artistKey={item.key}
+                    linked={false}
+                  />
+                  <span>{item.name}</span>
+                </button>
+              ))}
+            </div>
           </div>
         )}
         {isEmpty &&

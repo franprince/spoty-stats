@@ -30,7 +30,7 @@ import type {
 import { useMotionPreference } from '../motion/motion-preference';
 import { EntityDetailsDialog } from '../EntityDetailsDialog';
 import { QueryFeedback } from '../QueryFeedback';
-import { SearchField } from '../ui';
+import { Field, Input, SearchField, Select } from '../ui';
 import { WORLD_LAND_PATH, COUNTRY_POINTS } from '../../shared/world-map';
 
 interface Candidate {
@@ -178,16 +178,15 @@ export const Origins = memo(
           countries divide an artist’s listening contribution equally. Unknown
           artists stay visible; listener connection country is never used.
         </p>
-        <label>
-          Country measure{' '}
-          <select
+        <Field label="Country measure">
+          <Select
             value={metric}
             onChange={(event) => setMetric(event.target.value as typeof metric)}
           >
             <option value="share">Monthly recorded event share</option>
             <option value="artists">Distinct artists in selected period</option>
-          </select>
-        </label>
+          </Select>
+        </Field>
         <p>
           {metric === 'share'
             ? `${month || 'No selected month'} · ${((monthOrigin?.origin_coverage || 0) * 100).toFixed(1)}% of event contributions classified.`
@@ -761,9 +760,8 @@ function OriginEditorForm({
         />
         {countryError && <p role="alert">{countryError}</p>}
         <div className="story-fields">
-          <label>
-            Country meaning
-            <select
+          <Field label="Country meaning">
+            <Select
               value={meaning}
               onChange={(event) => {
                 clearSaveStatus();
@@ -774,11 +772,10 @@ function OriginEditorForm({
               <option value="birthplace">Birthplace</option>
               <option value="formation">Group formation</option>
               <option value="associated country">Associated country</option>
-            </select>
-          </label>
-          <label>
-            Public source URL
-            <input
+            </Select>
+          </Field>
+          <Field label="Public source URL">
+            <Input
               required
               type="url"
               value={source}
@@ -787,10 +784,9 @@ function OriginEditorForm({
                 setSource(event.target.value);
               }}
             />
-          </label>
-          <label>
-            Source note
-            <input
+          </Field>
+          <Field label="Source note">
+            <Input
               maxLength={1000}
               value={note}
               onChange={(event) => {
@@ -798,7 +794,7 @@ function OriginEditorForm({
                 setNote(event.target.value);
               }}
             />
-          </label>
+          </Field>
         </div>
         <div className="story-fields">
           <button disabled={save.isPending} type="submit">
@@ -901,7 +897,7 @@ function CountryChipPicker({
         })}
         {/* At the limit the input stays focusable (a disabled field would drop
             keyboard focus to the page); it refuses text and explains why. */}
-        <input
+        <Input
           {...combobox.inputProps}
           ref={inputRef}
           className="story-country-input"

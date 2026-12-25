@@ -7,14 +7,12 @@ import type {
   Observation,
   DashboardReport,
   ReportSummary,
-  WeeklyFavorite,
 } from '../../shared/types';
 import { reportRankingLimit } from '../../shared/rankings';
 import { createAlbumKeyMemoizer } from '../importer';
 import type { artistResolver } from '../artists';
 import { calendar, shiftDay } from './calendar';
 import type { RankedSelection } from './rankings';
-import { buildWeeklyFavorites } from './weekly';
 
 function longestObservedStreak(observedDays: string[]): number {
   let streak = 0;
@@ -211,57 +209,26 @@ type ReportInput = {
   local: ReturnType<typeof calendar>;
   from: string | null;
   to: string | null;
-  keyForTrack: (row: Observation) => string;
-  resolveArtist: ReturnType<typeof artistResolver>;
 };
 
-function assembleDashboardReport(
-  { filters, coverage, rankings, rows, local, from, to }: ReportInput,
-  includeHours: boolean,
-): { report: DashboardReport; hours: HourlyPoint[] } {
-  const { summary, hours } = summarizeEvents(rows, local, includeHours);
+export function buildDashboardReport({
+  filters,
+  coverage,
+  rankings,
+  rows,
+  local,
+  from,
+  to,
+}: ReportInput): DashboardReport {
+  const { summary } = summarizeEvents(rows, local, false);
   summarizeFromRankings(summary, rankings, from, to);
   return {
-    report: {
-      filters,
-      period: { from, to },
-      coverage,
-      summary,
-      tracks: rankings.tracks.slice(0, reportRankingLimit),
-      artists: rankings.artists.slice(0, reportRankingLimit),
-      albums: rankings.albums.slice(0, reportRankingLimit),
-    },
-    hours,
-  };
-}
-
-export function buildDashboardReport(input: ReportInput): DashboardReport {
-  return assembleDashboardReport(input, false).report;
-}
-
-export function buildReport(input: ReportInput): DashboardReport & {
-  daily: DailyPoint[];
-  hours: HourlyPoint[];
-  weekly: WeeklyFavorite[];
-} {
-  const { report, hours } = assembleDashboardReport(input, true);
-  // Keep main's key order (daily, hours, then weekly) so the JSON is unchanged.
-  return {
-    ...report,
-    daily: buildDailySeries({
-      rows: input.rows,
-      local: input.local,
-      from: input.from,
-      to: input.to,
-    }),
-    hours,
-    weekly: buildWeeklyFavorites({
-      rows: input.rows,
-      local: input.local,
-      from: input.from,
-      to: input.to,
-      keyForTrack: input.keyForTrack,
-      resolveArtist: input.resolveArtist,
-    }),
+    filters,
+    period: { from, to },
+    coverage,
+    summary,
+    tracks: rankings.tracks.slice(0, reportRankingLimit),
+    artists: rankings.artists.slice(0, reportRankingLimit),
+    albums: rankings.albums.slice(0, reportRankingLimit),
   };
 }

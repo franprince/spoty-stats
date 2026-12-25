@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, number } from '../../api';
 import type { BackupStatus } from '../../shared/backups';
 import { counted } from '../../shared/labels';
+import { Button } from '../ui';
 import '../query-feedback.css';
 
 const queryKey = ['archive', 'backups'];
@@ -77,9 +78,9 @@ export function ScheduledBackups() {
             </strong>
             <span>{query.error.message}</span>
           </div>
-          <button type="button" onClick={() => void query.refetch()}>
+          <Button variant="secondary" onClick={() => void query.refetch()}>
             Try again
-          </button>
+          </Button>
         </div>
       )}
       {status && status.enabled !== true && (
@@ -143,13 +144,13 @@ export function ScheduledBackups() {
             </p>
           )}
           <div className="ui-actions">
-            <button
-              type="button"
+            <Button
+              variant="secondary"
               disabled={starting || status.running}
               onClick={() => void run()}
             >
               Back up now
-            </button>
+            </Button>
           </div>
           {(starting || status.running) && <p role="status">Backing up…</p>}
           {requested &&

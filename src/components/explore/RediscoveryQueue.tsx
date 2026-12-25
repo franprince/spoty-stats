@@ -11,6 +11,7 @@ import { ChevronLeft, ChevronRight, Download, RotateCcw } from 'lucide-react';
 import { api, number } from '../../api';
 import { navigation, viewQuery } from '../../navigation';
 import type { RediscoveryItem } from '../../shared/explore';
+import { formatCalendarDate } from '../../shared/format';
 import { SpotifyLink } from '../Artwork';
 import {
   EntityDetailsDialog,
@@ -173,7 +174,11 @@ export function RediscoveryQueue({
           <>
             <div className="explore-reference">
               <RotateCcw size={16} aria-hidden="true" /> Reference day{' '}
-              <strong>{rediscovery.data.anchor ?? 'No recorded music'}</strong>
+              <strong>
+                {rediscovery.data.anchor
+                  ? formatCalendarDate(rediscovery.data.anchor)
+                  : 'No recorded music'}
+              </strong>
             </div>
             {item ? (
               <>
@@ -286,7 +291,9 @@ export function RediscoveryQueue({
                         <dd>{number(item.days_away)}</dd>
                       </div>
                     </dl>
-                    <small>Last heard {item.last_day}</small>
+                    <small>
+                      Last heard {formatCalendarDate(item.last_day)}
+                    </small>
                     {trackId && (
                       <div className="crate-liner-actions">
                         {!item.catalog?.image && (

@@ -1,12 +1,18 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import {
   allFilters,
+  comparePeriodsKey,
   defaultSection,
+  destinationHasMixedFilterScopes,
   hasAnyFilter,
   locationSearch,
   navigation,
   parseLocation,
+  readUrlCompare,
+  readUrlParam,
   viewFilterScope,
+  writeUrlCompare,
+  writeUrlParam,
 } from '../../src/navigation';
 
 it('registers loading, filtering and report requirements for every view', () => {
@@ -269,6 +275,74 @@ it('groups Explore sections by intent with filter scope labels matching FilterCa
       label: 'Follows header period',
       railLabel: null,
     });
+  }
+});
+
+it('groups Your data sections into Manage & settings and Inspect archive with explicit defaultSection', () => {
+  const data = navigation.find((n) => n.id === 'data')!;
+  expect(data.defaultSection).toBe('import');
+  expect(data.sections.map((item) => [item.group, item.id])).toEqual([
+    ['Manage & settings', 'import'],
+    ['Manage & settings', 'library'],
+    ['Manage & settings', 'connections'],
+    ['Manage & settings', 'access'],
+    ['Inspect archive', 'activity'],
+    ['Inspect archive', 'coverage'],
+  ]);
+  expect(defaultSection.data).toBe('import');
+  expect(parseLocation('?tab=data').section).toBe('import');
+  expect(parseLocation('?tab=data&section=bogus').section).toBe('import');
+});
+
+it('classifies filter scopes and mixed-scope destinations across Favorites, Your data, and uniform tabs', () => {
+  const byDest = Object.fromEntries(navigation.map((n) => [n.id, n]));
+
+  // Mixed-scope destinations enable scope cues; uniform or sectionless destinations do not.
+  expect(destinationHasMixedFilterScopes(byDest.home)).toBe(false);
+  expect(destinationHasMixedFilterScopes(byDest.moments)).toBe(false);
+  expect(destinationHasMixedFilterScopes(byDest.favorites)).toBe(true);
+  expect(destinationHasMixedFilterScopes(byDest.explore)).toBe(true);
+  expect(destinationHasMixedFilterScopes(byDest.data)).toBe(true);
+
+  const favoritesScopes = Object.fromEntries(
+    byDest.favorites.sections.map((item) => [
+      item.id,
+      viewFilterScope(item.view),
+    ]),
+  );
+  expect(favoritesScopes.video).toEqual({
+    kind: 'own-dates',
+    label: 'Own dates',
+    railLabel: 'Own dates',
+  });
+  expect(favoritesScopes.spoken).toEqual({
+    kind: 'period',
+    label: 'Follows header period · Spoken only',
+    railLabel: 'Spoken only',
+  });
+  for (const id of ['top', 'on-repeat', 'weekly']) {
+    expect(favoritesScopes[id]).toEqual({
+      kind: 'period',
+      label: 'Follows header period',
+      railLabel: null,
+    });
+  }
+
+  const dataScopes = Object.fromEntries(
+    byDest.data.sections.map((item) => [item.id, viewFilterScope(item.view)]),
+  );
+  expect(dataScopes.coverage).toEqual({
+    kind: 'full-archive',
+    label: 'Full archive',
+    railLabel: 'Full archive',
+  });
+  expect(dataScopes.activity).toEqual({
+    kind: 'period',
+    label: 'Follows header period',
+    railLabel: null,
+  });
+  for (const id of ['import', 'library', 'connections', 'access']) {
+    expect(dataScopes[id]).toBeNull();
   }
 });
 
@@ -574,4 +648,261 @@ it('preserves two custom Compare eras periods across bare and repeated Explore n
   });
   expect(repeatedSearch).toBe(firstSearch);
   expect(parseLocation(repeatedSearch).compare).toEqual(customCompare);
+});
+
+it('reads and writes single URL parameters with replace/push modes and SSR guards', () => {
+  window.history.replaceState(null, '', '/?tab=data&search=%20radiohead%20');
+  expect(readUrlParam('search')).toBe(' radiohead ');
+  expect(readUrlParam('search', { trim: true })).toBe('radiohead');
+  expect(readUrlParam('missing')).toBe('');
+
+  const replaceSpy = vi.spyOn(window.history, 'replaceState');
+  const pushSpy = vi.spyOn(window.history, 'pushState');
+  try {
+    // replace mode no-ops when trimmed values already match.
+    writeUrlParam('search', 'radiohead', 'replace');
+    expect(replaceSpy).not.toHaveBeenCalled();
+
+    // replace mode updates and preserves sibling params.
+    writeUrlParam('search', '  bjork  ', 'replace');
+    expect(replaceSpy).toHaveBeenCalledTimes(1);
+    expect(window.location.search).toBe('?tab=data&search=bjork');
+
+    // replace mode deletes empty params and falls back to pathname when query is empty.
+    window.history.replaceState(null, '', '/archive?search=bjork');
+    replaceSpy.mockClear();
+    writeUrlParam('search', '   ', 'replace');
+    expect(replaceSpy).toHaveBeenCalledWith(null, '', '/archive');
+    expect(window.location.search).toBe('');
+
+    // push mode pushes new entries, deletes empty params to pathname, and guards unchanged URLs.
+    window.history.replaceState(null, '', '/archive');
+    pushSpy.mockClear();
+    writeUrlParam('artist', '', 'push');
+    expect(pushSpy).not.toHaveBeenCalled();
+
+    writeUrlParam('artist', '  artist-key  ', 'push');
+    expect(pushSpy).toHaveBeenCalledTimes(1);
+    expect(window.location.search).toBe('?artist=artist-key');
+
+    writeUrlParam('artist', 'artist-key', 'push');
+    expect(pushSpy).toHaveBeenCalledTimes(1);
+
+    writeUrlParam('artist', '', 'push');
+    expect(pushSpy).toHaveBeenCalledTimes(2);
+    expect(pushSpy).toHaveBeenLastCalledWith(null, '', '/archive');
+    expect(window.location.search).toBe('');
+
+    // SSR guard: no-ops and returns empty string when window is undefined.
+    vi.stubGlobal('window', undefined);
+    expect(readUrlParam('search')).toBe('');
+    expect(() => writeUrlParam('search', 'bjork', 'replace')).not.toThrow();
+    expect(() => writeUrlParam('artist', 'bjork', 'push')).not.toThrow();
+  } finally {
+    vi.unstubAllGlobals();
+    replaceSpy.mockRestore();
+    pushSpy.mockRestore();
+    window.history.replaceState(null, '', '/');
+  }
+});
+
+it('builds ComparePeriods keys and reads/writes ComparePeriods URLs with SSR guards', () => {
+  const validCompare = {
+    earlier_from: '2022-01-01',
+    earlier_to: '2022-12-31',
+    later_from: '2024-01-01',
+    later_to: '2024-06-30',
+  };
+  expect(comparePeriodsKey(validCompare)).toBe(
+    '2022-01-01|2022-12-31|2024-01-01|2024-06-30',
+  );
+  expect(comparePeriodsKey(null)).toBe('');
+  expect(comparePeriodsKey(undefined)).toBe('');
+
+  window.history.replaceState(null, '', '/?tab=explore&section=compare');
+  expect(readUrlCompare()).toBeNull();
+
+  const replaceSpy = vi.spyOn(window.history, 'replaceState');
+  const pushSpy = vi.spyOn(window.history, 'pushState');
+  try {
+    // Invalid periods are ignored.
+    writeUrlCompare({ ...validCompare, earlier_from: '2023-01-01' }, 'replace');
+    expect(replaceSpy).not.toHaveBeenCalled();
+
+    // replace mode writes all four params while preserving existing params.
+    writeUrlCompare(validCompare, 'replace');
+    expect(replaceSpy).toHaveBeenCalledTimes(1);
+    expect(window.location.search).toBe(
+      '?tab=explore&section=compare&earlier_from=2022-01-01&earlier_to=2022-12-31&later_from=2024-01-01&later_to=2024-06-30',
+    );
+    expect(readUrlCompare()).toEqual(validCompare);
+
+    // Unchanged URL is a no-op in both replace and push modes.
+    writeUrlCompare(validCompare, 'replace');
+    writeUrlCompare(validCompare, 'push');
+    expect(replaceSpy).toHaveBeenCalledTimes(1);
+    expect(pushSpy).not.toHaveBeenCalled();
+
+    // push mode pushes a history entry when periods change.
+    const nextCompare = {
+      ...validCompare,
+      later_to: '2024-12-31',
+    };
+    writeUrlCompare(nextCompare, 'push');
+    expect(pushSpy).toHaveBeenCalledTimes(1);
+    expect(readUrlCompare()).toEqual(nextCompare);
+
+    // SSR guard: returns null and no-ops when window is undefined.
+    vi.stubGlobal('window', undefined);
+    expect(readUrlCompare()).toBeNull();
+    expect(() => writeUrlCompare(validCompare, 'replace')).not.toThrow();
+    expect(() => writeUrlCompare(validCompare, 'push')).not.toThrow();
+  } finally {
+    vi.unstubAllGlobals();
+    replaceSpy.mockRestore();
+    pushSpy.mockRestore();
+    window.history.replaceState(null, '', '/');
+  }
+});
+
+it('parses, scopes, validates, and canonically serializes Listening context view', () => {
+  // Default and valid views on explore/context.
+  expect(parseLocation('?tab=explore&section=context').contextView).toBe(
+    'details',
+  );
+  expect(
+    parseLocation('?tab=explore&section=context&view=details').contextView,
+  ).toBe('details');
+  expect(
+    parseLocation('?tab=explore&section=context&view=starts').contextView,
+  ).toBe('starts');
+  expect(
+    parseLocation('?tab=explore&section=context&view=places').contextView,
+  ).toBe('places');
+
+  // Invalid views fall back to details.
+  for (const invalid of ['unknown', 'DETAILS', 'starts ', '']) {
+    expect(
+      parseLocation(`?tab=explore&section=context&view=${invalid}`).contextView,
+    ).toBe(invalid === 'starts ' ? 'starts' : 'details');
+  }
+
+  // Scoped strictly to explore/context.
+  expect(
+    parseLocation('?tab=explore&section=habits&view=starts').contextView,
+  ).toBe('details');
+  expect(parseLocation('?tab=home&view=places').contextView).toBe('details');
+
+  // Canonical serialization omits default 'details' and out-of-scope views.
+  expect(
+    locationSearch({
+      tab: 'explore',
+      section: 'context',
+      contextView: 'details',
+    }),
+  ).toBe('?tab=explore&section=context');
+  expect(
+    locationSearch({
+      tab: 'explore',
+      section: 'context',
+      contextView: 'starts',
+      filters: { range: '12m' },
+    }),
+  ).toBe('?tab=explore&section=context&view=starts&range=12m');
+  expect(
+    locationSearch({
+      tab: 'explore',
+      section: 'context',
+      contextView: 'places',
+    }),
+  ).toBe('?tab=explore&section=context&view=places');
+  expect(
+    locationSearch({
+      tab: 'explore',
+      section: 'habits',
+      contextView: 'starts',
+    }),
+  ).toBe('?tab=explore&section=habits');
+});
+
+it('parses, scopes, validates, and canonically serializes On this day day including leap day 02-29', () => {
+  // Valid MM-DD dates on moments/on-this-day and bare ?tab=moments.
+  expect(parseLocation('?tab=moments&section=on-this-day').day).toBe('');
+  expect(
+    parseLocation('?tab=moments&section=on-this-day&day=07-04'),
+  ).toMatchObject({
+    tab: 'moments',
+    section: 'on-this-day',
+    day: '07-04',
+  });
+  expect(parseLocation('?tab=moments&section=on-this-day&day=02-29').day).toBe(
+    '02-29',
+  );
+  expect(parseLocation('?tab=moments&day=12-31')).toMatchObject({
+    tab: 'moments',
+    section: 'on-this-day',
+    day: '12-31',
+  });
+
+  // Malformed or impossible calendar dates fall back to ''.
+  for (const invalid of [
+    '13-45',
+    '00-10',
+    '02-30',
+    '04-31',
+    '06-31',
+    '09-31',
+    '11-31',
+    '7-4',
+    '2024-07-04',
+    'today',
+  ]) {
+    expect(
+      parseLocation(`?tab=moments&section=on-this-day&day=${invalid}`).day,
+    ).toBe('');
+  }
+
+  // Scoped strictly to moments/on-this-day.
+  expect(parseLocation('?tab=moments&section=milestones&day=07-04').day).toBe(
+    '',
+  );
+  expect(parseLocation('?tab=explore&section=context&day=07-04').day).toBe('');
+
+  // Canonical serialization emits valid MM-DD on moments/on-this-day and omits empty/invalid/out-of-scope values.
+  expect(
+    locationSearch({
+      tab: 'moments',
+      section: 'on-this-day',
+      day: '',
+    }),
+  ).toBe('?tab=moments&section=on-this-day');
+  expect(
+    locationSearch({
+      tab: 'moments',
+      section: 'on-this-day',
+      day: '07-04',
+      filters: { range: '12m' },
+    }),
+  ).toBe('?tab=moments&section=on-this-day&day=07-04&range=12m');
+  expect(
+    locationSearch({
+      tab: 'moments',
+      section: 'on-this-day',
+      day: '02-29',
+    }),
+  ).toBe('?tab=moments&section=on-this-day&day=02-29');
+  expect(
+    locationSearch({
+      tab: 'moments',
+      section: 'on-this-day',
+      day: '13-45',
+    }),
+  ).toBe('?tab=moments&section=on-this-day');
+  expect(
+    locationSearch({
+      tab: 'moments',
+      section: 'milestones',
+      day: '07-04',
+    }),
+  ).toBe('?tab=moments&section=milestones');
 });

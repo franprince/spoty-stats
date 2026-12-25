@@ -3,6 +3,7 @@ import type { ListeningPatterns } from '../../shared/insights';
 import { number } from '../../api';
 import type { ArtistName } from './types';
 import { entityKey } from './format';
+import { Field, Select } from '../ui';
 
 export function Boomerangs({
   boomerangs,
@@ -26,9 +27,8 @@ export function Boomerangs({
       </p>
       {loop ? (
         <>
-          <label className="pattern-select">
-            Explore a boomerang
-            <select
+          <Field label="Explore a boomerang" className="pattern-select">
+            <Select
               value={loopId(loop)}
               onChange={(e) => setLoopKey(e.target.value)}
             >
@@ -38,8 +38,8 @@ export function Boomerangs({
                   {l.home.content_type}
                 </option>
               ))}
-            </select>
-          </label>
+            </Select>
+          </Field>
           <svg
             className="boomerang-graphic"
             viewBox="0 0 420 245"

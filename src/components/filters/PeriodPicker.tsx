@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import type { Filters } from '../../shared/types';
 import {
   selectedYear,
@@ -7,7 +7,7 @@ import {
   type RecordedSpan,
 } from './period-years';
 import './filters.css';
-import { Button, Chip, Input, Select } from '../ui';
+import { Button, Chip, DateSwapButton, Input, Select } from '../ui';
 
 type Update = <K extends keyof Filters>(key: K, value: Filters[K]) => void;
 export type CustomDateDraftSeed = {
@@ -48,6 +48,7 @@ export function PeriodPicker({
 }) {
   const noteId = useId();
   const errorId = useId();
+  const fromInputRef = useRef<HTMLInputElement>(null);
   // Local uncommitted custom date draft; null means no active draft edits.
   const [draft, setDraft] = useState<{ from: string; to: string } | null>(null);
   // Keep the last known span while a timezone change reloads it.
@@ -184,6 +185,7 @@ export function PeriodPicker({
             <label className="period-date-field">
               <span className="period-date-label">From</span>
               <Input
+                ref={fromInputRef}
                 className="period-date-input"
                 type="date"
                 value={effectiveFrom}
@@ -233,16 +235,15 @@ export function PeriodPicker({
               >
                 Start date must be on or before end date.
               </span>
-              <Button
-                type="button"
-                size="compact"
+              <DateSwapButton
                 className="period-swap"
-                onClick={() =>
+                focusTargetRef={fromInputRef}
+                onSwap={() =>
                   setDraft({ from: effectiveTo, to: effectiveFrom })
                 }
               >
                 Swap dates
-              </Button>
+              </DateSwapButton>
             </div>
           )}
         </form>

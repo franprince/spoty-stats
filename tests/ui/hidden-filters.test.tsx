@@ -160,7 +160,7 @@ it('keeps the archive coverage banner on views without the dashboard report', as
     ),
   ).toBeInTheDocument();
   expect(screen.getByText(/Archive records span/)).toHaveTextContent(
-    'Archive records span 2024-01-01 to 2026-06-15 (UTC).',
+    'Archive records span Jan 1, 2024 to Jun 15, 2026 (UTC).',
   );
   expect(screen.getByRole('button', { name: 'Manage data' })).toBeVisible();
   expect(calls.some((url) => url.startsWith('/api/report'))).toBe(false);

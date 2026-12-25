@@ -393,7 +393,7 @@ it('keeps a saved name on the last era visible after a new month arrives and per
 
   // Select the last era (2025-03) and save its name.
   await user.click(
-    await screen.findByRole('button', { name: /2025-03.*Artist Two/ }),
+    await screen.findByRole('button', { name: /Mar 2025.*Artist Two/ }),
   );
   await user.click(screen.getByText('Name this era'));
   const input = screen.getByLabelText('Your name for this observed era');
@@ -401,7 +401,7 @@ it('keeps a saved name on the last era visible after a new month arrives and per
   await user.click(screen.getByRole('button', { name: 'Save era name' }));
   expect(await screen.findByText('Era name saved.')).toBeInTheDocument();
   expect(
-    await screen.findByRole('button', { name: /2025-03.*Spring Synth/ }),
+    await screen.findByRole('button', { name: /Mar 2025.*Spring Synth/ }),
   ).toBeInTheDocument();
 
   // Add a new month of data (2025-04) and wait until Stories renders all 3 months.
@@ -416,7 +416,7 @@ it('keeps a saved name on the last era visible after a new month arrives and per
     ).toHaveAttribute('max', '2'),
   );
   expect(
-    screen.getByRole('button', { name: /2025-03.*Spring Synth/ }),
+    screen.getByRole('button', { name: /Mar 2025.*Spring Synth/ }),
   ).toBeInTheDocument();
 
   // Change the global period filter (e.g. range=12m) with another month visible.
@@ -433,7 +433,7 @@ it('keeps a saved name on the last era visible after a new month arrives and per
     ).toHaveAttribute('max', '3'),
   );
   const eraAfterPeriodChange = screen.getByRole('button', {
-    name: /2025-03.*Spring Synth/,
+    name: /Mar 2025.*Spring Synth/,
   });
   expect(eraAfterPeriodChange).toBeInTheDocument();
 
@@ -447,7 +447,7 @@ it('keeps a saved name on the last era visible after a new month arrives and per
   await user.click(screen.getByRole('button', { name: 'Save era name' }));
   expect(await screen.findByText('Era name saved.')).toBeInTheDocument();
   expect(
-    await screen.findByRole('button', { name: /2025-03.*Late Spring Synth/ }),
+    await screen.findByRole('button', { name: /Mar 2025.*Late Spring Synth/ }),
   ).toBeInTheDocument();
 
   expect(chaptersStore).toHaveLength(0);

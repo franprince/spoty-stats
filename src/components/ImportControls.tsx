@@ -24,11 +24,37 @@ import {
 } from './archive/import-tape';
 import { TapeDeck } from './motion/TapeDeck';
 import { TapeSpine } from './motion/TapeSpine';
+import { Button } from './ui';
+import { cx } from './ui/classes';
 import './archive/import-tape.css';
 
 const jobsKey = ['import-jobs'] as const;
 const pollLimit = 30 * 60 * 1000;
+const UNMOUNT_ABORT = Symbol('unmount-abort');
+const STOP_ABORT = Symbol('stop-abort');
 type Jobs = { jobs: ImportJob[] };
+
+type QueueStatus =
+  'waiting' | 'uploading' | 'processing' | 'complete' | 'failed' | 'skipped';
+
+type QueueItem = {
+  id: string;
+  file: File;
+  status: QueueStatus;
+  error?: string;
+  jobId?: string;
+};
+
+type QueuePhase = 'idle' | 'uploading' | 'processing';
+
+const QUEUE_STATUS_LABEL: Record<QueueStatus, string> = {
+  waiting: 'Waiting',
+  uploading: 'Uploading',
+  processing: 'Processing',
+  complete: 'Done',
+  failed: 'Failed',
+  skipped: 'Skipped',
+};
 
 function newestJob(previous: ImportJob | undefined, next: ImportJob) {
   if (!previous) return next;
@@ -104,8 +130,16 @@ export function ImportControls({
   const input = useRef<HTMLInputElement>(null);
   const operation = useRef<AbortController | null>(null);
   const completed = useRef(new Set<string>());
+  const queueId = useRef(0);
+  const queueRef = useRef<QueueItem[]>([]);
+  const phaseRef = useRef<QueuePhase>('idle');
+  const stopRequested = useRef(false);
   const [activity, setActivity] = useState('');
   const [error, setError] = useState('');
+  const [queue, setQueue] = useState<QueueItem[]>([]);
+  const [showQueue, setShowQueue] = useState(false);
+  const [phase, setPhase] = useState<QueuePhase>('idle');
+  const [stopping, setStopping] = useState(false);
   // The file this page is sending, and its place in the selection.
   const [loading, setLoading] = useState<{
     name: string;
@@ -149,7 +183,7 @@ export function ImportControls({
     () => () => {
       // A selection cut short never holds its batch open.
       if (operation.current) holdBatch(false);
-      operation.current?.abort();
+      operation.current?.abort(UNMOUNT_ABORT);
       operation.current = null;
     },
     [],
@@ -246,70 +280,146 @@ export function ImportControls({
     }
   }
 
-  function begin() {
-    if (
+  function setQueueItems(updater: (previous: QueueItem[]) => QueueItem[]) {
+    const next = updater(queueRef.current);
+    queueRef.current = next;
+    setQueue(next);
+    return next;
+  }
+
+  function setItemStatus(
+    id: string,
+    status: QueueStatus,
+    extra?: { error?: string; jobId?: string },
+  ) {
+    setQueueItems((previous) =>
+      previous.map((item) =>
+        item.id === id
+          ? {
+              ...item,
+              status,
+              error: extra && 'error' in extra ? extra.error : undefined,
+              ...(extra?.jobId !== undefined ? { jobId: extra.jobId } : {}),
+            }
+          : item,
+      ),
+    );
+  }
+
+  function updatePhase(next: QueuePhase) {
+    phaseRef.current = next;
+    setPhase(next);
+  }
+
+  function canStart() {
+    return !(
       operation.current ||
       disabled ||
       client
         .getQueryData<Jobs>(jobsKey)
         ?.jobs.some((job) => !terminalImport(job))
-    )
-      return;
+    );
+  }
+
+  function begin() {
+    if (!canStart()) return;
     const controller = new AbortController();
     operation.current = controller;
+    stopRequested.current = false;
+    setStopping(false);
     setError('');
     return controller;
   }
 
   function finish(controller: AbortController) {
-    if (controller.signal.aborted || operation.current !== controller) return;
+    if (
+      controller.signal.reason === UNMOUNT_ABORT ||
+      operation.current !== controller
+    )
+      return;
     operation.current = null;
     holdBatch(false);
+    stopRequested.current = false;
+    setStopping(false);
+    updatePhase('idle');
     setActivity('');
     setLoading(null);
     if (input.current) input.current.value = '';
     void client.invalidateQueries({ queryKey: jobsKey });
   }
 
-  async function importFiles(selection: File[]) {
-    if (!selection.length) return;
-    const controller = begin();
-    if (!controller) return;
-    const { signal } = controller;
-    const files = selection.toSorted(
-      (a, b) =>
-        Number(!a.name.startsWith('Streaming_History')) -
-        Number(!b.name.startsWith('Streaming_History')),
+  function clearIfDone() {
+    const remaining = queueRef.current.some(
+      (item) =>
+        item.status === 'waiting' ||
+        item.status === 'uploading' ||
+        item.status === 'processing' ||
+        item.status === 'failed',
     );
-    let index = 0;
+    if (!remaining) {
+      queueRef.current = [];
+      setQueue([]);
+      setShowQueue(false);
+    }
+  }
+
+  async function runQueue(controller: AbortController, singleId?: string) {
+    const { signal } = controller;
+    let currentItem: QueueItem | undefined;
     try {
-      for (; index < files.length; index++) {
-        const file = files[index];
-        signal.throwIfAborted();
-        setActivity(`Uploading ${file.name}…`);
-        setLoading({ name: file.name, at: index, of: files.length });
+      while (true) {
+        if (stopRequested.current || signal.aborted) break;
+        const next = singleId
+          ? queueRef.current.find(
+              (item) => item.id === singleId && item.status === 'waiting',
+            )
+          : queueRef.current.find((item) => item.status === 'waiting');
+        if (!next) break;
+        currentItem = next;
+        const total = queueRef.current.length;
+        const at = queueRef.current.findIndex((item) => item.id === next.id);
+        setItemStatus(next.id, 'uploading');
+        updatePhase('uploading');
+        setActivity(`Uploading ${next.file.name}…`);
+        setLoading({ name: next.file.name, at, of: total });
         holdBatch(true, coverage);
         const job = await api<ImportJob>(
-          `/api/import-jobs?name=${encodeURIComponent(file.name)}`,
+          `/api/import-jobs?name=${encodeURIComponent(next.file.name)}`,
           {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: file,
+            body: next.file,
             signal,
           },
         );
         const saved = await remember(job, signal);
         watchJobs([saved.id], coverage);
-        setActivity(`Waiting for ${file.name} to finish…`);
+        setItemStatus(next.id, 'processing', { jobId: saved.id });
+        updatePhase('processing');
+        setActivity(`Waiting for ${next.file.name} to finish…`);
         await waitForImport(saved, signal);
+        setItemStatus(next.id, 'complete', { jobId: saved.id });
+        currentItem = undefined;
+        if (singleId) break;
+      }
+      if (!stopRequested.current && !signal.aborted) {
+        clearIfDone();
       }
     } catch (cause) {
-      if (!signal.aborted) {
+      if (signal.aborted) {
+        if (signal.reason !== UNMOUNT_ABORT && currentItem) {
+          setItemStatus(currentItem.id, 'waiting');
+        }
+      } else if (currentItem) {
+        const message =
+          cause instanceof Error ? cause.message : 'Import request failed.';
+        setItemStatus(currentItem.id, 'failed', { error: message });
+        const hasWaiting = queueRef.current.some(
+          (item) => item.status === 'waiting',
+        );
         setError(
-          `${files[index].name}: ${cause instanceof Error ? cause.message : 'Import request failed.'} ${
-            index < files.length - 1
-              ? 'Remaining selected files were not uploaded. '
-              : ''
+          `${currentItem.file.name}: ${message} ${
+            hasWaiting ? 'Remaining selected files were not uploaded. ' : ''
           }Earlier completed imports are kept.`,
         );
       }
@@ -318,10 +428,80 @@ export function ImportControls({
     }
   }
 
+  async function importFiles(selection: File[]) {
+    if (!selection.length || !canStart()) return;
+    const files = selection.toSorted(
+      (a, b) =>
+        Number(!a.name.startsWith('Streaming_History')) -
+        Number(!b.name.startsWith('Streaming_History')),
+    );
+    const items: QueueItem[] = files.map((file) => ({
+      id: `queue-${++queueId.current}`,
+      file,
+      status: 'waiting',
+    }));
+    const hasPausedQueue = queueRef.current.some(
+      (item) =>
+        item.status === 'waiting' || (showQueue && item.status === 'failed'),
+    );
+    if (hasPausedQueue) {
+      setQueueItems((previous) => [...previous, ...items]);
+      setShowQueue(true);
+      if (input.current) input.current.value = '';
+      return;
+    }
+    const controller = begin();
+    if (!controller) return;
+    queueRef.current = items;
+    setQueue(items);
+    setShowQueue(items.length > 1);
+    await runQueue(controller);
+  }
+
+  function stopQueue() {
+    if (!operation.current || phaseRef.current === 'idle') return;
+    stopRequested.current = true;
+    setStopping(true);
+    if (phaseRef.current === 'uploading') {
+      operation.current.abort(STOP_ABORT);
+    }
+  }
+
+  async function continueQueue() {
+    const controller = begin();
+    if (!controller) return;
+    setQueueItems((previous) =>
+      previous.map((item) =>
+        item.status === 'failed'
+          ? { ...item, status: 'skipped', error: undefined }
+          : item,
+      ),
+    );
+    await runQueue(controller);
+  }
+
+  function removeQueued(id: string) {
+    const next = setQueueItems((previous) =>
+      previous.filter((item) => !(item.id === id && item.status === 'waiting')),
+    );
+    if (!next.length) setShowQueue(false);
+  }
+
+  function clearQueue() {
+    if (phaseRef.current !== 'idle') return;
+    queueRef.current = [];
+    setQueue([]);
+    setShowQueue(false);
+    setError('');
+  }
+
   async function retryJob(job: ImportJob) {
     const controller = begin();
     if (!controller) return;
     const { signal } = controller;
+    const queued = queueRef.current.find((item) => item.jobId === job.id);
+    if (queued) setItemStatus(queued.id, 'processing', { jobId: job.id });
+    updatePhase('processing');
     setActivity(`Retrying ${job.name}…`);
     setLoading({ name: job.name, at: 0, of: 1 });
     holdBatch(true, coverage);
@@ -337,18 +517,58 @@ export function ImportControls({
       watchJobs([saved.id], coverage);
       setActivity(`Waiting for ${job.name} to finish…`);
       await waitForImport(saved, signal);
+      if (queued) {
+        setItemStatus(queued.id, 'complete', { jobId: saved.id });
+        clearIfDone();
+      }
     } catch (cause) {
-      if (!signal.aborted)
-        setError(
-          `${job.name}: ${cause instanceof Error ? cause.message : 'Retry request failed.'} Earlier completed imports are kept.`,
-        );
+      if (!signal.aborted) {
+        const message =
+          cause instanceof Error ? cause.message : 'Retry request failed.';
+        if (queued)
+          setItemStatus(queued.id, 'failed', { error: message, jobId: job.id });
+        setError(`${job.name}: ${message} Earlier completed imports are kept.`);
+      }
     } finally {
       finish(controller);
     }
   }
 
+  async function retryQueued(id: string) {
+    const item = queueRef.current.find(
+      (entry) => entry.id === id && entry.status === 'failed',
+    );
+    if (!item) return;
+    const serverJob = item.jobId
+      ? jobs?.find((entry) => entry.id === item.jobId && entry.retryable)
+      : undefined;
+    if (serverJob) {
+      await retryJob(serverJob);
+      return;
+    }
+    const controller = begin();
+    if (!controller) return;
+    setItemStatus(item.id, 'waiting');
+    await runQueue(controller, item.id);
+  }
+
   const running = jobs?.find((job) => !terminalImport(job));
   const reading = deckReading(running, loading);
+  const queueRunning = phase !== 'idle';
+  const waitingCount = queue.filter((item) => item.status === 'waiting').length;
+  const failedCount = queue.filter((item) => item.status === 'failed').length;
+  const queueSubtitle =
+    phase === 'uploading'
+      ? `Uploading · ${waitingCount} waiting`
+      : phase === 'processing'
+        ? stopping
+          ? `Stopping after current file finishes · ${waitingCount} waiting`
+          : `Stops after current file finishes · ${waitingCount} waiting`
+        : failedCount > 0
+          ? `Paused on ${counted(failedCount, 'failed file')} · ${waitingCount} waiting`
+          : waitingCount > 0
+            ? `Stopped · ${waitingCount} waiting`
+            : 'Queue complete';
   const message = (job: ImportJob) =>
     job.stage === 'complete' ? (
       <span className="import-line" role="status">
@@ -370,13 +590,14 @@ export function ImportControls({
           {job.error ? ` — ${job.error}` : ''}
         </span>
         {job.retryable && (
-          <button
+          <Button
+            variant="secondary"
             className="import-retry"
             disabled={disabled}
             onClick={() => void retryJob(job)}
           >
             Retry {job.name}
-          </button>
+          </Button>
         )}
       </>
     ) : (
@@ -419,13 +640,14 @@ export function ImportControls({
           reels={reading.reels}
           progress={reading.progress}
         >
-          <button
-            className="ui-button is-primary import-key"
+          <Button
+            variant="primary"
+            className="import-key"
             disabled={disabled}
             onClick={() => input.current?.click()}
           >
             <Upload size={18} aria-hidden="true" /> Import JSON files
-          </button>
+          </Button>
         </TapeDeck>
         <input
           ref={input}
@@ -466,12 +688,102 @@ export function ImportControls({
           </p>
         )}
         {jobsQuery.isError && (
-          <button
+          <Button
+            variant="secondary"
             disabled={jobsQuery.isFetching}
             onClick={() => void jobsQuery.refetch()}
           >
             Refresh import status
-          </button>
+          </Button>
+        )}
+        {showQueue && queue.length > 0 && (
+          <section className="import-queue" aria-label="Import queue">
+            <div className="import-queue-head">
+              <div className="import-queue-summary">
+                <h3 className="import-queue-title">
+                  Import queue ({counted(queue.length, 'file')})
+                </h3>
+                <p className="import-queue-subtitle">{queueSubtitle}</p>
+              </div>
+              <div className="import-queue-actions">
+                {queueRunning ? (
+                  <Button
+                    variant="secondary"
+                    size="compact"
+                    disabled={stopping}
+                    onClick={stopQueue}
+                  >
+                    Stop queue
+                  </Button>
+                ) : (
+                  <>
+                    {waitingCount > 0 && (
+                      <Button
+                        variant="primary"
+                        size="compact"
+                        disabled={disabled}
+                        onClick={() => void continueQueue()}
+                      >
+                        Continue remaining
+                      </Button>
+                    )}
+                    <Button
+                      variant="secondary"
+                      size="compact"
+                      onClick={clearQueue}
+                    >
+                      Clear queue
+                    </Button>
+                  </>
+                )}
+              </div>
+            </div>
+            <ul className="import-queue-list" aria-label="Queued files">
+              {queue.map((item) => (
+                <li
+                  key={item.id}
+                  className={cx(
+                    'import-queue-item',
+                    item.status === 'failed' && 'is-failed',
+                  )}
+                >
+                  <div className="import-queue-file">
+                    <span className="import-queue-name">{item.file.name}</span>
+                    {item.error && (
+                      <span className="import-queue-error">{item.error}</span>
+                    )}
+                  </div>
+                  <div className="import-queue-meta">
+                    <span className="import-queue-status">
+                      {QUEUE_STATUS_LABEL[item.status]}
+                    </span>
+                    {item.status === 'waiting' && (
+                      <Button
+                        variant="link"
+                        size="compact"
+                        className="import-queue-remove"
+                        aria-label={`Remove ${item.file.name}`}
+                        onClick={() => removeQueued(item.id)}
+                      >
+                        Remove
+                      </Button>
+                    )}
+                    {item.status === 'failed' && (
+                      <Button
+                        variant="secondary"
+                        size="compact"
+                        className="import-queue-retry"
+                        disabled={disabled}
+                        onClick={() => void retryQueued(item.id)}
+                      >
+                        Retry
+                      </Button>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
         )}
         {!!jobs?.length && (
           <ul className="import-rack" aria-label="Import jobs">

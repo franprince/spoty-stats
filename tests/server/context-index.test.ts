@@ -457,8 +457,14 @@ test('observation_context stays in sync across imports, reopen backfill, direct 
     expect(afterInsert.eligible).toBe(2);
     expect(afterInsert.fields.platform.values).toEqual(
       expect.arrayContaining([
-        { name: 'iOS 17.4', count: 1 },
+        { name: 'iOS', count: 1 },
         { name: 'Linux', count: 1 },
+      ]),
+    );
+    expect(afterInsert.fields.platform.raw).toEqual(
+      expect.arrayContaining([
+        { name: 'iOS 17.4', label: 'iOS', count: 1 },
+        { name: 'Linux', label: 'Linux', count: 1 },
       ]),
     );
 
@@ -490,8 +496,14 @@ test('observation_context stays in sync across imports, reopen backfill, direct 
     )(filters('timezone=UTC'));
     expect(afterValidUpdate.fields.platform.values).toEqual(
       expect.arrayContaining([
-        { name: 'iOS 17.4', count: 1 },
+        { name: 'iOS', count: 1 },
         { name: 'macOS', count: 1 },
+      ]),
+    );
+    expect(afterValidUpdate.fields.platform.raw).toEqual(
+      expect.arrayContaining([
+        { name: 'iOS 17.4', label: 'iOS', count: 1 },
+        { name: 'macOS', label: 'macOS', count: 1 },
       ]),
     );
 

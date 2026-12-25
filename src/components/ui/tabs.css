@@ -60,7 +60,8 @@
     color: var(--text);
   }
   /* The underline is a border, so forced colours keep it. */
-  .ui-tab[aria-current='page'] {
+  .ui-tab[aria-current='page'],
+  .ui-tab[aria-selected='true'] {
     color: var(--text);
     border-bottom-color: currentColor;
   }

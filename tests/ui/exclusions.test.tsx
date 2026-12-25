@@ -664,3 +664,139 @@ it('pauses toast auto-dismiss while focused or hovered and dismisses once idle',
   });
   expect(screen.queryByRole('status')).not.toBeInTheDocument();
 });
+
+it('recovers focus to the connected opener or #main-content and auto-dismisses the Restored toast after keyboard Undo', async () => {
+  await import('../../src/components/EntityDetails');
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const user = userEvent.setup({
+    advanceTimers: (ms) => {
+      act(() => {
+        vi.advanceTimersByTime(ms);
+      });
+    },
+  });
+  let resolveDelete: (() => void) | null = null;
+  stubDialog();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'POST' && url === '/api/exclusions') {
+        return response(rule);
+      }
+      if (init?.method === 'DELETE' && url === '/api/exclusions') {
+        await new Promise<void>((resolve) => {
+          resolveDelete = resolve;
+        });
+        return response({ removed: true });
+      }
+      if (url.startsWith('/api/entity')) return response(detail);
+      throw new Error(`Unexpected request: ${url}`);
+    }),
+  );
+
+  function OpenerHarness() {
+    const controller = useEntityDetails();
+    const [showOpener, setShowOpener] = useState(true);
+    return (
+      <main id="main-content" tabIndex={-1}>
+        {showOpener && (
+          <button
+            type="button"
+            onClick={() =>
+              controller?.openEntityDetails({ kind: 'track', item })
+            }
+          >
+            Open {item.name}
+          </button>
+        )}
+        <button type="button" onClick={() => setShowOpener(false)}>
+          Disconnect opener
+        </button>
+      </main>
+    );
+  }
+
+  mount(
+    <EntityDetailsProvider query="timezone=UTC" timezone="UTC">
+      <OpenerHarness />
+    </EntityDetailsProvider>,
+  );
+
+  // Case 1: Opener remains connected -> keyboard Undo restores focus to opener and auto-dismisses.
+  const opener = screen.getByRole('button', { name: 'Open Accidental song' });
+  await user.click(opener);
+  await user.click(
+    await screen.findByRole('button', { name: 'Catalog & options' }),
+  );
+  await user.click(
+    await screen.findByRole('button', { name: 'Exclude song Accidental song' }),
+  );
+  await user.click(screen.getByRole('button', { name: 'Confirm exclude' }));
+
+  expect(await screen.findByRole('status')).toHaveTextContent(
+    'Excluded “Accidental song” from listening calculations.',
+  );
+  expect(screen.getByRole('button', { name: 'Undo' })).toHaveFocus();
+
+  await user.keyboard('{Enter}');
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Undoing…' })).toBeDisabled(),
+  );
+  resolveDelete!();
+  resolveDelete = null;
+
+  await waitFor(() =>
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Restored “Accidental song” to listening calculations.',
+    ),
+  );
+  expect(opener).toHaveFocus();
+
+  await act(async () => {
+    vi.advanceTimersByTime(4100);
+  });
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  expect(opener).toHaveFocus();
+
+  // Case 2: Opener is disconnected -> keyboard Undo restores focus to #main-content and auto-dismisses.
+  await user.click(opener);
+  await user.click(
+    await screen.findByRole('button', { name: 'Catalog & options' }),
+  );
+  await user.click(
+    await screen.findByRole('button', { name: 'Exclude song Accidental song' }),
+  );
+  await user.click(screen.getByRole('button', { name: 'Confirm exclude' }));
+
+  expect(await screen.findByRole('status')).toHaveTextContent(
+    'Excluded “Accidental song” from listening calculations.',
+  );
+  const undoBtn = screen.getByRole('button', { name: 'Undo' });
+  expect(undoBtn).toHaveFocus();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Disconnect opener' }));
+  expect(
+    screen.queryByRole('button', { name: 'Open Accidental song' }),
+  ).not.toBeInTheDocument();
+  undoBtn.focus();
+
+  await user.keyboard('{Enter}');
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Undoing…' })).toBeDisabled(),
+  );
+  resolveDelete!();
+  resolveDelete = null;
+
+  await waitFor(() =>
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Restored “Accidental song” to listening calculations.',
+    ),
+  );
+  expect(document.getElementById('main-content')).toHaveFocus();
+
+  await act(async () => {
+    vi.advanceTimersByTime(4100);
+  });
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  expect(document.getElementById('main-content')).toHaveFocus();
+});

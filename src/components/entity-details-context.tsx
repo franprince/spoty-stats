@@ -64,7 +64,7 @@ function ExclusionToast({
   toastRef: RefObject<HTMLDivElement | null>;
   undoButtonRef: RefObject<HTMLButtonElement | null>;
   onUndoStart: (key: number) => void;
-  onUndoSuccess: (key: number) => void;
+  onUndoSuccess: (key: number, recoverFocus: boolean) => void;
   onUndoError: (key: number, message: string) => void;
   onDismiss: () => void;
   onPauseChange: (paused: boolean) => void;
@@ -79,6 +79,12 @@ function ExclusionToast({
 
   const handleUndo = async () => {
     const { key, exclusion } = toast;
+    const undoHadFocus =
+      focused ||
+      Boolean(
+        typeof document !== 'undefined' &&
+        toastRef.current?.contains(document.activeElement),
+      );
     onUndoStart(key);
     try {
       await api('/api/exclusions', {
@@ -86,7 +92,17 @@ function ExclusionToast({
         body: JSON.stringify({ id: exclusion.id }),
       });
       await refreshAfterExclusion(client);
-      onUndoSuccess(key);
+      const active =
+        typeof document !== 'undefined' ? document.activeElement : null;
+      const focusInsideToast = Boolean(toastRef.current?.contains(active));
+      const focusLostToBody =
+        active === null ||
+        active === document.body ||
+        active === document.documentElement;
+      const shouldRecoverFocus =
+        focusInsideToast || (undoHadFocus && focusLostToBody);
+      setFocused(false);
+      onUndoSuccess(key, shouldRecoverFocus);
     } catch (error) {
       onUndoError(
         key,
@@ -184,6 +200,7 @@ export function EntityDetailsProvider({
   const toastRef = useRef<HTMLDivElement | null>(null);
   const undoButtonRef = useRef<HTMLButtonElement | null>(null);
   const toastCounterRef = useRef(0);
+  const activeToastKeyRef = useRef<number | null>(null);
   const lastFocusedToastKeyRef = useRef<number | null>(null);
 
   const openEntityDetails = useCallback((target: EntityDetailTarget) => {
@@ -206,6 +223,7 @@ export function EntityDetailsProvider({
       modalOpenerRef.current = null;
       toastCounterRef.current += 1;
       const nextKey = toastCounterRef.current;
+      activeToastKeyRef.current = nextKey;
       setDetail(null);
       setToastPaused(false);
       setToast({
@@ -225,22 +243,28 @@ export function EntityDetailsProvider({
     [notifyExcluded],
   );
 
+  const restoreToastFocus = useCallback((opener: HTMLElement | null) => {
+    if (typeof document === 'undefined') return;
+    if (!focusRecoveryTarget(opener)) {
+      focusRecoveryTarget(document.getElementById('main-content'));
+    }
+  }, []);
+
   const dismissToast = useCallback(() => {
     const hadFocus = Boolean(
       typeof document !== 'undefined' &&
       toastRef.current?.contains(document.activeElement),
     );
     const opener = toastOpenerRef.current;
+    activeToastKeyRef.current = null;
     toastOpenerRef.current = null;
     lastFocusedToastKeyRef.current = null;
     setToast(null);
     setToastPaused(false);
-    if (hadFocus && typeof document !== 'undefined') {
-      if (!focusRecoveryTarget(opener)) {
-        focusRecoveryTarget(document.getElementById('main-content'));
-      }
+    if (hadFocus) {
+      restoreToastFocus(opener);
     }
-  }, []);
+  }, [restoreToastFocus]);
 
   const handleUndoStart = useCallback((key: number) => {
     setToast((current) =>
@@ -250,13 +274,20 @@ export function EntityDetailsProvider({
     );
   }, []);
 
-  const handleUndoSuccess = useCallback((key: number) => {
-    setToast((current) =>
-      current && current.key === key
-        ? { ...current, phase: 'restored', error: '' }
-        : current,
-    );
-  }, []);
+  const handleUndoSuccess = useCallback(
+    (key: number, recoverFocus: boolean) => {
+      if (activeToastKeyRef.current !== key) return;
+      setToast((current) =>
+        current && current.key === key
+          ? { ...current, phase: 'restored', error: '' }
+          : current,
+      );
+      if (recoverFocus) {
+        restoreToastFocus(toastOpenerRef.current);
+      }
+    },
+    [restoreToastFocus],
+  );
 
   const handleUndoError = useCallback((key: number, message: string) => {
     setToast((current) =>

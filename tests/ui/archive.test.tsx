@@ -876,6 +876,42 @@ describe('offline app', () => {
     expect(await screen.findByLabelText('Export source')).toBeInTheDocument();
   });
 
+  it('passes archive coverage into ExportControls when Export a selection is opened', async () => {
+    const user = userEvent.setup();
+    const populatedArchive = {
+      ...archive,
+      coverage: {
+        ...coverage,
+        first: '2020-01-01T00:00:00.000Z',
+        last: '2025-01-01T00:00:00.000Z',
+        observations: 4323,
+        effective: 4323,
+        sources: [
+          {
+            source: 'extended' as const,
+            count: 4323,
+            first: '2020-01-01T00:00:00.000Z',
+            last: '2025-01-01T00:00:00.000Z',
+          },
+        ],
+      },
+    };
+    mockApi((url) => (url === '/api/archive' ? populatedArchive : undefined));
+    mount(<ImportSection />);
+    await screen.findByRole('heading', {
+      name: 'Add your listening history',
+    });
+
+    await user.click(screen.getByText('Export a selection'));
+    const sourceSelect = await screen.findByLabelText('Export source');
+    expect(sourceSelect).toHaveValue('extended');
+    expect(
+      within(sourceSelect).getByRole('option', {
+        name: 'Extended history (4,323)',
+      }),
+    ).toBeInTheDocument();
+  });
+
   it('refreshes only archive on Spotify polling updates without invalidating cached analytics', async () => {
     const user = userEvent.setup();
     const connectedArchive = {

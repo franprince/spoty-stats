@@ -170,6 +170,48 @@ it('Tabs uses roving tabIndex and Arrow/Home/End keyboard navigation with wrappi
   expect(screen.getByRole('button', { name: 'After tabs' })).toHaveFocus();
 });
 
+it.each([
+  ['Alt', '{Alt>}{ArrowLeft}{/Alt}', 'ArrowLeft'],
+  ['Ctrl', '{Control>}{Home}{/Control}', 'Home'],
+  ['Meta', '{Meta>}{End}{/Meta}', 'End'],
+])(
+  'Tabs leaves %s-modified navigation keys to the browser without changing focus or selection',
+  async (_modifier, sequence, key) => {
+    const user = userEvent.setup();
+    render(<TabsExample start="habits" />);
+    const habits = screen.getByRole('tab', { name: 'Habits' });
+    const stories = screen.getByRole('tab', { name: 'Stories' });
+
+    await user.tab();
+    expect(habits).toHaveFocus();
+
+    const prevented: [string, boolean][] = [];
+    const watch = (event: KeyboardEvent) => {
+      if (event.key === key || event.key === 'ArrowRight') {
+        prevented.push([event.key, event.defaultPrevented]);
+      }
+    };
+    document.addEventListener('keydown', watch);
+    try {
+      await user.keyboard(sequence);
+      expect(habits).toHaveFocus();
+      expect(habits).toHaveAttribute('aria-selected', 'true');
+
+      // Unmodified ArrowRight still navigates and cancels default action.
+      await user.keyboard('{ArrowRight}');
+      expect(stories).toHaveFocus();
+      expect(stories).toHaveAttribute('aria-selected', 'true');
+    } finally {
+      document.removeEventListener('keydown', watch);
+    }
+
+    expect(prevented).toEqual([
+      [key, false],
+      ['ArrowRight', true],
+    ]);
+  },
+);
+
 it('Tabs wires optional tab and panel IDs and handles unmatched current or single-item lists', async () => {
   const user = userEvent.setup();
   const onSelect = vi.fn();

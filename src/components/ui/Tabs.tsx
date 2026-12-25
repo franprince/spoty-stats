@@ -71,7 +71,9 @@ export function Tabs({
     event: KeyboardEvent<HTMLButtonElement>,
     index: number,
   ) => {
-    if (items.length <= 1) return;
+    // Held with a modifier, the keys belong to the browser (e.g. Alt+Left is Back).
+    if (items.length <= 1 || event.altKey || event.ctrlKey || event.metaKey)
+      return;
     let nextIndex: number;
     switch (event.key) {
       case 'ArrowRight':

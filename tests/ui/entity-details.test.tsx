@@ -563,7 +563,7 @@ it('keeps the lists, notes and close, showing ten tracks until asked for all', a
   expect(
     screen.queryByRole('button', { name: 'Exclude artist Beta' }),
   ).not.toBeInTheDocument();
-  await user.click(screen.getByRole('button', { name: 'Catalog & options' }));
+  await user.click(screen.getByRole('tab', { name: 'Catalog & options' }));
   expect(
     screen.getByRole('heading', { name: 'Saved catalog data' }),
   ).toBeInTheDocument();
@@ -719,7 +719,7 @@ it('keeps the deck in place when Artist options moves it to a new key', async ()
   open();
   expect(await screen.findByText('6,200')).toBeInTheDocument();
   const wave = document.querySelector('.details-wave');
-  await user.click(screen.getByRole('button', { name: 'Catalog & options' }));
+  await user.click(screen.getByRole('tab', { name: 'Catalog & options' }));
   await user.click(screen.getByText('Choose metadata profile'));
   await user.click(screen.getByRole('button', { name: 'Use this profile' }));
   await vi.waitFor(() =>
@@ -1184,7 +1184,7 @@ it('scrolls a non-sticky anchor above the tab bar into view on tab selection whi
   anchor.scrollIntoView = anchorScrollIntoView;
   tabs.scrollIntoView = tabsScrollIntoView;
 
-  await user.click(screen.getByRole('button', { name: 'Catalog & options' }));
+  await user.click(screen.getByRole('tab', { name: 'Catalog & options' }));
   expect(anchorScrollIntoView).toHaveBeenCalledWith({
     block: 'start',
     behavior: 'smooth',
@@ -1195,7 +1195,7 @@ it('scrolls a non-sticky anchor above the tab bar into view on tab selection whi
   anchorScrollIntoView.mockClear();
   document.documentElement.setAttribute('data-reduce-motion', '');
   try {
-    await user.click(screen.getByRole('button', { name: 'Overview' }));
+    await user.click(screen.getByRole('tab', { name: 'Overview' }));
     expect(anchorScrollIntoView).toHaveBeenCalledWith({
       block: 'start',
       behavior: 'auto',
@@ -1205,6 +1205,45 @@ it('scrolls a non-sticky anchor above the tab bar into view on tab selection whi
   } finally {
     document.documentElement.removeAttribute('data-reduce-motion');
   }
+});
+
+it('links entity detail tabs to the tabpanel and switches sections with arrow keys', async () => {
+  const user = userEvent.setup();
+  serve({ '/api/entity': ARTIST });
+  open();
+  expect(await screen.findByText('6,200')).toBeInTheDocument();
+
+  const tablist = screen.getByRole('tablist', {
+    name: 'Entity details sections',
+  });
+  expect(tablist).toHaveAttribute('aria-orientation', 'horizontal');
+  const overviewTab = screen.getByRole('tab', { name: 'Overview' });
+  const catalogTab = screen.getByRole('tab', { name: 'Catalog & options' });
+  const panel = screen.getByRole('tabpanel', { name: 'Overview' });
+
+  expect(overviewTab).toHaveAttribute('aria-selected', 'true');
+  expect(overviewTab).toHaveAttribute('aria-controls', panel.id);
+  expect(panel).toHaveAttribute('aria-labelledby', overviewTab.id);
+
+  overviewTab.focus();
+  await user.keyboard('{ArrowRight}');
+  expect(catalogTab).toHaveFocus();
+  expect(catalogTab).toHaveAttribute('aria-selected', 'true');
+  const catalogPanel = screen.getByRole('tabpanel', {
+    name: 'Catalog & options',
+  });
+  expect(catalogTab).toHaveAttribute('aria-controls', catalogPanel.id);
+  expect(catalogPanel).toHaveAttribute('aria-labelledby', catalogTab.id);
+  expect(
+    screen.getByRole('heading', { name: 'Saved catalog data' }),
+  ).toBeInTheDocument();
+
+  await user.keyboard('{ArrowLeft}');
+  expect(overviewTab).toHaveFocus();
+  expect(overviewTab).toHaveAttribute('aria-selected', 'true');
+  expect(
+    screen.getByRole('tabpanel', { name: 'Overview' }),
+  ).toBeInTheDocument();
 });
 
 it('embeds the artwork frame editor inside the details hero deck while keeping the live artwork mounted', async () => {

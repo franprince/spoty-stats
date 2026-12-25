@@ -29,8 +29,10 @@ const base = (finish: Finish): ArtistFrame => ({
 // Keep local files out of the catalog and exports. One IndexedDB transaction
 // commits the photo, its framing and (optionally) the default finish together.
 let connection: Promise<IDBDatabase> | undefined;
+let connectionFactory: IDBFactory | undefined;
 function connect() {
-  if (!connection) {
+  if (!connection || connectionFactory !== indexedDB) {
+    connectionFactory = indexedDB;
     connection = new Promise<IDBDatabase>((resolve, reject) => {
       const req = indexedDB.open('music-stats-frames', 1);
       req.onupgradeneeded = () => req.result.createObjectStore('frames');
@@ -40,18 +42,32 @@ function connect() {
         db.onversionchange = () => {
           db.close();
           connection = undefined;
+          connectionFactory = undefined;
         };
         db.onclose = () => {
           connection = undefined;
+          connectionFactory = undefined;
         };
         resolve(db);
       };
     });
     connection.catch(() => {
       connection = undefined;
+      connectionFactory = undefined;
     });
   }
   return connection;
+}
+async function readKeys(): Promise<Set<string>> {
+  const db = await connect();
+  return new Promise((resolve, reject) => {
+    const req = db.transaction('frames').objectStore('frames').getAllKeys();
+    req.onsuccess = () =>
+      resolve(
+        new Set(req.result.filter((k): k is string => typeof k === 'string')),
+      );
+    req.onerror = () => reject(req.error);
+  });
 }
 async function read<T>(key: string): Promise<T | null> {
   const db = await connect();
@@ -73,6 +89,15 @@ async function write(key: string, frame: ArtistFrame | null, finish?: Finish) {
     if (finish) store.put(finish, 'default');
   });
 }
+function useFrameKeys(enabled: boolean) {
+  return useQuery({
+    queryKey: ['frame-keys'],
+    queryFn: readKeys,
+    staleTime: Infinity,
+    retry: false,
+    enabled: enabled && typeof indexedDB !== 'undefined',
+  });
+}
 function useStored<T>(key: string, enabled = true) {
   return useQuery({
     queryKey: ['frame', key],
@@ -82,12 +107,15 @@ function useStored<T>(key: string, enabled = true) {
     enabled: enabled && typeof indexedDB !== 'undefined',
   });
 }
-export function useArtistFrame(artistKey: string) {
-  const client = useQueryClient();
+function useResolvedArtistFrame(artistKey: string, useKeyIndex: boolean) {
   const key = 'artist:' + artistKey;
   const readOnly = useReadOnly();
-  const defaults = useStored<Finish>('default', !readOnly);
-  const own = useStored<ArtistFrame>(key, !!artistKey && !readOnly);
+  const keys = useFrameKeys(useKeyIndex && !readOnly);
+  const hasDefault = !useKeyIndex || Boolean(keys.data?.has('default'));
+  const hasOwn =
+    Boolean(artistKey) && (!useKeyIndex || Boolean(keys.data?.has(key)));
+  const defaults = useStored<Finish>('default', !readOnly && hasDefault);
+  const own = useStored<ArtistFrame>(key, !readOnly && hasOwn);
   const preferences = usePreferences();
   const source = readOnly ?? preferences?.values;
   const finish = source?.defaultFrame ?? defaults.data ?? original;
@@ -105,6 +133,27 @@ export function useArtistFrame(artistKey: string) {
           source:
             local?.source === 'Photo' ? 'Photo' : (shared?.source ?? 'Catalog'),
         };
+  return {
+    key,
+    readOnly,
+    preferences,
+    finish,
+    local,
+    saved,
+    ready:
+      !readOnly &&
+      (!useKeyIndex || !keys.isLoading) &&
+      !own.isLoading &&
+      !defaults.isLoading,
+  };
+}
+export function useArtistFrameValue(artistKey: string): ArtistFrame {
+  return useResolvedArtistFrame(artistKey, true).saved;
+}
+export function useArtistFrame(artistKey: string) {
+  const client = useQueryClient();
+  const { key, readOnly, preferences, finish, local, saved, ready } =
+    useResolvedArtistFrame(artistKey, false);
   const [edit, setEdit] = useState<{
     key: string;
     frame: ArtistFrame | null;
@@ -130,11 +179,13 @@ export function useArtistFrame(artistKey: string) {
     if (readOnly || !edit || !editing) return;
     const { style, mat, size, pad } = frame;
     const next = makeDefault ? { style, mat, size, pad } : undefined;
+    let wroteLocal = false;
     if (
       typeof indexedDB !== 'undefined' &&
       (local || edit.frame?.photo || !preferences)
     ) {
       await write(key, edit.frame, next);
+      wroteLocal = true;
     } else if (!preferences || edit.frame?.photo)
       throw new Error('Local photo storage is unavailable.');
     if (preferences)
@@ -151,6 +202,16 @@ export function useArtistFrame(artistKey: string) {
           : null,
         defaultFrame: next,
       });
+    if (wroteLocal) {
+      client.setQueryData<Set<string>>(['frame-keys'], (prev) => {
+        if (!prev) return prev;
+        const updated = new Set(prev);
+        if (edit.frame) updated.add(key);
+        else updated.delete(key);
+        if (next) updated.add('default');
+        return updated;
+      });
+    }
     if (next) client.setQueryData(['frame', 'default'], next);
     client.setQueryData(['frame', key], edit.frame);
     setEdit(null);
@@ -161,7 +222,7 @@ export function useArtistFrame(artistKey: string) {
     pendingReset,
     update,
     save,
-    ready: !readOnly && !own.isLoading && !defaults.isLoading,
+    ready,
     open: () => {
       if (!readOnly) setEdit({ key, frame: saved });
     },

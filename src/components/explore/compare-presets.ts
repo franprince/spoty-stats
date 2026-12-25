@@ -85,7 +85,6 @@ export function quickPairPresets(
   if (years.length >= 2) {
     const latest = yearRange(years[0].year, archive);
     const previous = yearRange(years[1].year, archive);
-    const first = yearRange(years[years.length - 1].year, archive);
     presets.push({
       id: 'this-vs-last',
       label: 'This year vs last',
@@ -96,16 +95,19 @@ export function quickPairPresets(
         later_to: latest.to,
       },
     });
-    presets.push({
-      id: 'first-vs-latest',
-      label: 'First year vs latest',
-      periods: {
-        earlier_from: first.from,
-        earlier_to: first.to,
-        later_from: latest.from,
-        later_to: latest.to,
-      },
-    });
+    if (years.length >= 3) {
+      const first = yearRange(years[years.length - 1].year, archive);
+      presets.push({
+        id: 'first-vs-latest',
+        label: 'First year vs latest',
+        periods: {
+          earlier_from: first.from,
+          earlier_to: first.to,
+          later_from: latest.from,
+          later_to: latest.to,
+        },
+      });
+    }
   }
   if (chapters.length >= 2) {
     const chronological = [...chapters].sort(

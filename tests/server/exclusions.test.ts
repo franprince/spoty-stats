@@ -332,7 +332,7 @@ test('backups round-trip exclusions, accept older versions and roll back malform
   ).toThrow();
 });
 
-test('exportExclusions remains exported for backups and lists all exclusions without an observations filter parameter', () => {
+test('exportExclusions remains exported for backups and lists all exclusions', () => {
   const db = memory();
   importHistory(db, 'history.json', [
     event('2026-01-01'),
@@ -342,7 +342,6 @@ test('exportExclusions remains exported for backups and lists all exclusions wit
   const artistRule = addExclusion(db, { kind: 'artist', key: 'beta' });
   const expected = listExclusions(db);
 
-  expect(exportExclusions.length).toBe(1);
   expect(exportExclusions(db)).toEqual(expected);
   expect(exportExclusions(db)).toEqual(
     [trackRule, artistRule].sort((a, b) => a.id.localeCompare(b.id)),

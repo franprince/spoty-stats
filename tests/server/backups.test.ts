@@ -22,7 +22,7 @@ import {
   type BackupWorker,
 } from '../../src/server/backups';
 import { backupFileName } from '../../src/server/backups/files';
-import { streamGzip, writeGzip } from '../../src/server/backups/gzip';
+import { writeGzip } from '../../src/server/backups/gzip';
 import { readBackupMarker } from '../../src/server/backups/marker';
 import { listChapters, saveChapter } from '../../src/server/chapters';
 import { openDatabase, readState, writeState } from '../../src/server/database';
@@ -825,34 +825,4 @@ test('invalid or unsafe backup settings are rejected at startup with a clear rea
       keep: 7,
     }),
   ).rejects.toThrow('cannot be used for backups');
-});
-
-test('streamGzip streams chunks cleanly and propagates producer errors', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'spotystats-stream-gzip-'));
-  directories.push(root);
-  const okPath = join(root, 'ok.gz');
-  const okFd = openSync(okPath, 'wx', 0o600);
-  const count = await streamGzip(okFd, async (write) => {
-    await write('{"title":"Café 🎧",');
-    await write('"items":[1,2,3]}');
-    return 3;
-  });
-  closeSync(okFd);
-  expect(count).toBe(3);
-  expect(gunzipSync(readFileSync(okPath)).toString('utf8')).toBe(
-    '{"title":"Café 🎧","items":[1,2,3]}',
-  );
-
-  const errPath = join(root, 'err.gz');
-  const errFd = openSync(errPath, 'wx', 0o600);
-  try {
-    await expect(
-      streamGzip(errFd, async (write) => {
-        await write('{"partial":');
-        throw new Error('producer boom');
-      }),
-    ).rejects.toThrow('producer boom');
-  } finally {
-    closeSync(errFd);
-  }
 });

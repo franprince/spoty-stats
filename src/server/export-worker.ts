@@ -11,11 +11,87 @@ import {
 import type { CatalogItem, Observation } from '../shared/types';
 import { exportAssociations, exportCatalog } from './catalog';
 import { normalize } from './importer';
-import {
-  createJsonChunkWriter,
-  writeJsonArrayFromQuery,
-} from './importer/backup';
 import { exportTrackGroups } from './track-groups';
+
+const DEFAULT_CHUNK_CHARS = 256 * 1024;
+
+interface JsonChunkWriter {
+  write(text: string): Promise<void> | void;
+  flush(): Promise<void>;
+}
+
+/**
+ * Buffers serialized JSON fragments up to chunkChars before flushing to a
+ * sink without splitting UTF-16 surrogate pairs.
+ */
+function createJsonChunkWriter(
+  onChunk: (chunk: string) => Promise<void> | void,
+  chunkChars = DEFAULT_CHUNK_CHARS,
+): JsonChunkWriter {
+  const limit = Math.max(1, Math.floor(chunkChars));
+  const parts: string[] = [];
+  let buffered = 0;
+
+  async function flush(): Promise<void> {
+    if (buffered === 0) return;
+    const text = parts.length === 1 ? parts[0] : parts.join('');
+    parts.length = 0;
+    buffered = 0;
+    if (text.length <= limit) {
+      await onChunk(text);
+      return;
+    }
+    let start = 0;
+    while (start < text.length) {
+      let end = Math.min(text.length, start + limit);
+      if (end < text.length) {
+        const last = text.charCodeAt(end - 1);
+        if (last >= 0xd800 && last <= 0xdbff) end++;
+      }
+      await onChunk(text.slice(start, end));
+      start = end;
+    }
+  }
+
+  function write(text: string): Promise<void> | void {
+    if (!text) return;
+    parts.push(text);
+    buffered += text.length;
+    if (buffered >= limit) return flush();
+  }
+
+  return { write, flush };
+}
+
+/**
+ * Streams rows from a SQLite query as a JSON array using a cursor iterator,
+ * finalizing the prepared statement even on early exit or sink errors.
+ */
+async function writeJsonArrayFromQuery(
+  writer: JsonChunkWriter,
+  db: Database,
+  sql: string,
+  params: (string | number)[] = [],
+): Promise<number> {
+  const open = writer.write('[');
+  if (open) await open;
+  const stmt = db.prepare(sql);
+  let count = 0;
+  try {
+    for (const row of stmt.iterate(...params)) {
+      const pending = writer.write(
+        count > 0 ? ',' + JSON.stringify(row) : JSON.stringify(row),
+      );
+      if (pending) await pending;
+      count++;
+    }
+  } finally {
+    stmt.finalize();
+  }
+  const close = writer.write(']');
+  if (close) await close;
+  return count;
+}
 
 const namesKey = (name: string, artist: string) =>
   JSON.stringify([normalize(name), normalize(artist)]);

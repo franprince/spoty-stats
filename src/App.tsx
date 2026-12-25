@@ -398,12 +398,22 @@ function Workspace({
     enabled: !!session.data?.authenticated && customValid && onHabits,
   });
   const authenticated = !!session.data?.authenticated;
+  const archiveEmpty =
+    freshness.data?.first_day === null && freshness.data?.last_day === null
+      ? true
+      : freshness.data?.first_day != null || freshness.data?.last_day != null
+        ? false
+        : report.data?.coverage.last === null;
   // Views without the report read the banner's coverage from the archive,
-  // which is the same unfiltered coverage the report carries.
+  // which is the same unfiltered coverage the report carries. Empty Home also
+  // reads it to gate the Connect Spotify onboarding link on server config.
   const archiveCoverage = useQuery({
     queryKey: ['archive'],
     queryFn: () => api<ArchiveData>('/api/archive'),
-    enabled: authenticated && view.coverageBanner && !needsReport,
+    enabled:
+      authenticated &&
+      ((view.coverageBanner && !needsReport) ||
+        (tab === 'home' && !!archiveEmpty)),
   });
   const archiveRevision = freshness.data?.revision;
   const lastArchiveRevision = useRef<number | undefined>(undefined);
@@ -895,12 +905,6 @@ function Workspace({
     : onHabits
       ? habits.data?.period
       : report.data?.period;
-  const archiveEmpty =
-    freshness.data?.first_day === null && freshness.data?.last_day === null
-      ? true
-      : freshness.data?.first_day != null || freshness.data?.last_day != null
-        ? false
-        : report.data?.coverage.last === null;
   const reportReady = needsReport && customValid ? report.data : undefined;
   // Report-free tools cannot see an empty selection, so an empty archive
   // (from the freshness poll) opens their import onboarding instead.
@@ -1390,7 +1394,11 @@ function Workspace({
                     onMonthChange={setHomeMonth}
                     archiveEmpty={archiveEmpty}
                     onOpenData={openImport}
-                    onOpenConnections={openConnections}
+                    onOpenConnections={
+                      archiveCoverage.data?.spotify.configured
+                        ? openConnections
+                        : undefined
+                    }
                     onOpenChapters={() =>
                       navigate({ tab: 'explore', section: 'chapters' })
                     }

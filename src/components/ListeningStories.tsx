@@ -80,10 +80,18 @@ export function ListeningStories({
   filters,
   archive,
   initialMonth,
+  monthSyncVersion,
+  metric,
+  onMonthChange,
+  onMetricChange,
   archiveEmpty,
   recovery,
 }: ActiveFilteredViewProps & {
   initialMonth?: string;
+  monthSyncVersion?: number;
+  metric?: Metric;
+  onMonthChange?: (month: string) => void;
+  onMetricChange?: (metric: Metric) => void;
   archiveEmpty?: boolean;
 }) {
   const result = useQuery({
@@ -124,6 +132,10 @@ export function ListeningStories({
             data={result.data}
             query={query}
             initialMonth={initialMonth}
+            monthSyncVersion={monthSyncVersion}
+            metric={metric}
+            onMonthChange={onMonthChange}
+            onMetricChange={onMetricChange}
           />
         ))}
     </>
@@ -148,12 +160,25 @@ function StoryWorkspace({
   data,
   query,
   initialMonth,
+  monthSyncVersion = 0,
+  metric: controlledMetric,
+  onMonthChange,
+  onMetricChange,
 }: {
   data: StoryData;
   query: string;
   initialMonth?: string;
+  monthSyncVersion?: number;
+  metric?: Metric;
+  onMonthChange?: (month: string) => void;
+  onMetricChange?: (metric: Metric) => void;
 }) {
-  const [metric, setMetric] = useState<Metric>('share');
+  const [localMetric, setLocalMetric] = useState<Metric>('share');
+  const metric = controlledMetric ?? localMetric;
+  const selectMetric = (next: Metric) => {
+    if (controlledMetric === undefined) setLocalMetric(next);
+    onMetricChange?.(next);
+  };
   const [selectedArtist, setSelectedArtist] = useState('');
   const [selectedGenre, setSelectedGenre] = useState('');
   const [turnId, setTurnId] = useState('');
@@ -174,12 +199,12 @@ function StoryWorkspace({
   const { count: finePrintOverrideCount, summary: finePrintOverrideSummary } =
     formatDisclosureOverrides(finePrintOverrides);
   const resetFinePrint = () => {
-    setMetric('share');
+    selectMetric('share');
     setTurnId('');
   };
   const { attachRef, ...playback } = useStoryPlayback({
     count: months.length,
-    datasetKey: `${query}:${months[0]?.month}:${metric}`,
+    datasetKey: `${query}:${months[0]?.month}`,
     preservePositionOnResize: true,
     durationMs: Math.max(18000, months.length * 650),
   });
@@ -206,13 +231,18 @@ function StoryWorkspace({
     }
     return map;
   }, [data.turning_points]);
-  const seeded = useRef(false);
+  const lastSyncVersion = useRef<number | null>(null);
   useEffect(() => {
-    if (seeded.current || !initialMonth) return;
-    seeded.current = true;
+    if (lastSyncVersion.current === monthSyncVersion) return;
+    const isInitial = lastSyncVersion.current === null;
+    lastSyncVersion.current = monthSyncVersion;
+    if (!initialMonth) {
+      if (!isInitial) seek(0);
+      return;
+    }
     const index = monthIndexByMonth.get(initialMonth);
     if (index !== undefined) seek(index);
-  }, [initialMonth, monthIndexByMonth, seek]);
+  }, [initialMonth, monthIndexByMonth, monthSyncVersion, seek]);
   const month = months[playback.index];
   const monthGenres = month?.genres;
   const topGenres = useMemo(
@@ -244,16 +274,25 @@ function StoryWorkspace({
     (index: number) => {
       setTurnId('');
       seek(index);
+      const clamped = Math.max(
+        0,
+        Math.min(months.length - 1, Math.floor(index)),
+      );
+      const target = months[clamped];
+      if (target) onMonthChange?.(target.month);
     },
-    [seek],
+    [months, onMonthChange, seek],
   );
   const selectTurn = useCallback(
     (item: TurningPoint) => {
       setTurnId(item.id);
       const index = monthIndexByMonth.get(item.month);
-      if (index !== undefined) seek(index);
+      if (index !== undefined) {
+        seek(index);
+        onMonthChange?.(item.month);
+      }
     },
-    [monthIndexByMonth, seek],
+    [monthIndexByMonth, onMonthChange, seek],
   );
   const visibleTurns = useMemo(
     () =>
@@ -353,7 +392,7 @@ function StoryWorkspace({
             <Field label="Landscape measure">
               <Select
                 value={metric}
-                onChange={(event) => setMetric(event.target.value as Metric)}
+                onChange={(event) => selectMetric(event.target.value as Metric)}
               >
                 <option value="share">Recorded event share</option>
                 <option value="events">Recorded events</option>

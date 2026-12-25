@@ -43,6 +43,10 @@ export function YourData({
   archive,
   archiveSettled = false,
   archiveEmpty,
+  coverageYear,
+  coverageDay,
+  onCoverageYearChange,
+  onCoverageDayChange,
   recovery,
   onOpenImport,
 }: FilteredViewProps & {
@@ -51,6 +55,13 @@ export function YourData({
   report?: DashboardReport;
   archiveSettled?: boolean;
   archiveEmpty?: boolean;
+  coverageYear?: number | null;
+  coverageDay?: string;
+  onCoverageYearChange?: (
+    year: number | null,
+    options?: { historyMode?: 'push' | 'replace' },
+  ) => void;
+  onCoverageDayChange?: (day: string) => void;
   onOpenImport?: () => void;
 }) {
   const currentLabel =
@@ -91,6 +102,10 @@ export function YourData({
                 archive={archive}
                 timezone={timezone}
                 sources={archiveCoverage?.sources}
+                year={coverageYear}
+                selectedDay={coverageDay}
+                onYearChange={onCoverageYearChange}
+                onSelectDayChange={onCoverageDayChange}
               />
               {archiveCoverage ? (
                 <ArchiveCoverage coverage={archiveCoverage} />

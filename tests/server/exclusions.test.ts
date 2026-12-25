@@ -338,6 +338,8 @@ test('exportExclusions remains exported for backups and lists all exclusions', (
     event('2026-01-01'),
     event('2026-01-02', 'b', 'Beta'),
   ]);
+  expect(exportExclusions(db)).toEqual([]);
+
   const trackRule = addExclusion(db, { kind: 'track', key: uri('a') });
   const artistRule = addExclusion(db, { kind: 'artist', key: 'beta' });
   const expected = listExclusions(db);
@@ -347,6 +349,8 @@ test('exportExclusions remains exported for backups and lists all exclusions', (
     [trackRule, artistRule].sort((a, b) => a.id.localeCompare(b.id)),
   );
   expect(exportBackup(db).exclusions).toEqual(exportExclusions(db));
+  // @ts-expect-error exportExclusions no longer accepts an observations filter argument
+  expect(exportExclusions(db, [])).toEqual(expected);
 });
 
 test('exclusions survive a database reopen', () => {

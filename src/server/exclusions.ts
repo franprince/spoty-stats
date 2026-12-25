@@ -102,6 +102,10 @@ export function exportExclusionsForKeys(
   );
 }
 
+export function exportExclusions(db: Database) {
+  return listExclusions(db);
+}
+
 export function restoreExclusions(db: Database, input: unknown): number {
   if (!Array.isArray(input) || input.length > 10000)
     throw new Error('Invalid listening exclusions.');

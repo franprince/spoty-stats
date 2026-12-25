@@ -10,6 +10,7 @@ import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { ListeningStories } from '../../src/components/ListeningStories';
 import { Favorites } from '../../src/components/listening-stories/Favorites';
+import { MonthStage } from '../../src/components/listening-stories/MonthStage';
 import {
   Landscape,
   type LandscapePoint,
@@ -20,6 +21,7 @@ import type {
   ListeningStoriesOrigins,
   StoryMonth,
   StoryValue,
+  TurningPoint,
 } from '../../src/shared/listening-stories';
 import type { FavoriteTimelinePart } from '../../src/shared/listening-stories-favorites';
 import { renderWithQuery } from './fixtures/query-harness';
@@ -31,6 +33,7 @@ const {
   originsQuerySpy,
   valueOfSpy,
   countryLabelSpy,
+  entityDetailsSpy,
   useEntityDetailsSpy,
 } = vi.hoisted(() => ({
   useShownSpy: vi.fn(),
@@ -39,6 +42,7 @@ const {
   originsQuerySpy: vi.fn(),
   valueOfSpy: vi.fn(),
   countryLabelSpy: vi.fn(),
+  entityDetailsSpy: vi.fn(),
   useEntityDetailsSpy: vi.fn(),
 }));
 
@@ -128,6 +132,26 @@ vi.mock('../../src/shared/countries', async (importOriginal) => {
   };
 });
 
+vi.mock('../../src/components/EntityDetails', () => ({
+  EntityDetails: (props: {
+    kind: string;
+    item: { key: string; name: string };
+    timezone: string;
+    close: () => void;
+  }) => {
+    entityDetailsSpy(props);
+    return (
+      <div role="dialog" aria-label={`Details for ${props.item.name}`}>
+        <span>{props.item.name}</span>
+        <span>{props.timezone}</span>
+        <button type="button" onClick={props.close}>
+          Close details
+        </button>
+      </div>
+    );
+  },
+}));
+
 vi.mock(
   '../../src/components/entity-details-context',
   async (importOriginal) => {
@@ -154,6 +178,7 @@ afterEach(() => {
   originsQuerySpy.mockClear();
   valueOfSpy.mockClear();
   countryLabelSpy.mockClear();
+  entityDetailsSpy.mockClear();
   useEntityDetailsSpy.mockClear();
 });
 
@@ -1050,6 +1075,275 @@ it('defers LandscapeTable rendering until its details disclosure opens and unmou
   await user.click(within(details).getByRole('button', { name: '2025-02' }));
   expect(onSeek).toHaveBeenCalledTimes(2);
   expect(onSeek).toHaveBeenLastCalledWith(0);
+});
+
+const makeTurningPoint = (
+  id: string,
+  month: string,
+  risingKey: string,
+  risingName: string,
+  persistence: TurningPoint['persistence'],
+  interpretation: string,
+): TurningPoint => ({
+  id,
+  month,
+  onset_from: month,
+  onset_to: month,
+  distance: 0.5,
+  kind: 'abrupt',
+  before: [value('ArtistA', 0.8, 80, 4)],
+  after: [value(risingKey, 0.8, 80, 4)],
+  contributors: [
+    {
+      key: risingKey,
+      name: risingName,
+      before: 0.05,
+      after: 0.75,
+      change: 0.7,
+    },
+  ],
+  genre_before: [value('Rock', 0.8, 80, 4)],
+  genre_after: [value('Jazz', 0.8, 80, 4)],
+  genre_distance: 0.4,
+  interpretation,
+  checkpoints: [
+    {
+      months_after: 1,
+      month,
+      supported: true,
+      distance_from_before: 0.5,
+      distance_from_after: 0.1,
+    },
+  ],
+  persistence,
+  sustained_through: null,
+});
+
+it('skips TurningPointCards re-renders and inline toLocaleDateString on non-turning-point ticks while preserving selection and TurningEvidence updates', async () => {
+  const user = userEvent.setup();
+  const dateTimeFormatSpy = vi.spyOn(Intl, 'DateTimeFormat');
+
+  const storyWithTurns: StoryData = {
+    ...fixture,
+    to: '2025-04-30',
+    months: [
+      ...fixture.months,
+      makeMonth(
+        '2025-04',
+        120,
+        [value('ArtistB', 0.7, 84, 4), value('ArtistA', 0.3, 36, 2)],
+        [value('Jazz', 0.9, 108, 5), value('Rock', 0.1, 12, 1)],
+      ),
+    ],
+    turning_points: [
+      makeTurningPoint(
+        'tp-mar-first',
+        '2025-03',
+        'TurnRisingA',
+        'Turn Rising A',
+        'sustained shift',
+        'First March turning point evidence.',
+      ),
+      makeTurningPoint(
+        'tp-mar-second',
+        '2025-03',
+        'TurnRisingB',
+        'Turn Rising B',
+        'brief phase',
+        'Second March turning point evidence.',
+      ),
+      makeTurningPoint(
+        'tp-apr',
+        '2025-04',
+        'TurnRisingC',
+        'Turn Rising C',
+        'mixed evidence',
+        'April turning point evidence.',
+      ),
+    ],
+  };
+
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) =>
+      url.startsWith('/api/listening-stories/favorites?')
+        ? new Response(JSON.stringify(favoritesPart))
+        : new Response(JSON.stringify(storyWithTurns)),
+    ),
+  );
+
+  const view = renderWithQuery(
+    <ListeningStories active query="timezone=UTC&content=music" />,
+    { defaultOptions: { queries: { retry: false, gcTime: 0 } } },
+  );
+
+  await screen.findByRole('heading', { name: /Your soundtrack/ });
+  // Wait for Favorites to finish its initial render so its initial date formatting settles.
+  const favSection = screen
+    .getByRole('heading', { name: 'New favorites & changing loyalties' })
+    .closest('section')!;
+  await within(favSection).findByRole('slider', {
+    name: 'Favorite timeline',
+  });
+  expect(
+    document.querySelector('.story-premiere-date strong'),
+  ).toHaveTextContent('January 2025');
+
+  // Initial mount rendered all turning-point cards.
+  const turningSection = screen
+    .getByRole('heading', { name: 'A different kind of repeat.' })
+    .closest('section')!;
+  expect(
+    within(turningSection).getAllByRole('button', {
+      name: /(?:Mar|Apr) 2025/,
+    }),
+  ).toHaveLength(3);
+  expect(identityColorSpy).toHaveBeenCalledWith('TurnRisingA');
+  expect(identityColorSpy).toHaveBeenCalledWith('TurnRisingB');
+  expect(identityColorSpy).toHaveBeenCalledWith('TurnRisingC');
+
+  identityColorSpy.mockClear();
+  dateTimeFormatSpy.mockClear();
+  const toLocaleDateSpy = vi.spyOn(Date.prototype, 'toLocaleDateString');
+
+  // Tick from 2025-01 to 2025-02 (neither month has a turning point).
+  const controls = within(
+    screen
+      .getByRole('slider', { name: 'Shared era timeline' })
+      .closest('.story-controls')! as HTMLElement,
+  );
+  await user.click(controls.getByRole('button', { name: 'Next step' }));
+
+  expect(
+    document.querySelector('.story-premiere-date strong'),
+  ).toHaveTextContent('February 2025');
+  // Cached Intl.DateTimeFormat avoids inline toLocaleDateString and per-tick formatter allocation.
+  expect(toLocaleDateSpy).not.toHaveBeenCalled();
+  expect(dateTimeFormatSpy).not.toHaveBeenCalled();
+  // Memoized TurningPointCards skipped re-rendering its StoryArtwork children.
+  expect(identityColorSpy).not.toHaveBeenCalledWith('TurnRisingA');
+  expect(identityColorSpy).not.toHaveBeenCalledWith('TurnRisingB');
+  expect(identityColorSpy).not.toHaveBeenCalledWith('TurnRisingC');
+
+  // Selecting the second turning point in a shared month prefers the explicit turnId.
+  const secondMarchCard = within(turningSection).getByRole('button', {
+    name: /Turn Rising B/,
+  });
+  const firstMarchCard = within(turningSection).getByRole('button', {
+    name: /Turn Rising A/,
+  });
+  const aprilCard = within(turningSection).getByRole('button', {
+    name: /Turn Rising C/,
+  });
+
+  await user.click(secondMarchCard);
+  expect(secondMarchCard).toHaveAttribute('aria-pressed', 'true');
+  expect(firstMarchCard).toHaveAttribute('aria-pressed', 'false');
+  expect(
+    within(turningSection).getByText('Second March turning point evidence.'),
+  ).toBeInTheDocument();
+
+  // Advancing playback to 2025-04 updates active card and TurningEvidence.
+  await user.click(controls.getByRole('button', { name: 'Next step' }));
+  expect(aprilCard).toHaveAttribute('aria-pressed', 'true');
+  expect(secondMarchCard).toHaveAttribute('aria-pressed', 'false');
+  expect(
+    within(turningSection).getByText('April turning point evidence.'),
+  ).toBeInTheDocument();
+
+  // Stepping back to 2025-03 clears explicit turnId and falls back to the first turning point in that month.
+  await user.click(controls.getByRole('button', { name: 'Previous step' }));
+  expect(firstMarchCard).toHaveAttribute('aria-pressed', 'true');
+  expect(secondMarchCard).toHaveAttribute('aria-pressed', 'false');
+  expect(
+    within(turningSection).getByText('First March turning point evidence.'),
+  ).toBeInTheDocument();
+
+  view.unmount();
+});
+
+it('memoizes MonthStage timezone and keeps open EntityDetailsDialog memoized across playback ticks', async () => {
+  const user = userEvent.setup();
+  const months = fixture.months;
+  const query = 'timezone=America%2FNew_York&content=music';
+
+  const { rerender } = render(
+    <MonthStage
+      month={months[0]}
+      months={months}
+      media={{}}
+      reducedMotion={false}
+      query={query}
+    />,
+  );
+
+  // Open EntityDetailsDialog via the lead artist portrait.
+  await user.click(screen.getByRole('button', { name: 'View ArtistA' }));
+  const dialog = await screen.findByRole('dialog', {
+    name: 'Details for ArtistA',
+  });
+  expect(within(dialog).getByText('America/New_York')).toBeInTheDocument();
+  expect(entityDetailsSpy).toHaveBeenCalledTimes(1);
+
+  entityDetailsSpy.mockClear();
+  const searchParamsGetSpy = vi.spyOn(URLSearchParams.prototype, 'get');
+  const findIndexSpy = vi.spyOn(Array.prototype, 'findIndex');
+
+  // Advance MonthStage to month 1 while the dialog remains open.
+  rerender(
+    <MonthStage
+      month={months[1]}
+      months={months}
+      media={{}}
+      reducedMotion={false}
+      query={query}
+    />,
+  );
+
+  // MonthStage updated its spotlight to 2025-02 (ArtistA 40.0%) without reparsing query,
+  // rescanning months/leaders with findIndex, or re-rendering open EntityDetailsDialog.
+  expect(document.querySelector('.month-spotlight')).toHaveTextContent(
+    '40.0% of recorded events',
+  );
+  expect(searchParamsGetSpy).not.toHaveBeenCalled();
+  expect(findIndexSpy).not.toHaveBeenCalled();
+  expect(entityDetailsSpy).not.toHaveBeenCalled();
+
+  // Changing query updates memoized timezone and propagates to the open dialog.
+  rerender(
+    <MonthStage
+      month={months[1]}
+      months={months}
+      media={{}}
+      reducedMotion={false}
+      query="timezone=UTC&content=music"
+    />,
+  );
+  expect(searchParamsGetSpy).toHaveBeenCalledTimes(1);
+  expect(entityDetailsSpy).toHaveBeenCalledTimes(1);
+  expect(within(dialog).getByText('UTC')).toBeInTheDocument();
+
+  // Closing the dialog unmounts it cleanly.
+  await user.click(
+    within(dialog).getByRole('button', { name: 'Close details' }),
+  );
+  expect(
+    screen.queryByRole('dialog', { name: 'Details for ArtistA' }),
+  ).not.toBeInTheDocument();
+
+  // Rendering with undefined month shows the empty record state without errors.
+  rerender(
+    <MonthStage
+      month={undefined}
+      months={months}
+      media={{}}
+      reducedMotion={false}
+      query="timezone=UTC&content=music"
+    />,
+  );
+  expect(
+    screen.getByText(/No recorded events this month\./),
+  ).toBeInTheDocument();
 });
 
 it('skips static chart, legend, moments, and open EntityDetailsDialog re-renders with zero inline Date.parse or toLocaleString calls on expanded Favorites ticks', async () => {

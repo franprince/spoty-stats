@@ -419,6 +419,15 @@ describe('DetailsDeck framing state isolation', () => {
     expect(screen.getByTestId('size')).toHaveTextContent(
       String(current.size - 2),
     );
+
+    // Returning to the rendered value before a queued edit renders still wins.
+    const stale = getControl();
+    const rendered = stale.frame.size;
+    act(() => {
+      stale.update({ size: rendered - 2 });
+      stale.update({ size: rendered });
+    });
+    expect(screen.getByTestId('size')).toHaveTextContent(String(rendered));
   });
 
   it('clears pendingReset when choosing an already-active base control and restores Done without the reset notice', async () => {

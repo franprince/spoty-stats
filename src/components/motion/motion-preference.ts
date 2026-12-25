@@ -23,6 +23,15 @@ const subscribe = (notify: () => void) => {
   };
 };
 
+const writePreference = (value: boolean) => {
+  try {
+    localStorage.setItem(preferenceKey, String(value));
+  } catch {
+    /* Storage may be unavailable. */
+  }
+  window.dispatchEvent(new Event(preferenceEvent));
+};
+
 /**
  * The visitor's motion preference: `appReduced` is the in-app "Reduce graph
  * motion" choice, and `reducedMotion` is that or the system's reduced-motion
@@ -38,13 +47,19 @@ export function useMotionPreference() {
     () => true,
   );
   const setAppReduced = (value: boolean) => {
-    void preferences?.save({ reducedMotion: value }).catch(() => {});
-    try {
-      localStorage.setItem(preferenceKey, String(value));
-    } catch {
-      /* Storage may be unavailable. */
+    if (!preferences) {
+      writePreference(value);
+      return;
     }
-    window.dispatchEvent(new Event(preferenceEvent));
+    const savedReduced = preferences.values.reducedMotion;
+    void preferences.save({ reducedMotion: value }).then(
+      () => {
+        writePreference(value);
+      },
+      () => {
+        if (savedReduced !== undefined) writePreference(savedReduced);
+      },
+    );
   };
   return { appReduced, reducedMotion, setAppReduced };
 }

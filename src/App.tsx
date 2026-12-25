@@ -538,27 +538,58 @@ function Workspace({
     },
     [syncExploreMemory],
   );
-  const openDestination = (id: Destination) => {
-    const targetSection = defaultSection[id];
-    if (
-      id === 'explore' &&
-      tab === 'explore' &&
-      targetSection === 'compare' &&
-      exploreCompare
-    ) {
-      navigate({ tab: id, section: targetSection, compare: exploreCompare });
-      return;
+  const rememberedSectionTarget = (
+    targetTab: Destination,
+    targetSection: string,
+    storyMonth: string = exploreStoryMonth,
+  ): Partial<Omit<Location, 'filters'>> & {
+    tab: Destination;
+    section: string;
+  } => {
+    const base = { tab: targetTab, section: targetSection };
+    if (targetTab !== tab) return base;
+    if (targetTab === 'explore') {
+      if (targetSection === 'compare' && exploreCompare) {
+        return { ...base, compare: exploreCompare };
+      }
+      if (targetSection === 'journeys' && exploreArtist) {
+        return { ...base, artist: exploreArtist };
+      }
+      if (targetSection === 'context' && exploreContextView !== 'details') {
+        return { ...base, contextView: exploreContextView };
+      }
+      if (targetSection === 'chapters' && exploreChapter) {
+        return { ...base, chapter: exploreChapter };
+      }
+      if (targetSection === 'stories') {
+        return {
+          ...base,
+          ...(storyMonth ? { month: storyMonth } : {}),
+          ...(exploreStoryMetric !== 'share'
+            ? { storyMetric: exploreStoryMetric }
+            : {}),
+        };
+      }
+      return base;
     }
     if (
-      id === 'moments' &&
-      tab === 'moments' &&
+      targetTab === 'moments' &&
       targetSection === 'on-this-day' &&
       momentsDay
     ) {
-      navigate({ tab: id, section: targetSection, day: momentsDay });
-      return;
+      return { ...base, day: momentsDay };
     }
-    navigate({ tab: id, section: targetSection });
+    if (
+      targetTab === 'favorites' &&
+      targetSection === 'spoken' &&
+      favoritesSpokenKind !== 'podcast'
+    ) {
+      return { ...base, spokenKind: favoritesSpokenKind };
+    }
+    return base;
+  };
+  const openDestination = (id: Destination) => {
+    navigate(rememberedSectionTarget(id, defaultSection[id]));
   };
   const setHomeMonth = useCallback((nextMonth: string | null) => {
     const normalized = nextMonth ?? '';
@@ -1092,20 +1123,7 @@ function Workspace({
               <a
                 className="ui-tab app-nav-item"
                 href={locationSearch({
-                  tab: n.id,
-                  section: defaultSection[n.id],
-                  ...(n.id === 'explore' &&
-                  tab === 'explore' &&
-                  defaultSection[n.id] === 'compare' &&
-                  exploreCompare
-                    ? { compare: exploreCompare }
-                    : {}),
-                  ...(n.id === 'moments' &&
-                  tab === 'moments' &&
-                  defaultSection[n.id] === 'on-this-day' &&
-                  momentsDay
-                    ? { day: momentsDay }
-                    : {}),
+                  ...rememberedSectionTarget(n.id, defaultSection[n.id]),
                   filters,
                 })}
                 aria-current={tab === n.id ? 'page' : undefined}
@@ -1164,98 +1182,19 @@ function Workspace({
               onOpenChange={handleSectionsOpenChange}
               hrefForSection={(id) =>
                 locationSearch({
-                  tab,
-                  section: id,
-                  ...(tab === 'explore' && id === 'compare' && exploreCompare
-                    ? { compare: exploreCompare }
-                    : {}),
-                  ...(tab === 'explore' && id === 'journeys' && exploreArtist
-                    ? { artist: exploreArtist }
-                    : {}),
-                  ...(tab === 'explore' &&
-                  id === 'context' &&
-                  exploreContextView !== 'details'
-                    ? { contextView: exploreContextView }
-                    : {}),
-                  ...(tab === 'explore' && id === 'chapters' && exploreChapter
-                    ? { chapter: exploreChapter }
-                    : {}),
-                  ...(tab === 'explore' && id === 'stories' && exploreStoryMonth
-                    ? { month: exploreStoryMonth }
-                    : {}),
-                  ...(tab === 'explore' &&
-                  id === 'stories' &&
-                  exploreStoryMetric !== 'share'
-                    ? { storyMetric: exploreStoryMetric }
-                    : {}),
-                  ...(tab === 'moments' && id === 'on-this-day' && momentsDay
-                    ? { day: momentsDay }
-                    : {}),
-                  ...(tab === 'favorites' &&
-                  id === 'spoken' &&
-                  favoritesSpokenKind !== 'podcast'
-                    ? { spokenKind: favoritesSpokenKind }
-                    : {}),
+                  ...rememberedSectionTarget(tab, id),
                   filters,
                 })
               }
-              onSelect={(id) => {
-                if (tab === 'explore' && id === 'compare' && exploreCompare) {
-                  navigate({ tab, section: id, compare: exploreCompare });
-                  return;
-                }
-                if (tab === 'explore' && id === 'journeys' && exploreArtist) {
-                  navigate({ tab, section: id, artist: exploreArtist });
-                  return;
-                }
-                if (
-                  tab === 'explore' &&
-                  id === 'context' &&
-                  exploreContextView !== 'details'
-                ) {
-                  navigate({
+              onSelect={(id) =>
+                navigate(
+                  rememberedSectionTarget(
                     tab,
-                    section: id,
-                    contextView: exploreContextView,
-                  });
-                  return;
-                }
-                if (tab === 'explore' && id === 'chapters' && exploreChapter) {
-                  navigate({ tab, section: id, chapter: exploreChapter });
-                  return;
-                }
-                if (tab === 'explore' && id === 'stories') {
-                  const storyMonth = exploreStoryMonthRef.current;
-                  if (storyMonth || exploreStoryMetric !== 'share') {
-                    navigate({
-                      tab,
-                      section: id,
-                      ...(storyMonth ? { month: storyMonth } : {}),
-                      ...(exploreStoryMetric !== 'share'
-                        ? { storyMetric: exploreStoryMetric }
-                        : {}),
-                    });
-                    return;
-                  }
-                }
-                if (tab === 'moments' && id === 'on-this-day' && momentsDay) {
-                  navigate({ tab, section: id, day: momentsDay });
-                  return;
-                }
-                if (
-                  tab === 'favorites' &&
-                  id === 'spoken' &&
-                  favoritesSpokenKind !== 'podcast'
-                ) {
-                  navigate({
-                    tab,
-                    section: id,
-                    spokenKind: favoritesSpokenKind,
-                  });
-                  return;
-                }
-                navigate({ tab, section: id });
-              }}
+                    id,
+                    exploreStoryMonthRef.current,
+                  ),
+                )
+              }
             />
           )}
           <main
@@ -1509,14 +1448,7 @@ function Workspace({
                       spokenKind={location.spokenKind}
                       recovery={filterRecovery}
                       onSection={(id) =>
-                        navigate({
-                          tab: 'favorites',
-                          section: id,
-                          ...(id === 'spoken' &&
-                          favoritesSpokenKind !== 'podcast'
-                            ? { spokenKind: favoritesSpokenKind }
-                            : {}),
-                        })
+                        navigate(rememberedSectionTarget('favorites', id))
                       }
                       onKindChange={(kind) => {
                         const next = { ...readLocation(), rankingKind: kind };
@@ -1559,26 +1491,16 @@ function Workspace({
                       navigate({ tab: from.tab, section: from.section });
                     }}
                     recovery={filterRecovery}
-                    onSection={(id, params) => {
-                      const storyMonth = exploreStoryMonthRef.current;
+                    onSection={(id, params) =>
                       navigate({
-                        tab: 'explore',
-                        section: id,
-                        ...(id === 'context' && exploreContextView !== 'details'
-                          ? { contextView: exploreContextView }
-                          : {}),
-                        ...(id === 'chapters' && exploreChapter
-                          ? { chapter: exploreChapter }
-                          : {}),
-                        ...(id === 'stories' && storyMonth
-                          ? { month: storyMonth }
-                          : {}),
-                        ...(id === 'stories' && exploreStoryMetric !== 'share'
-                          ? { storyMetric: exploreStoryMetric }
-                          : {}),
+                        ...rememberedSectionTarget(
+                          'explore',
+                          id,
+                          exploreStoryMonthRef.current,
+                        ),
                         ...params,
-                      });
-                    }}
+                      })
+                    }
                   />
                 )}
                 {tab === 'data' && (

@@ -1,10 +1,5 @@
-import {
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type KeyboardEvent,
-} from 'react';
+import { useLayoutEffect, type KeyboardEvent } from 'react';
+import { useHorizontalOverflow } from './useHorizontalOverflow';
 
 export type TabItem = { id: string; label: string; hint?: string };
 
@@ -27,42 +22,22 @@ export function Tabs({
   tabId?: (id: string) => string;
   panelId?: (id: string) => string;
 }) {
-  const row = useRef<HTMLDivElement>(null);
-  const [more, setMore] = useState({ start: false, end: false });
+  const { ref, node, more } = useHorizontalOverflow<HTMLDivElement>(
+    items.length,
+  );
 
   // Scroll the row itself, never the page, so the current tab is on screen.
   useLayoutEffect(() => {
-    const list = row.current;
-    const tab = list?.querySelector<HTMLElement>('[aria-selected="true"]');
-    if (!list || !tab) return;
-    const frame = list.getBoundingClientRect();
+    const tab = node?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!node || !tab) return;
+    const frame = node.getBoundingClientRect();
     const box = tab.getBoundingClientRect();
     if (box.left >= frame.left && box.right <= frame.right) return;
-    const left = box.left - frame.left + list.scrollLeft;
-    list.scrollTo?.({
+    const left = box.left - frame.left + node.scrollLeft;
+    node.scrollTo?.({
       left: Math.max(0, left - (frame.width - box.width) / 2),
     });
-  }, [current, items.length]);
-
-  useEffect(() => {
-    const list = row.current;
-    if (!list || typeof ResizeObserver === 'undefined') return;
-    const read = () => {
-      const start = list.scrollLeft > 1;
-      const end = list.scrollLeft + list.clientWidth < list.scrollWidth - 1;
-      setMore((was) =>
-        was.start === start && was.end === end ? was : { start, end },
-      );
-    };
-    // The observer reports once on observe, and again when the row resizes.
-    const observer = new ResizeObserver(read);
-    observer.observe(list);
-    list.addEventListener('scroll', read, { passive: true });
-    return () => {
-      observer.disconnect();
-      list.removeEventListener('scroll', read);
-    };
-  }, [items.length]);
+  }, [node, current, items.length]);
 
   const currentIndex = items.findIndex((item) => item.id === current);
   const focusableIndex = currentIndex >= 0 ? currentIndex : 0;
@@ -92,8 +67,7 @@ export function Tabs({
         return;
     }
     event.preventDefault();
-    const tabs =
-      row.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+    const tabs = node?.querySelectorAll<HTMLButtonElement>('[role="tab"]');
     tabs?.[nextIndex]?.focus();
     const nextItem = items[nextIndex];
     if (nextItem && nextItem.id !== current) {
@@ -103,7 +77,7 @@ export function Tabs({
 
   return (
     <div
-      ref={row}
+      ref={ref}
       role="tablist"
       className="ui-tabs"
       aria-label={label}

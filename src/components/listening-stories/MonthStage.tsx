@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import type {
   ListeningStories,
   StoryMonth,
@@ -6,7 +6,10 @@ import type {
 } from '../../shared/listening-stories';
 import { StoryArtwork } from './StoryArtwork';
 import { identityColor } from '../motion/identityColor';
-import { EntityDetailsDialog } from '../EntityDetailsDialog';
+import {
+  EntityDetailsDialog,
+  type EntityDetailTarget,
+} from '../EntityDetailsDialog';
 import { useHorizontalOverflow } from '../ui';
 
 export function MonthStage({
@@ -22,34 +25,66 @@ export function MonthStage({
   reducedMotion: boolean;
   query: string;
 }) {
-  const [detail, setDetail] = useState<{
-    kind: 'artist' | 'album';
-    key: string;
-    name: string;
-    artist: string;
-  } | null>(null);
-  const leaders = (
-    month?.leaders ||
-    month?.artists.filter((item) => item.key !== 'other') ||
-    []
-  ).slice(0, 6);
+  const [detail, setDetail] = useState<EntityDetailTarget | null>(null);
+  const closeDetail = useCallback(() => setDetail(null), []);
+  const timezone = useMemo(
+    () => new URLSearchParams(query).get('timezone') || 'UTC',
+    [query],
+  );
+  const leaders = useMemo(
+    () =>
+      (
+        month?.leaders ||
+        month?.artists.filter((item) => item.key !== 'other') ||
+        []
+      ).slice(0, 6),
+    [month],
+  );
   const lead = leaders[0];
   const albums = month?.albums || [];
   const { ref: albumShelfRef, more: albumShelfMore } =
     useHorizontalOverflow<HTMLDivElement>(albums.length);
-  const monthIndex = months.findIndex((item) => item.month === month?.month);
-  const pool = [
-    ...new Map(
-      months
-        .slice(Math.max(0, monthIndex - 1), monthIndex + 2)
-        .flatMap(
-          (item) =>
-            item.leaders ||
-            item.artists.filter((artist) => artist.key !== 'other').slice(0, 6),
-        )
-        .map((item) => [item.key, item]),
-    ).values(),
-  ];
+  const monthIndexByMonth = useMemo(() => {
+    const map = new Map<string, number>();
+    months.forEach((item, index) => {
+      if (!map.has(item.month)) map.set(item.month, index);
+    });
+    return map;
+  }, [months]);
+  const monthIndex = month ? monthIndexByMonth.get(month.month) : undefined;
+  const pool = useMemo(() => {
+    if (monthIndex === undefined) return [];
+    return [
+      ...new Map(
+        months
+          .slice(Math.max(0, monthIndex - 1), monthIndex + 2)
+          .flatMap(
+            (item) =>
+              item.leaders ||
+              item.artists
+                .filter((artist) => artist.key !== 'other')
+                .slice(0, 6),
+          )
+          .map((item) => [item.key, item]),
+      ).values(),
+    ];
+  }, [months, monthIndex]);
+  const leaderRankByKey = useMemo(() => {
+    const map = new Map<
+      string,
+      { index: number; item: StoryValue; displayRank: number }
+    >();
+    for (let index = 0; index < leaders.length; index++) {
+      const item = leaders[index];
+      if (map.has(item.key)) continue;
+      let higherCount = 0;
+      for (const other of leaders) {
+        if (other.events > item.events) higherCount++;
+      }
+      map.set(item.key, { index, item, displayRank: 1 + higherCount });
+    }
+    return map;
+  }, [leaders]);
   const maxShare = useMemo(
     () =>
       Math.max(
@@ -66,9 +101,11 @@ export function MonthStage({
   const openArtist = (item: StoryValue) =>
     setDetail({
       kind: 'artist',
-      key: item.key,
-      name: item.name,
-      artist: item.name,
+      item: {
+        key: item.key,
+        name: item.name,
+        artist: item.name,
+      },
     });
   return (
     <div className={`month-stage${reducedMotion ? ' motion-off' : ''}`}>
@@ -82,9 +119,11 @@ export function MonthStage({
                 onClick={() =>
                   setDetail({
                     kind: 'album',
-                    key: album.key,
-                    name: album.name,
-                    artist: album.artist,
+                    item: {
+                      key: album.key,
+                      name: album.name,
+                      artist: album.artist,
+                    },
                   })
                 }
                 aria-label={`View ${album.name}`}
@@ -148,8 +187,9 @@ export function MonthStage({
             aria-label="Monthly artist ranking"
           >
             {pool.map((artist) => {
-              const rank = leaders.findIndex((item) => item.key === artist.key);
-              const current = leaders[rank];
+              const entry = leaderRankByKey.get(artist.key);
+              const rank = entry ? entry.index : -1;
+              const current = entry?.item;
               return (
                 <button
                   key={artist.key}
@@ -164,11 +204,7 @@ export function MonthStage({
                   }}
                 >
                   <span className="month-rank-number">
-                    {current
-                      ? 1 +
-                        leaders.filter((item) => item.events > current.events)
-                          .length
-                      : ''}
+                    {entry ? entry.displayRank : ''}
                   </span>
                   <StoryArtwork
                     media={media[`artist:${artist.key}`]}
@@ -217,9 +253,11 @@ export function MonthStage({
                 onClick={() =>
                   setDetail({
                     kind: 'album',
-                    key: album.key,
-                    name: album.name,
-                    artist: album.artist,
+                    item: {
+                      key: album.key,
+                      name: album.name,
+                      artist: album.artist,
+                    },
                   })
                 }
               >
@@ -236,21 +274,10 @@ export function MonthStage({
         </div>
       )}
       <EntityDetailsDialog
-        detail={
-          detail
-            ? {
-                kind: detail.kind,
-                item: {
-                  key: detail.key,
-                  name: detail.name,
-                  artist: detail.artist,
-                },
-              }
-            : null
-        }
+        detail={detail}
         query={query}
-        timezone={new URLSearchParams(query).get('timezone') || 'UTC'}
-        onClose={() => setDetail(null)}
+        timezone={timezone}
+        onClose={closeDetail}
       />
     </div>
   );

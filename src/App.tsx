@@ -1395,7 +1395,7 @@ function Workspace({
                     archiveEmpty={archiveEmpty}
                     onOpenData={openImport}
                     onOpenConnections={
-                      archiveCoverage.data?.spotify.configured
+                      archiveCoverage.data?.spotify?.configured
                         ? openConnections
                         : undefined
                     }

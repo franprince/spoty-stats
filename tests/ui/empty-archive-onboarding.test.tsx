@@ -56,11 +56,13 @@ function mockApi(
   options: {
     populated?: boolean;
     spotifyConfigured?: boolean;
+    omitSpotify?: boolean;
     coverage?: Partial<typeof emptyCoverage>;
   } = {},
 ) {
   const populated = !!options.populated;
   const spotifyConfigured = !!options.spotifyConfigured;
+  const omitSpotify = !!options.omitSpotify;
   const coverage = {
     ...(populated ? populatedCoverage : emptyCoverage),
     ...options.coverage,
@@ -152,13 +154,17 @@ function mockApi(
       body = {
         coverage,
         spotify_attempts: [],
-        spotify: {
-          configured: spotifyConfigured,
-          connected: false,
-          enabled: false,
-          interval_minutes: 15,
-          cooldown_until: 0,
-        },
+        ...(omitSpotify
+          ? {}
+          : {
+              spotify: {
+                configured: spotifyConfigured,
+                connected: false,
+                enabled: false,
+                interval_minutes: 15,
+                cooldown_until: 0,
+              },
+            }),
       };
     }
     return new Response(JSON.stringify(body), {
@@ -226,6 +232,28 @@ describe('empty-archive onboarding and import routing', () => {
     await waitFor(() =>
       expect(window.location.search).toBe('?tab=data&section=connections'),
     );
+  });
+
+  it('tolerates /api/archive responses that omit the spotify object on Home', async () => {
+    const fetcher = mockApi({ omitSpotify: true });
+    mountApp('/');
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Bring in your listening history',
+      }),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(fetcher.mock.calls.some(([url]) => url === '/api/archive')).toBe(
+        true,
+      ),
+    );
+    expect(
+      screen.getByRole('button', { name: 'Import listening history' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Connect Spotify' }),
+    ).toBeNull();
   });
 
   it('routes top-bar Your data clicks directly to Import & backup', async () => {

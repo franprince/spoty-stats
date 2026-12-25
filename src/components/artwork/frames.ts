@@ -114,7 +114,10 @@ export function useArtistFrame(artistKey: string) {
   const pendingReset = editing && edit?.frame === null;
   const frame = editing ? (edit.frame ?? base(finish)) : saved;
   const update = (patch: Partial<ArtistFrame>) => {
-    if (!readOnly) setEdit({ key, frame: { ...frame, ...patch } });
+    if (readOnly) return;
+    const keys = Object.keys(patch) as (keyof ArtistFrame)[];
+    if (keys.every((field) => Object.is(frame[field], patch[field]))) return;
+    setEdit({ key, frame: { ...frame, ...patch } });
   };
   const save = async (makeDefault: boolean) => {
     if (readOnly || !edit || !editing) return;

@@ -95,7 +95,7 @@ it('excludes a song from details with two-step confirmation, keeps failed action
     />,
   );
   const invalidate = vi.spyOn(client, 'invalidateQueries');
-  await user.click(screen.getByRole('button', { name: 'Catalog & options' }));
+  await user.click(screen.getByRole('tab', { name: 'Catalog & options' }));
   const trigger = await screen.findByRole('button', {
     name: 'Exclude song Accidental song',
   });
@@ -212,7 +212,7 @@ it('offers artist exclusion for music and no song control for podcasts', async (
       close={vi.fn()}
     />,
   );
-  await user.click(screen.getByRole('button', { name: 'Catalog & options' }));
+  await user.click(screen.getByRole('tab', { name: 'Catalog & options' }));
   expect(
     await screen.findByRole('button', { name: 'Exclude artist Artist' }),
   ).toBeEnabled();
@@ -231,7 +231,7 @@ it('offers artist exclusion for music and no song control for podcasts', async (
     />,
   );
   expect(await screen.findByText('first recorded')).toBeInTheDocument();
-  await user.click(screen.getByRole('button', { name: 'Catalog & options' }));
+  await user.click(screen.getByRole('tab', { name: 'Catalog & options' }));
   expect(
     screen.queryByRole('button', { name: /Exclude song/ }),
   ).not.toBeInTheDocument();

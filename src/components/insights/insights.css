@@ -479,28 +479,63 @@
     }
   }
   .section-index {
+    position: sticky;
+    top: 0;
+    z-index: 10;
     display: flex;
+    align-items: center;
     gap: var(--space-8);
     flex-wrap: wrap;
-    margin-bottom: var(--space-24);
+    padding: var(--space-12) 0;
+    background: var(--bg);
+    border-bottom: 1px solid var(--line);
   }
   .section-index > a {
     color: var(--text);
     font-size: var(--fs-meta);
-    border: 1px solid var(--line);
+    border: 1px solid var(--line-strong);
     background: transparent;
     padding: var(--space-8) var(--space-16);
     border-radius: var(--radius-pill);
     text-decoration: none;
     font-weight: 600;
-    border-color: var(--line-strong);
+    transition:
+      background var(--motion-quick),
+      border-color var(--motion-quick),
+      color var(--motion-quick);
   }
   .section-index > a:hover {
     border-color: var(--text);
     color: var(--text);
   }
+  .section-index > a[aria-current='location'],
+  .section-index > a[aria-current='location']:hover {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--on-accent);
+  }
+  @media (max-width: 750px) {
+    .section-index {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      overscroll-behavior-x: contain;
+      scrollbar-width: none;
+    }
+    .section-index > a {
+      flex: 0 0 auto;
+      white-space: nowrap;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .section-index > a {
+      transition: none;
+    }
+  }
+  :root[data-reduce-motion] .section-index > a {
+    transition: none;
+  }
   .insight-section {
-    scroll-margin-top: 20px;
+    scroll-margin-top: calc(var(--space-56) + var(--space-24));
   }
   .insight-section .ui-panel {
     border: 0;

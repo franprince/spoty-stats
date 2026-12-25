@@ -2,6 +2,7 @@ import type { MouseEvent } from 'react';
 import type { HabitsReport } from '../shared/types';
 import { isPlainLeftClick, locationSearch } from '../navigation';
 import { useInsightEntityDetails } from './useInsightEntityDetails';
+import { useSectionScrollspy } from './insights/useSectionScrollspy';
 import { PatternLab } from './PatternLab';
 import { InsightMetrics } from './insights/InsightMetrics';
 import { WeeklyPulse } from './insights/WeeklyPulse';
@@ -11,6 +12,16 @@ import { ArtistDepth } from './insights/ArtistDepth';
 import { TrackReturns } from './insights/TrackReturns';
 import { MonthlySoundtrack } from './insights/MonthlySoundtrack';
 import './insights/insights.css';
+
+const INSIGHT_SECTIONS = [
+  { id: 'insights-patterns', label: 'Patterns' },
+  { id: 'insights-rhythm', label: 'Rhythms' },
+  { id: 'insights-connections', label: 'Connections' },
+  { id: 'insights-returns', label: 'Returns' },
+  { id: 'insights-evolution', label: 'Evolution' },
+] as const;
+
+const INSIGHT_SECTION_IDS = INSIGHT_SECTIONS.map((section) => section.id);
 
 export function Insights({
   report,
@@ -24,6 +35,8 @@ export function Insights({
   hrefForSection?: (id: string) => string;
 }) {
   const { insights: data } = report;
+  const { activeId, navRef, jumpToSection } =
+    useSectionScrollspy(INSIGHT_SECTION_IDS);
   const { name, dialog } = useInsightEntityDetails(
     query,
     report.filters.timezone,
@@ -44,12 +57,21 @@ export function Insights({
 
   return (
     <>
-      <nav className="section-index" aria-label="Insights sections">
-        <a href="#insights-patterns">Patterns</a>
-        <a href="#insights-rhythm">Rhythms</a>
-        <a href="#insights-connections">Connections</a>
-        <a href="#insights-returns">Returns</a>
-        <a href="#insights-evolution">Evolution</a>
+      <nav
+        ref={navRef}
+        className="section-index"
+        aria-label="Insights sections"
+      >
+        {INSIGHT_SECTIONS.map(({ id, label }) => (
+          <a
+            key={id}
+            href={`#${id}`}
+            aria-current={activeId === id ? 'location' : undefined}
+            onClick={(event) => jumpToSection(id, event)}
+          >
+            {label}
+          </a>
+        ))}
       </nav>
       <InsightMetrics totals={data.totals} />
 

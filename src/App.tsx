@@ -825,20 +825,21 @@ function Workspace({
       writeStoredTimezone(timezone);
       return;
     }
-    const savedTimezone = preferences.values.timezone;
     void preferences.save({ timezone }).then(
       () => {
         writeStoredTimezone(timezone);
       },
       () => {
-        const restored = savedTimezone ?? previousTimezone;
+        const confirmedTimezone = client.getQueryData<SessionStatus>([
+          'session',
+        ])?.preferences?.timezone;
+        const restored = confirmedTimezone ?? previousTimezone;
         setFilters((current) => {
           if (current.timezone !== timezone) return current;
           const reverted = { ...current, timezone: restored };
           localFiltersRef.current = reverted;
           return reverted;
         });
-        if (savedTimezone) writeStoredTimezone(savedTimezone);
       },
     );
   }

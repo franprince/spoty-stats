@@ -37,17 +37,13 @@ export function useTheme() {
       writeTheme(next);
       return;
     }
-    const savedTheme = preferences.values.theme;
     void preferences.save({ theme: next }).then(
       () => {
         setTheme(next);
         writeTheme(next);
       },
       () => {
-        if (savedTheme) {
-          setTheme(savedTheme);
-          writeTheme(savedTheme);
-        }
+        /* useArchivePreferences restores the confirmed session value and storage. */
       },
     );
   }

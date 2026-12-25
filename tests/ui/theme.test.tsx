@@ -508,3 +508,175 @@ it('handles failed Reduce graph motion saves with retry and ignores frame prefer
   expect(document.documentElement).toHaveAttribute('data-reduce-motion');
   expect(localStorage.getItem('spotystats-reduced-motion')).toBe('true');
 });
+
+it('reverts to the last confirmed preference and keeps localStorage clean when overlapping saves of the same setting both fail', async () => {
+  const user = userEvent.setup();
+  localStorage.setItem('spotystats-theme', 'light');
+  localStorage.setItem('archive-filters', JSON.stringify({ timezone: 'UTC' }));
+  const firstThemeGate = createDeferred<Response>();
+  const secondThemeGate = createDeferred<Response>();
+  const firstTzGate = createDeferred<Response>();
+  const secondTzGate = createDeferred<Response>();
+  let themeAttempts = 0;
+  let tzAttempts = 0;
+
+  const { patchPayloads } = mountPreferenceApp({
+    initialPreferences: {
+      theme: 'light',
+      reducedMotion: false,
+      timezone: 'UTC',
+    },
+    patchHandler: (change) => {
+      if ('theme' in change) {
+        themeAttempts += 1;
+        return themeAttempts === 1
+          ? firstThemeGate.promise
+          : secondThemeGate.promise;
+      }
+      tzAttempts += 1;
+      return tzAttempts === 1 ? firstTzGate.promise : secondTzGate.promise;
+    },
+  });
+
+  await screen.findByRole('heading', { level: 1, name: 'Home' });
+  const darkSwitch = screen.getByRole('switch', { name: 'Dark mode' });
+  expect(document.documentElement).toHaveAttribute('data-theme', 'light');
+
+  // Toggle Dark mode twice while the first PATCH is still pending.
+  await user.click(darkSwitch);
+  await waitFor(() => {
+    expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
+  });
+  await user.click(darkSwitch);
+  await waitFor(() => {
+    expect(document.documentElement).toHaveAttribute('data-theme', 'light');
+  });
+
+  firstThemeGate.resolve(
+    new Response(JSON.stringify({ error: 'First failed' }), {
+      status: 500,
+      headers: { 'Content-Type': 'application/json' },
+    }),
+  );
+  secondThemeGate.resolve(
+    new Response(JSON.stringify({ error: 'Second failed' }), {
+      status: 500,
+      headers: { 'Content-Type': 'application/json' },
+    }),
+  );
+
+  const themeAlert = await screen.findByRole('alert');
+  expect(themeAlert).toHaveTextContent('Could not save Dark mode');
+  await waitFor(() => {
+    expect(patchPayloads).toEqual([{ theme: 'dark' }, { theme: 'light' }]);
+  });
+  // Must revert to server-confirmed 'light', never the unconfirmed optimistic 'dark'.
+  expect(document.documentElement).toHaveAttribute('data-theme', 'light');
+  expect(localStorage.getItem('spotystats-theme')).toBe('light');
+
+  // Also verify overlapping failed Timezone changes (UTC -> Asia/Tokyo -> America/New_York).
+  await user.click(
+    screen.getByRole('button', { name: /^Period and filters:/ }),
+  );
+  await user.click(screen.getByRole('button', { name: /More filters/ }));
+  const timezoneSelect = screen.getByRole('combobox', { name: 'Timezone' });
+  await user.selectOptions(timezoneSelect, 'Asia/Tokyo');
+  await user.selectOptions(timezoneSelect, 'America/New_York');
+
+  firstTzGate.resolve(
+    new Response(JSON.stringify({ error: 'First tz failed' }), {
+      status: 500,
+      headers: { 'Content-Type': 'application/json' },
+    }),
+  );
+  secondTzGate.resolve(
+    new Response(JSON.stringify({ error: 'Second tz failed' }), {
+      status: 500,
+      headers: { 'Content-Type': 'application/json' },
+    }),
+  );
+
+  await waitFor(() => {
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Could not save Timezone',
+    );
+  });
+  await waitFor(() => {
+    expect(timezoneSelect).toHaveValue('UTC');
+  });
+  expect(JSON.parse(localStorage.getItem('archive-filters') || '{}')).toEqual({
+    timezone: 'UTC',
+  });
+});
+
+it('keeps an existing preference error banner when a different setting saves successfully, and clears it only when the failed setting succeeds', async () => {
+  const user = userEvent.setup();
+  localStorage.setItem('spotystats-theme', 'light');
+  localStorage.setItem('archive-filters', JSON.stringify({ timezone: 'UTC' }));
+  let themeAttempts = 0;
+
+  mountPreferenceApp({
+    initialPreferences: {
+      theme: 'light',
+      reducedMotion: false,
+      timezone: 'UTC',
+    },
+    patchHandler: (change) => {
+      if ('theme' in change) {
+        themeAttempts += 1;
+        if (themeAttempts === 1) {
+          return new Response(JSON.stringify({ error: 'Theme save failed' }), {
+            status: 500,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+      }
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    },
+  });
+
+  await screen.findByRole('heading', { level: 1, name: 'Home' });
+  await user.click(screen.getByRole('switch', { name: 'Dark mode' }));
+
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('Could not save Dark mode');
+  expect(document.documentElement).toHaveAttribute('data-theme', 'light');
+  expect(localStorage.getItem('spotystats-theme')).toBe('light');
+
+  // Saving a different setting (Timezone) must succeed without dismissing the Dark mode error banner.
+  await user.click(
+    screen.getByRole('button', { name: /^Period and filters:/ }),
+  );
+  await user.click(screen.getByRole('button', { name: /More filters/ }));
+  const timezoneSelect = screen.getByRole('combobox', { name: 'Timezone' });
+  await user.selectOptions(timezoneSelect, 'Asia/Tokyo');
+
+  await waitFor(() => {
+    expect(JSON.parse(localStorage.getItem('archive-filters') || '{}')).toEqual(
+      { timezone: 'Asia/Tokyo' },
+    );
+  });
+  expect(screen.getByRole('alert')).toHaveTextContent(
+    'Could not save Dark mode',
+  );
+  expect(document.documentElement).toHaveAttribute('data-theme', 'light');
+  expect(localStorage.getItem('spotystats-theme')).toBe('light');
+
+  // Retrying the failed Dark mode setting clears the banner on success.
+  await user.click(
+    within(screen.getByRole('alert')).getByRole('button', {
+      name: 'Try again',
+    }),
+  );
+  await waitFor(() => {
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+  expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
+  expect(localStorage.getItem('spotystats-theme')).toBe('dark');
+  expect(JSON.parse(localStorage.getItem('archive-filters') || '{}')).toEqual({
+    timezone: 'Asia/Tokyo',
+  });
+});

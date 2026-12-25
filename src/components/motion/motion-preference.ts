@@ -51,13 +51,12 @@ export function useMotionPreference() {
       writePreference(value);
       return;
     }
-    const savedReduced = preferences.values.reducedMotion;
     void preferences.save({ reducedMotion: value }).then(
       () => {
         writePreference(value);
       },
       () => {
-        if (savedReduced !== undefined) writePreference(savedReduced);
+        /* useArchivePreferences restores the confirmed session value and storage. */
       },
     );
   };

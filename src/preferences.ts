@@ -1,4 +1,4 @@
-import { createContext, useContext, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from './api';
 import type { SessionStatus } from './shared/auth';
@@ -53,16 +53,46 @@ function syncStoredPreference(change: PreferenceChange) {
   }
 }
 
+function syncStoredConfirmed(
+  confirmed: Preferences | undefined,
+  change: PreferenceChange,
+) {
+  if (!confirmed) return;
+  if ('theme' in change && confirmed.theme !== undefined) {
+    syncStoredPreference({ theme: confirmed.theme });
+  } else if (
+    'reducedMotion' in change &&
+    confirmed.reducedMotion !== undefined
+  ) {
+    syncStoredPreference({ reducedMotion: confirmed.reducedMotion });
+  } else if ('timezone' in change && confirmed.timezone !== undefined) {
+    syncStoredPreference({ timezone: confirmed.timezone });
+  }
+}
+
 export const PreferenceContext = createContext<Settings | null>(null);
 export const usePreferences = () => useContext(PreferenceContext);
 export function useArchivePreferences(
   session?: SessionStatus,
 ): Settings | null {
   const client = useQueryClient();
+  const confirmedRef = useRef<Preferences | undefined>(undefined);
   const [failedChange, setFailedChange] = useState<FailedPreference | null>(
     null,
   );
   const [retrying, setRetrying] = useState(false);
+  useEffect(() => {
+    if (!session?.authenticated) {
+      confirmedRef.current = undefined;
+      return;
+    }
+    if (
+      session.preferences &&
+      client.isMutating({ mutationKey: ['preferences'] }) === 0
+    ) {
+      confirmedRef.current = session.preferences;
+    }
+  }, [client, session?.authenticated, session?.preferences]);
   const write = useMutation({
     scope: { id: 'preferences' },
     mutationFn: async (change: PreferenceChange) => {
@@ -74,35 +104,53 @@ export function useArchivePreferences(
       });
     },
     onMutate: (change) => {
-      const previous = client.getQueryData<SessionStatus>([
-        'session',
-      ])?.preferences;
+      if (confirmedRef.current === undefined) {
+        confirmedRef.current = client.getQueryData<SessionStatus>([
+          'session',
+        ])?.preferences;
+      }
       client.setQueryData<SessionStatus>(['session'], (s) =>
         s?.authenticated && s.preferences
           ? { ...s, preferences: applyPreference(s.preferences, change) }
           : s,
       );
-      return { previous };
     },
     onSuccess: (_data, change) => {
-      if (preferenceLabel(change) !== null) {
-        syncStoredPreference(change);
-        setFailedChange(null);
-      }
-    },
-    onError: (_error, change, context) => {
-      if (
-        context?.previous &&
-        client.isMutating({ mutationKey: ['preferences'] }) <= 1
-      ) {
+      const base =
+        confirmedRef.current ??
+        client.getQueryData<SessionStatus>(['session'])?.preferences ??
+        {};
+      const confirmed = applyPreference(base, change);
+      confirmedRef.current = confirmed;
+      if (client.isMutating({ mutationKey: ['preferences'] }) <= 1) {
         client.setQueryData<SessionStatus>(['session'], (s) =>
-          s?.authenticated ? { ...s, preferences: context.previous } : s,
+          s?.authenticated ? { ...s, preferences: confirmed } : s,
         );
       }
+      const label = preferenceLabel(change);
+      if (label !== null) {
+        syncStoredPreference(change);
+        setFailedChange((current) =>
+          current && current.label === label ? null : current,
+        );
+      }
+    },
+    onError: (_error, change) => {
       if (!client.getQueryData<SessionStatus>(['session'])?.authenticated) {
+        confirmedRef.current = undefined;
         setFailedChange(null);
         return;
       }
+      const confirmed = confirmedRef.current;
+      if (
+        confirmed &&
+        client.isMutating({ mutationKey: ['preferences'] }) <= 1
+      ) {
+        client.setQueryData<SessionStatus>(['session'], (s) =>
+          s?.authenticated ? { ...s, preferences: confirmed } : s,
+        );
+      }
+      syncStoredConfirmed(confirmed, change);
       const label = preferenceLabel(change);
       if (label !== null) setFailedChange({ change, label });
     },

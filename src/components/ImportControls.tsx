@@ -311,15 +311,18 @@ export function ImportControls({
     setPhase(next);
   }
 
-  function begin() {
-    if (
+  function canStart() {
+    return !(
       operation.current ||
       disabled ||
       client
         .getQueryData<Jobs>(jobsKey)
         ?.jobs.some((job) => !terminalImport(job))
-    )
-      return;
+    );
+  }
+
+  function begin() {
+    if (!canStart()) return;
     const controller = new AbortController();
     operation.current = controller;
     stopRequested.current = false;
@@ -426,9 +429,7 @@ export function ImportControls({
   }
 
   async function importFiles(selection: File[]) {
-    if (!selection.length) return;
-    const controller = begin();
-    if (!controller) return;
+    if (!selection.length || !canStart()) return;
     const files = selection.toSorted(
       (a, b) =>
         Number(!a.name.startsWith('Streaming_History')) -
@@ -439,6 +440,18 @@ export function ImportControls({
       file,
       status: 'waiting',
     }));
+    const hasPausedQueue = queueRef.current.some(
+      (item) =>
+        item.status === 'waiting' || (showQueue && item.status === 'failed'),
+    );
+    if (hasPausedQueue) {
+      setQueueItems((previous) => [...previous, ...items]);
+      setShowQueue(true);
+      if (input.current) input.current.value = '';
+      return;
+    }
+    const controller = begin();
+    if (!controller) return;
     queueRef.current = items;
     setQueue(items);
     setShowQueue(items.length > 1);

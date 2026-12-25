@@ -93,6 +93,111 @@
     cursor: default;
   }
 
+  /* The client-side multi-file queue card, above the job rack. */
+  .import-queue {
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card);
+    background: var(--surface);
+  }
+  .import-queue-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-8) var(--space-12);
+    padding: var(--space-12) var(--space-16);
+    border-bottom: 1px solid var(--line);
+    background: var(--surface-soft);
+  }
+  .import-queue-summary {
+    display: grid;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+  .import-queue-title {
+    margin: 0;
+    color: var(--text);
+    font-size: var(--fs-meta);
+    font-weight: var(--weight-strong);
+    line-height: var(--leading-control);
+  }
+  .import-queue-subtitle {
+    margin: 0;
+    color: var(--muted);
+    font-size: var(--fs-meta);
+    line-height: var(--leading-control);
+  }
+  .import-queue-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-8);
+  }
+  .import-queue-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .import-queue-item {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-8) var(--space-12);
+    padding: var(--space-8) var(--space-16);
+    border-top: 1px solid var(--line);
+  }
+  .import-queue-item:first-child {
+    border-top: 0;
+  }
+  .import-queue-item.is-failed {
+    background: var(--danger-soft);
+  }
+  .import-queue-file {
+    display: grid;
+    gap: var(--space-2);
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .import-queue-name {
+    color: var(--text);
+    font-size: var(--fs-meta);
+    font-weight: var(--weight-strong);
+    line-height: var(--leading-control);
+    overflow-wrap: anywhere;
+  }
+  .import-queue-error {
+    color: var(--error-ink);
+    font-size: var(--fs-meta);
+    line-height: var(--leading-control);
+    overflow-wrap: anywhere;
+  }
+  .import-queue-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-12);
+    flex: none;
+  }
+  .import-queue-status {
+    color: var(--muted);
+    font-size: var(--fs-meta);
+    font-weight: var(--weight-strong);
+    line-height: var(--leading-control);
+  }
+  .import-queue-item.is-failed .import-queue-status {
+    color: var(--error-ink);
+  }
+  .import-queue-remove {
+    color: var(--muted);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .import-queue-retry {
+    border-radius: var(--radius-control);
+  }
+
   /* The rack: one tape per job, newest last, as the server lists them. */
   .import-rack {
     display: grid;

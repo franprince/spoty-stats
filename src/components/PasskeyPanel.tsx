@@ -110,7 +110,7 @@ export function PasskeyPanel() {
   }
   return (
     <section
-      className="ui-panel archive-wide passkey-panel"
+      className="ui-panel passkey-panel"
       aria-labelledby="passkey-heading"
     >
       <h2 id="passkey-heading">

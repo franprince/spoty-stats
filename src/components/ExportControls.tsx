@@ -530,10 +530,7 @@ export function ExportControls({
   if (embedded) return <div className="archive-export-embedded">{content}</div>;
 
   return (
-    <section
-      className="ui-panel archive-wide"
-      aria-labelledby="selective-export-title"
-    >
+    <section className="ui-panel" aria-labelledby="selective-export-title">
       <h2 id="selective-export-title">Export a selection</h2>
       {content}
     </section>

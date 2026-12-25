@@ -62,10 +62,7 @@ export function ScheduledBackups() {
   }
 
   return (
-    <section
-      className="ui-panel archive-wide"
-      aria-labelledby="scheduled-backups-title"
-    >
+    <section className="ui-panel" aria-labelledby="scheduled-backups-title">
       <h2 id="scheduled-backups-title">Scheduled backups</h2>
       {!status && !query.error && <p role="status">Loading backup status…</p>}
       {query.error && !query.isFetching && (

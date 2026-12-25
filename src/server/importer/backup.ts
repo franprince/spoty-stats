@@ -33,6 +33,27 @@ import { allowedLabelsFromObject, type ContextLabels } from '../context-fields';
 import { reconcile } from './reconciliation';
 import type { Row } from './values';
 
+import {
+  BACKUP_SOURCE_RECORDS_SQL,
+  createJsonChunkWriter,
+  streamBackup,
+  writeJsonArrayFromQuery,
+  type ChunkSink,
+  type JsonChunkWriter,
+  type StreamBackupOptions,
+  type StreamBackupResult,
+} from './backup-stream';
+
+export {
+  createJsonChunkWriter,
+  streamBackup,
+  writeJsonArrayFromQuery,
+  type ChunkSink,
+  type JsonChunkWriter,
+  type StreamBackupOptions,
+  type StreamBackupResult,
+};
+
 export function exportBackup(db: Database) {
   // A background importer can commit between SELECTs; pin one read snapshot.
   return db.transaction(() => ({
@@ -58,14 +79,7 @@ export function exportBackup(db: Database) {
       .query('SELECT * FROM rejected_records ORDER BY import_id,row_number')
       .all(),
     // Omit repeated raw JSON in backups; a null references the identical observation raw JSON.
-    source_records: db
-      .query(
-        `SELECT s.import_id,s.row_number,s.observation_id,
-      CASE WHEN s.raw_json=o.raw_json THEN NULL ELSE s.raw_json END AS raw_json
-      FROM source_records s LEFT JOIN observations o ON s.observation_id=o.id
-      ORDER BY s.import_id,s.row_number`,
-      )
-      .all(),
+    source_records: db.query(BACKUP_SOURCE_RECORDS_SQL).all(),
   }))();
 }
 

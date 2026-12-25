@@ -423,7 +423,7 @@ it('keeps collapsed secondary panels unmounted and skips their work on playback 
   const erasDetails = screen.getByText('Musical eras').closest('details')!;
   expect(erasDetails.querySelector('.story-cursor')).toBeNull();
   expect(
-    within(erasDetails).queryByRole('heading', { name: '2025-01 · artists' }),
+    within(erasDetails).queryByRole('heading', { name: 'Jan 2025 · artists' }),
   ).not.toBeInTheDocument();
   expect(
     screen.queryByRole('heading', {
@@ -455,7 +455,7 @@ it('keeps collapsed secondary panels unmounted and skips their work on playback 
     '360',
   );
   expect(
-    within(erasDetails).getByRole('heading', { name: '2025-02 · artists' }),
+    within(erasDetails).getByRole('heading', { name: 'Feb 2025 · artists' }),
   ).toBeInTheDocument();
 
   await user.click(screen.getByText('Your music around the world'));
@@ -702,7 +702,7 @@ it('gates PeriodRanking on genresOpen and skips genre ranking sorts while collap
   expect(genreRanksDetails).not.toHaveAttribute('open');
   expect(
     within(genreRanksDetails).queryByRole('heading', {
-      name: '2025-01 · genres',
+      name: 'Jan 2025 · genres',
     }),
   ).not.toBeInTheDocument();
 
@@ -725,7 +725,7 @@ it('gates PeriodRanking on genresOpen and skips genre ranking sorts while collap
   await user.click(genreRanksToggle);
   expect(
     within(genreRanksDetails).getByRole('heading', {
-      name: '2025-02 · genres',
+      name: 'Feb 2025 · genres',
     }),
   ).toBeInTheDocument();
   const itemsFeb = within(genreRanksDetails)
@@ -739,7 +739,7 @@ it('gates PeriodRanking on genresOpen and skips genre ranking sorts while collap
   expect(valueOfSpy).toHaveBeenCalled();
   expect(
     within(genreRanksDetails).getByRole('heading', {
-      name: '2025-03 · genres',
+      name: 'Mar 2025 · genres',
     }),
   ).toBeInTheDocument();
   const itemsMar = within(genreRanksDetails)

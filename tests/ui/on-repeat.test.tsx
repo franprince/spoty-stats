@@ -197,7 +197,52 @@ it('uses all four palette choices and shows the same filtered rankings in the tr
       'New filtered song',
     ),
   ).toHaveLength(2);
+  expect(
+    within(screen.getByRole('article', { name: 'Trio recap' })).getByText(
+      'Sep 1 – Sep 28, 2026',
+    ),
+  ).toBeInTheDocument();
   expect(screen.queryByText('A song')).not.toBeInTheDocument();
+});
+
+it('formats bounded, start-only, and end-only periods in RepeatTapes and poster cards', () => {
+  const { rerender } = render(
+    <OnRepeat
+      report={{
+        ...report,
+        period: { from: '2025-01-01', to: '2025-12-31' },
+      }}
+    />,
+  );
+  expect(screen.getByText('Jan 1 – Dec 31, 2025 · UTC')).toBeInTheDocument();
+  const songsCard = screen.getByRole('article', { name: 'Songs recap' });
+  expect(
+    within(songsCard).getByText('Jan 1 – Dec 31, 2025'),
+  ).toBeInTheDocument();
+
+  rerender(
+    <OnRepeat
+      report={{
+        ...report,
+        period: { from: '2025-01-01', to: null },
+      }}
+    />,
+  );
+  expect(screen.getByText('Since Jan 1, 2025 · UTC')).toBeInTheDocument();
+  expect(within(songsCard).getByText('Since Jan 1, 2025')).toBeInTheDocument();
+
+  rerender(
+    <OnRepeat
+      report={{
+        ...report,
+        period: { from: null, to: '2025-12-31' },
+      }}
+    />,
+  );
+  expect(screen.getByText('Through Dec 31, 2025 · UTC')).toBeInTheDocument();
+  expect(
+    within(songsCard).getByText('Through Dec 31, 2025'),
+  ).toBeInTheDocument();
 });
 
 it('recovers from export failures and passes the trio aspect ratio to the exporter', async () => {

@@ -420,4 +420,65 @@ describe('DetailsDeck framing state isolation', () => {
       String(current.size - 2),
     );
   });
+
+  it('clears pendingReset when choosing an already-active base control and restores Done without the reset notice', async () => {
+    const user = userEvent.setup();
+    const client = createQueryClient();
+    client.setQueryData(['frame', 'default'], null);
+    client.setQueryData(['frame', 'artist:alpha'], null);
+
+    renderWithQuery(
+      <DetailsDeck
+        kind="artist"
+        item={ARTIST_ITEM}
+        data={makeArtistDetail(120)}
+        catalog={null}
+        albumArtwork={null}
+        query="timezone=UTC&range=all&content=music&minimum_ms=0"
+        timezone="UTC"
+        allHistory
+      />,
+      client,
+    );
+
+    clearModelSpies();
+
+    await user.click(screen.getByRole('button', { name: /frame art/i }));
+    await screen.findByRole('heading', { name: 'Artwork frame' });
+
+    // Stage a reset: primary action switches to Confirm reset and status notice appears.
+    await user.click(screen.getByRole('button', { name: 'Reset' }));
+    expect(screen.getByRole('button', { name: 'Reset' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Confirm reset' })).toBeEnabled();
+    expect(screen.getByRole('status')).toHaveTextContent(
+      /Reset staged for Alpha/,
+    );
+
+    // Click an option that already matches the base frame value (Catalog).
+    const catalogButton = screen.getByRole('button', { name: 'Catalog' });
+    expect(catalogButton).toHaveAttribute('aria-pressed', 'true');
+    await user.click(catalogButton);
+
+    expect(screen.getByRole('button', { name: 'Done' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Confirm reset' })).toBeNull();
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Reset' })).toBeEnabled();
+
+    // Stage a reset again and click the default style (Sleeve), which also matches base.
+    await user.click(screen.getByRole('button', { name: 'Reset' }));
+    expect(screen.getByRole('button', { name: 'Confirm reset' })).toBeEnabled();
+    expect(screen.getByRole('status')).toHaveTextContent(
+      /Reset staged for Alpha/,
+    );
+
+    const sleeveButton = screen.getByRole('button', { name: original.style });
+    expect(sleeveButton).toHaveAttribute('aria-pressed', 'true');
+    await user.click(sleeveButton);
+
+    expect(screen.getByRole('button', { name: 'Done' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Confirm reset' })).toBeNull();
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Reset' })).toBeEnabled();
+    expect(waveformRenderSpy).toHaveBeenCalledTimes(0);
+  });
 });

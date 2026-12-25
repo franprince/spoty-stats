@@ -23,6 +23,10 @@
     font-size: var(--fs-body);
     line-height: var(--leading-body);
   }
+  .duo-presets {
+    flex: 1 0 100%;
+    gap: var(--space-8);
+  }
   .duo-decks {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -55,6 +59,9 @@
   .duo .explore-period {
     border-top-color: var(--c);
     background: var(--surface);
+  }
+  .duo-period-preset {
+    margin-bottom: var(--space-12);
   }
   .duo-period-validation {
     display: flex;

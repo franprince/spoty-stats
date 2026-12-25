@@ -856,6 +856,8 @@ it('buffers invalid Compare eras dates inline, keeps previous data mounted, and 
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: string) => {
+      if (input.startsWith('/api/chapters'))
+        return Response.json({ chapters: [] });
       requests.push(input);
       const params = new URLSearchParams(input.split('?')[1] ?? '');
       return Response.json({
@@ -918,10 +920,10 @@ it('buffers invalid Compare eras dates inline, keeps previous data mounted, and 
   expect(document.querySelectorAll('.duo-tt')).toHaveLength(2);
   expect(screen.getByRole('button', { name: 'Replay' })).toBeInTheDocument();
   expect(
-    screen.getByText('EARLIER · 2025-01-01 to 2025-12-31'),
+    screen.getByText('EARLIER · 2025 · 2025-01-01 to 2025-12-31'),
   ).toBeInTheDocument();
   expect(
-    screen.getByText('LATER · 2026-01-01 to 2026-06-01'),
+    screen.getByText('LATER · 2026 · 2026-01-01 to 2026-06-01'),
   ).toBeInTheDocument();
   expect(screen.getByText('42% artist overlap')).toBeInTheDocument();
   expect(screen.getByText('Artists that changed most')).toBeInTheDocument();
@@ -985,6 +987,8 @@ it('commits sequential cross-year edits automatically and keeps previous data wh
   vi.stubGlobal(
     'fetch',
     vi.fn((input: string) => {
+      if (input.startsWith('/api/chapters'))
+        return Promise.resolve(Response.json({ chapters: [] }));
       requests.push(input);
       const params = new URLSearchParams(input.split('?')[1] ?? '');
       const body = {
@@ -1034,7 +1038,7 @@ it('commits sequential cross-year edits automatically and keeps previous data wh
   mount();
 
   expect(
-    await screen.findByText('EARLIER · 2025-01-01 to 2025-12-31'),
+    await screen.findByText('EARLIER · 2025 · 2025-01-01 to 2025-12-31'),
   ).toBeInTheDocument();
 
   const earlierFieldset = screen.getByRole('group', { name: 'Earlier era' });
@@ -1062,7 +1066,7 @@ it('commits sequential cross-year edits automatically and keeps previous data wh
   expect(requests[1]).toContain('earlier_from=2026-06-01');
   expect(requests[1]).toContain('earlier_to=2026-12-31');
   expect(
-    screen.getByText('EARLIER · 2025-01-01 to 2025-12-31'),
+    screen.getByText('EARLIER · 2025 · 2025-01-01 to 2025-12-31'),
   ).toBeInTheDocument();
   expect(screen.getByText('29% artist overlap')).toBeInTheDocument();
 

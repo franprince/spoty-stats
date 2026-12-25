@@ -12,16 +12,31 @@ import {
 } from '../../navigation';
 import { Artwork } from '../Artwork';
 import { ArtistThumbnail } from '../artwork/ArtistArt';
-import { Button, DateSwapButton, Field, Input } from '../ui';
+import {
+  Button,
+  Chip,
+  Chips,
+  DateSwapButton,
+  Field,
+  Input,
+  Select,
+} from '../ui';
 import { ArrowLeftRight } from 'lucide-react';
 import { useEntityDetails } from '../entity-details-context';
 import { identityColor } from '../motion/identityColor';
 import { MomentReplay } from '../motion/MomentReplay';
 import { Turntable } from '../motion/Turntable';
 import { useMoment } from '../motion/useMoment';
-import type { RecordedSpan } from '../filters/period-years';
+import { yearChoices, type RecordedSpan } from '../filters/period-years';
+import { parseChapters } from '../../shared/chapters';
 import type { EraSummary } from '../../shared/explore';
 import type { ComparePeriods } from './discography/Liner';
+import {
+  matchDeckPreset,
+  quickPairPresets,
+  sortChaptersNewestFirst,
+  yearRange,
+} from './compare-presets';
 import { date, measured, sentence, yearOf } from './format';
 import './compare.css';
 
@@ -150,6 +165,37 @@ export function CompareEras({
     enabled: active && validCommitted,
     placeholderData: keepPreviousData,
   });
+  const chaptersQuery = useQuery({
+    queryKey: ['chapters'],
+    queryFn: () => api<unknown>('/api/chapters'),
+    enabled: active,
+  });
+  const years = yearChoices(archive);
+  const chapters = sortChaptersNewestFirst(parseChapters(chaptersQuery.data));
+  const pairPresets = quickPairPresets(years, chapters, archive);
+  const handlePresetChange = (which: Which, value: string) => {
+    if (value.startsWith('year:')) {
+      const year = Number(value.slice('year:'.length));
+      if (!Number.isFinite(year)) return;
+      const bounds = yearRange(year, archive);
+      updateDraft({
+        ...draftPeriods,
+        [`${which}_from`]: bounds.from,
+        [`${which}_to`]: bounds.to,
+      });
+      return;
+    }
+    if (value.startsWith('chapter:')) {
+      const chapterId = value.slice('chapter:'.length);
+      const chapter = chapters.find((item) => item.id === chapterId);
+      if (!chapter) return;
+      updateDraft({
+        ...draftPeriods,
+        [`${which}_from`]: chapter.from_day,
+        [`${which}_to`]: chapter.to_day,
+      });
+    }
+  };
   const root = useRef<HTMLElement>(null);
   const moment = useMoment('explore-compare', root, {
     ready: active && !!comparison.data,
@@ -210,6 +256,22 @@ export function CompareEras({
             </Button>
             {comparison.data && <MomentReplay moment={moment} />}
           </div>
+          {pairPresets.length > 0 && (
+            <Chips label="Quick era presets" className="duo-presets">
+              {pairPresets.map((preset) => (
+                <Chip
+                  key={preset.id}
+                  selected={
+                    comparePeriodsKey(draftPeriods) ===
+                    comparePeriodsKey(preset.periods)
+                  }
+                  onClick={() => updateDraft(preset.periods)}
+                >
+                  {preset.label}
+                </Chip>
+              ))}
+            </Chips>
+          )}
         </div>
         <div className="duo-decks">
           {order.map((which) => {
@@ -218,6 +280,16 @@ export function CompareEras({
             const issue = eraIssues[which];
             const eraName = which === 'earlier' ? 'Earlier era' : 'Later era';
             const errorId = `${id}-${which}-error`;
+            const draftPreset = matchDeckPreset(
+              draftPeriods[`${which}_from`],
+              draftPeriods[`${which}_to`],
+              years,
+              chapters,
+              archive,
+            );
+            const eraPreset = era
+              ? matchDeckPreset(era.from, era.to, years, chapters, archive)
+              : null;
             // Named on top only when the era's own number one is listed.
             const lead = top[0]?.[`${which}_rank`] === 1 ? top[0] : undefined;
             return (
@@ -252,6 +324,42 @@ export function CompareEras({
                 </div>
                 <fieldset className={`explore-period explore-period-${which}`}>
                   <legend>{eraName}</legend>
+                  <Field label="Preset" className="duo-period-preset">
+                    <Select
+                      value={draftPreset.value}
+                      onChange={(event) =>
+                        handlePresetChange(which, event.target.value)
+                      }
+                    >
+                      {years.length > 0 && (
+                        <optgroup label="Calendar years">
+                          {years.map((choice) => (
+                            <option
+                              key={choice.year}
+                              value={`year:${choice.year}`}
+                            >
+                              {choice.label}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      {chapters.length > 0 && (
+                        <optgroup label="Life chapters">
+                          {chapters.map((chapter) => (
+                            <option
+                              key={chapter.id}
+                              value={`chapter:${chapter.id}`}
+                            >
+                              {chapter.title}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      <option value="custom" disabled>
+                        Custom dates
+                      </option>
+                    </Select>
+                  </Field>
                   <div className="explore-period-inputs">
                     <Field label="From">
                       <Input
@@ -315,8 +423,11 @@ export function CompareEras({
                 {era && (
                   <div className="duo-readout">
                     <span className="ui-kicker is-accent">
-                      {which === 'later' ? 'LATER' : 'EARLIER'} · {era.from} to{' '}
-                      {era.to}
+                      {which === 'later' ? 'LATER' : 'EARLIER'}
+                      {eraPreset?.readoutLabel
+                        ? ` · ${eraPreset.readoutLabel}`
+                        : ''}{' '}
+                      · {era.from} to {era.to}
                     </span>
                     <strong>
                       {number(era.events)} <small>events</small>

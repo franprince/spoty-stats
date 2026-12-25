@@ -9,15 +9,12 @@ import {
 } from 'react';
 import { QueryFeedback } from './QueryFeedback';
 import {
-  DisclosureOverrideBadge,
-  DisclosureResetFooter,
   EmptyArchiveState,
   EmptySelectionState,
   ErrorBoundary,
   Field,
   Select,
   filtersFromQuery,
-  formatDisclosureOverrides,
   useHorizontalOverflow,
   type ActiveFilteredViewProps,
 } from './ui';
@@ -188,20 +185,7 @@ function StoryWorkspace({
   // panel keeps its metric, selected country and half-filled correction form.
   const [worldSeen, setWorldSeen] = useState(false);
   const [worldOpen, setWorldOpen] = useState(false);
-  const finePrintSummaryRef = useRef<HTMLElement>(null);
   const months = data.months;
-  const finePrintOverrides: string[] = [];
-  if (metric !== 'share') {
-    finePrintOverrides.push(
-      metric === 'hours' ? 'Measured listening hours' : 'Recorded events',
-    );
-  }
-  const { count: finePrintOverrideCount, summary: finePrintOverrideSummary } =
-    formatDisclosureOverrides(finePrintOverrides);
-  const resetFinePrint = () => {
-    selectMetric('share');
-    setTurnId('');
-  };
   const { attachRef, ...playback } = useStoryPlayback({
     count: months.length,
     datasetKey: `${query}:${months[0]?.month}`,
@@ -377,35 +361,15 @@ function StoryWorkspace({
           query={query}
         />
         <details className="story-fine-print">
-          <summary ref={finePrintSummaryRef}>
-            <span className="ui-disclosure-title-row is-inline">
-              <span>Measures & recording details</span>
-              <DisclosureOverrideBadge count={finePrintOverrideCount} />
-            </span>
-            {finePrintOverrideCount > 0 && (
-              <span className="story-fine-print-overrides">
-                {finePrintOverrideSummary}
-              </span>
-            )}
-          </summary>
+          <summary>Recording details & motion</summary>
           <div className="story-fields">
-            <Field label="Landscape measure">
-              <Select
-                value={metric}
-                onChange={(event) => selectMetric(event.target.value as Metric)}
-              >
-                <option value="share">Recorded event share</option>
-                <option value="events">Recorded events</option>
-                <option value="hours">Measured listening hours</option>
-              </Select>
-            </Field>
             <MotionPreference />
           </div>
           <p>
             {month
               ? `${counted(month.active_days, 'recorded day')} · ${percent(month.events ? month.measured_events / month.events : 0)} of events have measured duration. ${month.partial ? 'Boundary month may be partial.' : 'Archive completeness is unknown.'}`
               : 'No counted listening events match these filters.'}{' '}
-            The artwork stage uses event share. Missing months remain gaps.
+            Missing months remain gaps.
           </p>
           {data.truncated && (
             <p>The report shows the most recent 240 calendar months.</p>
@@ -427,11 +391,6 @@ function StoryWorkspace({
               means first in the eligible archive, never first ever.
             </p>
           </details>
-          <DisclosureResetFooter
-            count={finePrintOverrideCount}
-            onReset={resetFinePrint}
-            summaryRef={finePrintSummaryRef}
-          />
         </details>
       </section>
       <Favorites query={query} />
@@ -448,6 +407,7 @@ function StoryWorkspace({
             {percent(month?.genre_coverage || 0)} tagged
           </span>
         </div>
+        <LandscapeMeasureField metric={metric} onChange={selectMetric} />
         <div
           ref={genreShelfRef}
           className="genre-art-cards"
@@ -592,10 +552,11 @@ function StoryWorkspace({
       >
         <summary>
           <span>Musical eras</span>
-          <small>Artist-share landscape & monthly values</small>
+          <small>Artist landscape & monthly values</small>
         </summary>
         {erasOpen && (
           <>
+            <LandscapeMeasureField metric={metric} onChange={selectMetric} />
             <Landscape
               series={data.artist_categories}
               points={artistPoints}
@@ -703,6 +664,29 @@ const PrefetchOrigins = memo(function PrefetchOrigins({
     void client.prefetchQuery(originsQuery(query));
   }, [client, query]);
   return null;
+});
+
+const LandscapeMeasureField = memo(function LandscapeMeasureField({
+  metric,
+  onChange,
+}: {
+  metric: Metric;
+  onChange: (metric: Metric) => void;
+}) {
+  return (
+    <div className="story-fields">
+      <Field label="Landscape measure">
+        <Select
+          value={metric}
+          onChange={(event) => onChange(event.target.value as Metric)}
+        >
+          <option value="share">Recorded event share</option>
+          <option value="events">Recorded events</option>
+          <option value="hours">Measured listening hours</option>
+        </Select>
+      </Field>
+    </div>
+  );
 });
 
 const PeriodRanking = memo(function PeriodRanking({

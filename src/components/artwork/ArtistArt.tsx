@@ -6,7 +6,11 @@ import {
 } from 'react';
 import type { StoryMedia } from '../../shared/listening-stories';
 import { Frame } from '../home/Frame';
-import { useArtistFrame, type FrameControl } from './frames';
+import {
+  useArtistFrameValue,
+  type ArtistFrame,
+  type FrameControl,
+} from './frames';
 import './art.css';
 
 type Props = {
@@ -19,12 +23,28 @@ type Props = {
   width?: string;
 };
 export function ArtistThumbnail(props: Props) {
-  const control = useArtistFrame(props.artistKey);
-  return <ArtistArt {...props} control={control} compact />;
+  const frame = useArtistFrameValue(props.artistKey);
+  return <ArtistArtView {...props} frame={frame} compact />;
 }
 
 export function ArtistArt({
   control,
+  ...props
+}: Props & { control: FrameControl; compact?: boolean }) {
+  return (
+    <ArtistArtView
+      {...props}
+      frame={control.frame}
+      editing={control.editing}
+      update={control.update}
+    />
+  );
+}
+
+function ArtistArtView({
+  frame,
+  editing = false,
+  update,
   artistKey,
   name,
   alt,
@@ -33,8 +53,12 @@ export function ArtistArt({
   className = '',
   width,
   compact = false,
-}: Props & { control: FrameControl; compact?: boolean }) {
-  const { frame, editing, update } = control;
+}: Props & {
+  frame: ArtistFrame;
+  editing?: boolean;
+  update?: FrameControl['update'];
+  compact?: boolean;
+}) {
   const photo = frame.source === 'Photo' ? frame.photo : undefined;
   const attach = useCallback(
     (node: HTMLImageElement | null) => {
@@ -53,6 +77,7 @@ export function ArtistArt({
     top: number;
   } | null>(null);
   function move(event: PointerEvent<HTMLSpanElement>) {
+    if (!update) return;
     const el = event.currentTarget,
       start = drag.current;
     if (!start || !el.hasPointerCapture(event.pointerId)) return;
@@ -89,7 +114,7 @@ export function ArtistArt({
       <span
         className="artist-window"
         data-fill={fill || undefined}
-        {...(editing && !compact && fill
+        {...(editing && !compact && fill && update
           ? {
               'data-draggable': '',
               onPointerDown: (event: PointerEvent<HTMLSpanElement>) => {

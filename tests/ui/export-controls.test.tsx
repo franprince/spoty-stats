@@ -879,3 +879,72 @@ it('clears the zero-match export guard notice when filters are edited', async ()
     screen.queryByText(/No observations match this selection/),
   ).not.toBeInTheDocument();
 });
+
+it('invalidates the zero-match export guard notice when coverage changes the default source', async () => {
+  const user = userEvent.setup();
+  const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === '/api/exports')
+      return json({
+        ...prepared,
+        source: 'recent',
+        observations: 0,
+      });
+    if (init?.method === 'DELETE') return json({ discarded: true });
+    return new Response(file);
+  });
+  vi.stubGlobal('fetch', fetcher);
+
+  const extendedOnly = makeCoverage({
+    observations: 4323,
+    effective: 4323,
+    sources: [
+      {
+        source: 'extended',
+        count: 4323,
+        first: '2020-01-01T00:00:00.000Z',
+        last: '2025-01-01T00:00:00.000Z',
+      },
+    ],
+  });
+  const recentOnly = makeCoverage({
+    observations: 12,
+    effective: 12,
+    sources: [
+      {
+        source: 'recent',
+        count: 12,
+        first: '2025-01-01T00:00:00.000Z',
+        last: '2025-01-02T00:00:00.000Z',
+      },
+    ],
+  });
+
+  const view = render(<ExportControls />);
+  expect(screen.getByLabelText('Export source')).toHaveValue('recent');
+
+  await user.click(screen.getByRole('button', { name: 'Export selection' }));
+  expect(
+    await screen.findByText(
+      /No observations match this selection \(Recent activity \(Spotify API\)\)\. No file was downloaded\./,
+    ),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole('button', { name: 'Download empty file anyway' }),
+  ).toBeInTheDocument();
+
+  view.rerender(<ExportControls coverage={extendedOnly} />);
+  expect(screen.getByLabelText('Export source')).toHaveValue('extended');
+  expect(
+    screen.queryByText(/No observations match this selection/),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: 'Download empty file anyway' }),
+  ).not.toBeInTheDocument();
+
+  // Changing coverage back to the original default source must not resurrect the stale notice.
+  view.rerender(<ExportControls coverage={recentOnly} />);
+  expect(screen.getByLabelText('Export source')).toHaveValue('recent');
+  expect(
+    screen.queryByText(/No observations match this selection/),
+  ).not.toBeInTheDocument();
+});

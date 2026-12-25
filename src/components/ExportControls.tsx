@@ -78,6 +78,19 @@ export function ExportControls({
   const [emptySelection, setEmptySelection] = useState<EmptySelection | null>(
     null,
   );
+  const [prevSource, setPrevSource] = useState(source);
+  if (prevSource !== source) {
+    setPrevSource(source);
+    setEmptySelection(null);
+  }
+  const activeEmptySelection =
+    emptySelection &&
+    emptySelection.source === source &&
+    emptySelection.from === (from || null) &&
+    emptySelection.to === (to || null) &&
+    !incremental
+      ? emptySelection
+      : null;
   const [downloaded, setDownloaded] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const [summary, setSummary] = useState('');
@@ -412,13 +425,13 @@ export function ExportControls({
       </form>
       {busy && <p role="status">{busy}</p>}
       {summary && <p role="status">{summary}</p>}
-      {emptySelection && (
+      {activeEmptySelection && (
         <div role="status" className="ui-notice archive-export-notice">
           <span>
             No observations match this selection (
-            {formatExportSource(emptySelection.source)}
-            {emptySelection.from || emptySelection.to
-              ? `; ${emptySelection.from ? formatCalendarDate(emptySelection.from) : 'no start date'} to ${emptySelection.to ? formatCalendarDate(emptySelection.to) : 'no end date'} UTC`
+            {formatExportSource(activeEmptySelection.source)}
+            {activeEmptySelection.from || activeEmptySelection.to
+              ? `; ${activeEmptySelection.from ? formatCalendarDate(activeEmptySelection.from) : 'no start date'} to ${activeEmptySelection.to ? formatCalendarDate(activeEmptySelection.to) : 'no end date'} UTC`
               : ''}
             ). No file was downloaded.
           </span>

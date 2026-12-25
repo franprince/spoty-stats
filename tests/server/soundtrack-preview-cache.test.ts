@@ -436,3 +436,273 @@ test('SoundtrackValidationError preserves cached state while unexpected DB error
   expect(context.build(baseOptions)).toEqual(initial);
   expect(counts.observationsScans).toBe(2);
 });
+
+test('cached genre exclusions preserve majority-excluded semantics across date edits, artist_profiles updates, catalog merges, and lineage rotations', () => {
+  const { db } = createSeededFixture(false);
+  // MajorityRock: 2 rock plays in 2023 + 1 unmapped play in 2024 -> 2/3 > 50% excluded for 'rock'
+  // even when previewing only 2024.
+  // MinorityRock: 1 rock play in 2023 + 1 jazz play in 2024 -> 1/2 is NOT majority excluded,
+  // so its 2024 jazz play stays when excluding 'rock'.
+  importHistory(db, 'majority.json', [
+    makeEvent('2023-02-10', 'MajorityRock', 'Rock Hit 1', 20, 1800000),
+    makeEvent('2023-03-10', 'MajorityRock', 'Rock Hit 2', 21, 1800000),
+    makeEvent('2024-06-10', 'MajorityRock', 'Unmapped Song', 22, 1800000),
+    makeEvent('2023-02-15', 'MinorityRock', 'Rock Side', 23, 1800000),
+    makeEvent('2024-06-15', 'MinorityRock', 'Jazz Side', 24, 1800000),
+  ]);
+  mergeCatalog(
+    db,
+    'artist',
+    spotifyId(401),
+    { name: 'Rock Artist', genres: ['Rock'] },
+    'spotify-api',
+  );
+  mergeCatalog(
+    db,
+    'artist',
+    spotifyId(402),
+    { name: 'Jazz Artist', genres: ['Jazz'] },
+    'spotify-api',
+  );
+  mergeCatalog(
+    db,
+    'track',
+    spotifyId(20),
+    {
+      name: 'Rock Hit 1',
+      artist: 'MajorityRock',
+      artists: [{ id: spotifyId(401), name: 'Rock Artist' }],
+    },
+    'spotify-api',
+  );
+  mergeCatalog(
+    db,
+    'track',
+    spotifyId(21),
+    {
+      name: 'Rock Hit 2',
+      artist: 'MajorityRock',
+      artists: [{ id: spotifyId(401), name: 'Rock Artist' }],
+    },
+    'spotify-api',
+  );
+  mergeCatalog(
+    db,
+    'track',
+    spotifyId(23),
+    {
+      name: 'Rock Side',
+      artist: 'MinorityRock',
+      artists: [{ id: spotifyId(401), name: 'Rock Artist' }],
+    },
+    'spotify-api',
+  );
+  mergeCatalog(
+    db,
+    'track',
+    spotifyId(24),
+    {
+      name: 'Jazz Side',
+      artist: 'MinorityRock',
+      artists: [{ id: spotifyId(402), name: 'Jazz Artist' }],
+    },
+    'spotify-api',
+  );
+
+  const counts = instrumentQueries(db);
+  const context = createSoundtrackPreviewContext(db);
+
+  function expectExactParity(patch: Partial<SoundtrackOptions>) {
+    const input = { ...baseOptions, ...patch };
+    const cached = context.build(input);
+    const uncached = buildSoundtrackPreviewSnapshot(db, input);
+    expect(cached).toEqual(uncached);
+    expect(JSON.stringify(cached)).toBe(JSON.stringify(uncached));
+    return cached;
+  }
+
+  // Warm cache with full-period 'rock' exclusion, then edit date windows,
+  // timezone, mode, metric, exclude_artists, and case/order of exclude_genres.
+  const rockFull = expectExactParity({ exclude_genres: ['rock'] });
+  expect(
+    rockFull.data.steps
+      .flatMap((step) => step.artists)
+      .some((artist) => artist.key === 'majorityrock'),
+  ).toBe(false);
+  expect(
+    rockFull.data.steps
+      .flatMap((step) => step.artists)
+      .some((artist) => artist.key === 'minorityrock'),
+  ).toBe(true);
+
+  const rock2024 = expectExactParity({
+    period: 'custom',
+    from: '2024-01-01',
+    to: '2024-06-15',
+    exclude_genres: ['rock'],
+  });
+  expect(
+    rock2024.data.steps
+      .flatMap((step) => step.artists)
+      .some((artist) => artist.key === 'majorityrock'),
+  ).toBe(false);
+  expect(
+    rock2024.data.steps
+      .flatMap((step) => step.artists)
+      .some((artist) => artist.key === 'minorityrock'),
+  ).toBe(true);
+
+  expectExactParity({
+    period: 'custom',
+    from: '2024-01-01',
+    to: '2024-06-15',
+    timezone: 'Asia/Tokyo',
+    mode: 'rolling',
+    metric: 'hours',
+    exclude_genres: ['  ROCK '],
+    exclude_artists: ['gamma'],
+  });
+  expectExactParity({
+    period: 'custom',
+    from: '2023-01-10',
+    to: '2023-12-31',
+    exclude_genres: ['jazz'],
+  });
+  expectExactParity({ exclude_genres: ['rock', 'jazz'] });
+  expectExactParity({
+    period: 'custom',
+    from: '2024-01-01',
+    to: '2024-06-15',
+    exclude_genres: ['jazz', 'rock'],
+  });
+
+  // Update artist_profiles: binds MajorityRock directly to Jazz Artist.
+  // This bumps revision without changing catalog_lineage, so genreAllocator and
+  // majorityExcludedByGenres must invalidate without reloading catalog from SQLite.
+  const artists = createArtists(db);
+  artists.profile({
+    key: 'majorityrock',
+    revision: artists.configuration('majorityrock').revision,
+    id: spotifyId(402),
+  });
+  const afterProfileInput = {
+    ...baseOptions,
+    period: 'custom' as const,
+    from: '2024-01-01',
+    to: '2024-06-15',
+    exclude_genres: ['rock'],
+  };
+  const catalogExportsBeforeProfileBuild = counts.catalogExports;
+  const afterProfile = context.build(afterProfileInput);
+  expect(counts.catalogExports).toBe(catalogExportsBeforeProfileBuild);
+  expect(afterProfile).toEqual(
+    buildSoundtrackPreviewSnapshot(db, afterProfileInput),
+  );
+  expect(
+    afterProfile.data.steps
+      .flatMap((step) => step.artists)
+      .some((artist) => artist.key === 'majorityrock'),
+  ).toBe(true);
+
+  // Merge catalog: change Jazz Artist genres to ['Rock'].
+  // This changes catalog_lineage without rescanning observations, and must
+  // invalidate genreAllocator and majorityExcludedByGenres.
+  mergeCatalog(
+    db,
+    'artist',
+    spotifyId(402),
+    { name: 'Jazz Artist', genres: ['Rock'] },
+    'spotify-api',
+  );
+  const obsBeforeMergeBuild = counts.observationsScans;
+  const afterMerge = context.build(afterProfileInput);
+  expect(counts.observationsScans).toBe(obsBeforeMergeBuild);
+  expect(afterMerge).toEqual(
+    buildSoundtrackPreviewSnapshot(db, afterProfileInput),
+  );
+  expect(
+    afterMerge.data.steps
+      .flatMap((step) => step.artists)
+      .some((artist) => artist.key === 'majorityrock'),
+  ).toBe(false);
+
+  // Lineage rotations with unchanged counters must invalidate cached exclusions.
+  writeState(db, 'catalog_lineage', 'rotated-catalog-lineage');
+  expectExactParity({ exclude_genres: ['rock'] });
+  writeState(db, 'revision_lineage', 'rotated-revision-lineage');
+  expectExactParity({ exclude_genres: ['rock'] });
+});
+
+test('bounded majorityExcludedByGenres cache handles >16 exclusion sets and preserves cache on SoundtrackValidationError', () => {
+  const { db } = createSeededFixture(false);
+  const counts = instrumentQueries(db);
+  const context = createSoundtrackPreviewContext(db);
+
+  // Exercise >16 distinct exclusion combinations to trigger cache eviction.
+  const sets: string[][] = [
+    ['rock'],
+    ['indie'],
+    ['jazz'],
+    ['rock', 'indie'],
+    ['rock', 'jazz'],
+    ['indie', 'jazz'],
+    ['rock', 'indie', 'jazz'],
+  ];
+  for (let i = 0; i < 15; i++) {
+    sets.push(['rock', `synthetic-genre-${i}`]);
+  }
+  for (const exclude_genres of sets) {
+    const input = { ...baseOptions, exclude_genres };
+    expect(context.build(input)).toEqual(
+      buildSoundtrackPreviewSnapshot(db, input),
+    );
+  }
+  // Re-query an evicted entry and a recently used entry to verify parity.
+  for (const exclude_genres of [['rock'], ['rock', 'synthetic-genre-14']]) {
+    const input = {
+      ...baseOptions,
+      period: 'custom' as const,
+      from: '2023-01-10',
+      to: '2024-05-03',
+      exclude_genres,
+    };
+    expect(context.build(input)).toEqual(
+      buildSoundtrackPreviewSnapshot(db, input),
+    );
+  }
+
+  const scansAfterWarm = counts.observationsScans;
+  const catalogAfterWarm = counts.catalogExports;
+
+  // Trigger SoundtrackValidationError (empty filtered period + bad timezone)
+  // while genre exclusions are warm; cache must remain intact.
+  expect(() =>
+    context.build({
+      ...baseOptions,
+      period: 'custom',
+      from: '2023-04-01',
+      to: '2023-04-30',
+      exclude_genres: ['rock'],
+    }),
+  ).toThrow(SoundtrackValidationError);
+  expect(() =>
+    context.build({
+      ...baseOptions,
+      timezone: 'Invalid/Zone',
+      exclude_genres: ['rock'],
+    }),
+  ).toThrow(SoundtrackValidationError);
+
+  const validAfterError = context.build({
+    ...baseOptions,
+    exclude_genres: ['rock'],
+  });
+  expect(counts.observationsScans).toBe(scansAfterWarm);
+  expect(counts.catalogExports).toBe(catalogAfterWarm);
+  expect(validAfterError).toEqual(
+    buildSoundtrackPreviewSnapshot(db, {
+      ...baseOptions,
+      exclude_genres: ['rock'],
+    }),
+  );
+});

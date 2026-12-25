@@ -11,14 +11,6 @@ export const BACKFILL_OBSERVATION_ARRIVALS_SQL = `
     ORDER BY +o.rowid;
 `;
 
-export const BACKFILL_OBSERVATION_ARRIVALS_AFTER_ROWID_SQL = `
-  INSERT OR IGNORE INTO observation_arrivals(observation_id)
-    SELECT o.id FROM observations o
-    WHERE o.rowid > ?
-      AND NOT EXISTS (SELECT 1 FROM observation_arrivals a WHERE a.observation_id=o.id)
-    ORDER BY o.rowid;
-`;
-
 const CREATE_RECORD_OBSERVATION_ARRIVAL_TRIGGER_SQL = `
   CREATE TRIGGER IF NOT EXISTS record_observation_arrival AFTER INSERT ON observations
     BEGIN
@@ -179,13 +171,7 @@ export function syncObservationContext(db: Database): number {
   })();
 }
 
-export function backfillObservationArrivals(db: Database, afterRowid?: number) {
-  if (afterRowid !== undefined) {
-    db.query<unknown, [number]>(
-      BACKFILL_OBSERVATION_ARRIVALS_AFTER_ROWID_SQL,
-    ).run(afterRowid);
-    return;
-  }
+export function backfillObservationArrivals(db: Database) {
   db.run(BACKFILL_OBSERVATION_ARRIVALS_SQL);
 }
 

@@ -112,11 +112,6 @@ export function restoreBackup(
   };
   onProgress?.({ stage: 'validating', processed: 0, total });
   return db.transaction(() => {
-    const maxRowid = db
-      .query<{ maxRowid: number }, []>(
-        'SELECT COALESCE(MAX(rowid), 0) AS maxRowid FROM observations',
-      )
-      .get()!.maxRowid;
     dropArchiveTriggers(db);
     const insertImport = db.query(
       'INSERT OR IGNORE INTO imports VALUES (?,?,?,?,?,?)',
@@ -266,7 +261,7 @@ export function restoreBackup(
       );
     }
     sourceRecordInserter.flush();
-    if (inserted > 0) backfillObservationArrivals(db, maxRowid);
+    if (inserted > 0) backfillObservationArrivals(db);
     if (links.length > 0) backfillImportCoverage(db);
     createArchiveTriggers(db);
     const catalogInserted =

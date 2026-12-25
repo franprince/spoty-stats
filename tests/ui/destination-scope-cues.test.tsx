@@ -182,13 +182,16 @@ it('renders coverage banner scope cues on Your data analytics views but omits th
   await screen.findByRole('heading', { name: 'Add your listening history' });
   expect(document.querySelector('.coverage-banner-scope')).toBeNull();
 
-  // Activity follows the header period and renders a scope-only banner.
+  // Activity follows the header period without a coverage banner, so no standalone scope-only banner renders.
   await user.click(screen.getByRole('link', { name: 'Activity' }));
   await waitFor(() =>
-    expect(document.querySelector('.coverage-banner-scope')).toHaveTextContent(
-      'Follows header period',
+    expect(screen.getByRole('link', { name: 'Activity' })).toHaveAttribute(
+      'aria-current',
+      'page',
     ),
   );
+  expect(document.querySelector('.coverage-banner')).toBeNull();
+  expect(document.querySelector('.coverage-banner-scope')).toBeNull();
 
   // Uniform destination Moments renders no rail or banner scope cues.
   await user.click(screen.getByRole('link', { name: 'Moments' }));
@@ -199,4 +202,39 @@ it('renders coverage banner scope cues on Your data analytics views but omits th
   );
   expect(document.querySelector('.coverage-banner-scope')).toBeNull();
   expect(document.querySelectorAll('.app-section-scope')).toHaveLength(0);
+});
+
+it('omits standalone scope-only banner on Explore Stories while keeping coverage banner scope cues on other Explore views', async () => {
+  const user = userEvent.setup();
+  mountApp({
+    path: '/?tab=explore&section=stories',
+    responder: (url) => {
+      if (url === '/api/archive') return { coverage: defaultCoverage };
+      if (url.startsWith('/api/stories'))
+        return {
+          period: { from: '2024-01-01', to: '2026-06-15' },
+          months: [],
+          chapters: [],
+        };
+      if (url.startsWith('/api/chapters')) return { chapters: [] };
+      return {};
+    },
+  });
+
+  await waitFor(() =>
+    expect(screen.getByRole('link', { name: 'Stories' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    ),
+  );
+  expect(document.querySelector('.coverage-banner')).toBeNull();
+  expect(document.querySelector('.coverage-banner-scope')).toBeNull();
+
+  // Other Explore views with coverageBanner: true still show their inline scope cue.
+  await user.click(screen.getByRole('link', { name: 'Life chapters' }));
+  await waitFor(() =>
+    expect(
+      document.querySelector('.coverage-banner .coverage-banner-scope'),
+    ).toHaveTextContent('Follows header period'),
+  );
 });

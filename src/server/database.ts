@@ -4,11 +4,11 @@ import { basename, dirname, resolve, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import { allowedLabels, contextFields } from './context-fields';
 
-const BACKFILL_OBSERVATION_ARRIVALS_SQL = `
+export const BACKFILL_OBSERVATION_ARRIVALS_SQL = `
   INSERT OR IGNORE INTO observation_arrivals(observation_id)
     SELECT o.id FROM observations o
     WHERE NOT EXISTS (SELECT 1 FROM observation_arrivals a WHERE a.observation_id=o.id)
-    ORDER BY o.rowid;
+    ORDER BY +o.rowid;
 `;
 
 const CREATE_RECORD_OBSERVATION_ARRIVAL_TRIGGER_SQL = `

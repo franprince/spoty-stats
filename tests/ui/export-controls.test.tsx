@@ -948,3 +948,91 @@ it('invalidates the zero-match export guard notice when coverage changes the def
     screen.queryByText(/No observations match this selection/),
   ).not.toBeInTheDocument();
 });
+
+it('defaults to all sources and omits per-source counts and empty notices when recent or standard observations are fully reconciled', async () => {
+  const user = userEvent.setup();
+  const reconciledCoverage = makeCoverage({
+    observations: 4523,
+    effective: 4323,
+    reconciled: 200,
+    review: 0,
+    sources: [
+      {
+        source: 'extended',
+        count: 4323,
+        first: '2020-01-01T00:00:00.000Z',
+        last: '2025-01-01T00:00:00.000Z',
+      },
+    ],
+  });
+
+  render(<ExportControls coverage={reconciledCoverage} />);
+  const sourceSelect = screen.getByLabelText('Export source');
+  expect(sourceSelect).toHaveValue('all');
+
+  const options = Array.from(
+    sourceSelect.querySelectorAll('option'),
+    (option) => option.textContent,
+  );
+  expect(options).toEqual([
+    'Recent activity (Spotify API)',
+    'All sources (4,523)',
+    'Standard history',
+    'Extended history',
+  ]);
+  expect(
+    screen.getByText('4,523 observations across all sources.'),
+  ).toBeInTheDocument();
+
+  for (const source of ['recent', 'standard'] as const) {
+    await user.selectOptions(sourceSelect, source);
+    expect(sourceSelect).toHaveValue(source);
+    expect(
+      screen.queryByText(/has 0 observations in this archive/),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /^Switch to / }),
+    ).not.toBeInTheDocument();
+  }
+});
+
+it('defaults to all sources and omits per-source counts and empty notices when observations are in review', async () => {
+  const user = userEvent.setup();
+  const reviewCoverage = makeCoverage({
+    observations: 4338,
+    effective: 4323,
+    reconciled: 0,
+    review: 15,
+    sources: [
+      {
+        source: 'extended',
+        count: 4323,
+        first: '2020-01-01T00:00:00.000Z',
+        last: '2025-01-01T00:00:00.000Z',
+      },
+    ],
+  });
+
+  render(<ExportControls coverage={reviewCoverage} />);
+  const sourceSelect = screen.getByLabelText('Export source');
+  expect(sourceSelect).toHaveValue('all');
+
+  const options = Array.from(
+    sourceSelect.querySelectorAll('option'),
+    (option) => option.textContent,
+  );
+  expect(options).toEqual([
+    'Recent activity (Spotify API)',
+    'All sources (4,338)',
+    'Standard history',
+    'Extended history',
+  ]);
+
+  await user.selectOptions(sourceSelect, 'recent');
+  expect(
+    screen.queryByText(/has 0 observations in this archive/),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: /^Switch to / }),
+  ).not.toBeInTheDocument();
+});

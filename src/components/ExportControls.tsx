@@ -26,12 +26,21 @@ type EmptySelection = {
   bytes: number;
 };
 
+function hasIncompleteSourceCounts(coverage: Coverage | undefined): boolean {
+  return !!coverage && (coverage.reconciled > 0 || coverage.review > 0);
+}
+
 function countForSource(
   coverage: Coverage | undefined,
   value: ArchiveExportSource,
 ): number | null {
   if (!coverage) return null;
-  if (value === 'all') return coverage.observations;
+  if (value === 'all') {
+    if (coverage.observations === 0 && hasIncompleteSourceCounts(coverage))
+      return null;
+    return coverage.observations;
+  }
+  if (hasIncompleteSourceCounts(coverage)) return null;
   return coverage.sources.find((entry) => entry.source === value)?.count ?? 0;
 }
 
@@ -39,6 +48,7 @@ function defaultExportSource(
   coverage: Coverage | undefined,
 ): ArchiveExportSource {
   if (!coverage) return 'recent';
+  if (hasIncompleteSourceCounts(coverage)) return 'all';
   const populated = coverage.sources.filter((entry) => entry.count > 0);
   if (populated.length === 1) return populated[0].source;
   return 'all';
@@ -48,6 +58,8 @@ function populatedSourceFallback(
   coverage: Coverage | undefined,
 ): ArchiveExportSource | null {
   if (!coverage) return null;
+  if (hasIncompleteSourceCounts(coverage))
+    return coverage.observations > 0 ? 'all' : null;
   const populated = coverage.sources.filter((entry) => entry.count > 0);
   if (populated.length === 1) return populated[0].source;
   if (populated.length >= 2 || coverage.observations > 0) return 'all';

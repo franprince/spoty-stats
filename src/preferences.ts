@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from './api';
+import { syncStoredPreference } from './preference-storage';
 import type { SessionStatus } from './shared/auth';
 import {
   applyPreference,
@@ -31,6 +32,7 @@ function applyPendingPreferences(
 type Settings = {
   values: Preferences;
   save: (change: PreferenceChange) => Promise<void>;
+  syncsStorage?: boolean;
   failed: boolean;
   failedChange?: FailedPreference | null;
   retrying?: boolean;
@@ -38,34 +40,11 @@ type Settings = {
   dismiss?: () => void;
 };
 
-const THEME_KEY = 'spotystats-theme';
-const MOTION_KEY = 'spotystats-reduced-motion';
-const MOTION_EVENT = 'spotystats-motion-change';
-const FILTERS_KEY = 'archive-filters';
-
 function preferenceLabel(change: PreferenceChange): string | null {
   if ('theme' in change) return 'Dark mode';
   if ('reducedMotion' in change) return 'Reduce graph motion';
   if ('timezone' in change) return 'Timezone';
   return null;
-}
-
-function syncStoredPreference(change: PreferenceChange) {
-  try {
-    if ('theme' in change) {
-      localStorage.setItem(THEME_KEY, change.theme);
-    } else if ('reducedMotion' in change) {
-      localStorage.setItem(MOTION_KEY, String(change.reducedMotion));
-      window.dispatchEvent(new Event(MOTION_EVENT));
-    } else if ('timezone' in change) {
-      localStorage.setItem(
-        FILTERS_KEY,
-        JSON.stringify({ timezone: change.timezone }),
-      );
-    }
-  } catch {
-    /* Browser storage may be unavailable. */
-  }
 }
 
 function syncStoredConfirmed(
@@ -229,6 +208,7 @@ export function useArchivePreferences(
     ? {
         values: session.preferences,
         save: write.mutateAsync,
+        syncsStorage: true,
         failed: Boolean(failedChange),
         failedChange,
         retrying,

@@ -107,6 +107,13 @@ export function importHistory(
     );
     const rejectInserter = createBatchInserter(db, 'rejected_records', 4, 225);
 
+    const maxRowid = deferTriggers
+      ? db
+          .query<{ maxRowid: number }, []>(
+            'SELECT COALESCE(MAX(rowid), 0) AS maxRowid FROM observations',
+          )
+          .get()!.maxRowid
+      : 0;
     if (deferTriggers) dropArchiveTriggers(db);
     try {
       input.forEach((value, index) => {
@@ -150,7 +157,7 @@ export function importHistory(
       sourceRecordInserter.flush();
       rejectInserter.flush();
       if (deferTriggers) {
-        if (inserted > 0) backfillObservationArrivals(db);
+        if (inserted > 0) backfillObservationArrivals(db, maxRowid);
         if (linked > 0) backfillImportCoverage(db, id);
       }
     } finally {

@@ -4,10 +4,18 @@ import { basename, dirname, resolve, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import { allowedLabels, contextFields } from './context-fields';
 
-const BACKFILL_OBSERVATION_ARRIVALS_SQL = `
+export const BACKFILL_OBSERVATION_ARRIVALS_SQL = `
   INSERT OR IGNORE INTO observation_arrivals(observation_id)
     SELECT o.id FROM observations o
     WHERE NOT EXISTS (SELECT 1 FROM observation_arrivals a WHERE a.observation_id=o.id)
+    ORDER BY +o.rowid;
+`;
+
+export const BACKFILL_OBSERVATION_ARRIVALS_AFTER_ROWID_SQL = `
+  INSERT OR IGNORE INTO observation_arrivals(observation_id)
+    SELECT o.id FROM observations o
+    WHERE o.rowid > ?
+      AND NOT EXISTS (SELECT 1 FROM observation_arrivals a WHERE a.observation_id=o.id)
     ORDER BY o.rowid;
 `;
 
@@ -171,7 +179,13 @@ export function syncObservationContext(db: Database): number {
   })();
 }
 
-export function backfillObservationArrivals(db: Database) {
+export function backfillObservationArrivals(db: Database, afterRowid?: number) {
+  if (afterRowid !== undefined) {
+    db.query<unknown, [number]>(
+      BACKFILL_OBSERVATION_ARRIVALS_AFTER_ROWID_SQL,
+    ).run(afterRowid);
+    return;
+  }
   db.run(BACKFILL_OBSERVATION_ARRIVALS_SQL);
 }
 

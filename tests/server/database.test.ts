@@ -4,6 +4,9 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  BACKFILL_OBSERVATION_ARRIVALS_AFTER_ROWID_SQL,
+  BACKFILL_OBSERVATION_ARRIVALS_SQL,
+  backfillObservationArrivals,
   bumpRevision,
   openDatabase,
   readArchiveCatalogStamp,
@@ -407,5 +410,69 @@ describe('observation_arrivals backfill on openDatabase', () => {
     const preDownload = await preExports.download(prePrepared.id);
     const preBackup = JSON.parse(await new Response(preDownload.body).text());
     expect(preBackup.observations).toHaveLength(4);
+  });
+
+  test('uses covering index for startup backfill and rowid range search for scoped backfill', () => {
+    const db = database();
+    const startupPlan = db
+      .query<{ detail: string }, []>(
+        `EXPLAIN QUERY PLAN ${BACKFILL_OBSERVATION_ARRIVALS_SQL}`,
+      )
+      .all()
+      .map((row) => row.detail);
+    expect(
+      startupPlan.some((detail) =>
+        detail.includes('COVERING INDEX sqlite_autoindex_observations_1'),
+      ),
+    ).toBe(true);
+
+    const scopedPlan = db
+      .query<{ detail: string }, [number]>(
+        `EXPLAIN QUERY PLAN ${BACKFILL_OBSERVATION_ARRIVALS_AFTER_ROWID_SQL}`,
+      )
+      .all(0)
+      .map((row) => row.detail);
+    expect(
+      scopedPlan.some((detail) =>
+        detail.includes('SEARCH o USING INTEGER PRIMARY KEY (rowid>?)'),
+      ),
+    ).toBe(true);
+  });
+
+  test('backfillObservationArrivals scopes to rows after afterRowid when provided', () => {
+    const db = database();
+    importHistory(db, 'extended.json', sampleRecords(5));
+    const orderedIds = listObservationIdsByRowid(db);
+    const rowids = db
+      .query<{ rowid: number; id: string }, []>(
+        'SELECT rowid, id FROM observations ORDER BY rowid',
+      )
+      .all();
+
+    // Remove arrivals for rows 1, 3, and 4 (0-indexed).
+    db.query(
+      'DELETE FROM observation_arrivals WHERE observation_id IN (?,?,?)',
+    ).run(orderedIds[1], orderedIds[3], orderedIds[4]);
+
+    // Scoped backfill after row 2's rowid should only backfill rows 3 and 4 in rowid order.
+    backfillObservationArrivals(db, rowids[2].rowid);
+    const afterScoped = listArrivals(db);
+    expect(afterScoped.map((row) => row.observation_id)).toEqual([
+      orderedIds[0],
+      orderedIds[2],
+      orderedIds[3],
+      orderedIds[4],
+    ]);
+
+    // Unscoped backfill fills the remaining earlier gap (row 1).
+    backfillObservationArrivals(db);
+    const afterFull = listArrivals(db);
+    expect(afterFull.map((row) => row.observation_id)).toEqual([
+      orderedIds[0],
+      orderedIds[2],
+      orderedIds[3],
+      orderedIds[4],
+      orderedIds[1],
+    ]);
   });
 });

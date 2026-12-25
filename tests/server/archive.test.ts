@@ -876,6 +876,71 @@ describe('lossless archive', () => {
       target.query('SELECT COUNT(*) AS n FROM import_coverage').get(),
     ).toEqual({ n: 3 });
   });
+  test('incremental history import and backup restore scope arrival backfill to newly inserted rowids', () => {
+    const target = database();
+    importHistory(target, 'initial.json', [
+      ext('2026-01-01T10:00:00Z', 180000, 'First'),
+      ext('2026-01-02T10:00:00Z', 180000, 'Second'),
+    ]);
+    const initialIds = target
+      .query<{ id: string }, []>('SELECT id FROM observations ORDER BY rowid')
+      .all()
+      .map((r) => r.id);
+
+    // Simulate a pre-existing arrival gap on row 1 (rowid <= maxRowid).
+    target
+      .query('DELETE FROM observation_arrivals WHERE observation_id=?')
+      .run(initialIds[0]);
+
+    // Incremental history import should only backfill newly inserted observations.
+    const incRes = importHistory(target, 'incremental.json', [
+      ext('2026-01-03T10:00:00Z', 180000, 'Third'),
+      ext('2026-01-04T10:00:00Z', 180000, 'Fourth'),
+    ]);
+    expect(incRes.inserted).toBe(2);
+
+    const afterInc = target
+      .query<{ observation_id: string }, []>(
+        'SELECT observation_id FROM observation_arrivals ORDER BY seq',
+      )
+      .all()
+      .map((r) => r.observation_id);
+    const allIdsAfterInc = target
+      .query<{ id: string }, []>('SELECT id FROM observations ORDER BY rowid')
+      .all()
+      .map((r) => r.id);
+    expect(afterInc).toEqual([
+      initialIds[1],
+      allIdsAfterInc[2],
+      allIdsAfterInc[3],
+    ]);
+
+    // Backup restore into the populated archive should likewise only backfill newly inserted rows.
+    const sourceDb = database();
+    importHistory(sourceDb, 'backup-src.json', [
+      ext('2026-01-05T10:00:00Z', 180000, 'Fifth'),
+    ]);
+    const backup = exportBackup(sourceDb);
+    const restoreRes = importHistory(target, 'restore.json', backup);
+    expect(restoreRes.inserted).toBe(1);
+
+    const afterRestore = target
+      .query<{ observation_id: string }, []>(
+        'SELECT observation_id FROM observation_arrivals ORDER BY seq',
+      )
+      .all()
+      .map((r) => r.observation_id);
+    const allIdsAfterRestore = target
+      .query<{ id: string }, []>('SELECT id FROM observations ORDER BY rowid')
+      .all()
+      .map((r) => r.id);
+    expect(afterRestore).toEqual([
+      initialIds[1],
+      allIdsAfterInc[2],
+      allIdsAfterInc[3],
+      allIdsAfterRestore[4],
+    ]);
+  });
   test('batched history import preserves arrivals, scoped coverage, rejected rows, and triggers on empty and populated archives', () => {
     const db = database();
     const startMs = Date.UTC(2026, 0, 1, 0, 0, 0);

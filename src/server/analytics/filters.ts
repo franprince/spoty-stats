@@ -1,3 +1,4 @@
+import { isValidIsoDate } from '../../shared/calendar';
 import {
   rollingRanges,
   type CatalogKind,
@@ -34,11 +35,7 @@ export function parseFilters(params: URLSearchParams): Filters {
   const to = params.get('to') || '';
   if (range === 'custom') {
     for (const date of [from, to]) {
-      if (
-        !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
-        !Number.isFinite(Date.parse(date)) ||
-        new Date(date).toISOString().slice(0, 10) !== date
-      )
+      if (!isValidIsoDate(date))
         throw new Error('Custom dates must be valid YYYY-MM-DD values.');
     }
     if (from > to) throw new Error('Start date must precede end date.');
@@ -52,13 +49,6 @@ export function parseFilters(params: URLSearchParams): Filters {
     from,
     to,
   };
-}
-
-export function includeReportInsights(params: URLSearchParams) {
-  const value = params.get('insights') ?? '1';
-  if (value !== '0' && value !== '1')
-    throw new Error('Invalid report insights option.');
-  return value === '1';
 }
 
 export function parsePagination(

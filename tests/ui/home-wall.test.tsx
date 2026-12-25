@@ -168,13 +168,15 @@ function Harness({
       query={query}
       timezone="UTC"
       onPlayStory={vi.fn()}
-      onAllHistory={
+      recovery={
         allHistory === 'none'
           ? undefined
-          : () => {
-              onAllHistory();
-              if (allHistory === 'switch')
-                setQuery((current) => wallQuery(current));
+          : {
+              onAllHistory: () => {
+                onAllHistory();
+                if (allHistory === 'switch')
+                  setQuery((current) => wallQuery(current));
+              },
             }
       }
     />

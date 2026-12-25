@@ -20,6 +20,7 @@ afterEach(() => {
 });
 
 it('renders the timeline as before when the names chunk cannot be loaded', async () => {
+  const user = userEvent.setup();
   const calls: string[] = [];
   vi.stubGlobal(
     'fetch',
@@ -43,7 +44,7 @@ it('renders the timeline as before when the names chunk cannot be loaded', async
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   expect(calls).not.toContain('/api/chapters');
   expect(calls).not.toContain('/api/listening-era-names');
-  await userEvent.click(tile);
+  await user.click(tile);
   expect(tile).toHaveAttribute('aria-pressed', 'true');
   expect(
     screen.getByRole('region', { name: 'February 2025' }),

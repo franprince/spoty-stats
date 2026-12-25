@@ -4,7 +4,7 @@ import {
   loadPublicTemplate,
 } from './home-page';
 import { createPublicPage } from './public-page';
-import { renderShareCard } from './public-page/card';
+import { renderShareCard, shareCardFingerprint } from './public-page/card';
 import { createFetch } from './fetch';
 import { dirname, join } from 'node:path';
 import { readPreferences } from './preferences';
@@ -115,7 +115,12 @@ if (args[0] === '--import-catalog') {
           directory: join(dirname(databasePath), 'public-page'),
           analytics: analyticsService,
           rendering: await loadPublicTemplate().then(
-            (loaded) => loaded && { ...loaded, card: renderShareCard },
+            async (loaded) =>
+              loaded && {
+                ...loaded,
+                card: renderShareCard,
+                cardFingerprint: await shareCardFingerprint(),
+              },
           ),
           origin: publicUrl,
           timezone: homeZone,

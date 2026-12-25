@@ -1,4 +1,12 @@
-import { type SubmitEvent, useEffect, useId, useRef, useState } from 'react';
+import {
+  type SubmitEvent,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   CalendarDays,
@@ -6,6 +14,7 @@ import {
   ChevronLeft,
   ChevronRight,
 } from 'lucide-react';
+import type { AnalyticsRevision } from '../../shared/analytics-cache';
 import type { OnThisDay as OnThisDayResult } from '../../shared/on-this-day';
 import { api } from '../../api';
 import { navigation } from '../../navigation';
@@ -63,15 +72,20 @@ export function OnThisDay({
   archive,
   timezone,
   archiveEmpty,
-  onOpenImport,
+  day,
+  onDayChange,
   onAllHistory,
   recovery,
   carried,
-}: Omit<PanelProps, 'onAllHistory'> & {
+}: PanelProps & {
+  /** URL-persisted month-day (`MM-DD`), or `''` for today. */
+  day?: string;
+  /** Updates the selected month-day (`null` for today). */
+  onDayChange?: (day: string | null) => void;
   /** Switches to All history, keeping the shown day (null for today). */
-  onAllHistory?: (day: string | null) => void;
-  /** Set when this panel opens from that switch, with the day to keep. */
-  carried?: { day: string | null } | null;
+  onAllHistory?: (day: string | null, todayDay: string | null) => void;
+  /** Set when this panel opens from that switch, with the day/anchor to keep. */
+  carried?: { day?: string | null; todayDay: string | null } | null;
 }) {
   const headingId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -89,8 +103,17 @@ export function OnThisDay({
   const period = selectionPhrase(query);
   const wholeHistory = isAllHistory(query);
   // A month-and-day other than today's, or null for today.
-  const [picked, setPicked] = useState<string | null>(
+  const isControlled = day !== undefined;
+  const [localPicked, setLocalPicked] = useState<string | null>(
     () => carried?.day ?? null,
+  );
+  const picked = isControlled ? day || null : localPicked;
+  const selectDay = useCallback(
+    (next: string | null) => {
+      if (!isControlled) setLocalPicked(next);
+      onDayChange?.(next);
+    },
+    [isControlled, onDayChange],
   );
   const [pickerOpen, setPickerOpen] = useState(false);
   const [draftMonth, setDraftMonth] = useState(1);
@@ -100,11 +123,49 @@ export function OnThisDay({
   const popoverRef = useRef<HTMLDivElement>(null);
   const monthSelectRef = useRef<HTMLSelectElement>(null);
   const prevOtherParamsRef = useRef<string | null>(null);
+  const carriedTodayDay = carried?.todayDay ?? null;
+  const subscribeRevision = useCallback(
+    (onStoreChange: () => void) =>
+      queryClient.getQueryCache().subscribe((event) => {
+        if (
+          event.query.queryKey[0] === 'analytics-revision' &&
+          event.query.queryKey[1] === timezone
+        )
+          onStoreChange();
+      }),
+    [queryClient, timezone],
+  );
+  const getRevisionDay = useCallback(
+    () =>
+      queryClient.getQueryData<AnalyticsRevision>([
+        'analytics-revision',
+        timezone,
+      ])?.day || undefined,
+    [queryClient, timezone],
+  );
+  const revisionDay = useSyncExternalStore(
+    subscribeRevision,
+    getRevisionDay,
+    getRevisionDay,
+  );
+  const needsToday =
+    !picked ||
+    !carriedTodayDay ||
+    picked === carriedTodayDay.slice(5) ||
+    (!!revisionDay && revisionDay !== carriedTodayDay);
   const today = useQuery({
     queryKey: ['on-this-day', query],
     queryFn: load(query),
+    enabled: needsToday,
   });
-  const todayDay = today.data?.day;
+  const todayDay = needsToday
+    ? (today.data?.day ?? carriedTodayDay)
+    : carriedTodayDay;
+  useEffect(() => {
+    if (isControlled && picked && todayDay && picked === todayDay.slice(5)) {
+      onDayChange?.(null);
+    }
+  }, [isControlled, onDayChange, picked, todayDay]);
   const monthDay =
     picked && todayDay && picked !== todayDay.slice(5) ? picked : null;
   const params =
@@ -143,7 +204,8 @@ export function OnThisDay({
   const current = monthDay ?? todayDay?.slice(5);
   const step = (amount: number) => {
     if (!current) return;
-    setPicked(shiftMonthDay(current, amount));
+    const next = shiftMonthDay(current, amount);
+    selectDay(todayDay && next === todayDay.slice(5) ? null : next);
   };
   const closePicker = (returnFocus: boolean) => {
     setPickerOpen(false);
@@ -163,10 +225,18 @@ export function OnThisDay({
   usePopoverDismiss(pickerOpen, popoverRef, triggerRef, () =>
     setPickerOpen(false),
   );
+  const pickMonthDay = (next: string) => {
+    selectDay(todayDay && next === todayDay.slice(5) ? null : next);
+  };
+  // The empty-state jump button unmounts once another date is chosen: move
+  // focus to the panel heading so keyboard focus stays in this section.
+  const jumpToNearest = (next: string) => {
+    pickMonthDay(next);
+    headingRef.current?.focus();
+  };
   const jumpToDate = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const next = formatMonthDay(draftMonth, draftDay);
-    setPicked(todayDay && next === todayDay.slice(5) ? null : next);
+    pickMonthDay(formatMonthDay(draftMonth, draftDay));
     closePicker(true);
   };
   const maxDay = daysInMonth(draftMonth);
@@ -297,7 +367,7 @@ export function OnThisDay({
             type="button"
             className="moments-step"
             disabled={!monthDay}
-            onClick={() => setPicked(null)}
+            onClick={() => selectDay(null)}
           >
             Today
           </button>
@@ -317,7 +387,7 @@ export function OnThisDay({
           variant="compact"
           title="Your archive is empty"
           description="Import your Spotify listening history to revisit what you played on this date in earlier years."
-          onImport={onOpenImport}
+          onImport={recovery?.onOpenData}
         />
       ) : (
         <>
@@ -333,19 +403,19 @@ export function OnThisDay({
                 recovery={{
                   ...recovery,
                   onAllHistory: onAllHistory
-                    ? () => onAllHistory(monthDay)
+                    ? () => onAllHistory(monthDay, todayDay)
                     : undefined,
-                  onOpenData: onOpenImport ?? recovery?.onOpenData,
                 }}
               />
             ) : (
               <Empty
                 data={data}
                 period={wholeHistory ? null : period}
+                onJump={jumpToNearest}
                 onAllHistory={
                   wholeHistory || !onAllHistory
                     ? undefined
-                    : () => onAllHistory(monthDay)
+                    : () => onAllHistory(monthDay, todayDay)
                 }
               />
             ))}
@@ -362,7 +432,7 @@ export function OnThisDay({
               <Button
                 size="large"
                 className="moments-all-history-btn"
-                onClick={() => onAllHistory(monthDay)}
+                onClick={() => onAllHistory(monthDay, todayDay)}
               >
                 Switch to All history
               </Button>
@@ -395,14 +465,21 @@ export function OnThisDay({
 function Empty({
   data,
   period,
+  onJump,
   onAllHistory,
 }: {
   data: OnThisDayResult;
   period: string | null;
+  onJump: (monthDay: string) => void;
   onAllHistory?: () => void;
 }) {
   const year = Number(data.day.slice(0, 4));
   const first = data.first_day ? Number(data.first_day.slice(0, 4)) : null;
+  const previous = data.nearest?.previous ?? null;
+  const next = data.nearest?.next ?? null;
+  const singleNearest = previous && next && previous === next ? previous : null;
+  const hasScopeAction = Boolean(period && onAllHistory);
+  const hasActions = hasScopeAction || Boolean(previous || next);
   const note = (
     <p className="moments-panel-note">
       {data.day.endsWith('02-29')
@@ -413,7 +490,7 @@ function Empty({
   );
   return (
     <div className="moments-panel-empty">
-      <div className={period && onAllHistory ? 'moments-scope-bar' : undefined}>
+      <div className={hasActions ? 'moments-scope-bar' : undefined}>
         <div className="moments-empty-copy">
           {first === null ? (
             <p>
@@ -438,14 +515,51 @@ function Empty({
             </>
           )}
         </div>
-        {period && onAllHistory && (
-          <Button
-            size="large"
-            className="moments-all-history-btn"
-            onClick={onAllHistory}
-          >
-            Switch to All history
-          </Button>
+        {hasActions && (
+          <div className="moments-empty-actions">
+            {singleNearest ? (
+              <Button
+                size="large"
+                className="moments-all-history-btn"
+                onClick={() => onJump(singleNearest)}
+              >
+                <CalendarDays size={14} aria-hidden="true" />
+                <span>Jump to {shortMonthDayName(singleNearest)}</span>
+              </Button>
+            ) : (
+              <>
+                {previous && (
+                  <Button
+                    size="large"
+                    className="moments-all-history-btn"
+                    onClick={() => onJump(previous)}
+                  >
+                    <ChevronLeft size={14} aria-hidden="true" />
+                    <span>Previous · {shortMonthDayName(previous)}</span>
+                  </Button>
+                )}
+                {next && (
+                  <Button
+                    size="large"
+                    className="moments-all-history-btn"
+                    onClick={() => onJump(next)}
+                  >
+                    <span>Next · {shortMonthDayName(next)}</span>
+                    <ChevronRight size={14} aria-hidden="true" />
+                  </Button>
+                )}
+              </>
+            )}
+            {hasScopeAction && (
+              <Button
+                size="large"
+                className="moments-all-history-btn"
+                onClick={onAllHistory}
+              >
+                Switch to All history
+              </Button>
+            )}
+          </div>
         )}
       </div>
     </div>

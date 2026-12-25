@@ -5,6 +5,7 @@ import {
   createListeningStories,
   createListeningStoriesGenreArtists,
   createListeningStoriesOrigins,
+  selectTurningPointIndices,
 } from '../../src/server/listening-stories';
 import {
   createFavoriteStories,
@@ -336,8 +337,7 @@ test('Other genre contributors combine an artist’s fractional allocations acro
     const otherArtists = createListeningStoriesGenreArtists(db, analytics)(
       filter(),
       'other',
-      '2025-01',
-    ).artists!;
+    ).months['2025-01'];
     expect(otherArtists).toHaveLength(1);
     expect(otherArtists[0]).toMatchObject({
       key: 'alpha',
@@ -853,26 +853,96 @@ test('mixed solo and multi-credit tracks keep genre_artists and genre=other cons
     const genreArtists = createListeningStoriesGenreArtists(db, analytics);
 
     // Top 8 genres are top-genre-0..7; rock, dream pop, jazz, shoegaze all fold into Other.
-    const otherSingle = genreArtists(filter(), 'other', '2025-01');
     const otherAll = genreArtists(filter(), 'other');
-    expect(otherAll.months!['2025-01']).toEqual(otherSingle.artists!);
-    expect(otherSingle.artists).toEqual([
+    expect(otherAll.months['2025-01']).toEqual([
       { key: 'lead artist', name: 'Lead Artist', events: 6 },
     ]);
 
     // Named genre lookup for rock reflects 4 * 0.5 + 2 * 0.25 = 2.5.
-    const rockSingle = genreArtists(filter(), 'genre:rock', '2025-01');
-    expect(rockSingle.artists).toEqual([
+    const rockAll = genreArtists(filter(), 'genre:rock');
+    expect(rockAll.months['2025-01']).toEqual([
       { key: 'lead artist', name: 'Lead Artist', events: 2.5 },
     ]);
 
     // Collage genre_artists matches createListeningStoriesGenreArtists for every top visible genre.
     for (const [key, list] of Object.entries(stories.months[0].genre_artists)) {
-      expect(
-        genreArtists(filter(), key, '2025-01').artists!.slice(0, 3),
-      ).toEqual(list);
+      expect(genreArtists(filter(), key).months['2025-01'].slice(0, 3)).toEqual(
+        list,
+      );
     }
   } finally {
     db.close();
   }
+});
+
+test('turning-point distance guards zero-total maps, empty maps, and disjoint key sets', () => {
+  const emptyMonth = (month: string) => ({
+    month,
+    events: 0,
+    measured_ms: 0,
+    supported: true,
+    artists: new Map(),
+  });
+  const singleArtistMonth = (month: string, key: string, name: string) => ({
+    month,
+    events: 50,
+    measured_ms: 50 * 120000,
+    supported: true,
+    artists: new Map([
+      [
+        key,
+        {
+          key,
+          name,
+          events: 50,
+          measured_ms: 50 * 120000,
+          share: 1,
+          time_share: 1,
+        },
+      ],
+    ]),
+  });
+
+  // All empty / zero-total months produce distance 0 (never NaN).
+  expect(
+    selectTurningPointIndices([
+      emptyMonth('2025-01'),
+      emptyMonth('2025-02'),
+      emptyMonth('2025-03'),
+      emptyMonth('2025-04'),
+    ]),
+  ).toEqual([]);
+
+  // Zero-total preceding window vs populated month: TV distance = |1 - 0| / 2 = 0.5.
+  const fromEmpty = selectTurningPointIndices([
+    emptyMonth('2025-01'),
+    emptyMonth('2025-02'),
+    emptyMonth('2025-03'),
+    singleArtistMonth('2025-04', 'alpha', 'Alpha'),
+  ]);
+  expect(fromEmpty).toHaveLength(1);
+  expect(fromEmpty[0].month).toBe('2025-04');
+  expect(fromEmpty[0].distance).toBe(0.5);
+
+  // Populated preceding window vs empty/zero-total month: TV distance = |0 - 1| / 2 = 0.5.
+  const toEmpty = selectTurningPointIndices([
+    singleArtistMonth('2025-01', 'alpha', 'Alpha'),
+    singleArtistMonth('2025-02', 'alpha', 'Alpha'),
+    singleArtistMonth('2025-03', 'alpha', 'Alpha'),
+    emptyMonth('2025-04'),
+  ]);
+  expect(toEmpty).toHaveLength(1);
+  expect(toEmpty[0].month).toBe('2025-04');
+  expect(toEmpty[0].distance).toBe(0.5);
+
+  // Disjoint key sets: TV distance = (1 + 1) / 2 = 1.
+  const disjoint = selectTurningPointIndices([
+    singleArtistMonth('2025-01', 'alpha', 'Alpha'),
+    singleArtistMonth('2025-02', 'alpha', 'Alpha'),
+    singleArtistMonth('2025-03', 'alpha', 'Alpha'),
+    singleArtistMonth('2025-04', 'beta', 'Beta'),
+  ]);
+  expect(disjoint).toHaveLength(1);
+  expect(disjoint[0].month).toBe('2025-04');
+  expect(disjoint[0].distance).toBe(1);
 });

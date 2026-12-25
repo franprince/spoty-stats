@@ -222,7 +222,6 @@ export interface WeeklyFavorite {
   tied_tracks: number;
   daily: { date: string; count: number; in_period: boolean }[];
   image?: string | null;
-  image_kind?: 'album' | 'artist' | null;
   spotify_url?: string | null;
 }
 export interface WeeklyFavoritesResponse {
@@ -268,12 +267,6 @@ export interface DailyTrend {
   period: { from: string | null; to: string | null };
   daily: DailyPoint[];
 }
-export interface Report extends DashboardReport {
-  daily: DailyPoint[];
-  hours: HourlyPoint[];
-  weekly: WeeklyFavorite[];
-  insights: import('./insights').ListeningInsights;
-}
 export interface DashboardReport {
   filters: Filters;
   period: { from: string | null; to: string | null };
@@ -282,7 +275,4 @@ export interface DashboardReport {
   tracks: Ranking[];
   artists: Ranking[];
   albums: Ranking[];
-  daily?: DailyPoint[];
-  hours?: HourlyPoint[];
-  weekly?: WeeklyFavorite[];
 }

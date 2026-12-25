@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { createRef, StrictMode, useState } from 'react';
+import { createRef, StrictMode, useRef, useState } from 'react';
 import { Library } from 'lucide-react';
 import { afterEach, expect, it, vi } from 'vitest';
 import {
@@ -10,6 +10,7 @@ import {
   Checkbox,
   Chip,
   Chips,
+  DateSwapButton,
   Dialog,
   Empty,
   Field,
@@ -25,6 +26,7 @@ import {
   SearchField,
   Table,
   Tabs,
+  useFocusOnTransition,
 } from '../../src/components/ui';
 import { restoreDialog, stubDialog } from './fixtures/dialog';
 import { stubResizeObserver } from './fixtures/observer';
@@ -89,34 +91,161 @@ it('keeps a quiet title accessible without drawing another record', () => {
 it('Tabs marks the current tab and selects another on click', async () => {
   const user = userEvent.setup();
   render(<TabsExample />);
-  const row = screen.getByRole('navigation', { name: 'Explore sections' });
-  const tabs = within(row).getAllByRole('button');
+  const row = screen.getByRole('tablist', { name: 'Explore sections' });
+  expect(row).toHaveAttribute('aria-orientation', 'horizontal');
+  const tabs = within(row).getAllByRole('tab');
   expect(tabs.map((tab) => tab.textContent)).toEqual([
     'Compare eras',
     'Habits',
     'Stories',
   ]);
-  expect(tabs[0]).toHaveAttribute('aria-current', 'page');
+  expect(tabs[0]).toHaveAttribute('aria-selected', 'true');
+  expect(tabs[0]).toHaveAttribute('tabindex', '0');
   expect(tabs[0]).toHaveAttribute('title', 'See what changed');
-  await user.click(screen.getByRole('button', { name: 'Stories' }));
-  expect(screen.getByRole('button', { name: 'Stories' })).toHaveAttribute(
-    'aria-current',
-    'page',
-  );
   expect(tabs[0]).not.toHaveAttribute('aria-current');
+  expect(tabs[0]).not.toHaveAttribute('aria-controls');
+  expect(tabs[1]).toHaveAttribute('aria-selected', 'false');
+  expect(tabs[1]).toHaveAttribute('tabindex', '-1');
+  expect(tabs[2]).toHaveAttribute('aria-selected', 'false');
+  expect(tabs[2]).toHaveAttribute('tabindex', '-1');
+  await user.click(screen.getByRole('tab', { name: 'Stories' }));
+  expect(screen.getByRole('tab', { name: 'Stories' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  expect(screen.getByRole('tab', { name: 'Stories' })).toHaveAttribute(
+    'tabindex',
+    '0',
+  );
+  expect(tabs[0]).toHaveAttribute('aria-selected', 'false');
+  expect(tabs[0]).toHaveAttribute('tabindex', '-1');
 });
 
-it('Tabs reaches every tab from the keyboard', async () => {
+it('Tabs uses roving tabIndex and Arrow/Home/End keyboard navigation with wrapping', async () => {
   const user = userEvent.setup();
-  render(<TabsExample />);
-  await user.tab();
-  expect(screen.getByRole('button', { name: 'Compare eras' })).toHaveFocus();
-  await user.tab();
-  await user.keyboard('{Enter}');
-  expect(screen.getByRole('button', { name: 'Habits' })).toHaveAttribute(
-    'aria-current',
-    'page',
+  render(
+    <>
+      <TabsExample />
+      <button type="button">After tabs</button>
+    </>,
   );
+  const compare = screen.getByRole('tab', { name: 'Compare eras' });
+  const habits = screen.getByRole('tab', { name: 'Habits' });
+  const stories = screen.getByRole('tab', { name: 'Stories' });
+
+  await user.tab();
+  expect(compare).toHaveFocus();
+
+  await user.keyboard('{ArrowRight}');
+  expect(habits).toHaveFocus();
+  expect(habits).toHaveAttribute('aria-selected', 'true');
+  expect(habits).toHaveAttribute('tabindex', '0');
+  expect(compare).toHaveAttribute('tabindex', '-1');
+
+  await user.keyboard('{ArrowRight}');
+  expect(stories).toHaveFocus();
+  expect(stories).toHaveAttribute('aria-selected', 'true');
+
+  // ArrowRight wraps from last tab to first.
+  await user.keyboard('{ArrowRight}');
+  expect(compare).toHaveFocus();
+  expect(compare).toHaveAttribute('aria-selected', 'true');
+
+  // ArrowLeft wraps from first tab to last.
+  await user.keyboard('{ArrowLeft}');
+  expect(stories).toHaveFocus();
+  expect(stories).toHaveAttribute('aria-selected', 'true');
+
+  // Home jumps to first tab; End jumps to last tab.
+  await user.keyboard('{Home}');
+  expect(compare).toHaveFocus();
+  expect(compare).toHaveAttribute('aria-selected', 'true');
+
+  await user.keyboard('{End}');
+  expect(stories).toHaveFocus();
+  expect(stories).toHaveAttribute('aria-selected', 'true');
+
+  // Tab exits the tablist directly to the next focusable control.
+  await user.tab();
+  expect(screen.getByRole('button', { name: 'After tabs' })).toHaveFocus();
+});
+
+it.each([
+  ['Alt', '{Alt>}{ArrowLeft}{/Alt}', 'ArrowLeft'],
+  ['Ctrl', '{Control>}{Home}{/Control}', 'Home'],
+  ['Meta', '{Meta>}{End}{/Meta}', 'End'],
+])(
+  'Tabs leaves %s-modified navigation keys to the browser without changing focus or selection',
+  async (_modifier, sequence, key) => {
+    const user = userEvent.setup();
+    render(<TabsExample start="habits" />);
+    const habits = screen.getByRole('tab', { name: 'Habits' });
+    const stories = screen.getByRole('tab', { name: 'Stories' });
+
+    await user.tab();
+    expect(habits).toHaveFocus();
+
+    const prevented: [string, boolean][] = [];
+    const watch = (event: KeyboardEvent) => {
+      if (event.key === key || event.key === 'ArrowRight') {
+        prevented.push([event.key, event.defaultPrevented]);
+      }
+    };
+    document.addEventListener('keydown', watch);
+    try {
+      await user.keyboard(sequence);
+      expect(habits).toHaveFocus();
+      expect(habits).toHaveAttribute('aria-selected', 'true');
+
+      // Unmodified ArrowRight still navigates and cancels default action.
+      await user.keyboard('{ArrowRight}');
+      expect(stories).toHaveFocus();
+      expect(stories).toHaveAttribute('aria-selected', 'true');
+    } finally {
+      document.removeEventListener('keydown', watch);
+    }
+
+    expect(prevented).toEqual([
+      [key, false],
+      ['ArrowRight', true],
+    ]);
+  },
+);
+
+it('Tabs wires optional tab and panel IDs and handles unmatched current or single-item lists', async () => {
+  const user = userEvent.setup();
+  const onSelect = vi.fn();
+  const { rerender } = render(
+    <Tabs
+      label="Sections"
+      items={SECTIONS}
+      current="missing"
+      tabId={(id) => `tab-${id}`}
+      panelId={(id) => `panel-${id}`}
+      onSelect={onSelect}
+    />,
+  );
+  const tabs = screen.getAllByRole('tab');
+  expect(tabs[0]).toHaveAttribute('id', 'tab-compare');
+  expect(tabs[0]).toHaveAttribute('aria-controls', 'panel-compare');
+  // Unmatched current leaves tabIndex={0} on the first tab so it stays reachable.
+  expect(tabs[0]).toHaveAttribute('tabindex', '0');
+  expect(tabs[0]).toHaveAttribute('aria-selected', 'false');
+  expect(tabs[1]).toHaveAttribute('tabindex', '-1');
+
+  // Single-item tablist ignores arrow keys.
+  rerender(
+    <Tabs
+      label="Single"
+      items={[SECTIONS[0]]}
+      current="compare"
+      onSelect={onSelect}
+    />,
+  );
+  const only = screen.getByRole('tab', { name: 'Compare eras' });
+  only.focus();
+  await user.keyboard('{ArrowRight}{ArrowLeft}{Home}{End}');
+  expect(onSelect).not.toHaveBeenCalled();
 });
 
 it('Tabs scrolls its own row, not the page, to show a current tab that is off screen', () => {
@@ -125,7 +254,7 @@ it('Tabs scrolls its own row, not the page, to show a current tab that is off sc
     function (this: HTMLElement) {
       const box = (left: number, width: number) =>
         ({ left, right: left + width, width, top: 0, bottom: 44 }) as DOMRect;
-      if (this.tagName === 'NAV') return box(16, 344);
+      if (this.getAttribute('role') === 'tablist') return box(16, 344);
       // The last tab starts far to the right of the row's 344px window.
       return this.textContent === 'Stories' ? box(756, 47) : box(16, 110);
     },
@@ -151,7 +280,9 @@ it('Tabs leaves the row alone when the current tab is already in view', () => {
     function (this: HTMLElement) {
       const box = (left: number, width: number) =>
         ({ left, right: left + width, width, top: 0, bottom: 44 }) as DOMRect;
-      return this.tagName === 'NAV' ? box(16, 344) : box(16, 110);
+      return this.getAttribute('role') === 'tablist'
+        ? box(16, 344)
+        : box(16, 110);
     },
   );
   Object.defineProperty(HTMLElement.prototype, 'scrollTo', {
@@ -169,7 +300,7 @@ it('Tabs leaves the row alone when the current tab is already in view', () => {
 it('Tabs fades the edge that hides more tabs', () => {
   const ro = stubResizeObserver();
   render(<TabsExample />);
-  const row = screen.getByRole('navigation', { name: 'Explore sections' });
+  const row = screen.getByRole('tablist', { name: 'Explore sections' });
   const measure = (scrollLeft: number) => {
     Object.defineProperties(row, {
       scrollLeft: { configurable: true, value: scrollLeft },
@@ -233,6 +364,32 @@ it('Field labels its control and announces an error', async () => {
   await user.type(screen.getByLabelText(/Archive password/), 'abc');
   expect(screen.getByLabelText(/Archive password/)).toHaveValue('abc');
   expect(screen.getByRole('alert')).toHaveTextContent('Wrong password.');
+});
+
+it('Field supports explicit htmlFor, errorId, and polite live errors without wrapping the control', () => {
+  const { container } = render(
+    <Field
+      label="Video title"
+      htmlFor="video-title"
+      error="Enter a video title."
+      errorId="video-title-error"
+      errorLive="polite"
+    >
+      <Input
+        id="video-title"
+        aria-invalid={true}
+        aria-describedby="video-title-error"
+      />
+    </Field>,
+  );
+  expect(container.querySelector('div.ui-field')).toBeInTheDocument();
+  const input = screen.getByLabelText('Video title');
+  expect(input).toHaveClass('ui-input');
+  expect(input).toHaveAccessibleDescription('Enter a video title.');
+  const errorEl = screen.getByText('Enter a video title.');
+  expect(errorEl).toHaveAttribute('id', 'video-title-error');
+  expect(errorEl).toHaveAttribute('aria-live', 'polite');
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 
 it('Checkbox ticks from its label', async () => {
@@ -774,4 +931,156 @@ it('Dialog handles close button, Escape, backdrop click, native close, and clean
   expect(onUnmountClose).not.toHaveBeenCalled();
 
   trigger.remove();
+});
+
+it('DateSwapButton moves focus to the start input on swap unmount, but not on direct edits or disabled/unmounted targets', async () => {
+  const user = userEvent.setup();
+
+  function SwapHarness({
+    disableTarget = false,
+    unmountTargetOnSwap = false,
+  }: {
+    disableTarget?: boolean;
+    unmountTargetOnSwap?: boolean;
+  }) {
+    const [from, setFrom] = useState('2026-06-01');
+    const [to, setTo] = useState('2025-01-01');
+    const [showTarget, setShowTarget] = useState(true);
+    const fromRef = useRef<HTMLInputElement>(null);
+    const inverted = Boolean(from && to && from > to);
+    return (
+      <div>
+        {showTarget && (
+          <label>
+            From
+            <input
+              ref={fromRef}
+              type="date"
+              value={from}
+              disabled={disableTarget}
+              onChange={(e) => setFrom(e.target.value)}
+            />
+          </label>
+        )}
+        <label>
+          Through
+          <input
+            type="date"
+            value={to}
+            onChange={(e) => setTo(e.target.value)}
+          />
+        </label>
+        {inverted && (
+          <DateSwapButton
+            focusTargetRef={fromRef}
+            onSwap={() => {
+              setFrom(to);
+              setTo(from);
+              if (unmountTargetOnSwap) setShowTarget(false);
+            }}
+          >
+            Swap dates
+          </DateSwapButton>
+        )}
+      </div>
+    );
+  }
+
+  // 1. Activating Swap dates moves focus to From when the button unmounts.
+  const first = render(
+    <StrictMode>
+      <SwapHarness />
+    </StrictMode>,
+  );
+  const fromInput = screen.getByLabelText('From');
+  const swapButton = screen.getByRole('button', { name: 'Swap dates' });
+  expect(swapButton).toHaveClass('ui-button', 'is-compact', 'ui-date-swap');
+  await user.click(swapButton);
+  expect(
+    screen.queryByRole('button', { name: 'Swap dates' }),
+  ).not.toBeInTheDocument();
+  expect(fromInput).toHaveFocus();
+  first.unmount();
+
+  // 2. Fixing the inverted range by typing into Through does not steal focus to From.
+  const second = render(<SwapHarness />);
+  const throughInput = screen.getByLabelText('Through');
+  await user.clear(throughInput);
+  await user.type(throughInput, '2026-12-01');
+  expect(
+    screen.queryByRole('button', { name: 'Swap dates' }),
+  ).not.toBeInTheDocument();
+  expect(throughInput).toHaveFocus();
+  second.unmount();
+
+  // 3. Disabled target input is not focused.
+  const third = render(<SwapHarness disableTarget />);
+  const disabledFrom = screen.getByLabelText('From');
+  await user.click(screen.getByRole('button', { name: 'Swap dates' }));
+  expect(disabledFrom).not.toHaveFocus();
+  third.unmount();
+
+  // 4. Unmounted target input does not throw or focus a detached node.
+  const fourth = render(<SwapHarness unmountTargetOnSwap />);
+  await user.click(screen.getByRole('button', { name: 'Swap dates' }));
+  expect(screen.queryByLabelText('From')).not.toBeInTheDocument();
+  fourth.unmount();
+});
+
+it('useFocusOnTransition focuses only on false-to-true transitions when target is enabled and mounted', async () => {
+  const user = userEvent.setup();
+
+  function TransitionHarness({
+    initialActive = false,
+    disableTarget = false,
+  }: {
+    initialActive?: boolean;
+    disableTarget?: boolean;
+  }) {
+    const [active, setActive] = useState(initialActive);
+    const targetRef = useRef<HTMLButtonElement>(null);
+    useFocusOnTransition(active, targetRef);
+    return (
+      <div>
+        <button ref={targetRef} type="button" disabled={disableTarget}>
+          Cancel
+        </button>
+        <button type="button" disabled={active} onClick={() => setActive(true)}>
+          Reset
+        </button>
+        <button type="button" onClick={() => setActive(false)}>
+          Edit
+        </button>
+      </div>
+    );
+  }
+
+  // Initial mount with active=true must not move focus.
+  const initialTrue = render(<TransitionHarness initialActive />);
+  expect(screen.getByRole('button', { name: 'Cancel' })).not.toHaveFocus();
+  initialTrue.unmount();
+
+  // false -> true focuses Cancel; true -> false leaves focus on Edit.
+  const flow = render(
+    <StrictMode>
+      <TransitionHarness />
+    </StrictMode>,
+  );
+  const cancelBtn = screen.getByRole('button', { name: 'Cancel' });
+  const resetBtn = screen.getByRole('button', { name: 'Reset' });
+  const editBtn = screen.getByRole('button', { name: 'Edit' });
+  expect(cancelBtn).not.toHaveFocus();
+
+  await user.click(resetBtn);
+  expect(cancelBtn).toHaveFocus();
+
+  await user.click(editBtn);
+  expect(editBtn).toHaveFocus();
+  flow.unmount();
+
+  // Disabled target is not focused on false -> true transition.
+  const disabledTarget = render(<TransitionHarness disableTarget />);
+  await user.click(screen.getByRole('button', { name: 'Reset' }));
+  expect(screen.getByRole('button', { name: 'Cancel' })).not.toHaveFocus();
+  disabledTarget.unmount();
 });

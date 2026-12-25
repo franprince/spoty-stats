@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
+import { useDebouncedValue, useRetainedQuery } from '../retained-query';
 import type { ArtistConfiguration, ArtistEntry } from '../shared/artists';
 import type { CatalogItem } from '../shared/types';
 import { Artwork, SpotifyLink } from './Artwork';
 import { sentence } from './explore/format';
-import { InlineConfirm } from './ui';
+import { Button, Empty, Field, InlineConfirm, Input, SearchField } from './ui';
 import './catalog-controls.css';
 
 export function ArtistOptions({
@@ -35,12 +36,10 @@ export function ArtistOptions({
       Boolean(config.group) && members.length > 2 && originalMemberCount > 1
     );
   };
-  const review = useQuery({
-    queryKey: ['artist-entries', search],
-    queryFn: () =>
-      api<{ total: number; entries: ArtistEntry[] }>(
-        `/api/artists?search=${encodeURIComponent(search)}`,
-      ),
+  const debouncedSearch = useDebouncedValue(search.trim());
+  const review = useRetainedQuery<{ total: number; entries: ArtistEntry[] }>({
+    queryKey: ['artist-entries', debouncedSearch],
+    path: `/api/artists?search=${encodeURIComponent(debouncedSearch)}`,
     enabled: groupOpen,
   });
   async function save(
@@ -124,14 +123,13 @@ export function ArtistOptions({
             void save('/api/artists/profile', { id: artistId });
           }}
         >
-          <label>
-            Spotify artist link, URI or ID
-            <input
+          <Field label="Spotify artist link, URI or ID">
+            <Input
               value={artistId}
               onChange={(event) => setArtistId(event.target.value)}
               placeholder="https://open.spotify.com/artist/…"
             />
-          </label>
+          </Field>
           <div className="ui-actions">
             <button disabled={busy || !artistId.trim()}>
               Save metadata profile
@@ -152,7 +150,15 @@ export function ArtistOptions({
           selection is your own correction; it is not a verified Spotify match.
         </p>
       </details>
-      <details onToggle={(event) => setGroupOpen(event.currentTarget.open)}>
+      <details
+        onToggle={(event) => {
+          const open = event.currentTarget.open;
+          setGroupOpen(open);
+          if (!open) {
+            void client.cancelQueries({ queryKey: ['artist-entries'] });
+          }
+        }}
+      >
         <summary>
           {config.group
             ? 'Manage combined artist entries'
@@ -163,14 +169,13 @@ export function ArtistOptions({
           archive. Choose the entries and display name. Original history credits
           stay available.
         </p>
-        <label>
-          Artist display name
-          <input
+        <Field label="Artist display name">
+          <Input
             value={name}
             maxLength={300}
             onChange={(event) => setName(event.target.value)}
           />
-        </label>
+        </Field>
         <h4>
           Selected entries ·{' '}
           {sentence(
@@ -208,14 +213,12 @@ export function ArtistOptions({
             Undo artist group below.
           </p>
         )}
-        <label>
-          Find another artist entry
-          <input
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search credited artist names"
-          />
-        </label>
+        <SearchField
+          label="Find another artist entry"
+          value={search}
+          onChange={setSearch}
+          placeholder="Search credited artist names"
+        />
         {review.isLoading && <p role="status">Loading artist entries…</p>}
         {review.error && <p role="alert">{review.error.message}</p>}
         <ul className="artist-members artist-search-results">
@@ -247,9 +250,21 @@ export function ArtistOptions({
             entry.
           </p>
         )}
-        {review.data?.total === 0 && (
-          <p>No artist entries match this search.</p>
-        )}
+        {review.data &&
+          !review.isPlaceholderData &&
+          review.data.total === 0 &&
+          (debouncedSearch ? (
+            <Empty
+              title="No artist entries match this search."
+              action={
+                <Button variant="primary" onClick={() => setSearch('')}>
+                  Clear search
+                </Button>
+              }
+            />
+          ) : (
+            <p>No artist entries match this search.</p>
+          ))}
         <div className="ui-actions">
           <button
             disabled={busy || members.length < 2 || !name.trim()}

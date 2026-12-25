@@ -295,7 +295,7 @@ it('lists years from the app shell revision and keeps the year across views', as
   await user.click(
     within(
       screen.getByRole('navigation', { name: 'Main navigation' }),
-    ).getByRole('button', { name: 'Favorites' }),
+    ).getByRole('link', { name: 'Favorites' }),
   );
   await waitFor(() =>
     expect(

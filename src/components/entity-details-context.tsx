@@ -42,6 +42,10 @@ export function EntityDetailsProvider({
     setDetail(target);
   }, []);
 
+  const closeEntityDetails = useCallback(() => {
+    setDetail(null);
+  }, []);
+
   const openArtistJourney = useMemo(
     () =>
       onOpenJourney
@@ -70,7 +74,7 @@ export function EntityDetailsProvider({
         detail={detail}
         query={query}
         timezone={timezone}
-        onClose={() => setDetail(null)}
+        onClose={closeEntityDetails}
         onOpenJourney={openArtistJourney}
       />
     </EntityDetailsContext>

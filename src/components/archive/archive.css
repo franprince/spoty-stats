@@ -112,15 +112,35 @@
   .export-filters > label:last-child {
     min-width: 160px;
   }
-  .export-filters > label > select,
-  .export-filters > label > input {
-    padding: var(--space-8) var(--space-12);
-    border-color: transparent;
-    background-color: var(--surface-soft);
-    font-size: var(--fs-meta);
+  .export-filters > label > input[aria-invalid='true'] {
+    border-color: var(--warning-ink);
+    box-shadow: 0 0 0 2px
+      color-mix(in srgb, var(--warning-ink) 25%, transparent);
   }
-  .export-filters > label > select {
-    padding: var(--space-8) var(--space-40) var(--space-8) var(--space-12);
+  .archive-export-swap {
+    flex: none;
+    align-self: flex-end;
+  }
+  .archive-export-date-error {
+    margin: 0 0 var(--space-8);
+    color: var(--warning-ink);
+    font-size: var(--fs-meta);
+    font-weight: var(--weight-strong);
+    line-height: var(--leading-control);
+  }
+  .archive-export-coverage {
+    margin: 0 0 var(--space-8);
+  }
+  .archive-export-notice.ui-notice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-12);
+    margin: var(--space-8) 0 0;
+  }
+  .archive-export-notice.ui-notice > .ui-button {
+    margin-inline-start: 0;
   }
   .archive-disclosure > summary {
     color: var(--text);
@@ -158,7 +178,19 @@
   .metadata-budget {
     gap: var(--space-8);
     max-width: 220px;
-    margin: var(--space-16) 0;
+    margin: var(--space-16) 0 var(--space-6);
+  }
+  .metadata-budget input[aria-invalid='true'] {
+    border-color: var(--danger);
+    background: var(--danger-soft);
+  }
+  .metadata-budget-hint {
+    margin: 0 0 var(--space-12);
+    font-size: var(--fs-meta);
+  }
+  .metadata-budget-error {
+    width: fit-content;
+    margin: 0 0 var(--space-12);
   }
 
   /* Access. */

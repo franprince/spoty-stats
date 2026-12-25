@@ -1,11 +1,23 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AnalyticsSkeleton } from './QueryFeedback';
-import { navigation, viewQuery, type Destination } from '../navigation';
+import {
+  comparePeriodsKey,
+  isValidComparePeriods,
+  locationSearch,
+  navigation,
+  readUrlCompare,
+  readUrlParam,
+  viewQuery,
+  writeUrlCompare,
+  writeUrlParam,
+  type ComparePeriods,
+  type ContextView,
+  type Destination,
+  type StoryMetric,
+} from '../navigation';
 import { SectionShell } from './SectionShell';
-import { SectionTabs } from './SectionTabs';
 import type { FilteredViewProps } from './ui';
 import { lazyWithRetry } from '../lib/lazy-recovery';
-import type { ComparePeriods } from './explore/discography/Liner';
 import { EntityDetailsProvider } from './entity-details-context';
 const CompareEras = lazyWithRetry(
   () =>
@@ -75,6 +87,18 @@ export function Explore({
   timezone,
   section,
   month,
+  monthSyncVersion,
+  storyMetric,
+  chapter,
+  artist,
+  compare,
+  contextView,
+  onArtistChange,
+  onCompareChange,
+  onContextViewChange,
+  onStoryMonthChange,
+  onStoryMetricChange,
+  onChapterChange,
   archiveEmpty,
   journeyLaunch,
   onReturnFromJourney,
@@ -85,6 +109,18 @@ export function Explore({
   timezone?: string;
   section: string;
   month: string;
+  monthSyncVersion?: number;
+  storyMetric?: StoryMetric;
+  chapter?: string;
+  artist?: string;
+  compare?: ComparePeriods | null;
+  contextView?: ContextView;
+  onArtistChange?: (artist: string) => void;
+  onCompareChange?: (periods: ComparePeriods) => void;
+  onContextViewChange?: (view: ContextView) => void;
+  onStoryMonthChange?: (month: string) => void;
+  onStoryMetricChange?: (metric: StoryMetric) => void;
+  onChapterChange?: (chapterId: string | null) => void;
   archiveEmpty?: boolean;
   journeyLaunch?: {
     key: string;
@@ -92,16 +128,43 @@ export function Explore({
     nonce: number;
   } | null;
   onReturnFromJourney?: (from: { tab: Destination; section: string }) => void;
-  onSection: (id: string) => void;
+  onSection: (
+    id: string,
+    params?: { artist?: string; compare?: ComparePeriods | null },
+  ) => void;
 }) {
   // Tools stay mounted once visited so their drafts survive tab switches.
   const [visited, setVisited] = useState<Set<string>>(() => new Set([section]));
   // Adjusting state during render avoids an empty frame before the tool mounts.
   if (!visited.has(section)) setVisited(new Set([...visited, section]));
-  // A new month from Home re-seeds Stories; switching tabs keeps playback.
-  const [storyMonth, setStoryMonth] = useState(month);
-  if (month && month !== storyMonth) setStoryMonth(month);
-  const [journeyKey, setJourneyKey] = useState('');
+  const [prevSection, setPrevSection] = useState(section);
+  const [journeyKey, setJourneyKey] = useState(() =>
+    artist !== undefined ? artist : readUrlParam('artist', { trim: true }),
+  );
+  const [lastUrlArtist, setLastUrlArtist] = useState(artist ?? '');
+  const [lastCompare, setLastCompare] = useState<ComparePeriods | null>(() => {
+    const initial = compare !== undefined ? compare : readUrlCompare();
+    return isValidComparePeriods(initial) ? initial : null;
+  });
+  const urlCompareKey = comparePeriodsKey(compare);
+  const [lastUrlCompareKey, setLastUrlCompareKey] = useState(urlCompareKey);
+  if (
+    section !== prevSection ||
+    (artist !== undefined && artist !== lastUrlArtist) ||
+    (compare !== undefined && urlCompareKey !== lastUrlCompareKey)
+  ) {
+    if (section !== prevSection) setPrevSection(section);
+    if (artist !== undefined && artist !== lastUrlArtist)
+      setLastUrlArtist(artist);
+    if (compare !== undefined && urlCompareKey !== lastUrlCompareKey)
+      setLastUrlCompareKey(urlCompareKey);
+    if (artist !== undefined && section === 'journeys') {
+      setJourneyKey(artist);
+    }
+    if (compare !== undefined && section === 'compare') {
+      setLastCompare(isValidComparePeriods(compare) ? compare : null);
+    }
+  }
   const [journeyRequest, setJourneyRequest] = useState(0);
   const [journeyContent, setJourneyContent] = useState<'music' | undefined>();
   const [journeyReturn, setJourneyReturn] = useState<{
@@ -113,7 +176,7 @@ export function Explore({
   if (journeyLaunch && journeyLaunch.nonce !== handledLaunchNonce) {
     setHandledLaunchNonce(journeyLaunch.nonce);
     setJourneyContent(undefined);
-    setJourneyKey(journeyLaunch.key);
+    setJourneyKey(artist !== undefined ? artist : journeyLaunch.key);
     setJourneyRequest((value) => value + 1);
     setJourneyReturn(
       journeyLaunch.from.tab === 'explore' &&
@@ -129,25 +192,78 @@ export function Explore({
     viewQuery(query, sections.find((item) => item.id === id)!.view.filters);
   const journeyQuery = new URLSearchParams(queryOf('journeys'));
   if (journeyContent) journeyQuery.set('content', journeyContent);
-  // A record's "Open in Compare eras" seeds both periods.
-  const [compareSeed, setCompareSeed] = useState<{
-    periods: ComparePeriods;
-    count: number;
-  } | null>(null);
+  // A record's "Open in Compare eras" seeds both periods (used when standalone).
+  const [compareSeed, setCompareSeed] = useState<ComparePeriods | null>(() =>
+    compare !== undefined ? compare : readUrlCompare(),
+  );
+  useEffect(() => {
+    if (
+      typeof window === 'undefined' ||
+      (artist !== undefined && compare !== undefined)
+    )
+      return;
+    const syncFromUrl = () => {
+      if (artist === undefined)
+        setJourneyKey(readUrlParam('artist', { trim: true }));
+      if (compare === undefined) {
+        const fromUrl = readUrlCompare();
+        setCompareSeed(fromUrl);
+        if (section === 'compare') setLastCompare(fromUrl);
+      }
+    };
+    window.addEventListener('popstate', syncFromUrl);
+    return () => window.removeEventListener('popstate', syncFromUrl);
+  }, [artist, compare, section]);
+  const activeCompare = compare !== undefined ? compare : compareSeed;
+  const handleSelectJourneyKey = (key: string) => {
+    const normalized = key.trim();
+    setJourneyKey(normalized);
+    if (onArtistChange) {
+      onArtistChange(normalized);
+      return;
+    }
+    writeUrlParam('artist', normalized, 'replace');
+  };
+  const handleCompareChange = (periods: ComparePeriods) => {
+    if (!isValidComparePeriods(periods)) return;
+    setLastCompare(periods);
+    if (onCompareChange) {
+      onCompareChange(periods);
+      return;
+    }
+    setCompareSeed(periods);
+    writeUrlCompare(periods, 'replace');
+  };
   function openCompare(periods: ComparePeriods) {
-    setCompareSeed((seed) => ({ periods, count: (seed?.count ?? 0) + 1 }));
-    onSection('compare');
+    if (isValidComparePeriods(periods)) setLastCompare(periods);
+    setCompareSeed(periods);
+    onSection('compare', { compare: periods });
+    if (compare === undefined) writeUrlCompare(periods, 'push');
   }
   function openJourney(
     key: string,
     content?: 'music',
     from?: { section: string; label: string },
   ) {
+    const normalized = key.trim();
     setJourneyContent(content);
-    setJourneyKey(key);
+    setJourneyKey(normalized);
     setJourneyRequest((value) => value + 1);
     setJourneyReturn(from ?? null);
-    onSection('journeys');
+    onSection('journeys', { artist: normalized });
+    if (artist === undefined) writeUrlParam('artist', normalized, 'push');
+  }
+
+  function selectSection(id: string) {
+    if (id === 'compare' && lastCompare) {
+      onSection('compare', { compare: lastCompare });
+      return;
+    }
+    if (id === 'journeys' && journeyKey) {
+      onSection('journeys', { artist: journeyKey });
+      return;
+    }
+    onSection(id);
   }
 
   const activeTimezone = timezone ?? 'UTC';
@@ -169,19 +285,6 @@ export function Explore({
       }
     >
       <div className="ui-panel-stack">
-        <SectionTabs
-          label="Explore sections"
-          sections={sections}
-          current={section}
-          onSelect={(id) => {
-            if (id === 'journeys') {
-              setJourneyContent(undefined);
-              setJourneyReturn(null);
-            }
-            onSection(id);
-          }}
-        />
-
         {visited.has('habits') && (
           <SectionShell
             name="Habits"
@@ -196,27 +299,35 @@ export function Explore({
               filters={filters}
               archive={archive}
               recovery={recovery}
+              onOpenSection={selectSection}
+              hrefForSection={(id) =>
+                locationSearch({
+                  tab: 'explore',
+                  section: id,
+                  filters,
+                })
+              }
             />
           </SectionShell>
         )}
         {section === 'compare' &&
           archive === undefined &&
-          !compareSeed &&
+          !activeCompare &&
           !archiveSettled && (
             <AnalyticsSkeleton label="Loading compare eras…" />
           )}
         {visited.has('compare') &&
-          (archive !== undefined || !!compareSeed || archiveSettled) && (
+          (archive !== undefined || !!activeCompare || archiveSettled) && (
             <SectionShell
               name="Compare eras"
               subject="this tool"
               active={section === 'compare'}
-              resetKey={`${queryOf('compare')}:${compareSeed?.count ?? 0}`}
+              resetKey={`${queryOf('compare')}:${comparePeriodsKey(activeCompare)}`}
               loadingLabel="Loading compare eras…"
             >
               <CompareEras
-                key={compareSeed?.count ?? 0}
-                seed={compareSeed?.periods}
+                seed={activeCompare ?? undefined}
+                onPeriodsChange={handleCompareChange}
                 active={section === 'compare'}
                 archive={archive}
                 query={queryOf('compare')}
@@ -243,6 +354,8 @@ export function Explore({
               filters={filters}
               archive={archive}
               recovery={recovery}
+              chapter={chapter}
+              onChapterChange={onChapterChange}
               onCompare={openCompare}
             />
           </SectionShell>
@@ -287,7 +400,7 @@ export function Explore({
               recovery={recovery}
               key={journeyRequest}
               selectedKey={journeyKey}
-              onSelectKey={setJourneyKey}
+              onSelectKey={handleSelectJourneyKey}
               returnLabel={journeyReturn?.label}
               onReturn={
                 journeyReturn
@@ -300,7 +413,7 @@ export function Explore({
                           section: target.section,
                         });
                       } else {
-                        onSection(target.section);
+                        selectSection(target.section);
                       }
                     }
                   : undefined
@@ -322,6 +435,8 @@ export function Explore({
               filters={filters}
               archive={archive}
               recovery={recovery}
+              view={contextView}
+              onViewChange={onContextViewChange}
             />
           </SectionShell>
         )}
@@ -347,16 +462,19 @@ export function Explore({
             name="Stories"
             subject="this tool"
             active={section === 'stories'}
-            resetKey={`${queryOf('stories')}:${storyMonth}`}
+            resetKey={queryOf('stories')}
             loadingLabel="Loading stories…"
           >
             <ListeningStories
-              key={storyMonth}
               active={section === 'stories'}
               query={queryOf('stories')}
               filters={filters}
               archive={archive}
-              initialMonth={storyMonth}
+              initialMonth={month}
+              monthSyncVersion={monthSyncVersion}
+              metric={storyMetric}
+              onMonthChange={onStoryMonthChange}
+              onMetricChange={onStoryMetricChange}
               archiveEmpty={archiveEmpty}
               recovery={recovery}
             />

@@ -1,8 +1,4 @@
-import {
-  includeReportInsights,
-  parseEntityRequest,
-  parseHistoryRequest,
-} from '../analytics/filters';
+import { parseEntityRequest, parseHistoryRequest } from '../analytics/filters';
 import type { Database } from 'bun:sqlite';
 import { parseFilters } from '../analytics';
 import { parseRankingRequest } from '../analytics/rankings';
@@ -175,8 +171,6 @@ export function calculationFor(url: URL): Calculation | null {
   const params = new URLSearchParams(
     Object.entries(filters).map(([k, v]) => [k, String(v)]),
   );
-  if (kind === '/api/report' && !includeReportInsights(url.searchParams))
-    params.set('insights', '0');
   if (kind === '/api/weekly-favorites') {
     const { limit, fullFirst } = parseWeeklyFavoritesRequest(url.searchParams);
     params.set('limit', String(limit));
@@ -225,7 +219,6 @@ export function calculationFor(url: URL): Calculation | null {
   if (kind === '/api/listening-stories/genre-artists') {
     const selection = genreArtistsSelection(url.searchParams);
     params.set('genre', selection.genre);
-    if (selection.month) params.set('month', selection.month);
   }
   if (kind === '/api/artist-origins/artists') {
     // Artist search always reads music; other Content values share one entry.

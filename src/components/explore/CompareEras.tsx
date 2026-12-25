@@ -1,14 +1,20 @@
 import { QueryFeedback } from '../QueryFeedback';
-import { useId, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { ArrowRight, TrendingDown, TrendingUp } from 'lucide-react';
 import { api, number } from '../../api';
+import { isValidIsoDate } from '../../shared/calendar';
+import {
+  comparePeriodsKey,
+  isValidComparePeriods,
+  readUrlCompare,
+  writeUrlCompare,
+} from '../../navigation';
 import { Artwork } from '../Artwork';
 import { ArtistThumbnail } from '../artwork/ArtistArt';
-import { Button } from '../ui';
+import { Button, DateSwapButton, Field, Input } from '../ui';
 import { ArrowLeftRight } from 'lucide-react';
 import { useEntityDetails } from '../entity-details-context';
-import type { EntityDetailTarget } from '../EntityDetailsDialog';
 import { identityColor } from '../motion/identityColor';
 import { MomentReplay } from '../motion/MomentReplay';
 import { Turntable } from '../motion/Turntable';
@@ -24,17 +30,11 @@ type EraIssue = 'incomplete' | 'inverted' | null;
 type Leader = EraSummary['leaders'][number];
 /** A deck's grooves: its era's top artists, eight at most. */
 const GROOVES = 8;
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
-
 const eraIssueOf = (from: string, to: string): EraIssue => {
-  if (!ISO_DATE.test(from) || !ISO_DATE.test(to)) return 'incomplete';
+  if (!isValidIsoDate(from) || !isValidIsoDate(to)) return 'incomplete';
   if (from > to) return 'inverted';
   return null;
 };
-
-const validComparePeriods = (periods: ComparePeriods) =>
-  eraIssueOf(periods.earlier_from, periods.earlier_to) === null &&
-  eraIssueOf(periods.later_from, periods.later_to) === null;
 
 /**
  * The era's top artists by its own rank, first first. The comparison lists
@@ -66,41 +66,74 @@ export function CompareEras({
   archive,
   query,
   seed,
+  onPeriodsChange,
   onArtistJourney,
-  onOpenEntity,
 }: {
   active: boolean;
   archive?: RecordedSpan;
   query: string;
-  /** Both periods, as handed over by a Discography record. */
+  /** Both periods, as handed over by a Discography record or URL. */
   seed?: ComparePeriods;
+  onPeriodsChange?: (periods: ComparePeriods) => void;
   onArtistJourney: (key: string) => void;
-  onOpenEntity?: (target: EntityDetailTarget) => void;
 }) {
   const details = useEntityDetails();
-  const openEntity = onOpenEntity ?? details?.openEntityDetails;
+  const openEntity = details?.openEntityDetails;
   const lastBound = archive?.last_day ?? null;
   const archiveYear = yearOf(lastBound);
   const last = date(lastBound);
   const id = useId();
+  const earlierFromRef = useRef<HTMLInputElement>(null);
+  const laterFromRef = useRef<HTMLInputElement>(null);
+  const fromInputRefs = { earlier: earlierFromRef, later: laterFromRef };
   const [swapped, setSwapped] = useState(false);
   const order: Which[] = swapped ? ['later', 'earlier'] : ['earlier', 'later'];
   const [showAll, setShowAll] = useState(false);
+  const defaultPeriods = (): ComparePeriods => ({
+    earlier_from: `${archiveYear - 1}-01-01`,
+    earlier_to: `${archiveYear - 1}-12-31`,
+    later_from: `${archiveYear}-01-01`,
+    later_to: last || `${archiveYear}-12-31`,
+  });
+  const validSeed = isValidComparePeriods(seed) ? seed : null;
   const initialPeriods = (): ComparePeriods =>
-    seed ?? {
-      earlier_from: `${archiveYear - 1}-01-01`,
-      earlier_to: `${archiveYear - 1}-12-31`,
-      later_from: `${archiveYear}-01-01`,
-      later_to: last || `${archiveYear}-12-31`,
-    };
+    validSeed ?? readUrlCompare() ?? defaultPeriods();
   const [draftPeriods, setDraftPeriods] =
     useState<ComparePeriods>(initialPeriods);
   const [committedPeriods, setCommittedPeriods] =
     useState<ComparePeriods>(initialPeriods);
+  const seedKey = comparePeriodsKey(validSeed);
+  const [lastSeedKey, setLastSeedKey] = useState(seedKey);
+  if (active && seedKey !== lastSeedKey) {
+    setLastSeedKey(seedKey);
+    const next = validSeed ?? defaultPeriods();
+    if (comparePeriodsKey(committedPeriods) !== comparePeriodsKey(next)) {
+      setDraftPeriods(next);
+      setCommittedPeriods(next);
+    }
+  }
+  useEffect(() => {
+    if (typeof window === 'undefined' || onPeriodsChange) return;
+    const syncFromUrl = () => {
+      const fromUrl = readUrlCompare();
+      const next = fromUrl ?? {
+        earlier_from: `${archiveYear - 1}-01-01`,
+        earlier_to: `${archiveYear - 1}-12-31`,
+        later_from: `${archiveYear}-01-01`,
+        later_to: last || `${archiveYear}-12-31`,
+      };
+      setDraftPeriods(next);
+      setCommittedPeriods(next);
+    };
+    window.addEventListener('popstate', syncFromUrl);
+    return () => window.removeEventListener('popstate', syncFromUrl);
+  }, [onPeriodsChange, archiveYear, last]);
   const updateDraft = (next: ComparePeriods) => {
     setDraftPeriods(next);
-    if (validComparePeriods(next)) {
+    if (isValidComparePeriods(next)) {
       setCommittedPeriods(next);
+      if (onPeriodsChange) onPeriodsChange(next);
+      else writeUrlCompare(next, 'replace');
     }
   };
   const eraIssues: Record<Which, EraIssue> = {
@@ -110,7 +143,7 @@ export function CompareEras({
   const compareQuery = new URLSearchParams(query);
   for (const [key, value] of Object.entries(committedPeriods))
     compareQuery.set(key, value);
-  const validCommitted = validComparePeriods(committedPeriods);
+  const validCommitted = isValidComparePeriods(committedPeriods);
   const comparison = useQuery({
     queryKey: ['explore-compare', compareQuery.toString()],
     queryFn: () => api<EraSummary>('/api/explore/compare?' + compareQuery),
@@ -220,10 +253,9 @@ export function CompareEras({
                 <fieldset className={`explore-period explore-period-${which}`}>
                   <legend>{eraName}</legend>
                   <div className="explore-period-inputs">
-                    <label>
-                      From{' '}
-                      <input
-                        className="duo-period-input"
+                    <Field label="From">
+                      <Input
+                        ref={fromInputRefs[which]}
                         type="date"
                         value={draftPeriods[`${which}_from`]}
                         aria-invalid={issue !== null || undefined}
@@ -235,11 +267,9 @@ export function CompareEras({
                           })
                         }
                       />
-                    </label>
-                    <label>
-                      Through{' '}
-                      <input
-                        className="duo-period-input"
+                    </Field>
+                    <Field label="Through">
+                      <Input
                         type="date"
                         value={draftPeriods[`${which}_to`]}
                         aria-invalid={issue !== null || undefined}
@@ -251,7 +281,7 @@ export function CompareEras({
                           })
                         }
                       />
-                    </label>
+                    </Field>
                   </div>
                   {issue !== null && (
                     <div className="duo-period-validation">
@@ -265,11 +295,10 @@ export function CompareEras({
                           : `${eraName} needs both a start and end date.`}
                       </span>
                       {issue === 'inverted' && (
-                        <Button
-                          type="button"
-                          size="compact"
+                        <DateSwapButton
                           className="duo-period-swap"
-                          onClick={() =>
+                          focusTargetRef={fromInputRefs[which]}
+                          onSwap={() =>
                             updateDraft({
                               ...draftPeriods,
                               [`${which}_from`]: draftPeriods[`${which}_to`],
@@ -278,7 +307,7 @@ export function CompareEras({
                           }
                         >
                           Swap dates
-                        </Button>
+                        </DateSwapButton>
                       )}
                     </div>
                   )}

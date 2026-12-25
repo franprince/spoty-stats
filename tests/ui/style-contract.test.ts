@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { list, parse, type Rule } from 'postcss';
 import { readdirSync, readFileSync } from 'node:fs';
+import ts from 'typescript';
 import { expect, it } from 'vitest';
 
 const read = (path: string) => readFileSync(path, 'utf8');
@@ -251,6 +252,7 @@ it('defines object colours once and tiers for both themes in the token source', 
     '--object-tape-groove: #4c3527;',
     '--object-paper: #f1ece2;',
     '--object-paper-ink: #17151a;',
+    '--object-paper-accent: #b4370d;',
     '--object-meter: #f7c178;',
     '--object-meter-ink: #3a2414;',
     '--tier-bronze: #9a5a2a;',
@@ -279,6 +281,7 @@ it('defines object colours once and tiers for both themes in the token source', 
     '--object-tape-groove:',
     '--object-paper:',
     '--object-paper-ink:',
+    '--object-paper-accent:',
     '--object-meter:',
     '--object-meter-ink:',
   ])
@@ -1322,11 +1325,48 @@ it('keeps destructive triggers at the size of the buttons they replaced', () => 
     expect(danger[name], name).toBe(sibling[name]);
 });
 
-it('gives the frame editor tokenized top and mobile bottom-bar scroll margins', () => {
-  const declarations = sheet(
+it('clamps discography sleeve titles to two lines with descender-safe line height inside a flex stack', () => {
+  const disco = 'src/components/explore/discography/discography.css';
+  const decl = (selector: string) =>
+    Object.fromEntries(
+      sheet(disco)
+        .declarations.filter((d) => d.selector === selector)
+        .map((d) => [d.name, d.value]),
+    );
+  const cover = decl('.disco-cover');
+  expect(cover.display).toBe('flex');
+  expect(cover['flex-direction']).toBe('column');
+
+  const stage = decl('.disco-cover-stage');
+  expect(stage.position).toBe('relative');
+  expect(stage['min-height']).toBe('0');
+  expect(stage.overflow).toBe('hidden');
+
+  const band = decl('.disco-cover-band');
+  expect(band.position).toBe('relative');
+  expect(band['min-height']).toBe('30%');
+  expect(band.overflow).toBe('hidden');
+
+  const name = decl('.disco-cover-name');
+  expect(name.display).toBe('-webkit-box');
+  expect(name.overflow).toBe('hidden');
+  expect(name['-webkit-box-orient']).toBe('vertical');
+  expect(name['-webkit-line-clamp']).toBe('2');
+  expect(name['font-family']).toBe('var(--font-display)');
+  expect(name['font-size']).toBe('max(13px, var(--fs, 12cqi))');
+  expect(Number(name['line-height'])).toBeGreaterThanOrEqual(1.15);
+  expect(Number(name['line-height'])).toBeLessThanOrEqual(1.3);
+});
+
+it('gives the embedded frame editor and hero decks tokenized scroll margins without a thumbnail preview', () => {
+  const editorDecls = sheet(
     'src/components/artwork/frame-editor.css',
   ).declarations;
-  const topMargin = declarations.find(
+  expect(editorDecls.some((d) => d.selector.includes('.artist-preview'))).toBe(
+    false,
+  );
+
+  const topMargin = editorDecls.find(
     (d) =>
       d.selector === '.artist-editor' &&
       d.name === 'scroll-margin-top' &&
@@ -1334,7 +1374,74 @@ it('gives the frame editor tokenized top and mobile bottom-bar scroll margins', 
   );
   expect(topMargin?.value).toBe('var(--space-16)');
 
-  const mobileBottom = (selector: string) =>
+  const homeDeckTopMargin = sheet(
+    'src/components/home/deck.css',
+  ).declarations.find(
+    (d) =>
+      d.selector === '.home-deck-top' &&
+      d.name === 'scroll-margin-top' &&
+      !d.at.some((rule) => rule.startsWith('@media')),
+  );
+  expect(homeDeckTopMargin?.value).toBe('var(--space-16)');
+
+  const detailsDecls = sheet('src/components/details/details.css').declarations;
+  const detailsDeckTopMargin = detailsDecls.find(
+    (d) =>
+      d.selector === '.details-deck-top' &&
+      d.name === 'scroll-margin-top' &&
+      !d.at.some((rule) => rule.startsWith('@media')),
+  );
+  expect(detailsDeckTopMargin?.value).toBe('var(--space-16)');
+
+  const detailsAnchorHeaderMargin = detailsDecls.find(
+    (d) =>
+      list
+        .comma(d.selector)
+        .includes(
+          '.details-dialog:has(.ui-dialog-header) .details-tabs-anchor',
+        ) &&
+      d.name === 'scroll-margin-top' &&
+      !d.at.some((rule) => rule.startsWith('@media')),
+  );
+  const detailsDeckHeaderMargin = detailsDecls.find(
+    (d) =>
+      list
+        .comma(d.selector)
+        .includes('.details-dialog:has(.ui-dialog-header) .details-deck-top') &&
+      d.name === 'scroll-margin-top' &&
+      !d.at.some((rule) => rule.startsWith('@media')),
+  );
+  expect(detailsAnchorHeaderMargin?.value).toBe('var(--space-56)');
+  expect(detailsDeckHeaderMargin?.value).toBe(detailsAnchorHeaderMargin?.value);
+
+  const touchMedia = '@media (max-width: 750px), (pointer: coarse)';
+  const detailsAnchorTouchMargin = detailsDecls.find(
+    (d) =>
+      list
+        .comma(d.selector)
+        .includes(
+          '.details-dialog:has(.ui-dialog-header) .details-tabs-anchor',
+        ) &&
+      d.name === 'scroll-margin-top' &&
+      d.at.includes(touchMedia),
+  );
+  const detailsDeckTouchMargin = detailsDecls.find(
+    (d) =>
+      list
+        .comma(d.selector)
+        .includes('.details-dialog:has(.ui-dialog-header) .details-deck-top') &&
+      d.name === 'scroll-margin-top' &&
+      d.at.includes(touchMedia),
+  );
+  expect(detailsAnchorTouchMargin?.value).toBe(
+    'calc(var(--space-56) + var(--space-8))',
+  );
+  expect(detailsDeckTouchMargin?.value).toBe(detailsAnchorTouchMargin?.value);
+
+  const mobileBottom = (
+    declarations: ReturnType<typeof sheet>['declarations'],
+    selector: string,
+  ) =>
     declarations.find(
       (d) =>
         list.comma(d.selector).includes(selector) &&
@@ -1343,16 +1450,25 @@ it('gives the frame editor tokenized top and mobile bottom-bar scroll margins', 
     );
   const expectedBottom =
     'calc(var(--tabbar-height) + var(--space-16) + env(safe-area-inset-bottom))';
-  const normalize = (value?: string) => value?.replace(/\s+/g, ' ').trim();
+  const normalize = (value?: string) =>
+    value
+      ?.replace(/\s+/g, ' ')
+      .trim()
+      .replace(/\(\s+/g, '(')
+      .replace(/\s+\)/g, ')');
+  expect(normalize(mobileBottom(editorDecls, '.artist-editor')?.value)).toBe(
+    expectedBottom,
+  );
+  expect(normalize(mobileBottom(editorDecls, '.artist-tools')?.value)).toBe(
+    expectedBottom,
+  );
   expect(
-    normalize(mobileBottom('.artist-editor')?.value)
-      ?.replace(/\(\s+/g, '(')
-      .replace(/\s+\)/g, ')'),
-  ).toBe(expectedBottom);
-  expect(
-    normalize(mobileBottom('.artist-tools')?.value)
-      ?.replace(/\(\s+/g, '(')
-      .replace(/\s+\)/g, ')'),
+    normalize(
+      mobileBottom(
+        sheet('src/components/home/deck.css').declarations,
+        '.home-deck-top[data-framing]',
+      )?.value,
+    ),
   ).toBe(expectedBottom);
 });
 
@@ -1431,4 +1547,447 @@ it('preserves inverted contrast on hovered pressed chips', () => {
   expect(pressedRuleDecls['border-color']).toBe('var(--text)');
   expect(pressedRuleDecls.background).toBe('var(--text)');
   expect(pressedRuleDecls.color).toBe('var(--bg)');
+});
+
+function parseHexRgb(hex: string): [number, number, number] {
+  const m = hex.trim().match(/^#([0-9a-f]{6})$/i);
+  if (!m) throw new Error(`Expected 6-digit hex colour, got ${hex}`);
+  const value = parseInt(m[1], 16);
+  return [(value >> 16) & 255, (value >> 8) & 255, value & 255];
+}
+
+function relativeLuminance([r, g, b]: [number, number, number]): number {
+  const channel = (c: number) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+}
+
+function contrastRatio(
+  fg: [number, number, number],
+  bg: [number, number, number],
+  alpha = 1,
+): number {
+  const blended: [number, number, number] = [
+    fg[0] * alpha + bg[0] * (1 - alpha),
+    fg[1] * alpha + bg[1] * (1 - alpha),
+    fg[2] * alpha + bg[2] * (1 - alpha),
+  ];
+  const l1 = relativeLuminance(blended);
+  const l2 = relativeLuminance(bg);
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+}
+
+it('paints paper accents with --object-paper-accent at WCAG AA contrast', () => {
+  const tokens = read('src/styles/tokens.css');
+  const root = block(tokens, /\n\s*:root \{([^}]*)\}/);
+  const paperHex = root.match(/--object-paper:\s*(#[0-9a-f]{6});/i)?.[1];
+  const accentHex = root.match(
+    /--object-paper-accent:\s*(#[0-9a-f]{6});/i,
+  )?.[1];
+  expect(paperHex).toBe('#f1ece2');
+  expect(accentHex).toBe('#b4370d');
+
+  const stampDecls = Object.fromEntries(
+    sheet('src/components/explore/discography/discography.css')
+      .declarations.filter((d) => d.selector === '.disco-cover-stamp')
+      .map((d) => [d.name, d.value]),
+  );
+  expect(stampDecls.border).toContain('var(--object-paper-accent)');
+  expect(stampDecls.color).toBe('var(--object-paper-accent)');
+  const stampOpacity = Number(stampDecls.opacity);
+  expect(stampOpacity).toBe(0.92);
+
+  const spineDecls = Object.fromEntries(
+    sheet('src/components/motion/shelf.css')
+      .declarations.filter(
+        (d) => d.selector === '.kit-shelf-spine[data-pressing]::after',
+      )
+      .map((d) => [d.name, d.value]),
+  );
+  expect(spineDecls.background).toBe('var(--object-paper-accent)');
+
+  const coverageDecls = sheet(
+    'src/components/explore/coverage-tape.css',
+  ).declarations;
+  for (const state of ['1', '2', '3', '4']) {
+    const bg = coverageDecls.find(
+      (d) =>
+        d.selector === `.cov-photo > [data-state='${state}']` &&
+        d.name === 'background',
+    )?.value;
+    expect(bg, `data-state='${state}'`).toContain('var(--object-paper-accent)');
+  }
+
+  const paperRgb = parseHexRgb(paperHex!);
+  const accentRgb = parseHexRgb(accentHex!);
+  expect(contrastRatio(accentRgb, paperRgb)).toBeGreaterThanOrEqual(4.5);
+  expect(
+    contrastRatio(accentRgb, paperRgb, stampOpacity),
+  ).toBeGreaterThanOrEqual(4.5);
+});
+
+it('keeps the section rail at a fixed width and stacks scope cues on a second line', () => {
+  const decls = sheet('src/shell.css').declarations;
+  const baseDecls = (selector: string) =>
+    Object.fromEntries(
+      decls
+        .filter(
+          (d) =>
+            list.comma(d.selector).includes(selector) &&
+            !d.at.some((rule) => rule.startsWith('@media')),
+        )
+        .map((d) => [d.name, d.value]),
+    );
+
+  // The rail flex item must not expand past its fixed basis when section links
+  // carry scope cues or switch to bold active text.
+  const rail = baseDecls('.app-rail');
+  expect(rail.flex).toBe('0 0 268px');
+  expect(rail['min-width']).toBe('0');
+
+  const railNav = baseDecls('.app-rail > nav');
+  expect(railNav['grid-template-columns']).toBe('minmax(0, 1fr)');
+
+  // Section links place icon + full-width label on row 1 and any scope cue on
+  // row 2 in column 2 so the cue can neither widen the rail nor clip the label.
+  const section = baseDecls('.app-section');
+  expect(section.display).toBe('grid');
+  expect(section['grid-template-columns']).toBe('auto minmax(0, 1fr)');
+  expect(section['min-width']).toBe('0');
+  expect(section['white-space']).toBeUndefined();
+
+  const scope = baseDecls('.app-section-scope');
+  expect(scope['grid-column']).toBe('2');
+  expect(scope['min-width']).toBe('0');
+  expect(scope['margin-left']).toBeUndefined();
+  expect(scope['flex-shrink']).toBeUndefined();
+});
+
+it('sets dark color-scheme on the always-dark home hero deck', () => {
+  const colorScheme = sheet('src/components/home/deck.css').declarations.find(
+    (d) =>
+      d.at.includes('@layer sections') &&
+      d.selector === '.home-deck-top' &&
+      d.name === 'color-scheme',
+  )?.value;
+  expect(colorScheme).toBe('dark');
+});
+
+const MIGRATED_ARCHIVE_PANELS = [
+  'src/components/ExportControls.tsx',
+  'src/components/ImportControls.tsx',
+  'src/components/MetadataPanel.tsx',
+  'src/components/PasskeyPanel.tsx',
+  'src/components/TrackGrouping.tsx',
+  'src/components/archive/ArchiveCoverage.tsx',
+  'src/components/archive/ExclusionsPanel.tsx',
+  'src/components/archive/ScheduledBackups.tsx',
+  'src/components/archive/SpotifyConnection.tsx',
+];
+
+function jsxStringAttribute(
+  node: ts.JsxOpeningLikeElement,
+  name: string,
+  sourceFile: ts.SourceFile,
+): string | undefined {
+  for (const prop of node.attributes.properties) {
+    if (
+      !ts.isJsxAttribute(prop) ||
+      prop.name.getText(sourceFile) !== name ||
+      !prop.initializer
+    ) {
+      continue;
+    }
+    if (ts.isStringLiteral(prop.initializer)) return prop.initializer.text;
+    if (
+      ts.isJsxExpression(prop.initializer) &&
+      prop.initializer.expression &&
+      (ts.isStringLiteral(prop.initializer.expression) ||
+        ts.isNoSubstitutionTemplateLiteral(prop.initializer.expression))
+    ) {
+      return prop.initializer.expression.text;
+    }
+  }
+  return undefined;
+}
+
+function isAllowedSpecializedInput(
+  path: string,
+  node: ts.JsxOpeningLikeElement,
+  sourceFile: ts.SourceFile,
+): boolean {
+  const type = jsxStringAttribute(node, 'type', sourceFile);
+  if (type === 'file' || type === 'range') return true;
+  if (jsxStringAttribute(node, 'role', sourceFile) === 'combobox') return true;
+  if (
+    path === 'src/components/listening-stories/Origins.tsx' &&
+    jsxStringAttribute(node, 'className', sourceFile) === 'story-combobox-input'
+  ) {
+    return true;
+  }
+  if (
+    path === 'src/components/motion/StoryControls.tsx' &&
+    type === 'checkbox'
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function findRawArchiveControls(path: string, source: string): string[] {
+  const sourceFile = ts.createSourceFile(
+    path,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TSX,
+  );
+  const offenders: string[] = [];
+
+  const visit = (node: ts.Node) => {
+    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+      const tag = node.tagName.getText(sourceFile);
+      const line =
+        sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile))
+          .line + 1;
+      if (tag === 'button' || tag === 'select' || tag === 'label') {
+        offenders.push(`${path}:${line} <${tag}>`);
+      } else if (tag === 'input') {
+        const type = jsxStringAttribute(node, 'type', sourceFile);
+        const isImportFileInput =
+          path === 'src/components/ImportControls.tsx' && type === 'file';
+        if (!isImportFileInput) {
+          offenders.push(
+            `${path}:${line} <input${type ? ` type="${type}"` : ''}>`,
+          );
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+
+  visit(sourceFile);
+  return offenders;
+}
+
+function findRawFormControls(path: string, source: string): string[] {
+  const sourceFile = ts.createSourceFile(
+    path,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TSX,
+  );
+  const offenders: string[] = [];
+
+  const visit = (node: ts.Node) => {
+    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+      const tag = node.tagName.getText(sourceFile);
+      const line =
+        sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile))
+          .line + 1;
+      if (tag === 'select') {
+        offenders.push(`${path}:${line} <select>`);
+      } else if (
+        tag === 'input' &&
+        !isAllowedSpecializedInput(path, node, sourceFile)
+      ) {
+        const type = jsxStringAttribute(node, 'type', sourceFile);
+        offenders.push(
+          `${path}:${line} <input${type ? ` type="${type}"` : ''}>`,
+        );
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+
+  visit(sourceFile);
+  return offenders;
+}
+
+it('detects native archive form controls while allowing the import file input', () => {
+  expect(
+    findRawArchiveControls(
+      'src/components/ExportControls.tsx',
+      '<form><label>From<input type="date" /></label><input type="checkbox" /></form>',
+    ),
+  ).toEqual([
+    'src/components/ExportControls.tsx:1 <label>',
+    'src/components/ExportControls.tsx:1 <input type="date">',
+    'src/components/ExportControls.tsx:1 <input type="checkbox">',
+  ]);
+  expect(
+    findRawArchiveControls(
+      'src/components/MetadataPanel.tsx',
+      '<label>Limit<input type="number" /></label>',
+    ),
+  ).toEqual([
+    'src/components/MetadataPanel.tsx:1 <label>',
+    'src/components/MetadataPanel.tsx:1 <input type="number">',
+  ]);
+  expect(
+    findRawArchiveControls(
+      'src/components/ImportControls.tsx',
+      '<div><input type="file" hidden /><input type="text" /></div>',
+    ),
+  ).toEqual(['src/components/ImportControls.tsx:1 <input type="text">']);
+});
+
+it('detects raw select and standard input controls outside src/components/ui while allowing specialized inputs', () => {
+  expect(
+    findRawFormControls(
+      'src/components/explore/Example.tsx',
+      '<div><select /><input /><input type="date" /><input type="url" /><input type="file" /><input type="range" /><input type="search" role="combobox" /></div>',
+    ),
+  ).toEqual([
+    'src/components/explore/Example.tsx:1 <select>',
+    'src/components/explore/Example.tsx:1 <input>',
+    'src/components/explore/Example.tsx:1 <input type="date">',
+    'src/components/explore/Example.tsx:1 <input type="url">',
+  ]);
+});
+
+it('uses shared UI primitives instead of raw controls in migrated archive panels', () => {
+  const offenders = MIGRATED_ARCHIVE_PANELS.flatMap((path) =>
+    findRawArchiveControls(path, read(path)),
+  );
+  expect(offenders).toEqual([]);
+});
+
+it('uses shared form primitives instead of raw select or standard input across all components outside src/components/ui', () => {
+  const componentFiles = files('src/components', '.tsx').filter(
+    (path) => !path.startsWith('src/components/ui/'),
+  );
+  const offenders = componentFiles.flatMap((path) =>
+    findRawFormControls(path, read(path)),
+  );
+  expect(offenders).toEqual([]);
+});
+
+it('lets the import retry button wrap long export names inside its spine', () => {
+  expect(read('src/components/ImportControls.tsx')).toMatch(
+    /<Button\b[^>]*\bclassName="import-retry"/,
+  );
+  const buttonDecls = Object.fromEntries(
+    sheet('src/components/ui/button.css')
+      .declarations.filter((d) => d.selector === '.ui-button')
+      .map((d) => [d.name, d.value]),
+  );
+  expect(buttonDecls['white-space']).toBe('nowrap');
+
+  const retryDecls = Object.fromEntries(
+    sheet('src/components/archive/import-tape.css')
+      .declarations.filter((d) => d.selector === '.import-retry')
+      .map((d) => [d.name, d.value]),
+  );
+  expect(retryDecls['white-space']).toBe('normal');
+  expect(retryDecls['overflow-wrap']).toBe('anywhere');
+  expect(retryDecls['max-width']).toBe('100%');
+});
+
+it('keeps the listening context view switcher on one scrollable mobile row', () => {
+  const declarations = sheet(
+    'src/components/explore/context/context.css',
+  ).declarations;
+  const mobileMedia = '@media (max-width: 750px)';
+  const narrowMedia = '@media (max-width: 480px)';
+
+  const mobileViews = Object.fromEntries(
+    declarations
+      .filter(
+        (d) =>
+          list.comma(d.selector).includes('.context-views') &&
+          d.at.includes(mobileMedia),
+      )
+      .map((d) => [d.name, d.value]),
+  );
+  expect(mobileViews['flex-wrap']).toBe('nowrap');
+  expect(mobileViews['overflow-x']).toBe('auto');
+
+  const mobileChip = Object.fromEntries(
+    declarations
+      .filter(
+        (d) =>
+          list.comma(d.selector).includes('.context-views > .ui-chip') &&
+          d.at.includes(mobileMedia),
+      )
+      .map((d) => [d.name, d.value]),
+  );
+  expect(mobileChip.flex).toBe('1 0 auto');
+
+  const narrowChip = Object.fromEntries(
+    declarations
+      .filter(
+        (d) =>
+          list.comma(d.selector).includes('.context-views > .ui-chip') &&
+          d.at.includes(narrowMedia),
+      )
+      .map((d) => [d.name, d.value]),
+  );
+  expect(narrowChip.padding).toBe('var(--space-6) var(--space-4)');
+});
+
+it('gives selects in the Favorites horizontal field row auto width so labels stay on one line', () => {
+  const declarations = sheet(
+    'src/components/listening-stories/favorites-stage.css',
+  ).declarations;
+  const fieldDecls = Object.fromEntries(
+    declarations
+      .filter(
+        (d) =>
+          d.at.includes('@layer sections') &&
+          list
+            .comma(d.selector)
+            .includes('.favorites-panel > .story-fields > label'),
+      )
+      .map((d) => [d.name, d.value]),
+  );
+  expect(fieldDecls['flex-direction']).toBe('row');
+
+  const selectDecls = Object.fromEntries(
+    declarations
+      .filter(
+        (d) =>
+          d.at.includes('@layer sections') &&
+          list
+            .comma(d.selector)
+            .includes('.favorites-panel > .story-fields > label > select'),
+      )
+      .map((d) => [d.name, d.value]),
+  );
+  expect(selectDecls.width).toBe('auto');
+});
+
+it('gives selects in story-panel horizontal field rows auto width so labels stay on one line', () => {
+  const declarations = sheet(
+    'src/components/listening-stories.css',
+  ).declarations;
+  const fieldDecls = Object.fromEntries(
+    declarations
+      .filter(
+        (d) =>
+          d.at.includes('@layer sections') &&
+          list
+            .comma(d.selector)
+            .includes('.story-panel > .story-fields > label'),
+      )
+      .map((d) => [d.name, d.value]),
+  );
+  expect(fieldDecls['flex-direction']).toBe('row');
+  expect(fieldDecls['align-items']).toBe('center');
+
+  const selectDecls = Object.fromEntries(
+    declarations
+      .filter(
+        (d) =>
+          d.at.includes('@layer sections') &&
+          list
+            .comma(d.selector)
+            .includes('.story-panel > .story-fields > label > select'),
+      )
+      .map((d) => [d.name, d.value]),
+  );
+  expect(selectDecls.width).toBe('auto');
 });

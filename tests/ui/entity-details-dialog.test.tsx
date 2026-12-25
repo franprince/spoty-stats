@@ -47,6 +47,7 @@ describe('EntityDetailsDialog', () => {
   });
 
   it('announces loading while the lazy chunk is pending and forwards props once loaded', async () => {
+    const user = userEvent.setup();
     const onClose = vi.fn();
     const item: EntityDetailItem = { key: 'alpha', name: 'Alpha' };
     const { container } = render(
@@ -96,7 +97,7 @@ describe('EntityDetailsDialog', () => {
     expect(dialog).toHaveTextContent(
       'artist:alpha:UTC:timezone=UTC&range=all&content=music&minimum_ms=0',
     );
-    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await user.click(screen.getByRole('button', { name: 'Close' }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 

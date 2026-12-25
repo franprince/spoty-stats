@@ -10,6 +10,7 @@ export function setImageOverride(
   id: string,
   image: unknown,
   remove = false,
+  catalog?: Pick<ReturnType<typeof createCatalog>, 'artistById'>,
 ) {
   if (!['track', 'artist', 'album'].includes(kind) || !validId(id))
     throw new Error('Invalid Spotify identity.');
@@ -18,7 +19,7 @@ export function setImageOverride(
   return db.transaction(() => {
     let item = getCatalog(db, kind, id);
     if (!item && kind === 'artist') {
-      const identity = createCatalog(db).artistById(id);
+      const identity = (catalog ?? createCatalog(db)).artistById(id);
       if (identity) {
         mergeCatalog(db, kind, id, { name: identity.name }, 'owner-selection');
         item = getCatalog(db, kind, id);

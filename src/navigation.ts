@@ -26,20 +26,76 @@ import {
   Trophy,
   type LucideIcon,
 } from 'lucide-react';
+import { isValidIsoDate, isValidMonthDay } from './shared/calendar';
+import type { ComparePeriods } from './shared/explore';
 import { isRankingKind, type RankingKind } from './shared/rankings';
+import type { SpokenKind } from './shared/spoken';
 import { homeMonthParam } from './shared/home-timeline';
 import { rollingRanges, type Filters } from './shared/types';
 import { defaultFilters } from './home-bootstrap';
 
 export type Destination = 'home' | 'moments' | 'favorites' | 'explore' | 'data';
-export type { RankingKind };
+export type { ComparePeriods, RankingKind, SpokenKind };
+export const contextViews = ['details', 'starts', 'places'] as const;
+export type ContextView = (typeof contextViews)[number];
+const allowedContextViews = new Set<string>(contextViews);
+export function isContextView(value: unknown): value is ContextView {
+  return typeof value === 'string' && allowedContextViews.has(value);
+}
+export const spokenKinds = ['podcast', 'audiobook'] as const;
+const allowedSpokenKinds = new Set<string>(spokenKinds);
+export function isSpokenKind(value: unknown): value is SpokenKind {
+  return typeof value === 'string' && allowedSpokenKinds.has(value);
+}
+export const storyMetrics = ['share', 'events', 'hours'] as const;
+export type StoryMetric = (typeof storyMetrics)[number];
+const allowedStoryMetrics = new Set<string>(storyMetrics);
+export function isStoryMetric(value: unknown): value is StoryMetric {
+  return typeof value === 'string' && allowedStoryMetrics.has(value);
+}
+const YEAR_MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+export function isValidYearMonth(value: unknown): value is string {
+  return typeof value === 'string' && YEAR_MONTH_RE.test(value);
+}
+export function isValidCoverageYear(value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= 1900 &&
+    value <= 2100
+  );
+}
+function parseCoverageYear(raw: string | null): number | null {
+  const trimmed = (raw ?? '').trim();
+  if (!/^\d{4}$/.test(trimmed)) return null;
+  const parsed = Number(trimmed);
+  return isValidCoverageYear(parsed) ? parsed : null;
+}
+const CHAPTER_RECORD_RE = /^chapter:[^\s]+$/;
+const ERA_RECORD_RE = /^era:\d{4}-(0[1-9]|1[0-2])$/;
+export function isValidChapterRecordId(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    (CHAPTER_RECORD_RE.test(value) || ERA_RECORD_RE.test(value))
+  );
+}
+export { isValidIsoDate, isValidMonthDay };
 export type UrlFilters = Omit<Filters, 'timezone'>;
 export interface Location {
   tab: Destination;
   section: string;
   rankingKind: RankingKind;
+  spokenKind: SpokenKind;
   month: string;
   search: string;
+  artist: string;
+  compare: ComparePeriods | null;
+  contextView: ContextView;
+  day: string;
+  coverageYear: number | null;
+  coverageDay: string;
+  storyMetric: StoryMetric;
+  chapter: string;
   filters: UrlFilters;
 }
 export type FilterCapabilities = {
@@ -97,7 +153,60 @@ type ViewPolicy = {
    * still wants the import onboarding on an empty archive asks for it here.
    */
   emptyArchiveOnboarding?: boolean;
+  /** True when the view ignores the header Period filter in favor of its own date pickers. */
+  ownDates?: boolean;
+  /** Short cue when a period-following view excludes a header filter dimension (e.g. spoken-only). */
+  scopeCue?: string;
 };
+
+export type ViewFilterScope = {
+  kind: 'period' | 'own-dates' | 'full-archive';
+  label: string;
+  railLabel: string | null;
+};
+
+export function viewFilterScope(view: ViewPolicy): ViewFilterScope | null {
+  if (view.filters.period) {
+    const cue = view.scopeCue ?? null;
+    return {
+      kind: 'period',
+      label: cue ? `Follows header period · ${cue}` : 'Follows header period',
+      railLabel: cue,
+    };
+  }
+  if (view.ownDates) {
+    return {
+      kind: 'own-dates',
+      label: 'Own dates',
+      railLabel: 'Own dates',
+    };
+  }
+  if (!hasAnyFilter(view.filters) && !view.coverageBanner) {
+    return null;
+  }
+  return {
+    kind: 'full-archive',
+    label: 'Full archive',
+    railLabel: 'Full archive',
+  };
+}
+
+/**
+ * True when a destination's sections diverge in how header filters apply,
+ * so rail and banner scope cues add clarity without noise on uniform tabs.
+ */
+export function destinationHasMixedFilterScopes(
+  destination: Pick<(typeof navigation)[number], 'sections'>,
+): boolean {
+  if (destination.sections.length < 2) return false;
+  const scopes = new Set(
+    destination.sections.map((section) => {
+      const scope = viewFilterScope(section.view);
+      return scope ? `${scope.kind}:${scope.railLabel ?? ''}` : 'none';
+    }),
+  );
+  return scopes.size > 1;
+}
 const independent: ViewPolicy = {
   filters: allFilters,
   report: 'none',
@@ -111,11 +220,16 @@ const dashboard: ViewPolicy = {
   allowEmpty: false,
   coverageBanner: true,
 };
-// Views that left the dashboard report but keep its coverage banner.
-const reportFree: ViewPolicy = { ...independent, coverageBanner: true };
+// Views that left the dashboard report but keep its coverage banner and
+// empty-archive onboarding.
+const reportFree: ViewPolicy = {
+  ...independent,
+  coverageBanner: true,
+  emptyArchiveOnboarding: true,
+};
 // Explore tools that read their own endpoints instead of the report, and still
 // open on the import onboarding while the archive is empty.
-const exploreTool: ViewPolicy = { ...reportFree, emptyArchiveOnboarding: true };
+const exploreTool: ViewPolicy = reportFree;
 const views = {
   independent,
   dashboard,
@@ -125,19 +239,21 @@ const views = {
   stories: { ...independent, prefetch: 'stories', layout: 'story' },
   topLists: { ...dashboard, layout: 'table' },
   // Soundtrack video manages its own period and always uses music.
-  video: { ...reportFree, filters: noFilters },
+  video: { ...reportFree, ownDates: true, filters: noFilters },
   // On repeat reads /api/on-repeat directly instead of /api/report.
-  onRepeat: { ...reportFree, emptyArchiveOnboarding: true },
+  onRepeat: reportFree,
   // Weekly favorites reads /api/weekly-favorites directly instead of /api/report.
-  weekly: { ...reportFree, emptyArchiveOnboarding: true },
+  weekly: reportFree,
   // Spoken content ignores the dashboard's Content filter.
   spoken: {
     ...reportFree,
+    scopeCue: 'Spoken only',
     filters: { period: true, content: false, count: true, timezone: true },
   },
   // Compare eras uses its own date pickers and follows Content, Count, Timezone.
   compare: {
     ...exploreTool,
+    ownDates: true,
     filters: { period: false, content: true, count: true, timezone: true },
   },
   // Rediscovery reads the full music archive in the selected timezone.
@@ -163,6 +279,7 @@ type Section = {
   label: string;
   hint: string;
   icon: LucideIcon;
+  group?: string;
 };
 
 export const navigation: {
@@ -171,6 +288,7 @@ export const navigation: {
   icon: LucideIcon;
   description: string;
   view: ViewPolicy;
+  defaultSection?: string;
   sections: Section[];
 }[] = [
   {
@@ -254,55 +372,15 @@ export const navigation: {
     label: 'Explore',
     icon: Compass,
     description: 'Deeper questions about your listening history.',
+    defaultSection: 'compare',
     sections: [
-      {
-        id: 'compare',
-        view: views.compare,
-        label: 'Compare eras',
-        hint: 'See what changed',
-        icon: Layers,
-      },
-      {
-        id: 'habits',
-        view: views.exploreTool,
-        label: 'Habits',
-        hint: 'Rhythms and patterns',
-        icon: Sparkles,
-      },
       {
         id: 'chapters',
         view: views.exploreTool,
         label: 'Life chapters',
         hint: 'Name your moments',
         icon: StickyNote,
-      },
-      {
-        id: 'rediscovery',
-        view: views.rediscovery,
-        label: 'Rediscovery',
-        hint: 'Return to old favorites',
-        icon: RotateCcw,
-      },
-      {
-        id: 'journeys',
-        view: views.journeys,
-        label: 'Discovery journeys',
-        hint: 'Follow an artist',
-        icon: Route,
-      },
-      {
-        id: 'context',
-        view: views.exploreTool,
-        label: 'Listening context',
-        hint: 'Read the details',
-        icon: Compass,
-      },
-      {
-        id: 'sessions',
-        view: views.exploreTool,
-        label: 'Sessions',
-        hint: 'Sittings and album runs',
-        icon: Headphones,
+        group: 'Timeline & eras',
       },
       {
         id: 'stories',
@@ -310,6 +388,55 @@ export const navigation: {
         label: 'Stories',
         hint: 'Watch it unfold',
         icon: Clapperboard,
+        group: 'Timeline & eras',
+      },
+      {
+        id: 'compare',
+        view: views.compare,
+        label: 'Compare eras',
+        hint: 'See what changed',
+        icon: Layers,
+        group: 'Timeline & eras',
+      },
+      {
+        id: 'habits',
+        view: views.exploreTool,
+        label: 'Habits',
+        hint: 'Rhythms and patterns',
+        icon: Sparkles,
+        group: 'Habits & sessions',
+      },
+      {
+        id: 'sessions',
+        view: views.exploreTool,
+        label: 'Sessions',
+        hint: 'Sittings and album runs',
+        icon: Headphones,
+        group: 'Habits & sessions',
+      },
+      {
+        id: 'context',
+        view: views.exploreTool,
+        label: 'Listening context',
+        hint: 'Read the details',
+        icon: Compass,
+        group: 'Habits & sessions',
+      },
+      {
+        id: 'rediscovery',
+        view: views.rediscovery,
+        label: 'Rediscovery',
+        hint: 'Return to old favorites',
+        icon: RotateCcw,
+        group: 'Rediscovery & artists',
+      },
+      {
+        id: 'journeys',
+        view: views.journeys,
+        label: 'Discovery journeys',
+        hint: 'Follow an artist',
+        icon: Route,
+        group: 'Rediscovery & artists',
       },
     ],
   },
@@ -319,6 +446,7 @@ export const navigation: {
     label: 'Your data',
     icon: Database,
     description: 'Your recorded history and the tools that manage it.',
+    defaultSection: 'import',
     sections: [
       {
         id: 'import',
@@ -326,13 +454,7 @@ export const navigation: {
         label: 'Import & backup',
         hint: 'Bring in and export',
         icon: FolderInput,
-      },
-      {
-        id: 'activity',
-        view: views.independent,
-        label: 'Activity',
-        hint: 'Every recorded event',
-        icon: History,
+        group: 'Manage & settings',
       },
       {
         id: 'library',
@@ -340,6 +462,7 @@ export const navigation: {
         label: 'Library',
         hint: 'Exclusions and grouping',
         icon: Disc3,
+        group: 'Manage & settings',
       },
       {
         id: 'connections',
@@ -347,6 +470,7 @@ export const navigation: {
         label: 'Connections & artwork',
         hint: 'Spotify and metadata',
         icon: Plug,
+        group: 'Manage & settings',
       },
       {
         id: 'access',
@@ -354,6 +478,15 @@ export const navigation: {
         label: 'Access & security',
         hint: 'Passkeys and public page',
         icon: KeyRound,
+        group: 'Manage & settings',
+      },
+      {
+        id: 'activity',
+        view: views.independent,
+        label: 'Activity',
+        hint: 'Every recorded event',
+        icon: History,
+        group: 'Inspect archive',
       },
       {
         id: 'coverage',
@@ -361,14 +494,18 @@ export const navigation: {
         label: 'Coverage calendar',
         hint: 'Recorded days',
         icon: CalendarDays,
+        group: 'Inspect archive',
       },
     ],
   },
 ];
 
-/** The first registered section is the destination's landing page. */
+/** A destination's landing page: its explicit defaultSection, or its first registered section. */
 export const defaultSection = Object.fromEntries(
-  navigation.map((item) => [item.id, item.sections[0]?.id ?? '']),
+  navigation.map((item) => [
+    item.id,
+    item.defaultSection ?? item.sections[0]?.id ?? '',
+  ]),
 ) as Record<Destination, string>;
 const legacy: Record<string, [Destination, string]> = {
   overview: ['home', ''],
@@ -398,20 +535,110 @@ const allowedMinimumMs = new Set<number>([0, 30000]);
 const isRolling = (range: string | undefined) =>
   (rollingRanges as readonly string[]).includes(range ?? '');
 
-function isValidIsoDate(value: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const parsed = Date.parse(value);
-  return (
-    Number.isFinite(parsed) &&
-    new Date(parsed).toISOString().slice(0, 10) === value
-  );
-}
-
 export type InvalidCustomPeriod = {
   from: string;
   to: string;
   inverted: boolean;
 };
+
+export type UrlHistoryMode = 'replace' | 'push';
+
+export function readUrlParam(
+  name: string,
+  options?: { trim?: boolean },
+): string {
+  if (typeof window === 'undefined') return '';
+  const value = new URLSearchParams(window.location.search).get(name) ?? '';
+  return options?.trim ? value.trim() : value;
+}
+
+export function writeUrlParam(
+  name: string,
+  value: string,
+  mode: UrlHistoryMode = 'replace',
+): void {
+  if (typeof window === 'undefined') return;
+  const normalized = value.trim();
+  const params = new URLSearchParams(window.location.search);
+  if (mode === 'replace') {
+    const current = (params.get(name) ?? '').trim();
+    if (normalized === current) return;
+  }
+  if (normalized) params.set(name, normalized);
+  else params.delete(name);
+  const nextSearch = params.toString();
+  const nextUrl = nextSearch ? '?' + nextSearch : window.location.pathname;
+  if (mode === 'push') {
+    if (nextUrl !== (window.location.search || window.location.pathname))
+      window.history.pushState(null, '', nextUrl);
+    return;
+  }
+  window.history.replaceState(null, '', nextUrl);
+}
+
+export function comparePeriodsKey(
+  periods: ComparePeriods | null | undefined,
+): string {
+  return periods
+    ? `${periods.earlier_from}|${periods.earlier_to}|${periods.later_from}|${periods.later_to}`
+    : '';
+}
+
+function setComparePeriodParams(
+  params: URLSearchParams,
+  periods: ComparePeriods,
+): void {
+  params.set('earlier_from', periods.earlier_from);
+  params.set('earlier_to', periods.earlier_to);
+  params.set('later_from', periods.later_from);
+  params.set('later_to', periods.later_to);
+}
+
+export function isValidComparePeriods(
+  periods: Partial<ComparePeriods> | null | undefined,
+): periods is ComparePeriods {
+  if (!periods) return false;
+  const { earlier_from, earlier_to, later_from, later_to } = periods;
+  return (
+    isValidIsoDate(earlier_from) &&
+    isValidIsoDate(earlier_to) &&
+    earlier_from <= earlier_to &&
+    isValidIsoDate(later_from) &&
+    isValidIsoDate(later_to) &&
+    later_from <= later_to
+  );
+}
+
+export function parseComparePeriods(
+  params: URLSearchParams,
+): ComparePeriods | null {
+  const candidate: ComparePeriods = {
+    earlier_from: params.get('earlier_from') ?? '',
+    earlier_to: params.get('earlier_to') ?? '',
+    later_from: params.get('later_from') ?? '',
+    later_to: params.get('later_to') ?? '',
+  };
+  return isValidComparePeriods(candidate) ? candidate : null;
+}
+
+export function readUrlCompare(): ComparePeriods | null {
+  return typeof window === 'undefined'
+    ? null
+    : parseComparePeriods(new URLSearchParams(window.location.search));
+}
+
+export function writeUrlCompare(
+  periods: ComparePeriods,
+  mode: UrlHistoryMode = 'replace',
+): void {
+  if (typeof window === 'undefined' || !isValidComparePeriods(periods)) return;
+  const params = new URLSearchParams(window.location.search);
+  setComparePeriodParams(params, periods);
+  const nextUrl = '?' + params.toString();
+  if (nextUrl === window.location.search) return;
+  if (mode === 'push') window.history.pushState(null, '', nextUrl);
+  else window.history.replaceState(null, '', nextUrl);
+}
 
 /**
  * Detects a deep-linked URL whose `range=custom` parameters are missing,
@@ -486,16 +713,90 @@ export function parseLocation(search: string): Location {
       ? wanted!
       : defaultSection[tab];
   } else if (legacy[requested]) [tab, section] = legacy[requested];
-  const activitySearch =
-    tab === 'data' && section === 'activity'
+  const searchParam =
+    (tab === 'data' && section === 'activity') ||
+    (tab === 'favorites' && section === 'top')
       ? (params.get('search') ?? '').trim()
       : '';
+  const artist =
+    tab === 'explore' && section === 'journeys'
+      ? (params.get('artist') ?? '').trim()
+      : '';
+  const compare =
+    tab === 'explore' && section === 'compare'
+      ? parseComparePeriods(params)
+      : null;
+  const rawContextView =
+    tab === 'explore' && section === 'context'
+      ? (params.get('view') ?? '').trim()
+      : '';
+  const contextView: ContextView = isContextView(rawContextView)
+    ? rawContextView
+    : 'details';
+  const rawDay =
+    tab === 'moments' && section === 'on-this-day'
+      ? (params.get('day') ?? '').trim()
+      : '';
+  const day = isValidMonthDay(rawDay) ? rawDay : '';
+  const rawSpokenKind =
+    tab === 'favorites' && section === 'spoken'
+      ? (params.get('kind') ?? '').trim()
+      : '';
+  const spokenKind: SpokenKind = isSpokenKind(rawSpokenKind)
+    ? rawSpokenKind
+    : 'podcast';
+  const rawCoverageYear =
+    tab === 'data' && section === 'coverage'
+      ? parseCoverageYear(params.get('year'))
+      : null;
+  const rawCoverageDay =
+    tab === 'data' && section === 'coverage'
+      ? (params.get('day') ?? '').trim()
+      : '';
+  const validCoverageDay = isValidIsoDate(rawCoverageDay) ? rawCoverageDay : '';
+  const coverageYear =
+    rawCoverageYear ??
+    (validCoverageDay ? Number(validCoverageDay.slice(0, 4)) : null);
+  const coverageDay =
+    validCoverageDay &&
+    coverageYear !== null &&
+    validCoverageDay.startsWith(`${coverageYear}-`)
+      ? validCoverageDay
+      : '';
+  const rawStoryMetric =
+    tab === 'explore' && section === 'stories'
+      ? (params.get('metric') ?? '').trim()
+      : '';
+  const storyMetric: StoryMetric = isStoryMetric(rawStoryMetric)
+    ? rawStoryMetric
+    : 'share';
+  const rawChapter =
+    tab === 'explore' && section === 'chapters'
+      ? (params.get('chapter') ?? '').trim()
+      : '';
+  const chapter = isValidChapterRecordId(rawChapter) ? rawChapter : '';
+  const rawMonth = params.get('month');
+  const month =
+    tab === 'explore' && section === 'stories'
+      ? isValidYearMonth(rawMonth)
+        ? rawMonth
+        : ''
+      : homeMonthParam(rawMonth);
   return {
     tab,
     section,
     rankingKind: isRankingKind(kind) ? kind : 'tracks',
-    month: homeMonthParam(params.get('month')),
-    search: activitySearch,
+    spokenKind,
+    month,
+    search: searchParam,
+    artist,
+    compare,
+    contextView,
+    day,
+    coverageYear,
+    coverageDay,
+    storyMetric,
+    chapter,
     filters: parseUrlFilters(params),
   };
 }
@@ -511,10 +812,84 @@ export function locationSearch(
   if (next.section) params.set('section', next.section);
   if (next.tab === 'favorites' && next.section === 'top' && next.rankingKind)
     params.set('kind', next.rankingKind);
+  if (
+    next.tab === 'favorites' &&
+    next.section === 'spoken' &&
+    next.spokenKind &&
+    next.spokenKind !== 'podcast' &&
+    isSpokenKind(next.spokenKind)
+  ) {
+    params.set('kind', next.spokenKind);
+  }
   if (next.month) params.set('month', next.month);
-  if (next.tab === 'data' && next.section === 'activity') {
+  if (
+    (next.tab === 'data' && next.section === 'activity') ||
+    (next.tab === 'favorites' && next.section === 'top')
+  ) {
     const trimmed = next.search?.trim();
     if (trimmed) params.set('search', trimmed);
+  }
+  if (next.tab === 'explore' && next.section === 'journeys') {
+    const trimmed = next.artist?.trim();
+    if (trimmed) params.set('artist', trimmed);
+  }
+  if (
+    next.tab === 'explore' &&
+    next.section === 'compare' &&
+    isValidComparePeriods(next.compare)
+  ) {
+    setComparePeriodParams(params, next.compare);
+  }
+  if (
+    next.tab === 'explore' &&
+    next.section === 'context' &&
+    next.contextView &&
+    next.contextView !== 'details' &&
+    isContextView(next.contextView)
+  ) {
+    params.set('view', next.contextView);
+  }
+  if (
+    next.tab === 'explore' &&
+    next.section === 'stories' &&
+    next.storyMetric &&
+    next.storyMetric !== 'share' &&
+    isStoryMetric(next.storyMetric)
+  ) {
+    params.set('metric', next.storyMetric);
+  }
+  if (
+    next.tab === 'explore' &&
+    next.section === 'chapters' &&
+    isValidChapterRecordId(next.chapter)
+  ) {
+    params.set('chapter', next.chapter);
+  }
+  if (
+    next.tab === 'moments' &&
+    next.section === 'on-this-day' &&
+    isValidMonthDay(next.day)
+  ) {
+    params.set('day', next.day);
+  }
+  if (next.tab === 'data' && next.section === 'coverage') {
+    const validYear = isValidCoverageYear(next.coverageYear)
+      ? next.coverageYear
+      : null;
+    const validDay =
+      next.coverageDay && isValidIsoDate(next.coverageDay)
+        ? next.coverageDay
+        : '';
+    const resolvedYear =
+      validYear ?? (validDay ? Number(validDay.slice(0, 4)) : null);
+    if (resolvedYear !== null) params.set('year', String(resolvedYear));
+    if (
+      validDay &&
+      resolvedYear !== null &&
+      validDay.startsWith(`${resolvedYear}-`)
+    ) {
+      params.set('day', validDay);
+    }
   }
   const filters = next.filters;
   if (filters) {
@@ -558,4 +933,29 @@ export function locationSearch(
       params.set('minimum_ms', String(filters.minimum_ms));
   }
   return '?' + params.toString();
+}
+
+/**
+ * True only for an unmodified primary-button click that has not already been
+ * handled; modifier-key and non-primary clicks stay with the browser.
+ */
+export function isPlainLeftClick(
+  event: Pick<
+    MouseEvent,
+    | 'defaultPrevented'
+    | 'button'
+    | 'metaKey'
+    | 'ctrlKey'
+    | 'shiftKey'
+    | 'altKey'
+  >,
+): boolean {
+  return !(
+    event.defaultPrevented ||
+    event.button !== 0 ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.shiftKey ||
+    event.altKey
+  );
 }

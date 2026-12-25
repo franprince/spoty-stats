@@ -402,6 +402,11 @@ export default function ListeningTrend({ daily }: { daily: DailyPoint[] }) {
           </div>
         )}
       </div>
+      <p className="sr-only" aria-live="polite" aria-atomic="true">
+        {active
+          ? `${active.date}: Measured hours: ${formatNumber(active.hours)}`
+          : ''}
+      </p>
     </>
   );
 }

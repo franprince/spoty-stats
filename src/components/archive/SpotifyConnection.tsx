@@ -1,6 +1,6 @@
 import type { ArchiveData } from './types';
 import { number } from '../../api';
-import { InlineConfirm, InlineError } from '../ui';
+import { Button, InlineConfirm, InlineError } from '../ui';
 
 export function SpotifyConnection({
   spotify,
@@ -96,28 +96,31 @@ export function SpotifyConnection({
       <div className="ui-actions">
         {spotify?.connected ? (
           <>
-            <button
+            <Button
+              variant="primary"
               disabled={!!busy || spotify.syncing}
               onClick={() => void spotifyAction('sync')}
             >
               Sync recent activity
-            </button>
-            <button
+            </Button>
+            <Button
+              variant="secondary"
               disabled={!!busy}
               onClick={() => void togglePolling(spotify.enabled)}
             >
               {spotify.enabled
                 ? 'Pause history polling'
                 : 'Enable history polling'}
-            </button>
+            </Button>
           </>
         ) : (
-          <button
+          <Button
+            variant="primary"
             disabled={!!busy || !spotify?.configured}
             onClick={() => void spotifyAction('connect')}
           >
             Connect Spotify
-          </button>
+          </Button>
         )}
       </div>
       {spotify?.connected && (

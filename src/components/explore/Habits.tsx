@@ -2,7 +2,7 @@ import { Suspense, useState, type CSSProperties } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { DailyTrend, HabitsReport } from '../../shared/types';
 import { api, hours, number } from '../../api';
-import { navigation } from '../../navigation';
+import { isPlainLeftClick, locationSearch, navigation } from '../../navigation';
 import { recoveringFromGateway } from '../../lib/gateway-retry';
 import { habitsQuery } from './habits-query';
 import { counted } from '../../shared/labels';
@@ -31,8 +31,12 @@ export function Habits({
   filters,
   archive,
   recovery,
+  onOpenSection,
+  hrefForSection,
 }: FilteredViewProps & {
   active?: boolean;
+  onOpenSection?: (id: string) => void;
+  hrefForSection?: (id: string) => string;
 }) {
   const [trendOpen, setTrendOpen] = useState(false);
   const habits = useQuery({ ...habitsQuery(query), enabled: active });
@@ -72,10 +76,46 @@ export function Habits({
       </>
     );
   }
+  const sectionHref = (id: string) =>
+    hrefForSection
+      ? hrefForSection(id)
+      : locationSearch({
+          tab: 'explore',
+          section: id,
+          filters: filters ?? report.filters,
+        });
+  const openSection = (id: string) => (event: React.MouseEvent) => {
+    if (!onOpenSection || !isPlainLeftClick(event.nativeEvent)) return;
+    event.preventDefault();
+    onOpenSection(id);
+  };
   return (
     <>
       {feedback}
       <DailyRhythm key={query} report={report} />
+      <nav
+        className="explore-related-workflows ui-panel"
+        aria-label="Related workflows"
+      >
+        <span className="explore-related-label">Related workflows:</span>
+        <a
+          className="explore-related-link"
+          href={sectionHref('sessions')}
+          onClick={openSection('sessions')}
+        >
+          Continuous sittings in Sessions →
+        </a>
+        <span className="explore-related-sep" aria-hidden="true">
+          ·
+        </span>
+        <a
+          className="explore-related-link"
+          href={sectionHref('rediscovery')}
+          onClick={openSection('rediscovery')}
+        >
+          Returning favorites in Rediscovery →
+        </a>
+      </nav>
       <details
         className="overview-details ui-panel"
         open={trendOpen}
@@ -129,7 +169,12 @@ export function Habits({
           </>
         )}
       </details>
-      <Insights report={report} query={query} />
+      <Insights
+        report={report}
+        query={query}
+        onOpenSection={onOpenSection}
+        hrefForSection={sectionHref}
+      />
     </>
   );
 }

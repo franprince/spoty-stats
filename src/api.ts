@@ -22,7 +22,42 @@ export type ApiEvent =
       requestId: number;
     }
   | { type: 'mutation' }
+  | { type: 'catalog-mutation' }
   | { type: 'session-lost'; session?: object; reason?: SessionEndReason };
+
+const ARCHIVE_MUTATION_PATHS = new Set([
+  '/api/import',
+  '/api/import-jobs',
+  '/api/exclusions',
+  '/api/track-groups',
+  '/api/artists/profile',
+  '/api/artist-groups',
+  '/api/listening-era-names',
+  '/api/artist-origins',
+  '/api/spotify/sync',
+]);
+
+const CATALOG_MUTATION_PATHS = new Set([
+  '/api/metadata/resolve',
+  '/api/metadata/artwork',
+  '/api/metadata/association',
+]);
+
+function mutationScope(
+  path: string,
+  method: string | undefined,
+): 'archive' | 'catalog' | null {
+  const verb = (method || 'GET').toUpperCase();
+  if (verb === 'GET' || verb === 'HEAD') return null;
+  const pathname = new URL(path, 'http://local').pathname;
+  if (
+    ARCHIVE_MUTATION_PATHS.has(pathname) ||
+    /^\/api\/import-jobs\/[^/]+\/retry$/.test(pathname)
+  )
+    return 'archive';
+  if (CATALOG_MUTATION_PATHS.has(pathname)) return 'catalog';
+  return null;
+}
 const listeners = new Set<(event: ApiEvent) => void>();
 const requests = new Set<AbortController>();
 let generation = 0;
@@ -118,27 +153,21 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
       body.authenticated === false
     )
       sessionLost(body);
-    else if (
-      // Display, sharing, and auth changes don't change the archive or its analytics revision.
-      path !== '/api/preferences' &&
-      path !== '/api/public-page' &&
-      path !== '/api/public-page/link' &&
-      path !== '/api/session' &&
-      path !== '/api/passkeys' &&
-      !path.startsWith('/api/passkeys/') &&
-      path !== '/api/public-page/refresh' &&
-      init?.method &&
-      !['GET', 'HEAD'].includes(init.method.toUpperCase())
-    ) {
-      analyticsGeneration++;
-      emit({ type: 'mutation' });
-    } else {
-      if (
-        res.headers.has('X-Analytics-Instance') &&
-        analyticsStarted !== analyticsGeneration
-      )
-        throw new Error('Your archive changed. Retrying this view.');
-      emit({ type: 'response', path, headers: res.headers, body, requestId });
+    else {
+      const scope = mutationScope(path, init?.method);
+      if (scope === 'archive') {
+        analyticsGeneration++;
+        emit({ type: 'mutation' });
+      } else if (scope === 'catalog') {
+        emit({ type: 'catalog-mutation' });
+      } else {
+        if (
+          res.headers.has('X-Analytics-Instance') &&
+          analyticsStarted !== analyticsGeneration
+        )
+          throw new Error('Your archive changed. Retrying this view.');
+        emit({ type: 'response', path, headers: res.headers, body, requestId });
+      }
     }
     return body as T;
   } finally {

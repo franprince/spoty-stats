@@ -1,3 +1,4 @@
+import { isValidIsoDate } from '../shared/calendar';
 import { isRecord } from '../shared/guards';
 import { soundtrackLanguages, soundtrackThemes } from '../shared/soundtrack';
 import type { Database } from 'bun:sqlite';
@@ -18,7 +19,11 @@ import {
 } from './artists';
 import { createCatalog } from './catalog';
 import { genreAllocator, unknownGenre } from './genre-attribution';
-import { readArchiveCatalogStamp, readRevisionState, readState } from './database';
+import {
+  readArchiveCatalogStamp,
+  readRevisionState,
+  readState,
+} from './database';
 import { listExclusions } from './exclusions';
 import { statisticalEvents } from './activity-estimates';
 
@@ -53,14 +58,6 @@ function timezone(value: unknown): string {
     throw new SoundtrackValidationError('Choose a valid timezone.');
   }
   return value;
-}
-function validDate(value: unknown): value is string {
-  return (
-    typeof value === 'string' &&
-    /^\d{4}-\d{2}-\d{2}$/.test(value) &&
-    Number.isFinite(Date.parse(value)) &&
-    new Date(value).toISOString().slice(0, 10) === value
-  );
 }
 function musicEvents(db: Database): StatisticalEvent[] {
   return statisticalEvents(db).filter(
@@ -168,8 +165,8 @@ export function soundtrackOptions(
   const from = value.period === 'full' ? bounds.from : value.from;
   const to = value.period === 'full' ? bounds.to : value.to;
   if (
-    !validDate(from) ||
-    !validDate(to) ||
+    !isValidIsoDate(from) ||
+    !isValidIsoDate(to) ||
     from > to ||
     from < bounds.from ||
     to > bounds.to
@@ -197,29 +194,6 @@ export function soundtrackOptions(
     exclude_artists: [...new Set(excludedArtists as string[])].sort(),
   };
 }
-/** The genres of one counted music listen, by the Genres ranking's allocation. */
-function genreReader(
-  db: Database,
-  catalog = createCatalog(db),
-  profiles?: Map<string, string>,
-  resolveArtist?: ReturnType<typeof artistResolver>,
-) {
-  const allocate = genreAllocator(
-    catalog,
-    profiles ??
-      new Map(
-        exportArtistSettings(db).artist_profiles.map((profile) => [
-          profile.artist_key,
-          profile.artist_id,
-        ]),
-      ),
-  );
-  const artistFor = resolveArtist ?? artistResolver(db);
-  return (
-    row: Pick<Observation, 'content_type' | 'title' | 'artist' | 'uri'>,
-    artist = artistFor(row),
-  ) => [...allocate(row, artist).keys()];
-}
 type Choices = Pick<SoundtrackSetup, 'genres' | 'artists'>;
 const choiceLists = new WeakMap<Database, { stamp: string } & Choices>();
 /**
@@ -237,16 +211,31 @@ function choicesFromMusic(
   const kept = choiceLists.get(db);
   if (kept?.stamp === stamp)
     return { genres: kept.genres, artists: kept.artists };
-  const genresOf = genreReader(db, catalog);
-  const artistFor = artistResolver(db);
+  const settings = exportArtistSettings(db);
+  const profiles = new Map(
+    settings.artist_profiles.map((profile) => [
+      profile.artist_key,
+      profile.artist_id,
+    ]),
+  );
+  const allocate = genreAllocator(catalog ?? createCatalog(db), profiles);
+  const artistFor = artistResolver(db, settings);
+  const seenAllocations = new Set<Map<string, number>>();
   const genres = new Set<string>();
   const plays = new Map<string, { key: string; name: string; count: number }>();
   for (const row of music) {
     const artist = artistFor(row);
-    for (const genre of genresOf(row, artist)) genres.add(genre);
-    const item = plays.get(artist.key) ?? { ...artist, count: 0 };
-    item.count++;
-    plays.set(artist.key, item);
+    const allocation = allocate(row, artist);
+    if (!seenAllocations.has(allocation)) {
+      seenAllocations.add(allocation);
+      for (const genre of allocation.keys()) genres.add(genre);
+    }
+    const item = plays.get(artist.key);
+    if (item) {
+      item.count++;
+    } else {
+      plays.set(artist.key, { key: artist.key, name: artist.name, count: 1 });
+    }
   }
   genres.delete(unknownGenre);
   const choices = {
@@ -286,12 +275,14 @@ const nextDay = (day: string) =>
     .slice(0, 10);
 const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
+const maxMajorityExcludedCacheEntries = 16;
+
 type ResolvedPreviewState = {
   revision: number;
   music: readonly PreviewMusicEvent[];
   artistFor: ReturnType<typeof artistResolver>;
-  artistProfiles: Map<string, string>;
-  getCatalog: () => ReturnType<typeof createCatalog>;
+  getGenreAllocator: () => ReturnType<typeof genreAllocator>;
+  majorityExcludedByGenres: Map<string, Set<string>>;
 };
 
 function computeSoundtrack(
@@ -309,18 +300,11 @@ function computeSoundtrack(
   const artistFor = resolved ? resolved.artistFor : artistResolver(db);
   const excluded = new Set(options.exclude_genres);
   const dropped = new Set(options.exclude_artists);
-  const genresOf = excluded.size
-    ? genreReader(
-        db,
-        resolved ? resolved.getCatalog() : undefined,
-        resolved?.artistProfiles,
-        artistFor,
-      )
+  const allocate = excluded.size
+    ? resolved
+      ? resolved.getGenreAllocator()
+      : genreAllocator(createCatalog(db), artistProfileMap(db))
     : null;
-  const hasExcludedGenre = (
-    row: PreviewMusicEvent,
-    artist: { key: string; name: string },
-  ) => Boolean(genresOf?.(row, artist).some((genre) => excluded.has(genre)));
   const fromBound = Date.parse(options.from) - 86400000;
   const toBound = Date.parse(options.to) + 2 * 86400000;
 
@@ -345,46 +329,120 @@ function computeSoundtrack(
 
   const rows: FilteredRow[] = [];
   let totalUnknown = 0;
-  let measuredMs = 0;
 
-  if (genresOf) {
-    // An artist mostly heard in an excluded genre leaves the race whole, so
-    // a few listens the catalog could not place do not keep them in it.
-    const tally = new Map<string, [listens: number, excluded: number]>();
-    const candidates: {
-      day: string;
-      artist: { key: string; name: string };
-      ms: number | null;
-    }[] = [];
-    for (const row of music) {
-      const artist = artistFor(row);
-      const counts = tally.get(artist.key) ?? [0, 0];
-      counts[0]++;
-      const isExcluded = hasExcludedGenre(row, artist);
-      if (isExcluded) counts[1]++;
-      tally.set(artist.key, counts);
-      if (
-        !isExcluded &&
-        !dropped.has(artist.key) &&
-        row.occurred_at >= fromBound &&
-        row.occurred_at < toBound
-      ) {
-        const day = local(row.occurred_at).day;
-        if (day >= options.from && day <= options.to)
-          candidates.push({ day, artist, ms: row.ms_played });
+  if (allocate) {
+    const excludedAllocations = new Map<Map<string, number>, boolean>();
+    const hasExcludedGenre = (
+      row: PreviewMusicEvent,
+      artist: { key: string; name: string },
+    ): boolean => {
+      const allocation = allocate(row, artist);
+      let hit = excludedAllocations.get(allocation);
+      if (hit === undefined) {
+        hit = false;
+        for (const genre of allocation.keys()) {
+          if (excluded.has(genre)) {
+            hit = true;
+            break;
+          }
+        }
+        excludedAllocations.set(allocation, hit);
       }
-    }
-    for (const [key, [listens, hits]] of tally)
-      if (hits * 2 > listens) dropped.add(key);
-    for (const candidate of candidates) {
-      if (dropped.has(candidate.artist.key)) continue;
-      rows.push({
-        day: candidate.day,
-        artistId: registerArtist(candidate.artist),
-        ms: candidate.ms,
-      });
-      if (candidate.ms === null) totalUnknown++;
-      else measuredMs += candidate.ms;
+      return hit;
+    };
+
+    const excludeGenresKey = resolved
+      ? JSON.stringify(options.exclude_genres)
+      : null;
+    const cachedMajorityExcluded =
+      resolved && excludeGenresKey !== null
+        ? resolved.majorityExcludedByGenres.get(excludeGenresKey)
+        : undefined;
+
+    if (cachedMajorityExcluded && resolved && excludeGenresKey !== null) {
+      // Refresh recency so frequently toggled genre sets stay hot.
+      resolved.majorityExcludedByGenres.delete(excludeGenresKey);
+      resolved.majorityExcludedByGenres.set(
+        excludeGenresKey,
+        cachedMajorityExcluded,
+      );
+      for (const key of cachedMajorityExcluded) dropped.add(key);
+      for (const row of music) {
+        if (row.occurred_at < fromBound || row.occurred_at >= toBound) continue;
+        const artist = artistFor(row);
+        if (dropped.has(artist.key)) continue;
+        if (hasExcludedGenre(row, artist)) continue;
+        const day = local(row.occurred_at).day;
+        if (day < options.from || day > options.to) continue;
+        rows.push({
+          day,
+          artistId: registerArtist(artist),
+          ms: row.ms_played,
+        });
+        if (row.ms_played === null) totalUnknown++;
+      }
+    } else {
+      // An artist mostly heard in an excluded genre leaves the race whole, so
+      // a few listens the catalog could not place do not keep them in it.
+      const tally = new Map<string, [listens: number, excluded: number]>();
+      const candidates: {
+        day: string;
+        artist: { key: string; name: string };
+        ms: number | null;
+      }[] = [];
+      for (const row of music) {
+        const artist = artistFor(row);
+        let counts = tally.get(artist.key);
+        if (!counts) {
+          counts = [0, 0];
+          tally.set(artist.key, counts);
+        }
+        counts[0]++;
+        const isExcluded = hasExcludedGenre(row, artist);
+        if (isExcluded) counts[1]++;
+        if (
+          !isExcluded &&
+          !dropped.has(artist.key) &&
+          row.occurred_at >= fromBound &&
+          row.occurred_at < toBound
+        ) {
+          const day = local(row.occurred_at).day;
+          if (day >= options.from && day <= options.to)
+            candidates.push({ day, artist, ms: row.ms_played });
+        }
+      }
+      const majorityExcluded = new Set<string>();
+      for (const [key, [listens, hits]] of tally) {
+        if (hits * 2 > listens) {
+          majorityExcluded.add(key);
+          dropped.add(key);
+        }
+      }
+      if (resolved && excludeGenresKey !== null) {
+        if (
+          resolved.majorityExcludedByGenres.size >=
+          maxMajorityExcludedCacheEntries
+        ) {
+          const oldestKey = resolved.majorityExcludedByGenres
+            .keys()
+            .next().value;
+          if (oldestKey !== undefined)
+            resolved.majorityExcludedByGenres.delete(oldestKey);
+        }
+        resolved.majorityExcludedByGenres.set(
+          excludeGenresKey,
+          majorityExcluded,
+        );
+      }
+      for (const candidate of candidates) {
+        if (dropped.has(candidate.artist.key)) continue;
+        rows.push({
+          day: candidate.day,
+          artistId: registerArtist(candidate.artist),
+          ms: candidate.ms,
+        });
+        if (candidate.ms === null) totalUnknown++;
+      }
     }
   } else {
     for (const row of music) {
@@ -399,7 +457,6 @@ function computeSoundtrack(
         ms: row.ms_played,
       });
       if (row.ms_played === null) totalUnknown++;
-      else measuredMs += row.ms_played;
     }
   }
 
@@ -646,7 +703,6 @@ function computeSoundtrack(
     options,
     events: rows.length,
     unknown_events: totalUnknown,
-    measured_ms: measuredMs,
     steps,
   };
 }
@@ -660,6 +716,8 @@ type PreviewCacheState = {
   exclusions: string;
   catalogLineage: string | null;
   catalog: ReturnType<typeof createCatalog> | null;
+  genreAllocator: ReturnType<typeof genreAllocator> | null;
+  majorityExcludedByGenres: Map<string, Set<string>>;
 };
 
 function emptyPreviewCacheState(): PreviewCacheState {
@@ -672,6 +730,8 @@ function emptyPreviewCacheState(): PreviewCacheState {
     exclusions: '[]',
     catalogLineage: null,
     catalog: null,
+    genreAllocator: null,
+    majorityExcludedByGenres: new Map(),
   };
 }
 
@@ -712,9 +772,14 @@ export function createSoundtrackPreviewContext(
     const revisionKey = `${revState.revision ?? ''}\0${revState.revision_lineage ?? ''}`;
     const catalogLineage = revState.catalog_lineage ?? '';
 
-    if (state.catalog && state.catalogLineage !== catalogLineage) {
+    if (
+      state.catalogLineage !== null &&
+      state.catalogLineage !== catalogLineage
+    ) {
       state.catalog = null;
       state.catalogLineage = null;
+      state.genreAllocator = null;
+      state.majorityExcludedByGenres.clear();
     }
 
     if (
@@ -734,20 +799,28 @@ export function createSoundtrackPreviewContext(
       state.artistFor = artistFor;
       state.artistProfiles = artistProfiles;
       state.exclusions = exclusions;
+      state.genreAllocator = null;
+      state.majorityExcludedByGenres.clear();
     }
 
+    const artistProfiles = state.artistProfiles;
     const data = computeSoundtrack(db, input, {
       revision: state.revision,
       music: state.music,
       artistFor: state.artistFor,
-      artistProfiles: state.artistProfiles,
-      getCatalog: () => {
+      getGenreAllocator: () => {
         if (!state.catalog || state.catalogLineage !== catalogLineage) {
           state.catalog = createCatalog(db);
           state.catalogLineage = catalogLineage;
+          state.genreAllocator = null;
+          state.majorityExcludedByGenres.clear();
         }
-        return state.catalog;
+        if (!state.genreAllocator) {
+          state.genreAllocator = genreAllocator(state.catalog, artistProfiles);
+        }
+        return state.genreAllocator;
       },
+      majorityExcludedByGenres: state.majorityExcludedByGenres,
     });
     return { data, exclusions: state.exclusions };
   });

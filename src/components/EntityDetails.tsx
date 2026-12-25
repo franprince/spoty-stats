@@ -1,5 +1,6 @@
 import {
   Fragment,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -212,52 +213,62 @@ export function EntityDetails({
   const date = (s: string) =>
     mediumDateFormat.get(timezone).format(new Date(s));
 
-  const header =
-    stack.length > 1 ? (
-      <div className="details-nav">
-        <button
-          ref={backRef}
-          type="button"
-          className="details-back"
-          onClick={() => popTo(stack.length - 2)}
-        >
-          <ChevronLeft size={14} aria-hidden="true" />
-          <span>Back</span>
-        </button>
-        <nav aria-label="Breadcrumb" className="details-breadcrumb">
-          {stack.map((entry, idx) => {
-            const isLast = idx === stack.length - 1;
-            const entryName =
-              isLast && data?.name ? data.name : entry.item.name;
-            return (
-              <Fragment key={`${entry.kind}:${entry.item.key}:${idx}`}>
-                {idx > 0 && (
-                  <span className="details-breadcrumb-sep" aria-hidden="true">
-                    /
-                  </span>
-                )}
-                {isLast ? (
-                  <span
-                    aria-current="page"
-                    className="details-breadcrumb-current"
-                  >
-                    {entryName}
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    className="details-breadcrumb-link"
-                    onClick={() => popTo(idx)}
-                  >
-                    {entryName}
-                  </button>
-                )}
-              </Fragment>
-            );
-          })}
-        </nav>
-      </div>
-    ) : null;
+  const activeName = data?.name ?? activeItem.name;
+  const header = (
+    <div className="details-nav">
+      {stack.length > 1 ? (
+        <>
+          <button
+            ref={backRef}
+            type="button"
+            className="details-back"
+            onClick={() => popTo(stack.length - 2)}
+          >
+            <ChevronLeft size={14} aria-hidden="true" />
+            <span>Back</span>
+          </button>
+          <nav aria-label="Breadcrumb" className="details-breadcrumb">
+            {stack.map((entry, idx) => {
+              const isLast = idx === stack.length - 1;
+              const entryName =
+                isLast && data?.name ? data.name : entry.item.name;
+              return (
+                <Fragment key={`${entry.kind}:${entry.item.key}:${idx}`}>
+                  {idx > 0 && (
+                    <span className="details-breadcrumb-sep" aria-hidden="true">
+                      /
+                    </span>
+                  )}
+                  {isLast ? (
+                    <span
+                      aria-current="page"
+                      className="details-breadcrumb-current"
+                    >
+                      {entryName}
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="details-breadcrumb-link"
+                      onClick={() => popTo(idx)}
+                    >
+                      {entryName}
+                    </button>
+                  )}
+                </Fragment>
+              );
+            })}
+          </nav>
+        </>
+      ) : (
+        <span className="details-header-title">{activeName}</span>
+      )}
+    </div>
+  );
+
+  const tabsId = useId();
+  const tabId = (id: string) => `${tabsId}-tab-${id}`;
+  const panelId = (id: string) => `${tabsId}-panel-${id}`;
 
   return (
     <Dialog
@@ -301,13 +312,20 @@ export function EntityDetails({
             label="Entity details sections"
             items={DETAIL_TABS}
             current={tab}
+            tabId={tabId}
+            panelId={panelId}
             onSelect={(id) => {
               setTab(id as 'overview' | 'catalog');
               setTabScroll((n) => n + 1);
             }}
           />
         </div>
-        <div className="details-tiles">
+        <div
+          className="details-tiles"
+          role="tabpanel"
+          id={panelId(tab)}
+          aria-labelledby={tabId(tab)}
+        >
           {tab === 'overview' && (
             <>
               {data && ((activeKind === 'track' && !uri) || data.grouping) && (

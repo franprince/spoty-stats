@@ -15,6 +15,10 @@ import {
 } from '../use-roving-grid';
 import { Play } from 'lucide-react';
 import { number } from '../../api';
+import type {
+  CoverageDayRecord,
+  CoverageYearSummary,
+} from '../../shared/explore';
 import type { Coverage, DashboardReport, Source } from '../../shared/types';
 import type { RecordedSpan } from '../filters/period-years';
 import { formatSource } from '../../shared/labels';
@@ -38,9 +42,7 @@ import {
   gapWords,
   monthShare,
   tapeLevel,
-  type CoverageDay,
   type MonthTape,
-  type YearSummary,
 } from './coverage-tape';
 import { sentence } from './format';
 import './coverage-tape.css';
@@ -90,6 +92,10 @@ export function CoverageCalendar({
   archive,
   timezone,
   sources: archiveSources,
+  year: controlledYear,
+  selectedDay: controlledSelectedDay,
+  onYearChange,
+  onSelectDayChange,
 }: {
   active: boolean;
   report?: DashboardReport;
@@ -97,8 +103,17 @@ export function CoverageCalendar({
   timezone?: string;
   /** Sources from the archive's coverage, when the report is not loaded. */
   sources?: Coverage['sources'];
+  year?: number | null;
+  selectedDay?: string;
+  onYearChange?: (
+    year: number | null,
+    options?: { historyMode?: 'push' | 'replace' },
+  ) => void;
+  onSelectDayChange?: (day: string) => void;
 }) {
-  const [year, setYear] = useState<number | null>(null);
+  const isYearControlled = controlledYear !== undefined;
+  const [localYear, setLocalYear] = useState<number | null>(null);
+  const year = isYearControlled ? controlledYear : localYear;
   const {
     first,
     last,
@@ -113,7 +128,11 @@ export function CoverageCalendar({
     summaryFeedback,
     loaded,
   } = useCoverageYears({ report, archive, timezone }, active, year);
-  const [selectedDay, setSelectedDay] = useState('');
+  const isDayControlled = controlledSelectedDay !== undefined;
+  const [localSelectedDay, setLocalSelectedDay] = useState('');
+  const selectedDay = isDayControlled
+    ? controlledSelectedDay
+    : localSelectedDay;
   const [reels, setReels] = useState<Reels>('still');
   // The year the polite line announces: set by the keys and the tower, not
   // by the scrub, which its own value text already says.
@@ -138,7 +157,7 @@ export function CoverageCalendar({
     summaryError ? "Couldn't read this year" : 'Reading this year…';
   const loadedDays = loaded.data?.days;
   const daysByKey = useMemo(() => {
-    const map = new Map<string, CoverageDay>();
+    const map = new Map<string, CoverageDayRecord>();
     if (loadedDays) {
       for (const item of loadedDays) {
         map.set(item.day, item);
@@ -226,14 +245,23 @@ export function CoverageCalendar({
   const handleSelectDay = useCallback(
     (day: string, dayIndex: number) => {
       setActiveIndex(dayIndex);
-      setSelectedDay(day);
+      if (!isDayControlled) setLocalSelectedDay(day);
+      onSelectDayChange?.(day);
     },
-    [setActiveIndex],
+    [isDayControlled, onSelectDayChange, setActiveIndex],
   );
 
   const load = (
     next: number,
-    { scroll = false, tell = true }: { scroll?: boolean; tell?: boolean } = {},
+    {
+      scroll = false,
+      tell = true,
+      historyMode = 'push',
+    }: {
+      scroll?: boolean;
+      tell?: boolean;
+      historyMode?: 'push' | 'replace';
+    } = {},
   ) => {
     if (next !== shown) {
       clearTimeout(wind.current);
@@ -241,8 +269,9 @@ export function CoverageCalendar({
         setReels(next > shown ? 'wind' : 'rewind');
         wind.current = setTimeout(() => setReels('still'), WIND_MS);
       }
-      setYear(next);
-      setSelectedDay('');
+      if (!isYearControlled) setLocalYear(next);
+      if (!isDayControlled) setLocalSelectedDay('');
+      onYearChange?.(next, { historyMode });
     }
     setTold(tell ? next : null);
     // On a phone the deck sits above the tower: bring it into view, for a
@@ -257,7 +286,7 @@ export function CoverageCalendar({
   const onTape = summaries.filter((item) => item && item.onTape > 0);
   const recordedYears = onTape.filter((item) => item!.recorded).length;
   const unreadYears = summaries.filter((item) => !item).length;
-  const said = (status: TapeYearState, item: YearSummary | null) =>
+  const said = (status: TapeYearState, item: CoverageYearSummary | null) =>
     status === 'unread'
       ? unread()
       : status === 'off'
@@ -362,7 +391,9 @@ export function CoverageCalendar({
                     }))}
                     year={shown}
                     valueText={`${shown}: ${said(shownStatus, summary)}`}
-                    onPick={(next) => load(next, { tell: false })}
+                    onPick={(next) =>
+                      load(next, { tell: false, historyMode: 'replace' })
+                    }
                   />
                 </TapeDeck>
               </div>
@@ -604,6 +635,8 @@ export function CoverageCalendar({
   );
 }
 
+const COVERAGE_SOURCES: readonly Source[] = ['extended', 'standard', 'recent'];
+
 /** The picked day and its sources, worded as the calendar always has. */
 function Selection({
   day,
@@ -611,7 +644,7 @@ function Selection({
   near = false,
 }: {
   day: string;
-  details: CoverageDay | undefined;
+  details: CoverageDayRecord | undefined;
   /** The copy under the day's month, shown where the deck's is not. */
   near?: boolean;
 }) {
@@ -624,12 +657,11 @@ function Selection({
       <span className="ui-kicker is-accent">SELECTED DAY</span>
       <strong>{day}</strong>:{' '}
       {details
-        ? `${sentence(details.total, 'record')} (${Object.entries(
-            details.sources,
+        ? `${sentence(details.total, 'record')} (${COVERAGE_SOURCES.filter(
+            (source) => details.sources[source] > 0,
           )
-            .filter(([, count]) => count)
             .map(
-              ([source, count]) => `${formatSource(source as Source)} ${count}`,
+              (source) => `${formatSource(source)} ${details.sources[source]}`,
             )
             .join(', ')})`
         : 'No recorded effective events'}
@@ -652,7 +684,7 @@ const Month = memo(function Month({
 }: {
   year: number;
   month: MonthTape;
-  daysByKey: ReadonlyMap<string, CoverageDay>;
+  daysByKey: ReadonlyMap<string, CoverageDayRecord>;
   first: string | null;
   last: string | null;
   selectedDay: string;

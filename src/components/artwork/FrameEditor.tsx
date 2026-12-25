@@ -1,7 +1,12 @@
-import { useState, useEffect, useRef, type ChangeEvent } from 'react';
+import {
+  useState,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  type ChangeEvent,
+} from 'react';
 import { Check, ImagePlus } from 'lucide-react';
-import { ArtistArt } from './ArtistArt';
-import { Button, Checkbox, Notice } from '../ui';
+import { Button, Checkbox, Notice, useFocusOnTransition } from '../ui';
 import { useMotionPreference } from '../motion/motion-preference';
 import { center, mats, styles, type FrameControl } from './frames';
 import './frame-editor.css';
@@ -9,38 +14,70 @@ import './frame-editor.css';
 export function FrameEditor({
   control,
   name,
-  artistKey,
-  image,
 }: {
   control: FrameControl;
   name: string;
-  artistKey: string;
-  image?: string | null;
 }) {
   const { frame, update } = control;
   const { reducedMotion } = useMotionPreference();
   const editor = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const reducedMotionRef = useRef(reducedMotion);
-  useEffect(() => {
-    reducedMotionRef.current = reducedMotion;
-  }, [reducedMotion]);
-  useEffect(() => {
+  const cancelButton = useRef<HTMLButtonElement>(null);
+  const focusEditor = useEffectEvent(() => {
     heading.current?.focus({ preventScroll: true });
     const panel = editor.current;
-    const box = panel?.getBoundingClientRect();
-    if (panel && box && (box.top < 0 || box.bottom > window.innerHeight)) {
-      panel.scrollIntoView?.({
-        block: 'start',
-        behavior: reducedMotionRef.current ? 'auto' : 'smooth',
+    const target = panel?.closest<HTMLElement>('[data-framing]') ?? panel;
+    const box = target?.getBoundingClientRect();
+    if (!target || !box) return;
+    const dialog = target.closest<HTMLElement>('dialog');
+    const containerBox = dialog?.getBoundingClientRect();
+    const headerHeight =
+      dialog
+        ?.querySelector<HTMLElement>('.ui-dialog-header')
+        ?.getBoundingClientRect().height ?? 0;
+    const topBound = (containerBox?.top ?? 0) + headerHeight;
+    const bottomBound = containerBox?.bottom ?? window.innerHeight;
+    const viewportHeight = Math.max(0, bottomBound - topBound);
+    const height = box.height || Math.max(0, box.bottom - box.top);
+    const fitsViewport = height <= viewportHeight;
+    const clipped =
+      box.top < topBound ||
+      (box.bottom > bottomBound && (fitsViewport || box.top >= bottomBound));
+    if (clipped) {
+      target.scrollIntoView?.({
+        block: !fitsViewport ? 'start' : 'nearest',
+        behavior: reducedMotion ? 'auto' : 'smooth',
       });
     }
+  });
+  useEffect(() => {
+    focusEditor();
   }, []);
-  const [busy, setBusy] = useState(false);
+  useFocusOnTransition(control.pendingReset, cancelButton);
+  const [pending, setPending] = useState<'idle' | 'saving' | 'loading'>('idle');
+  const busy = pending !== 'idle';
   const [error, setError] = useState('');
   const [makeDefault, setDefault] = useState(false);
+  const primaryLabel =
+    pending === 'saving'
+      ? control.pendingReset
+        ? 'Resetting...'
+        : 'Saving...'
+      : control.pendingReset
+        ? 'Confirm reset'
+        : 'Done';
+  const statusMessage =
+    pending === 'saving'
+      ? control.pendingReset
+        ? 'Resetting artwork frame...'
+        : 'Saving artwork frame...'
+      : pending === 'loading'
+        ? 'Opening photo...'
+        : control.pendingReset
+          ? `Reset staged for ${name}. Choose Confirm reset to remove custom frame and photo, or Cancel to keep them.`
+          : '';
   async function save() {
-    setBusy(true);
+    setPending('saving');
     setError('');
     try {
       await control.save(makeDefault);
@@ -49,7 +86,7 @@ export function FrameEditor({
         'Could not save this frame. Check your connection and browser storage, then try again.',
       );
     } finally {
-      setBusy(false);
+      setPending('idle');
     }
   }
   async function load(e: ChangeEvent<HTMLInputElement>) {
@@ -60,7 +97,7 @@ export function FrameEditor({
       setError('Choose a PNG, JPEG or WebP image.');
       return;
     }
-    setBusy(true);
+    setPending('loading');
     setError('');
     const url = URL.createObjectURL(file);
     try {
@@ -76,7 +113,7 @@ export function FrameEditor({
       setError('This image could not be opened.');
     } finally {
       URL.revokeObjectURL(url);
-      setBusy(false);
+      setPending('idle');
     }
   }
   function slider(
@@ -105,22 +142,26 @@ export function FrameEditor({
   return (
     <section ref={editor} className="artist-editor" aria-label="Artwork frame">
       <div className="artist-tools">
-        <div className="artist-preview" aria-hidden>
-          <ArtistArt
-            control={control}
-            artistKey={artistKey}
-            name={name}
-            image={image}
-            alt=""
-          />
-        </div>
-        <div className="artist-actions">
+        <div className="artist-heading">
+          <p className="artist-eyebrow">{name}</p>
           <h3 ref={heading} tabIndex={-1}>
             Artwork frame
           </h3>
+        </div>
+        <div className="artist-actions">
+          <Button
+            ref={cancelButton}
+            variant="quiet"
+            size="compact"
+            disabled={busy}
+            onClick={control.cancel}
+          >
+            Cancel
+          </Button>
           <Button
             variant="quiet"
-            disabled={busy}
+            size="compact"
+            disabled={busy || control.pendingReset}
             onClick={() => {
               control.reset();
               setDefault(false);
@@ -129,19 +170,30 @@ export function FrameEditor({
           >
             Reset
           </Button>
-          <Button variant="primary" disabled={busy} onClick={() => void save()}>
+          <Button
+            variant="primary"
+            size="compact"
+            disabled={busy}
+            aria-busy={pending === 'saving'}
+            onClick={() => void save()}
+          >
             <Check size={16} aria-hidden />
-            Done
+            {primaryLabel}
           </Button>
         </div>
       </div>
+      {statusMessage && (
+        <p className="artist-status" role="status" aria-live="polite">
+          {statusMessage}
+        </p>
+      )}
       <fieldset disabled={busy} className="artist-options-grid">
         <div>
           <div className="artist-label">
             Image
             <label className="artist-upload">
               <ImagePlus size={15} aria-hidden />
-              Choose photo
+              {pending === 'loading' ? 'Opening photo...' : 'Choose photo'}
               <input
                 type="file"
                 accept="image/png,image/webp,image/jpeg"
@@ -178,6 +230,8 @@ export function FrameEditor({
             ))}
           </div>
         </div>
+        {slider('size', 'Artwork size', 20, 32)}
+        {slider('pad', 'Mat width', 0, 15, frame.style === 'Bare')}
         <div>
           <div className="artist-label">Mat color</div>
           <div className="artist-paints">
@@ -197,8 +251,6 @@ export function FrameEditor({
             ))}
           </div>
         </div>
-        {slider('size', 'Artwork size', 20, 32)}
-        {slider('pad', 'Mat width', 0, 15, frame.style === 'Bare')}
         {frame.source === 'Photo' && (
           <>
             <div>
@@ -230,32 +282,33 @@ export function FrameEditor({
           </>
         )}
       </fieldset>
-      <div className="artist-save-options">
-        {frame.photo && (
-          <Button
-            variant="link"
-            disabled={busy}
-            onClick={() =>
-              update({ source: 'Catalog', photo: undefined, ...center })
-            }
-          >
-            Remove local photo
-          </Button>
-        )}
-        <Checkbox
-          label="Use this frame, size and mat as the default for other artists"
-          checked={makeDefault}
-          onChange={(e) => setDefault(e.target.checked)}
-        />
+      <div className="artist-footer">
+        <div className="artist-save-options">
+          {frame.photo && (
+            <Button
+              variant="link"
+              disabled={busy}
+              onClick={() =>
+                update({ source: 'Catalog', photo: undefined, ...center })
+              }
+            >
+              Remove local photo
+            </Button>
+          )}
+          <Checkbox
+            label="Use this frame, size and mat as the default for other artists"
+            checked={makeDefault}
+            onChange={(e) => setDefault(e.target.checked)}
+          />
+        </div>
+        <p className="artist-note">
+          {frame.source === 'Photo' && frame.fill
+            ? 'Drag the photo to reposition it. '
+            : ''}
+          Frame settings for {name} follow your archive. Photos and their crop
+          stay in this browser, including after sign-out.
+        </p>
       </div>
-      <p>
-        {frame.source === 'Photo' && frame.fill
-          ? 'Drag the photo to reposition it. '
-          : ''}
-        Frame settings for {name} follow your archive. Photos and their crop
-        stay in this browser, including after sign-out. Choose Reset and then
-        Done to remove this artist’s custom frame and photo.
-      </p>
       {error && (
         <Notice tone="error" role="alert">
           {error}

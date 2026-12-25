@@ -563,7 +563,7 @@ it('keeps the lists, notes and close, showing ten tracks until asked for all', a
   expect(
     screen.queryByRole('button', { name: 'Exclude artist Beta' }),
   ).not.toBeInTheDocument();
-  await user.click(screen.getByRole('button', { name: 'Catalog & options' }));
+  await user.click(screen.getByRole('tab', { name: 'Catalog & options' }));
   expect(
     screen.getByRole('heading', { name: 'Saved catalog data' }),
   ).toBeInTheDocument();
@@ -719,7 +719,7 @@ it('keeps the deck in place when Artist options moves it to a new key', async ()
   open();
   expect(await screen.findByText('6,200')).toBeInTheDocument();
   const wave = document.querySelector('.details-wave');
-  await user.click(screen.getByRole('button', { name: 'Catalog & options' }));
+  await user.click(screen.getByRole('tab', { name: 'Catalog & options' }));
   await user.click(screen.getByText('Choose metadata profile'));
   await user.click(screen.getByRole('button', { name: 'Use this profile' }));
   await vi.waitFor(() =>
@@ -1114,23 +1114,33 @@ it('never shows the last entity’s figures under the entity drilled into', asyn
   ).toBeInTheDocument();
 });
 
-it('opens with no header bar, and the round close button in its row', async () => {
+it('opens with a sticky header bar carrying the title and round close button, adding Back when drilled in', async () => {
   const user = userEvent.setup();
   const { release } = drillSetup();
   release();
   const dialog = await screen.findByRole('dialog', { name: 'Beta' });
-  expect(dialog.querySelector('.ui-dialog-header')).toBeNull();
-  const close = within(dialog).getByRole('button', { name: 'Close details' });
+  const header = dialog.querySelector<HTMLElement>('.ui-dialog-header')!;
+  expect(header).not.toBeNull();
+  expect(header.querySelector('.details-header-title')).toHaveTextContent(
+    'Beta',
+  );
+  expect(
+    within(header).queryByRole('button', { name: 'Back' }),
+  ).not.toBeInTheDocument();
+  const close = within(header).getByRole('button', { name: 'Close details' });
   expect(close).toHaveClass('ui-dialog-close-floating');
-  expect(close.parentElement).toHaveClass('ui-dialog-close-row');
   expect(close.querySelector('svg')).toHaveAttribute('width', '20');
 
-  // Drilled in, the header bar carries Back and the same close button.
+  // Drilled in, the header bar swaps the title for Back and the breadcrumb,
+  // keeping the same close button.
   await drillIntoFirstTrack(user, dialog);
-  const header = dialog.querySelector<HTMLElement>('.ui-dialog-header')!;
-  expect(within(header).getByRole('button', { name: 'Back' })).toBeVisible();
+  const drilledHeader = dialog.querySelector<HTMLElement>('.ui-dialog-header')!;
+  expect(drilledHeader.querySelector('.details-header-title')).toBeNull();
   expect(
-    within(header).getByRole('button', { name: 'Close details' }),
+    within(drilledHeader).getByRole('button', { name: 'Back' }),
+  ).toBeVisible();
+  expect(
+    within(drilledHeader).getByRole('button', { name: 'Close details' }),
   ).toHaveClass('ui-dialog-close-floating');
 });
 
@@ -1174,7 +1184,7 @@ it('scrolls a non-sticky anchor above the tab bar into view on tab selection whi
   anchor.scrollIntoView = anchorScrollIntoView;
   tabs.scrollIntoView = tabsScrollIntoView;
 
-  await user.click(screen.getByRole('button', { name: 'Catalog & options' }));
+  await user.click(screen.getByRole('tab', { name: 'Catalog & options' }));
   expect(anchorScrollIntoView).toHaveBeenCalledWith({
     block: 'start',
     behavior: 'smooth',
@@ -1185,7 +1195,7 @@ it('scrolls a non-sticky anchor above the tab bar into view on tab selection whi
   anchorScrollIntoView.mockClear();
   document.documentElement.setAttribute('data-reduce-motion', '');
   try {
-    await user.click(screen.getByRole('button', { name: 'Overview' }));
+    await user.click(screen.getByRole('tab', { name: 'Overview' }));
     expect(anchorScrollIntoView).toHaveBeenCalledWith({
       block: 'start',
       behavior: 'auto',
@@ -1194,5 +1204,124 @@ it('scrolls a non-sticky anchor above the tab bar into view on tab selection whi
     expect(document.querySelector('.details-wave')).toBe(wave);
   } finally {
     document.documentElement.removeAttribute('data-reduce-motion');
+  }
+});
+
+it('links entity detail tabs to the tabpanel and switches sections with arrow keys', async () => {
+  const user = userEvent.setup();
+  serve({ '/api/entity': ARTIST });
+  open();
+  expect(await screen.findByText('6,200')).toBeInTheDocument();
+
+  const tablist = screen.getByRole('tablist', {
+    name: 'Entity details sections',
+  });
+  expect(tablist).toHaveAttribute('aria-orientation', 'horizontal');
+  const overviewTab = screen.getByRole('tab', { name: 'Overview' });
+  const catalogTab = screen.getByRole('tab', { name: 'Catalog & options' });
+  const panel = screen.getByRole('tabpanel', { name: 'Overview' });
+
+  expect(overviewTab).toHaveAttribute('aria-selected', 'true');
+  expect(overviewTab).toHaveAttribute('aria-controls', panel.id);
+  expect(panel).toHaveAttribute('aria-labelledby', overviewTab.id);
+
+  overviewTab.focus();
+  await user.keyboard('{ArrowRight}');
+  expect(catalogTab).toHaveFocus();
+  expect(catalogTab).toHaveAttribute('aria-selected', 'true');
+  const catalogPanel = screen.getByRole('tabpanel', {
+    name: 'Catalog & options',
+  });
+  expect(catalogTab).toHaveAttribute('aria-controls', catalogPanel.id);
+  expect(catalogPanel).toHaveAttribute('aria-labelledby', catalogTab.id);
+  expect(
+    screen.getByRole('heading', { name: 'Saved catalog data' }),
+  ).toBeInTheDocument();
+
+  await user.keyboard('{ArrowLeft}');
+  expect(overviewTab).toHaveFocus();
+  expect(overviewTab).toHaveAttribute('aria-selected', 'true');
+  expect(
+    screen.getByRole('tabpanel', { name: 'Overview' }),
+  ).toBeInTheDocument();
+});
+
+it('embeds the artwork frame editor inside the details hero deck while keeping the live artwork mounted', async () => {
+  const user = userEvent.setup();
+  serve({ '/api/entity': ARTIST });
+  open();
+  expect(await screen.findByText('6,200')).toBeInTheDocument();
+
+  const dialog = screen.getByRole('dialog', { name: 'Beta' });
+  const deckTop = dialog.querySelector('.details-deck-top')!;
+  const art = deckTop.querySelector('.details-art > .artist-art')!;
+  expect(art).toHaveAttribute('data-finish', 'Sleeve');
+
+  await user.click(within(dialog).getByRole('button', { name: 'Frame art' }));
+  const heading = await within(dialog).findByRole('heading', {
+    name: 'Artwork frame',
+  });
+  expect(heading).toHaveFocus();
+  expect(deckTop.querySelector('.details-meta .artist-editor')).not.toBeNull();
+  expect(deckTop.querySelector('.artist-preview')).toBeNull();
+  expect(deckTop.querySelector('.details-art > .artist-art')).toBe(art);
+  expect(screen.getByRole('dialog', { name: 'Beta' })).toBe(dialog);
+
+  await user.click(within(dialog).getByRole('button', { name: 'Gallery' }));
+  expect(art).toHaveAttribute('data-finish', 'Gallery');
+
+  await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+  expect(art).toHaveAttribute('data-finish', 'Sleeve');
+  expect(deckTop.querySelector('.artist-editor')).toBeNull();
+  expect(
+    within(dialog).getByRole('button', { name: 'Frame art' }),
+  ).toHaveFocus();
+});
+
+it('scrolls a tall details deck clipped behind the sticky dialog header to start when opening the frame editor', async () => {
+  const user = userEvent.setup();
+  const scroll = vi.fn();
+  Element.prototype.scrollIntoView = scroll;
+  const origRect = HTMLElement.prototype.getBoundingClientRect;
+  const rectSpy = vi
+    .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockImplementation(function (this: HTMLElement) {
+      if (this.tagName === 'DIALOG') {
+        return { top: 0, bottom: 800, height: 800 } as DOMRect;
+      }
+      if (this.classList.contains('ui-dialog-header')) {
+        return { top: 0, bottom: 64, height: 64 } as DOMRect;
+      }
+      if (this.classList.contains('details-deck-top')) {
+        return { top: 24, bottom: 860, height: 836 } as DOMRect;
+      }
+      return origRect.call(this);
+    });
+  try {
+    serve({ '/api/entity': ARTIST });
+    open();
+    expect(await screen.findByText('6,200')).toBeInTheDocument();
+
+    const dialog = screen.getByRole('dialog', { name: 'Beta' });
+    const deckTop = dialog.querySelector('.details-deck-top')!;
+    expect(dialog.querySelector('.ui-dialog-header')).not.toBeNull();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Frame art' }));
+    const heading = await within(dialog).findByRole('heading', {
+      name: 'Artwork frame',
+    });
+    await vi.waitFor(() => {
+      expect(heading).toHaveFocus();
+      expect(scroll).toHaveBeenCalledTimes(1);
+    });
+    expect(scroll.mock.contexts[0]).toBe(deckTop);
+    expect(scroll).toHaveBeenLastCalledWith({
+      block: 'start',
+      behavior: 'smooth',
+    });
+  } finally {
+    rectSpy.mockRestore();
+    // @ts-expect-error jsdom has no scrollIntoView of its own to restore.
+    delete Element.prototype.scrollIntoView;
   }
 });

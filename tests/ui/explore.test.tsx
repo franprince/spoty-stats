@@ -11,7 +11,7 @@ import {
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { useState } from 'react';
-import type { Report } from '../../src/shared/types';
+import type { DashboardReport } from '../../src/shared/types';
 import { Explore } from '../../src/components/Explore';
 import { ArtworkLookup } from '../../src/components/explore/ArtworkLookup';
 import { DiscoveryJourneys } from '../../src/components/explore/DiscoveryJourneys';
@@ -34,10 +34,10 @@ const report = {
     minimum_ms: 0,
   },
   summary: { events: 1 },
-} as Report;
+} as DashboardReport;
 
-function ControlledExplore() {
-  const [section, setSection] = useState('compare');
+function ControlledExplore({ initial = 'compare' }: { initial?: string }) {
+  const [section, setSection] = useState(initial);
   return (
     <Explore
       archive={{ first_day: '2025-01-01', last_day: '2026-06-01' }}
@@ -48,8 +48,8 @@ function ControlledExplore() {
     />
   );
 }
-function mount() {
-  renderWithQuery(<ControlledExplore />);
+function mount(initial = 'compare') {
+  renderWithQuery(<ControlledExplore initial={initial} />);
 }
 afterEach(() => {
   vi.useRealTimers();
@@ -133,8 +133,6 @@ it('compares editable local date ranges and explains measured time', async () =>
             active_days: 2,
           },
           relationship: {
-            earlier_artists: 1,
-            later_artists: 1,
             shared_artists: 1,
             new_artists: 0,
             past_artists: 0,
@@ -205,12 +203,30 @@ it('compares editable local date ranges and explains measured time', async () =>
   expect(
     screen.queryByRole('button', { name: 'Play' }),
   ).not.toBeInTheDocument();
-  expect(screen.getByLabelText('Month')).toHaveAttribute('max', '2');
+  const monthSlider = screen.getByLabelText('Month');
+  expect(monthSlider).toHaveAttribute('max', '2');
+  expect(monthSlider).toHaveAttribute(
+    'aria-valuetext',
+    '2025-01: 3 recorded events',
+  );
+  const monthSummary = screen.getByText(/2025-01: 3 recorded events/);
+  expect(monthSummary).toHaveAttribute('aria-live', 'polite');
+  expect(monthSummary).toHaveAttribute('aria-atomic', 'true');
   // user-event cannot move a range input in jsdom.
-  fireEvent.change(screen.getByLabelText('Month'), { target: { value: '1' } });
-  expect(
-    screen.getByText(/No artist events recorded; archive completeness unknown/),
-  ).toBeInTheDocument();
+  fireEvent.change(monthSlider, { target: { value: '1' } });
+  expect(monthSlider).toHaveAttribute(
+    'aria-valuetext',
+    '2025-02: 0 recorded events',
+  );
+  expect(monthSummary).toHaveTextContent(
+    /2025-02: 0 recorded events\. No artist events recorded; archive completeness unknown/,
+  );
+  fireEvent.change(monthSlider, { target: { value: '2' } });
+  expect(monthSlider).toHaveAttribute(
+    'aria-valuetext',
+    '2025-03: 2 recorded events',
+  );
+  expect(monthSummary).toHaveTextContent(/2025-03: 2 recorded events/);
   await user.clear(screen.getByLabelText('Find an artist'));
   await user.type(screen.getByLabelText('Find an artist'), 'previous search');
   await user.click(
@@ -274,8 +290,7 @@ it('opens chapters, saves a private note and shows the saved period', async () =
       return new Response(JSON.stringify(value), { status: 200 });
     }),
   );
-  mount();
-  await user.click(screen.getByRole('button', { name: 'Life chapters' }));
+  mount('chapters');
   expect(await screen.findByText(/No chapters yet/)).toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'Add a chapter' }));
   await user.clear(screen.getByLabelText('Chapter name'));
@@ -396,6 +411,64 @@ it.each([
   },
 );
 
+it('shows artwork status and errors before query invalidation settles while keeping the button disabled', async () => {
+  const user = userEvent.setup();
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(
+      new Response(JSON.stringify({ job: { status: 'done', error: null } })),
+    )
+    .mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          job: { status: 'failed', error: 'Spotify oEmbed unavailable.' },
+        }),
+      ),
+    );
+  vi.stubGlobal('fetch', fetch);
+
+  let resolveInvalidation!: () => void;
+  const { client } = renderWithQuery(
+    <ArtworkLookup kind="track" id={'C'.repeat(22)} />,
+  );
+  vi.spyOn(client, 'invalidateQueries').mockImplementation(
+    () =>
+      new Promise<void>((resolve) => {
+        resolveInvalidation = resolve;
+      }),
+  );
+
+  await user.click(screen.getByRole('button', { name: 'Find cover' }));
+  expect(await screen.findByRole('status')).toHaveTextContent(
+    'Artwork updated.',
+  );
+  expect(
+    screen.getByRole('button', { name: 'Finding artwork…' }),
+  ).toBeDisabled();
+
+  await act(async () => {
+    resolveInvalidation();
+  });
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Find cover' })).toBeEnabled(),
+  );
+
+  await user.click(screen.getByRole('button', { name: 'Find cover' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Spotify oEmbed unavailable.',
+  );
+  expect(
+    screen.getByRole('button', { name: 'Finding artwork…' }),
+  ).toBeDisabled();
+
+  await act(async () => {
+    resolveInvalidation();
+  });
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Find cover' })).toBeEnabled(),
+  );
+});
+
 it('holds Compare eras in its own loading state until the archive span arrives', async () => {
   vi.stubGlobal(
     'fetch',
@@ -408,10 +481,6 @@ it('holds Compare eras in its own loading state until the archive span arrives',
     onSection: () => {},
   };
   const view = renderWithQuery(<Explore {...props} />);
-  // The tabs are usable at once; the tool keeps its place with a status line.
-  expect(
-    screen.getByRole('navigation', { name: 'Explore sections' }),
-  ).toBeInTheDocument();
   expect(await screen.findByRole('status')).toHaveTextContent(
     'Loading compare eras…',
   );
@@ -504,8 +573,6 @@ it('plays each era on its own turntable, a groove per top artist', async () => {
             earlier: ERA('2025-01-01', '2025-12-31', 100),
             later: ERA('2026-01-01', '2026-06-01', 50),
             relationship: {
-              earlier_artists: 2,
-              later_artists: 2,
               shared_artists: 1,
               new_artists: 1,
               past_artists: 1,
@@ -592,8 +659,7 @@ it('opens a Discography record’s days in Compare eras', async () => {
       return new Response(JSON.stringify(value));
     }),
   );
-  mount();
-  await user.click(screen.getByRole('button', { name: 'Life chapters' }));
+  mount('chapters');
   const shelf = await screen.findByRole('list', {
     name: 'Records, oldest first',
   });
@@ -810,8 +876,6 @@ it('buffers invalid Compare eras dates inline, keeps previous data mounted, and 
           active_days: 150,
         },
         relationship: {
-          earlier_artists: 10,
-          later_artists: 12,
           shared_artists: 5,
           new_artists: 7,
           past_artists: 5,
@@ -881,10 +945,12 @@ it('buffers invalid Compare eras dates inline, keeps previous data mounted, and 
   expect(laterFrom).not.toHaveAttribute('aria-invalid');
   expect(laterThrough).not.toHaveAttribute('aria-invalid');
 
-  // Clicking Swap dates fixes the order, clears the alert, and queries the new valid range.
+  // Clicking Swap dates fixes the order, clears the alert, moves focus to Earlier From, and queries the new valid range.
   await user.click(swapButton);
   expect(earlierFrom).toHaveValue('2025-12-31');
   expect(earlierThrough).toHaveValue('2026-06-01');
+  expect(earlierFrom).toHaveFocus();
+  expect(laterFrom).not.toHaveFocus();
   expect(within(earlierFieldset).queryByRole('alert')).not.toBeInTheDocument();
   expect(earlierFrom).not.toHaveAttribute('aria-invalid');
   expect(earlierThrough).not.toHaveAttribute('aria-invalid');
@@ -900,6 +966,17 @@ it('buffers invalid Compare eras dates inline, keeps previous data mounted, and 
   expect(
     await screen.findByText('EARLIER · 2025-12-31 to 2026-06-01'),
   ).toBeInTheDocument();
+
+  // Inverting Later era and clicking its Swap dates focuses Later From (not Earlier From).
+  fireEvent.change(laterFrom, { target: { value: '2026-09-01' } });
+  const laterSwapButton = within(laterFieldset).getByRole('button', {
+    name: 'Swap dates',
+  });
+  await user.click(laterSwapButton);
+  expect(laterFrom).toHaveValue('2026-06-01');
+  expect(laterThrough).toHaveValue('2026-09-01');
+  expect(laterFrom).toHaveFocus();
+  expect(earlierFrom).not.toHaveFocus();
 });
 
 it('commits sequential cross-year edits automatically and keeps previous data while fetching or incomplete', async () => {
@@ -928,8 +1005,6 @@ it('commits sequential cross-year edits automatically and keeps previous data wh
           active_days: 40,
         },
         relationship: {
-          earlier_artists: 4,
-          later_artists: 5,
           shared_artists: 2,
           new_artists: 3,
           past_artists: 2,
@@ -1010,8 +1085,6 @@ it('commits sequential cross-year edits automatically and keeps previous data wh
         active_days: 40,
       },
       relationship: {
-        earlier_artists: 4,
-        later_artists: 5,
         shared_artists: 3,
         new_artists: 2,
         past_artists: 1,
@@ -1158,4 +1231,127 @@ it('separates artist search misses in DiscoveryJourneys and restores choices via
   await user.click(inlineClear);
   expect(searchInput).toHaveValue('');
   expect(searchInput).toHaveFocus();
+});
+
+it('labels Discovery journeys quick-pick chips, adds full-name tooltips, and defines desktop wrap and mobile fade rules', async () => {
+  const user = userEvent.setup();
+  const longName = 'King Gizzard & The Lizard Wizard';
+  const defaultChoices = [
+    { key: 'massive', name: 'Massive Attack', events: 24, music_artist: true },
+    { key: 'kendrick', name: 'Kendrick Lamar', events: 18, music_artist: true },
+    { key: 'kglw', name: longName, events: 14, music_artist: true },
+  ];
+  const makeJourney = (key: string, name: string) => ({
+    key,
+    name,
+    first_day: '2025-01-01',
+    last_day: '2026-01-01',
+    events: 24,
+    measured_ms: 120000,
+    months: [{ month: '2025-01', events: 24 }],
+    returns: [],
+    music_artist: true,
+    catalog: null,
+  });
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string) => {
+      const url = new URL(input, 'http://localhost');
+      if (url.searchParams.get('search')) {
+        return Response.json({
+          choices: [defaultChoices[1]],
+          journey: makeJourney('kendrick', 'Kendrick Lamar'),
+        });
+      }
+      return Response.json({
+        choices: defaultChoices,
+        journey: makeJourney('massive', 'Massive Attack'),
+      });
+    }),
+  );
+
+  renderWithQuery(
+    <DiscoveryJourneys
+      active
+      query="timezone=UTC&range=all&content=music&minimum_ms=0"
+      selectedKey=""
+      onSelectKey={() => {}}
+    />,
+  );
+
+  const quickPicksStrip = await screen.findByRole('group', {
+    name: 'Quick picks',
+  });
+  expect(quickPicksStrip).toHaveClass('explore-artist-strip');
+  const label = document.querySelector('.explore-artist-picks-label')!;
+  expect(label).toHaveTextContent('Quick picks');
+  expect(quickPicksStrip.getAttribute('aria-labelledby')).toBe(label.id);
+  expect(
+    within(quickPicksStrip).getByRole('button', { name: /Massive Attack/ }),
+  ).toHaveAttribute('title', 'Massive Attack');
+  expect(
+    within(quickPicksStrip).getByRole('button', { name: new RegExp(longName) }),
+  ).toHaveAttribute('title', longName);
+
+  await user.type(screen.getByLabelText('Find an artist'), 'Kendrick');
+  const topMatchesStrip = await screen.findByRole(
+    'group',
+    { name: 'Top matches' },
+    { timeout: searchDelayMs + 1500 },
+  );
+  expect(label).toHaveTextContent('Top matches');
+  expect(topMatchesStrip.getAttribute('aria-labelledby')).toBe(label.id);
+  expect(
+    within(topMatchesStrip).getByRole('button', { name: /Kendrick Lamar/ }),
+  ).toHaveAttribute('title', 'Kendrick Lamar');
+
+  const desktopDecls = new Map<string, string>();
+  const mobileDecls = new Map<string, string>();
+  parse(readFileSync('src/components/explore.css', 'utf8')).walkDecls(
+    (decl) => {
+      const rule = decl.parent as {
+        selector?: string;
+        parent?: { type?: string; name?: string; params?: string };
+      };
+      const selector = rule.selector ?? '';
+      const isMobile =
+        rule.parent?.type === 'atrule' &&
+        rule.parent.name === 'media' &&
+        rule.parent.params === '(max-width: 750px)';
+      (isMobile ? mobileDecls : desktopDecls).set(
+        `${selector} :: ${decl.prop}`,
+        decl.value,
+      );
+    },
+  );
+  expect(desktopDecls.get('.explore-artist-strip :: flex-wrap')).toBe('wrap');
+  expect(desktopDecls.get('.explore-artist-strip :: overflow-x')).toBe(
+    'visible',
+  );
+  expect(desktopDecls.get('.explore-artist-strip > button :: max-width')).toBe(
+    'min(100%, 260px)',
+  );
+  expect(mobileDecls.get('.explore-artist-strip :: flex-wrap')).toBe('nowrap');
+  expect(mobileDecls.get('.explore-artist-strip :: overflow-x')).toBe('auto');
+  expect(mobileDecls.get('.explore-artist-strip :: scroll-snap-type')).toBe(
+    'x proximity',
+  );
+  expect(mobileDecls.get('.explore-artist-strip :: padding-inline-end')).toBe(
+    'var(--space-32)',
+  );
+  expect(mobileDecls.get('.explore-artist-strip :: mask-image')).toContain(
+    'linear-gradient',
+  );
+  expect(mobileDecls.get('.explore-artist-strip :: mask-image')).toContain(
+    'var(--text)',
+  );
+  expect(mobileDecls.get('.explore-artist-strip :: mask-image')).toContain(
+    'var(--space-32)',
+  );
+  expect(
+    mobileDecls.get('.explore-artist-strip > button :: scroll-snap-align'),
+  ).toBe('start');
+  expect(mobileDecls.get('.explore-artist-strip > button :: max-width')).toBe(
+    'min(78vw, 240px)',
+  );
 });

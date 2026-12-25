@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 import { openDatabase, readState } from '../../src/server/database';
 import { createAnalytics } from '../../src/server/analytics';
 import { rankSelection } from '../../src/server/analytics/rankings';
@@ -642,6 +642,156 @@ test('genre and origin totals keep row-by-row float summation', () => {
       rowByRow,
       rowByRow,
     ]);
+  } finally {
+    db.close();
+  }
+});
+
+test('normalize bypasses String.prototype.normalize for plain ASCII and matches Unicode canonical keys byte-for-byte', () => {
+  const reference = (value: string) =>
+    value.normalize('NFC').trim().toLocaleLowerCase('en-US');
+
+  const asciiInputs = [
+    '',
+    '   ',
+    '\t\n\r\v\f  The Beatles  \t',
+    "  1989 (Taylor's Version) [Deluxe]  ",
+    'AC/DC - Back in Black (2009 Remaster)',
+    '  multiple   internal   spaces  ',
+    'R.E.M. / Automatic for the People',
+    ...Array.from({ length: 128 }, (_, code) => {
+      const ch = String.fromCharCode(code);
+      return ` ${ch}AbZ09${ch} `;
+    }),
+  ];
+  const expectedAscii = asciiInputs.map(reference);
+
+  const unicodeInputs = [
+    'Café',
+    'Cafe\u0301',
+    '  Édith Piaf  ',
+    '  E\u0301dith Piaf  ',
+    'Björk',
+    'Bjo\u0308rk',
+    '\u00a0Non-Breaking Space\u00a0',
+    '\ufeffByte Order Mark\ufeff',
+    'ＡＢＣ１２３　Full-Width',
+    'Daft Punk 🎵🔥',
+    'İstanbul',
+    'Straße',
+    '日本語 アルバム',
+  ];
+  const expectedUnicode = unicodeInputs.map(reference);
+
+  const normalizeSpy = spyOn(String.prototype, 'normalize');
+  try {
+    for (let i = 0; i < asciiInputs.length; i++) {
+      expect(normalize(asciiInputs[i])).toBe(expectedAscii[i]);
+    }
+    expect(normalizeSpy).not.toHaveBeenCalled();
+
+    for (let i = 0; i < unicodeInputs.length; i++) {
+      normalizeSpy.mockClear();
+      expect(normalize(unicodeInputs[i])).toBe(expectedUnicode[i]);
+      expect(normalizeSpy).toHaveBeenCalledTimes(1);
+    }
+    // Composed and decomposed forms produce identical canonical keys
+    expect(normalize('Café')).toBe(normalize('Cafe\u0301'));
+    expect(normalize('Édith Piaf')).toBe(normalize('E\u0301dith Piaf'));
+    expect(normalize('Björk')).toBe(normalize('Bjo\u0308rk'));
+  } finally {
+    normalizeSpy.mockRestore();
+  }
+});
+
+test('Rankings and Listening Stories reuse revision-scoped albumKey cache and reset on archive revision update', () => {
+  const db = openDatabase(':memory:');
+  try {
+    const play = (
+      ts: string,
+      artist: string,
+      album: string,
+      trackNum: number,
+    ) => ({
+      ts,
+      ms_played: 180000,
+      master_metadata_track_name: `Track ${trackNum}`,
+      master_metadata_album_artist_name: artist,
+      master_metadata_album_album_name: album,
+      spotify_track_uri: uri(trackNum),
+      skipped: false,
+    });
+    importHistory(db, 'rev1.json', [
+      play('2025-01-01T10:00:00Z', 'Artist A', 'Café 1', 1),
+      play('2025-01-02T10:00:00Z', 'Artist A', 'Café 1', 1),
+      play('2025-01-03T10:00:00Z', 'Artist B', 'Naïve 2', 2),
+      play('2025-01-04T10:00:00Z', 'Artist C', 'Résumé 3', 3),
+    ]);
+
+    const analytics = createAnalytics(db);
+    const stories = createListeningStories(db, analytics, Date.now, false);
+    const rev1AlbumKey = analytics.exploreData(filters()).albumKey;
+    expect(analytics.exploreData(filters('minimum_ms=30000')).albumKey).toBe(
+      rev1AlbumKey,
+    );
+
+    const normalizeSpy = spyOn(String.prototype, 'normalize');
+    try {
+      // First uncached Rankings call populates the revision-scoped albumKey cache (3 distinct accented albums)
+      const rankAll = analytics.rankings(filters(), {
+        kind: 'albums',
+        offset: 0,
+        limit: 50,
+        search: '',
+      });
+      expect(rankAll.total).toBe(3);
+      expect(normalizeSpy).toHaveBeenCalledTimes(3);
+
+      // Second uncached Rankings call with different filters reuses cached album keys
+      normalizeSpy.mockClear();
+      const rankFiltered = analytics.rankings(filters('minimum_ms=30000'), {
+        kind: 'albums',
+        offset: 0,
+        limit: 50,
+        search: '',
+      });
+      expect(rankFiltered.total).toBe(3);
+      expect(normalizeSpy).not.toHaveBeenCalled();
+
+      // Uncached Listening Stories calls on the same revision reuse the cached album keys
+      const storiesAll = stories(filters());
+      expect(storiesAll.months[0]?.albums?.map((a) => a.key)).toEqual([
+        'artist a:café 1',
+        'artist b:naïve 2',
+        'artist c:résumé 3',
+      ]);
+
+      // Importing new plays advances the archive revision and resets the shared albumKey cache
+      importHistory(db, 'rev2.json', [
+        play('2025-01-05T10:00:00Z', 'Artist D', 'Björk 4', 4),
+      ]);
+      const rev2AlbumKey = analytics.exploreData(filters()).albumKey;
+      expect(rev2AlbumKey).not.toBe(rev1AlbumKey);
+
+      // Listening Stories populates the fresh rev2 albumKey cache first
+      const storiesAfterImport = stories(filters());
+      expect(storiesAfterImport.months[0]?.albums?.map((a) => a.key)).toContain(
+        'artist d:björk 4',
+      );
+
+      // Rankings on rev2 immediately reuses the album keys populated by Listening Stories (0 recomputations)
+      normalizeSpy.mockClear();
+      const rankAfterImport = analytics.rankings(filters(), {
+        kind: 'albums',
+        offset: 0,
+        limit: 50,
+        search: '',
+      });
+      expect(rankAfterImport.total).toBe(4);
+      expect(normalizeSpy).not.toHaveBeenCalled();
+    } finally {
+      normalizeSpy.mockRestore();
+    }
   } finally {
     db.close();
   }

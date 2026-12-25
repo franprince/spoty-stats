@@ -184,15 +184,17 @@ describe('report-free navigation views', () => {
     },
   );
 
-  it.each([['favorites/top', '/?tab=favorites&section=top', true]])(
-    '%s still fetches /api/report with expected insights flag',
-    async (_name, path, withoutInsights) => {
+  it.each([['favorites/top', '/?tab=favorites&section=top']])(
+    '%s fetches /api/report without legacy insights query parameter',
+    async (_name, path) => {
       const calls = mountApp(path);
       await waitFor(() =>
         expect(calls.some((url) => url.startsWith('/api/report'))).toBe(true),
       );
       const reportUrl = calls.find((url) => url.startsWith('/api/report'))!;
-      expect(reportUrl.includes('insights=0')).toBe(withoutInsights);
+      expect(
+        new URL(reportUrl, 'http://local').searchParams.has('insights'),
+      ).toBe(false);
     },
   );
 

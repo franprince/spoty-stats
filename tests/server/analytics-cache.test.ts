@@ -113,7 +113,7 @@ test('all analytical routes have identical cold/warm bodies and canonical defaul
     '/api/listening-stories',
     '/api/listening-stories/eras',
     '/api/listening-stories/origins',
-    '/api/listening-stories/genre-artists?genre=unknown&month=2026-01',
+    '/api/listening-stories/genre-artists?genre=unknown',
     '/api/listening-stories/favorites?kind=track&metric=hours',
     '/api/artist-origins/artists?q=Track&limit=5',
     '/api/explore/rediscovery',
@@ -764,7 +764,7 @@ test('compressed analytics retain private headers, raw byte accounting and revis
   expect((await get(cache)).headers.get('Content-Encoding')).toBeNull();
 });
 
-test('dashboard results omit insights, match the full report and cache each view separately', async () => {
+test('/api/report returns dashboard payload and ignores legacy insights query parameters on a single cache entry', async () => {
   const { db } = database();
   importHistory(
     db,
@@ -772,33 +772,22 @@ test('dashboard results omit insights, match the full report and cache each view
     Array.from({ length: 30 }, (_, i) => row(i)),
   );
   const cache = service(db);
-  const dashboard = await (await get(cache, '/api/report?insights=0')).json();
-  expect(dashboard.insights).toBeUndefined();
-  expect(dashboard.daily).toBeUndefined();
-  expect(dashboard.hours).toBeUndefined();
-  expect(dashboard.weekly).toBeUndefined();
-  const full = await (await get(cache)).json();
-  expect(full.insights.totals.events).toBe(30);
-  const expected = { ...full };
-  delete expected.insights;
-  delete expected.daily;
-  delete expected.hours;
-  delete expected.weekly;
-  expect(dashboard).toEqual(expected);
-  expect(
-    (await get(cache, '/api/report?insights=1')).headers.get(
-      'X-Analytics-Cache',
-    ),
-  ).toBe('hit');
-  expect(
-    (await get(cache, '/api/report?insights=0')).headers.get(
-      'X-Analytics-Cache',
-    ),
-  ).toBe('hit');
-  expect(cache.stats.computations).toBe(2);
-  await expect(get(cache, '/api/report?insights=maybe')).rejects.toThrow(
-    'Invalid report insights option',
-  );
+  const report = await (await get(cache, '/api/report')).json();
+  expect(report.summary.events).toBe(30);
+  expect(report.insights).toBeUndefined();
+  expect(report.daily).toBeUndefined();
+  expect(report.hours).toBeUndefined();
+  expect(report.weekly).toBeUndefined();
+  const legacyOff = await get(cache, '/api/report?insights=0');
+  expect(legacyOff.headers.get('X-Analytics-Cache')).toBe('hit');
+  expect(await legacyOff.json()).toEqual(report);
+  const legacyOn = await get(cache, '/api/report?insights=1');
+  expect(legacyOn.headers.get('X-Analytics-Cache')).toBe('hit');
+  expect(await legacyOn.json()).toEqual(report);
+  const legacyOther = await get(cache, '/api/report?insights=maybe');
+  expect(legacyOther.headers.get('X-Analytics-Cache')).toBe('hit');
+  expect(await legacyOther.json()).toEqual(report);
+  expect(cache.stats.computations).toBe(1);
 });
 
 test('startup warms default views, preserves gzip parity and still invalidates on archive changes', async () => {
@@ -821,7 +810,7 @@ test('startup warms default views, preserves gzip parity and still invalidates o
   expect(cache.stats.computations).toBe(5);
   for (const path of [
     '/api/home-timeline',
-    '/api/report?insights=0',
+    '/api/report',
     '/api/listening-stories',
     '/api/explore/habits',
   ]) {
@@ -856,10 +845,7 @@ test('startup warms default views, preserves gzip parity and still invalidates o
     ).headers.get('X-Analytics-Cache'),
   ).toBe('miss');
   importHistory(db, 'warmup-new.json', [row(31)]);
-  const fresh = await get(
-    cache,
-    '/api/report?insights=0&timezone=America/Buenos_Aires',
-  );
+  const fresh = await get(cache, '/api/report?timezone=America/Buenos_Aires');
   expect(fresh.headers.get('X-Analytics-Cache')).toBe('miss');
   expect((await fresh.json()).summary.events).toBe(31);
 });
@@ -927,15 +913,11 @@ test('file-backed startup warming leaves HTTP health and authentication availabl
   expect(health.status).toBe(200);
   expect(performance.now() - started).toBeLessThan(1000);
   await warming;
-  const unauthorized = await app.handle(
-    new Request(base + '/api/report?insights=0'),
-  );
+  const unauthorized = await app.handle(new Request(base + '/api/report'));
   expect(unauthorized.status).toBe(401);
   expect(cache.diagnostics().warmup.state).toBe('complete');
   expect(
-    (await get(cache, '/api/report?insights=0')).headers.get(
-      'X-Analytics-Cache',
-    ),
+    (await get(cache, '/api/report')).headers.get('X-Analytics-Cache'),
   ).toBe('hit');
 });
 
@@ -1011,7 +993,7 @@ test('the real server startup honors the warm timezone without an owner visit', 
     }
     expect(state).toBe('complete');
     for (const endpoint of [
-      '/api/report?insights=0',
+      '/api/report',
       '/api/listening-stories',
       '/api/explore/habits',
       '/api/listening-stories/favorites',
@@ -1510,4 +1492,562 @@ test('calculationFor returns canonical query, timezone, catalog, and clock acros
     catalog: true,
     clock: false,
   });
+});
+
+function createFakeRedisServer() {
+  const encoder = new TextEncoder();
+  const decoder = new TextDecoder();
+  const values = new Map<string, Uint8Array>();
+  const sockets = new Set<Bun.Socket>();
+  const outgoing = new Map<
+    Bun.Socket,
+    { chunks: Uint8Array[]; offset: number }
+  >();
+  const incoming = new Map<Bun.Socket, Buffer>();
+  let hold = false;
+  const held: (() => void)[] = [];
+  const waiters: { count: number; resolve: () => void }[] = [];
+
+  function notifyWaiters() {
+    for (let i = waiters.length - 1; i >= 0; i--) {
+      if (held.length >= waiters[i].count) {
+        const waiter = waiters.splice(i, 1)[0];
+        waiter.resolve();
+      }
+    }
+  }
+
+  function flushSocket(socket: Bun.Socket) {
+    const queue = outgoing.get(socket);
+    if (!queue) return;
+    while (queue.chunks.length > 0) {
+      const head = queue.chunks[0];
+      const slice = queue.offset ? head.subarray(queue.offset) : head;
+      const written = socket.write(slice);
+      if (written < slice.byteLength) {
+        queue.offset += written;
+        return;
+      }
+      queue.chunks.shift();
+      queue.offset = 0;
+    }
+  }
+
+  function send(socket: Bun.Socket, ...chunks: Uint8Array[]) {
+    let queue = outgoing.get(socket);
+    if (!queue) {
+      queue = { chunks: [], offset: 0 };
+      outgoing.set(socket, queue);
+    }
+    queue.chunks.push(...chunks);
+    flushSocket(socket);
+  }
+
+  function parseCommand(
+    buffer: Buffer,
+  ): { args: Uint8Array[]; consumed: number } | null {
+    if (buffer.length === 0 || buffer[0] !== 42) return null; // '*'
+    const headerEnd = buffer.indexOf('\r\n');
+    if (headerEnd === -1) return null;
+    const count = Number(buffer.subarray(1, headerEnd).toString('ascii'));
+    let offset = headerEnd + 2;
+    const args: Uint8Array[] = [];
+    for (let i = 0; i < count; i++) {
+      if (offset >= buffer.length || buffer[offset] !== 36) return null; // '$'
+      const lenEnd = buffer.indexOf('\r\n', offset);
+      if (lenEnd === -1) return null;
+      const length = Number(
+        buffer.subarray(offset + 1, lenEnd).toString('ascii'),
+      );
+      const start = lenEnd + 2;
+      const end = start + length;
+      if (buffer.length < end + 2) return null;
+      args.push(new Uint8Array(buffer.subarray(start, end)));
+      offset = end + 2;
+    }
+    return { args, consumed: offset };
+  }
+
+  function handleCommand(socket: Bun.Socket, args: Uint8Array[]) {
+    const command = decoder.decode(args[0]).toUpperCase();
+    if (command === 'HELLO') {
+      send(socket, encoder.encode('%1\r\n$5\r\nproto\r\n:3\r\n'));
+      return;
+    }
+    const reply = () => {
+      if (command === 'GET') {
+        const key = decoder.decode(args[1]);
+        const value = values.get(key);
+        if (!value) send(socket, encoder.encode('_\r\n'));
+        else
+          send(
+            socket,
+            encoder.encode(`$${value.byteLength}\r\n`),
+            value,
+            encoder.encode('\r\n'),
+          );
+      } else if (command === 'SET') {
+        const key = decoder.decode(args[1]);
+        values.set(key, new Uint8Array(args[2]));
+        send(socket, encoder.encode('+OK\r\n'));
+      } else {
+        send(socket, encoder.encode('+OK\r\n'));
+      }
+    };
+    if (hold) {
+      held.push(reply);
+      notifyWaiters();
+    } else {
+      reply();
+    }
+  }
+
+  const server = Bun.listen({
+    hostname: '127.0.0.1',
+    port: 0,
+    socket: {
+      open(socket) {
+        sockets.add(socket);
+        incoming.set(socket, Buffer.alloc(0));
+      },
+      data(socket, data) {
+        let buffer = Buffer.concat([
+          incoming.get(socket) ?? Buffer.alloc(0),
+          Buffer.from(data),
+        ]);
+        while (true) {
+          const parsed = parseCommand(buffer);
+          if (!parsed) break;
+          buffer = buffer.subarray(parsed.consumed);
+          handleCommand(socket, parsed.args);
+        }
+        incoming.set(socket, buffer);
+      },
+      drain(socket) {
+        flushSocket(socket);
+      },
+      close(socket) {
+        sockets.delete(socket);
+        incoming.delete(socket);
+        outgoing.delete(socket);
+      },
+    },
+  });
+
+  const api = {
+    url: `redis://127.0.0.1:${server.port}`,
+    values,
+    setHold(next: boolean) {
+      hold = next;
+    },
+    waitForHeld(count: number) {
+      if (held.length >= count) return Promise.resolve();
+      return new Promise<void>((resolve) => {
+        waiters.push({ count, resolve });
+      });
+    },
+    releaseAll() {
+      for (const reply of held.splice(0)) reply();
+    },
+    close() {
+      for (const socket of sockets) socket.terminate();
+      server.stop(true);
+    },
+  };
+  cleanups.push(() => api.close());
+  return api;
+}
+
+test('3 to 8 concurrent Redis reads for distinct keys complete with zero bypasses and zero redundant DB queries', async () => {
+  const { db } = database();
+  importHistory(
+    db,
+    'concurrent-reads.json',
+    Array.from({ length: 12 }, (_, i) => row(i)),
+  );
+  const redis = createFakeRedisServer();
+  const store = createResultStore({ url: redis.url, timeoutMs: 2000 });
+  cleanups.push(() => store.close());
+  const cache = service(db, { store });
+  const paths = Array.from({ length: 8 }, (_, i) => `/api/history?offset=${i}`);
+
+  for (const path of paths) {
+    const cold = await get(cache, path);
+    expect(cold.status).toBe(200);
+    expect(cold.headers.get('X-Analytics-Cache')).toBe('miss');
+  }
+  expect(cache.stats.computations).toBe(8);
+  expect(store.memory.size).toBe(0);
+
+  redis.setHold(true);
+  const requests = paths.map((path) => get(cache, path));
+  await redis.waitForHeld(8);
+  expect(store.diagnostics().pending_commands).toBe(8);
+  expect(store.diagnostics().reserved_bytes).toBe(0);
+  expect(store.diagnostics().bypasses).toBe(0);
+  redis.releaseAll();
+
+  const responses = await Promise.all(requests);
+  for (const response of responses) {
+    expect(response.status).toBe(200);
+    expect(response.headers.get('X-Analytics-Cache')).toBe('hit');
+  }
+  expect(cache.stats.computations).toBe(8);
+  expect(store.diagnostics().redisHits).toBe(8);
+  expect(store.diagnostics().bypasses).toBe(0);
+  expect(store.diagnostics().pending_commands).toBe(0);
+  expect(store.diagnostics().reserved_bytes).toBe(0);
+  expect(store.memory.size).toBe(0);
+});
+
+test('a 9th concurrent Redis command bypasses immediately while 8 commands are pending', async () => {
+  const redis = createFakeRedisServer();
+  for (let i = 0; i < 9; i++)
+    redis.values.set(`key:${i}`, new Uint8Array([i + 1]));
+  const store = createResultStore({ url: redis.url, timeoutMs: 2000 });
+  cleanups.push(() => store.close());
+
+  redis.setHold(true);
+  const pendingReads = Array.from({ length: 8 }, (_, i) =>
+    store.get(`key:${i}`),
+  );
+  await redis.waitForHeld(8);
+  expect(store.diagnostics().pending_commands).toBe(8);
+  expect(store.diagnostics().reserved_bytes).toBe(0);
+
+  expect(await store.get('key:8')).toBeNull();
+  expect(store.diagnostics().bypasses).toBe(1);
+  expect(store.diagnostics().pending_commands).toBe(8);
+
+  expect(await store.set('fallback:write', new Uint8Array([99]))).toBe(true);
+  expect(store.diagnostics().bypasses).toBe(2);
+  expect(store.memory.get('fallback:write')).toEqual(new Uint8Array([99]));
+
+  redis.releaseAll();
+  const results = await Promise.all(pendingReads);
+  for (let i = 0; i < 8; i++)
+    expect(results[i]).toEqual(new Uint8Array([i + 1]));
+  expect(store.diagnostics().redisHits).toBe(8);
+  expect(store.diagnostics().pending_commands).toBe(0);
+  expect(store.diagnostics().reserved_bytes).toBe(0);
+});
+
+test('concurrent reads hit Redis during an active compressed write within the 32 MiB budget', async () => {
+  const redis = createFakeRedisServer();
+  for (let i = 0; i < 7; i++)
+    redis.values.set(`read:${i}`, new Uint8Array([10 + i]));
+  const store = createResultStore({ url: redis.url, timeoutMs: 2000 });
+  cleanups.push(() => store.close());
+  store.memory.set('write:active', new Uint8Array([0]), 1, 60_000);
+  expect(store.memory.size).toBe(1);
+
+  const compressedPayload = new Uint8Array(4 * 1024 * 1024).fill(7);
+  redis.setHold(true);
+  const writePromise = store.set('write:active', compressedPayload);
+  const readPromises = Array.from({ length: 7 }, (_, i) =>
+    store.get(`read:${i}`),
+  );
+  await redis.waitForHeld(8);
+  expect(store.diagnostics().pending_commands).toBe(8);
+  expect(store.diagnostics().reserved_bytes).toBe(compressedPayload.byteLength);
+  expect(store.diagnostics().bypasses).toBe(0);
+
+  redis.releaseAll();
+  expect(await writePromise).toBe(true);
+  const readResults = await Promise.all(readPromises);
+  for (let i = 0; i < 7; i++)
+    expect(readResults[i]).toEqual(new Uint8Array([10 + i]));
+  expect(store.diagnostics().redisHits).toBe(7);
+  expect(store.diagnostics().bypasses).toBe(0);
+  expect(store.diagnostics().pending_commands).toBe(0);
+  expect(store.diagnostics().reserved_bytes).toBe(0);
+  expect(store.memory.get('write:active')).toBeUndefined();
+  expect(store.memory.size).toBe(0);
+});
+
+test('writes exceeding 32 MiB reserved bytes bypass to local memory without blocking reads under the 8-command cap', async () => {
+  const redis = createFakeRedisServer();
+  for (let i = 0; i < 6; i++)
+    redis.values.set(`read:${i}`, new Uint8Array([20 + i]));
+  const store = createResultStore({ url: redis.url, timeoutMs: 5000 });
+  cleanups.push(() => store.close());
+
+  const maxWrite = new Uint8Array(MAX_RESULT_BYTES).fill(3);
+  const overflowWrite = new Uint8Array(1024).fill(9);
+  redis.setHold(true);
+  const firstWrite = store.set('write:1', maxWrite);
+  const secondWrite = store.set('write:2', maxWrite);
+  await redis.waitForHeld(2);
+  expect(store.diagnostics().pending_commands).toBe(2);
+  expect(store.diagnostics().reserved_bytes).toBe(32 * 1024 * 1024);
+
+  expect(await store.set('write:overflow', overflowWrite)).toBe(true);
+  expect(store.diagnostics().bypasses).toBe(1);
+  expect(store.memory.get('write:overflow')).toEqual(overflowWrite);
+
+  const readPromises = Array.from({ length: 6 }, (_, i) =>
+    store.get(`read:${i}`),
+  );
+  await redis.waitForHeld(8);
+  expect(store.diagnostics().pending_commands).toBe(8);
+  expect(store.diagnostics().reserved_bytes).toBe(32 * 1024 * 1024);
+  expect(store.diagnostics().bypasses).toBe(1);
+
+  redis.releaseAll();
+  expect(await firstWrite).toBe(true);
+  expect(await secondWrite).toBe(true);
+  const readResults = await Promise.all(readPromises);
+  for (let i = 0; i < 6; i++)
+    expect(readResults[i]).toEqual(new Uint8Array([20 + i]));
+  expect(store.diagnostics().redisHits).toBe(6);
+  expect(store.diagnostics().bypasses).toBe(1);
+  expect(store.diagnostics().pending_commands).toBe(0);
+  expect(store.diagnostics().reserved_bytes).toBe(0);
+  expect(store.memory.size).toBe(1);
+});
+
+test('fetched Redis entries larger than 16 MiB are ignored and healthy hits never populate local fallback memory', async () => {
+  const redis = createFakeRedisServer();
+  const valid = new Uint8Array([1, 2, 3, 4]);
+  const oversized = new Uint8Array(MAX_RESULT_BYTES + 1).fill(5);
+  redis.values.set('valid', valid);
+  redis.values.set('oversized', oversized);
+  const store = createResultStore({ url: redis.url, timeoutMs: 5000 });
+  cleanups.push(() => store.close());
+
+  expect(await store.get('valid')).toEqual(valid);
+  expect(store.diagnostics().redisHits).toBe(1);
+  expect(store.diagnostics().misses).toBe(0);
+  expect(store.memory.size).toBe(0);
+
+  expect(await store.get('oversized')).toBeNull();
+  expect(store.diagnostics().redisHits).toBe(1);
+  expect(store.diagnostics().misses).toBe(1);
+  expect(store.diagnostics().bypasses).toBe(0);
+  expect(store.memory.size).toBe(0);
+});
+
+function instrumentCatalogQueries(db: ReturnType<typeof openDatabase>) {
+  let fullExports = 0;
+  let deltaQueries = 0;
+  const originalQuery = db.query.bind(db);
+  (db as unknown as { query: typeof db.query }).query = ((sql: string) => {
+    if (sql.includes('SELECT data_json FROM catalog ORDER BY kind,id')) {
+      fullExports++;
+    } else if (sql.includes('FROM catalog WHERE updated_rev > ?')) {
+      deltaQueries++;
+    }
+    return originalQuery(sql);
+  }) as typeof db.query;
+  return {
+    counts: () => ({ fullExports, deltaQueries }),
+    reset: () => {
+      fullExports = 0;
+      deltaQueries = 0;
+    },
+  };
+}
+
+function seedCatalogTracks(db: ReturnType<typeof openDatabase>, count: number) {
+  const insert = db.query(
+    'INSERT INTO catalog (kind, id, data_json, updated_rev, has_image, has_album_id, has_release_date) VALUES (?, ?, ?, 1, 1, 1, 1)',
+  );
+  db.transaction(() => {
+    for (let i = 0; i < count; i++) {
+      const id = String(i).padStart(22, '0');
+      insert.run(
+        'track',
+        id,
+        JSON.stringify({
+          kind: 'track',
+          id,
+          name: `Track ${i}`,
+          artist: `Artist ${i % 3}`,
+          album: 'Album',
+          album_id: String(i % 5).padStart(22, '0'),
+          image: `https://i.scdn.co/image/initial${i}`,
+          release_date: '2024-01-15',
+          duration_ms: 180000,
+          source: 'spotify-api',
+          recovered_at: '2026-01-01T00:00:00.000Z',
+        }),
+      );
+    }
+    db.run("UPDATE state SET value = '1' WHERE key = 'catalog_revision'");
+  })();
+}
+
+test('createCalculator preserves warm catalog across revision bumps and 5-track incremental deltas', async () => {
+  const { db } = database();
+  importHistory(
+    db,
+    'warm-catalog.json',
+    Array.from({ length: 12 }, (_, i) => row(i)),
+  );
+  seedCatalogTracks(db, 50);
+
+  const spy = instrumentCatalogQueries(db);
+  const calculate = createCalculator(db);
+  const request = calculationFor(new URL('/api/report', base))!;
+  const now = Date.UTC(2026, 2, 1, 12, 0, 0);
+
+  const first = await calculate(request, now);
+  expect(spy.counts().fullExports).toBe(1);
+  expect(spy.counts().deltaQueries).toBe(0);
+  const firstPayload = JSON.parse(new TextDecoder().decode(first.bytes));
+  expect(
+    firstPayload.tracks.find(
+      (t: { uri?: string }) => t.uri === 'spotify:track:0000000000000000000000',
+    ).catalog.image,
+  ).toBe('https://i.scdn.co/image/initial0');
+
+  // Archive-only revision bump should not reload the catalog.
+  spy.reset();
+  bumpRevision(db);
+  const afterBump = await calculate(request, now);
+  expect(spy.counts().fullExports).toBe(0);
+  expect(spy.counts().deltaQueries).toBe(0);
+  expect(afterBump.stamp.revision).toBe(first.stamp.revision + 1);
+  const afterBumpPayload = JSON.parse(
+    new TextDecoder().decode(afterBump.bytes),
+  );
+  expect(afterBumpPayload.coverage.revision).toBe(first.stamp.revision + 1);
+  expect(afterBumpPayload.tracks).toEqual(firstPayload.tracks);
+
+  // 5-track catalog delta plus revision bump should use incremental reload, not full export.
+  spy.reset();
+  for (let i = 0; i < 5; i++) {
+    mergeCatalog(
+      db,
+      'track',
+      String(i).padStart(22, '0'),
+      {
+        name: `Track ${i}`,
+        artist: `Artist ${i % 3}`,
+        image: `https://i.scdn.co/image/delta${i}`,
+      },
+      'spotify-api',
+    );
+  }
+  bumpRevision(db);
+  const afterDelta = await calculate(request, now);
+  expect(spy.counts().fullExports).toBe(0);
+  expect(spy.counts().deltaQueries).toBeGreaterThan(0);
+  const deltaPayload = JSON.parse(new TextDecoder().decode(afterDelta.bytes));
+  expect(
+    deltaPayload.tracks.find(
+      (t: { uri?: string }) => t.uri === 'spotify:track:0000000000000000000000',
+    ).catalog.image,
+  ).toBe('https://i.scdn.co/image/delta0');
+});
+
+test('createCalculator forces a full catalog reload when catalog_lineage rotates at the same catalog_revision', async () => {
+  const { db } = database();
+  importHistory(
+    db,
+    'lineage-reset.json',
+    Array.from({ length: 12 }, (_, i) => row(i)),
+  );
+  seedCatalogTracks(db, 20);
+
+  const spy = instrumentCatalogQueries(db);
+  const calculate = createCalculator(db);
+  const request = calculationFor(new URL('/api/report', base))!;
+  const now = Date.UTC(2026, 2, 1, 12, 0, 0);
+
+  await calculate(request, now);
+  expect(spy.counts().fullExports).toBe(1);
+
+  // Simulate a restored archive whose catalog_revision matches but catalog_lineage differs.
+  spy.reset();
+  const trackId = '0'.repeat(22);
+  db.query('UPDATE catalog SET data_json = ? WHERE kind = ? AND id = ?').run(
+    JSON.stringify({
+      kind: 'track',
+      id: trackId,
+      name: 'Track 0',
+      artist: 'Artist 0',
+      album: 'Album',
+      album_id: '0'.repeat(22),
+      image: 'https://i.scdn.co/image/restoredbackup0',
+      release_date: '2024-01-15',
+      duration_ms: 180000,
+      source: 'spotify-api',
+      recovered_at: '2026-01-01T00:00:00.000Z',
+    }),
+    'track',
+    trackId,
+  );
+  writeState(db, 'catalog_lineage', 'restored-catalog-lineage-token');
+
+  const afterRestore = await calculate(request, now);
+  expect(spy.counts().fullExports).toBe(1);
+  const payload = JSON.parse(new TextDecoder().decode(afterRestore.bytes));
+  expect(
+    payload.tracks.find(
+      (t: { uri?: string }) => t.uri === 'spotify:track:0000000000000000000000',
+    ).catalog.image,
+  ).toBe('https://i.scdn.co/image/restoredbackup0');
+});
+
+test('createCalculator resets catalog and services cleanly after a failed transaction', async () => {
+  const { db } = database();
+  importHistory(
+    db,
+    'failed-tx.json',
+    Array.from({ length: 12 }, (_, i) => row(i)),
+  );
+  seedCatalogTracks(db, 20);
+
+  const spy = instrumentCatalogQueries(db);
+  const calculate = createCalculator(db);
+  const reportRequest = calculationFor(new URL('/api/report', base))!;
+  const now = Date.UTC(2026, 2, 1, 12, 0, 0);
+
+  await calculate(reportRequest, now);
+  expect(spy.counts().fullExports).toBe(1);
+
+  // Trigger a failure inside the calculation transaction.
+  spy.reset();
+  await expect(
+    calculate(
+      {
+        kind: '/api/unknown' as never,
+        query: '',
+        timezone: 'UTC',
+        catalog: false,
+        clock: false,
+      },
+      now,
+    ),
+  ).rejects.toThrow('Unknown analytical calculation.');
+
+  // Update a row in place without changing catalog_revision to prove catalog was recreated.
+  const trackId = '0'.repeat(22);
+  db.query('UPDATE catalog SET data_json = ? WHERE kind = ? AND id = ?').run(
+    JSON.stringify({
+      kind: 'track',
+      id: trackId,
+      name: 'Track 0',
+      artist: 'Artist 0',
+      album: 'Album',
+      album_id: '0'.repeat(22),
+      image: 'https://i.scdn.co/image/aftertxreset0',
+      release_date: '2024-01-15',
+      duration_ms: 180000,
+      source: 'spotify-api',
+      recovered_at: '2026-01-01T00:00:00.000Z',
+    }),
+    'track',
+    trackId,
+  );
+
+  const recovered = await calculate(reportRequest, now);
+  expect(spy.counts().fullExports).toBe(1);
+  const payload = JSON.parse(new TextDecoder().decode(recovered.bytes));
+  expect(
+    payload.tracks.find(
+      (t: { uri?: string }) => t.uri === 'spotify:track:0000000000000000000000',
+    ).catalog.image,
+  ).toBe('https://i.scdn.co/image/aftertxreset0');
 });

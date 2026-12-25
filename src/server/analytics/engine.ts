@@ -8,8 +8,8 @@ import type {
   HabitsReport,
   Observation,
   CatalogKind,
+  DashboardReport,
   EntityDetails,
-  Report,
 } from '../../shared/types';
 import {
   isMetadataRankingKind,
@@ -43,7 +43,6 @@ import {
   buildDailyTrend,
   buildDashboardReport,
   buildHabitsSummary,
-  buildReport,
 } from './report';
 import { buildWeeklyFavorites } from './weekly';
 import { createHistorySearch } from './history-search';
@@ -331,6 +330,7 @@ export function createAnalytics(db: Database, clock = Date.now) {
         keyForTrack,
         resolveArtist,
         firstArtistTimestamps: firstArtistForContent(filters.content),
+        albumKey,
       });
       entry = { lists, searchText: {} };
       // Entries mostly reference strings held by the observation snapshot; the
@@ -343,25 +343,17 @@ export function createAnalytics(db: Database, clock = Date.now) {
     }
     return { selected, entry };
   }
-  function buildReportInput(filters: Filters, now?: number) {
+  function dashboard(filters: Filters, now?: number): DashboardReport {
     const { selected, entry } = ranked(filters, now);
-    return {
-      selected,
-      input: {
-        filters,
-        coverage: archiveCoverage,
-        rankings: entry.lists,
-        rows: selected.rows,
-        local: selected.local,
-        from: selected.from,
-        to: selected.to,
-        keyForTrack,
-        resolveArtist,
-      },
-    };
-  }
-  function dashboard(filters: Filters, now?: number) {
-    return buildDashboardReport(buildReportInput(filters, now).input);
+    return buildDashboardReport({
+      filters,
+      coverage: archiveCoverage,
+      rankings: entry.lists,
+      rows: selected.rows,
+      local: selected.local,
+      from: selected.from,
+      to: selected.to,
+    });
   }
   function onRepeat(filters: Filters, now?: number) {
     const { selected, entry } = ranked(filters, now);
@@ -497,21 +489,6 @@ export function createAnalytics(db: Database, clock = Date.now) {
     dailyTrend,
     weeklyFavorites,
     chapterSummary,
-    report: (filters: Filters, now?: number): Report => {
-      const { selected, input } = buildReportInput(filters, now);
-      const report = buildReport(input);
-      return {
-        ...report,
-        insights: buildInsights(
-          insightArchive,
-          selected.rows,
-          selected.local,
-          keyForTrack,
-          resolveArtist,
-          excludedIds,
-        ),
-      };
-    },
     /** One page of a selection's full ranking, searched across every entry. */
     rankings: (filters: Filters, request: RankingRequest): RankingPage => {
       const { kind } = request;
@@ -541,6 +518,7 @@ export function createAnalytics(db: Database, clock = Date.now) {
         all: includedAll,
         keyForTrack,
         resolveArtist,
+        albumKey,
         local: localCalendar(filters.timezone),
       };
     },

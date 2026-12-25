@@ -69,9 +69,65 @@ describe('SectionRail active section picker', () => {
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(nav).toHaveAttribute('data-open', 'true');
 
-    await user.click(within(nav).getByRole('button', { name: 'Habits' }));
+    await user.click(within(nav).getByRole('link', { name: 'Habits' }));
     expect(onSelect).toHaveBeenCalledWith('habits');
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('renders canonical section hrefs and bypasses modified or middle clicks without collapsing or selecting', async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    const explore = navigation.find((item) => item.id === 'explore')!;
+    render(
+      <SectionRail
+        destination={explore}
+        section="chapters"
+        hrefForSection={(id) => `?tab=explore&section=${id}&range=28d`}
+        onSelect={onSelect}
+      />,
+    );
+
+    const toggle = screen.getByRole('button', {
+      name: 'Explore sections: Life chapters',
+    });
+    const nav = screen.getByRole('navigation', { name: 'Explore sections' });
+    await user.click(toggle);
+    expect(nav).toHaveAttribute('data-open', 'true');
+
+    const chapters = within(nav).getByRole('link', { name: 'Life chapters' });
+    expect(chapters).toHaveAttribute(
+      'href',
+      '?tab=explore&section=chapters&range=28d',
+    );
+    expect(chapters).toHaveAttribute('aria-current', 'page');
+
+    const habits = within(nav).getByRole('link', { name: 'Habits' });
+    expect(habits).toHaveAttribute(
+      'href',
+      '?tab=explore&section=habits&range=28d',
+    );
+    expect(habits).not.toHaveAttribute('aria-current');
+
+    const handled: boolean[] = [];
+    const watch = (event: MouseEvent) => {
+      handled.push(event.defaultPrevented);
+      event.preventDefault();
+    };
+    document.addEventListener('click', watch);
+    try {
+      for (const key of ['Control', 'Meta', 'Shift', 'Alt']) {
+        await user.keyboard(`{${key}>}`);
+        await user.click(habits);
+        await user.keyboard(`{/${key}}`);
+      }
+      await user.pointer({ keys: '[MouseMiddle]', target: habits });
+    } finally {
+      document.removeEventListener('click', watch);
+    }
+
+    expect(handled).toEqual([false, false, false, false]);
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(nav).toHaveAttribute('data-open', 'true');
   });
 
   it('shows Coverage calendar on Your data -> Coverage calendar', () => {
@@ -133,7 +189,7 @@ describe('SectionRail active section picker', () => {
     expect(outside).toHaveFocus();
 
     // Desktop section click while collapsed must not focus the hidden toggle button.
-    const habits = within(nav).getByRole('button', { name: 'Habits' });
+    const habits = within(nav).getByRole('link', { name: 'Habits' });
     await user.click(habits);
     expect(onSelect).toHaveBeenCalledWith('habits');
     expect(toggle).not.toHaveFocus();
@@ -277,7 +333,7 @@ describe('header panel mutual exclusion', () => {
     expect(sectionsNav).toHaveAttribute('data-open', 'true');
 
     // Destination change via keyboard resets open panel state.
-    const favoritesNav = screen.getByRole('button', { name: 'Favorites' });
+    const favoritesNav = screen.getByRole('link', { name: 'Favorites' });
     favoritesNav.focus();
     await user.keyboard('{Enter}');
 
@@ -305,7 +361,7 @@ describe('coverage line', () => {
       const banner = container.querySelector('.coverage-banner') as HTMLElement;
       await waitFor(() =>
         expect(banner).toHaveTextContent(
-          'Archive records span 2024-01-01 to 2026-06-15 (UTC).',
+          'Archive records span Jan 1, 2024 to Jun 15, 2026 (UTC).',
         ),
       );
       expect(
@@ -330,6 +386,58 @@ describe('coverage line', () => {
     expect(banner).not.toBeNull();
     expect(
       within(banner as HTMLElement).getByRole('button', {
+        name: 'Manage data',
+      }),
+    ).toBeVisible();
+  });
+
+  it('groups the Explore scope cue and Manage data inside coverage-banner-actions', async () => {
+    const { container } = mountApp('/?tab=explore&section=compare', {
+      review: 0,
+    });
+    await waitFor(() =>
+      expect(container.querySelector('.coverage-banner')).not.toBeNull(),
+    );
+    const banner = container.querySelector('.coverage-banner') as HTMLElement;
+    const text = banner.querySelector('.coverage-banner-text');
+    const actions = banner.querySelector(
+      '.coverage-banner-actions',
+    ) as HTMLElement | null;
+
+    expect(text).not.toBeNull();
+    expect(text).toHaveTextContent(
+      'Archive records span Jan 1, 2024 to Jun 15, 2026 (UTC).',
+    );
+    expect(actions).not.toBeNull();
+    expect(actions?.querySelector('.coverage-banner-scope')).toHaveTextContent(
+      'Own dates',
+    );
+    expect(
+      within(actions as HTMLElement).getByRole('button', {
+        name: 'Manage data',
+      }),
+    ).toBeVisible();
+  });
+
+  it('groups the Favorites scope cue and Manage data inside coverage-banner-actions', async () => {
+    const { container } = mountApp('/?tab=favorites&section=on-repeat', {
+      review: 0,
+    });
+    await waitFor(() =>
+      expect(container.querySelector('.coverage-banner')).not.toBeNull(),
+    );
+    const banner = container.querySelector('.coverage-banner') as HTMLElement;
+    const actions = banner.querySelector(
+      '.coverage-banner-actions',
+    ) as HTMLElement | null;
+
+    expect(banner.querySelector('.coverage-banner-text')).not.toBeNull();
+    expect(actions).not.toBeNull();
+    expect(actions?.querySelector('.coverage-banner-scope')).toHaveTextContent(
+      'Follows header period',
+    );
+    expect(
+      within(actions as HTMLElement).getByRole('button', {
         name: 'Manage data',
       }),
     ).toBeVisible();

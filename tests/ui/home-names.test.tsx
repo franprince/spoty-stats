@@ -108,8 +108,8 @@ function mount(
 }
 const tile = (name: RegExp | string) => screen.getByRole('button', { name });
 /** Home opens on the selection's summary: open a month from the strip. */
-async function openMonth(name: string) {
-  await userEvent.click(
+async function openMonth(name: string, user = userEvent.setup()) {
+  await user.click(
     await screen.findByRole('button', { name: new RegExp(`^${name}`) }),
   );
   return screen.getByRole('region', { name });

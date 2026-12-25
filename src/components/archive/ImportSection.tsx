@@ -41,7 +41,7 @@ export function ImportSection({ query = '' }: { query?: string }) {
                   <Suspense
                     fallback={<p role="status">Loading export controls…</p>}
                   >
-                    <ExportControls embedded />
+                    <ExportControls coverage={data?.coverage} />
                   </Suspense>
                 </ErrorBoundary>
               )}

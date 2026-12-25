@@ -61,8 +61,6 @@ test('era comparisons, rediscovery, journeys and coverage follow effective event
     expect(comparison.earlier.measured_ms).toBe(360000);
     expect(comparison.later.measured_ms).toBe(100000);
     expect(comparison.relationship).toEqual({
-      earlier_artists: 1,
-      later_artists: 1,
       shared_artists: 0,
       new_artists: 1,
       past_artists: 1,
@@ -363,8 +361,21 @@ test('context uses only selected extended export fields and does not expose priv
     expect(context.fields.platform).toEqual({
       supplied: 1,
       values: [{ name: 'Linux', count: 1 }],
+      raw: [{ name: 'Linux', label: 'Linux', count: 1 }],
+      raw_more: { values: 0, events: 0 },
     });
     expect(context.fields.shuffle.values[0].name).toBe('Yes');
+    expect(context.fields.shuffle.raw).toBeUndefined();
+    expect(context.fields.offline.raw).toBeUndefined();
+    expect(context.fields.reason_start.values).toEqual([
+      { name: 'Selected track', count: 1 },
+    ]);
+    expect(context.fields.reason_end.values).toEqual([
+      { name: 'Track finished', count: 1 },
+    ]);
+    expect(context.fields.country.values).toEqual([
+      { name: 'Argentina', count: 1 },
+    ]);
     expect(JSON.stringify(context)).not.toContain('secret-private-address');
   } finally {
     db.close();

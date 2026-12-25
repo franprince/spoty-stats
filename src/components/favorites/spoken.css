@@ -109,16 +109,24 @@
     line-height: 1.5;
     overflow-wrap: anywhere;
   }
-  .spoken-more,
-  .spoken-pager > button {
+  .spoken-more {
     display: inline-flex;
     align-items: center;
     gap: var(--space-6);
+    justify-self: start;
     min-height: 36px;
     font-size: var(--fs-meta);
   }
-  .spoken-more {
-    justify-self: start;
+  .spoken-disclosure {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-12);
+  }
+  .spoken-disclosure-count {
+    color: var(--muted);
+    font-size: var(--fs-meta);
+    font-variant-numeric: tabular-nums;
   }
   .spoken-episodes {
     display: grid;
@@ -168,11 +176,6 @@
     flex: 0 0 auto;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
-  }
-  .spoken-pager {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-8);
   }
   .spoken-months > li {
     display: grid;

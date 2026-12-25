@@ -368,7 +368,7 @@ describe('Route-level isolation and sign-out error feedback in App', () => {
     expect(within(main).getByRole('alert')).toBe(alert);
     // Top navigation bar remains rendered and interactive.
     const nav = screen.getByRole('navigation', { name: 'Main navigation' });
-    await user.click(within(nav).getByRole('button', { name: 'Moments' }));
+    await user.click(within(nav).getByRole('link', { name: 'Moments' }));
 
     await waitFor(() => {
       expect(
@@ -462,8 +462,6 @@ describe('Explore sibling tool isolation', () => {
               active_days: 2,
             },
             relationship: {
-              earlier_artists: 1,
-              later_artists: 1,
               shared_artists: 1,
               new_artists: 0,
               returning_artists: 0,
@@ -478,13 +476,23 @@ describe('Explore sibling tool isolation', () => {
     function Harness() {
       const [section, setSection] = useState('chapters');
       return (
-        <Explore
-          archive={{ first_day: '2026-09-01', last_day: '2026-09-28' }}
-          query="timezone=UTC&range=all&content=music&minimum_ms=0"
-          section={section}
-          month=""
-          onSection={setSection}
-        />
+        <>
+          <nav aria-label="Explore sections">
+            <button type="button" onClick={() => setSection('chapters')}>
+              Life chapters
+            </button>
+            <button type="button" onClick={() => setSection('compare')}>
+              Compare eras
+            </button>
+          </nav>
+          <Explore
+            archive={{ first_day: '2026-09-01', last_day: '2026-09-28' }}
+            query="timezone=UTC&range=all&content=music&minimum_ms=0"
+            section={section}
+            month=""
+            onSection={setSection}
+          />
+        </>
       );
     }
 

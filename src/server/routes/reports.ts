@@ -1,8 +1,4 @@
-import {
-  includeReportInsights,
-  parseEntityRequest,
-  parseHistoryRequest,
-} from '../analytics/filters';
+import { parseEntityRequest, parseHistoryRequest } from '../analytics/filters';
 import type { TrackGroupSet, WeeklyFavorite } from '../../shared/types';
 import { parseFilters, type createAnalytics } from '../analytics';
 import {
@@ -68,11 +64,6 @@ export function decorateWeeklyFavorites(
     return {
       ...week,
       image,
-      image_kind: image
-        ? track?.image || albumImage
-          ? 'album'
-          : 'artist'
-        : null,
       spotify_url: track
         ? `https://open.spotify.com/track/${track.id}`
         : /^spotify:track:[a-zA-Z0-9]{22}$/.test(week.key)
@@ -163,15 +154,11 @@ export function routeReports(
   }
   if (path === '/api/report' && req.method === 'GET') {
     const filters = parseFilters(url.searchParams);
-    const report = includeReportInsights(url.searchParams)
-      ? analytics.report(filters)
-      : analytics.dashboard(filters);
+    const report = analytics.dashboard(filters);
     const snap = catalog.snapshot();
-    const artistSnap =
-      report.artists.some((item) => item.music_artist) ||
-      report.weekly?.some((week) => week.music)
-        ? artists.lookupSnapshot()
-        : undefined;
+    const artistSnap = report.artists.some((item) => item.music_artist)
+      ? artists.lookupSnapshot()
+      : undefined;
     const reportDecorate = rankingDecorators(
       catalog,
       artists,
@@ -183,17 +170,6 @@ export function routeReports(
       tracks: reportDecorate.tracks(report.tracks),
       artists: reportDecorate.artists(report.artists),
       albums: reportDecorate.albums(report.albums),
-      ...(report.weekly
-        ? {
-            weekly: decorateWeeklyFavorites(
-              report.weekly,
-              catalog,
-              artists,
-              snap,
-              artistSnap,
-            ),
-          }
-        : {}),
     });
   }
   if (path === '/api/entity' && req.method === 'GET') {

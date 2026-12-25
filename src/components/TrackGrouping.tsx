@@ -5,7 +5,14 @@ import { useDebouncedValue, useRetainedQuery } from '../retained-query';
 import type { TrackGroupReview, TrackGroupSet } from '../shared/types';
 import { Artwork, SpotifyLink } from './Artwork';
 import { sentence } from './explore/format';
-import { InlineConfirm } from './ui';
+import {
+  Button,
+  Checkbox,
+  Empty,
+  InlineConfirm,
+  Pagination,
+  SearchField,
+} from './ui';
 import './catalog-controls.css';
 
 const PAGE_SIZE = 20;
@@ -141,13 +148,17 @@ export function TrackGrouping({ uri }: { uri?: string }) {
         Review tracks with matching artist, title and album names. Join selected
         groups to combine their statistics, with undo available.
       </p>
-      <button onClick={() => setOpen(!open)} aria-expanded={open}>
+      <Button
+        variant="secondary"
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+      >
         {open
           ? 'Hide track groups'
           : uri
             ? 'Review this track’s groups'
             : 'Review duplicate songs'}
-      </button>
+      </Button>
       {open && (
         <>
           <p className="ui-muted">
@@ -156,7 +167,8 @@ export function TrackGrouping({ uri }: { uri?: string }) {
             conflicting recorded identities are kept separate.
           </p>
           <div className="ui-actions">
-            <button
+            <Button
+              variant="secondary"
               aria-pressed={mode === 'suggestions'}
               onClick={() => {
                 setMode('suggestions');
@@ -164,8 +176,9 @@ export function TrackGrouping({ uri }: { uri?: string }) {
               }}
             >
               Suggestions{data ? ` (${number(suggestionsTotal)})` : ''}
-            </button>
-            <button
+            </Button>
+            <Button
+              variant="secondary"
               aria-pressed={mode === 'groups'}
               onClick={() => {
                 setMode('groups');
@@ -173,25 +186,24 @@ export function TrackGrouping({ uri }: { uri?: string }) {
               }}
             >
               Joined groups{data ? ` (${number(groupsTotal)})` : ''}
-            </button>
-            <button
+            </Button>
+            <Button
+              variant="secondary"
               disabled={busy || query.isFetching}
               onClick={() => void query.refetch()}
             >
               Refresh groups
-            </button>
+            </Button>
           </div>
-          <label className="group-search">
-            Find a song, artist or album
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                setPage(0);
-              }}
-            />
-          </label>
+          <SearchField
+            className="group-search"
+            label="Find a song, artist or album"
+            value={search}
+            onChange={(value) => {
+              setSearch(value);
+              setPage(0);
+            }}
+          />
           {(query.isPending || switchingMode) && (
             <p role="status">Loading track groups…</p>
           )}
@@ -211,7 +223,8 @@ export function TrackGrouping({ uri }: { uri?: string }) {
             )}
           {data && mode === 'suggestions' && (
             <div className="ui-actions">
-              <button
+              <Button
+                variant="secondary"
                 disabled={busy || query.isPlaceholderData || !shown.length}
                 onClick={() =>
                   setSelection({
@@ -227,72 +240,79 @@ export function TrackGrouping({ uri }: { uri?: string }) {
                 }
               >
                 Select this page
-              </button>
-              <button
+              </Button>
+              <Button
+                variant="secondary"
                 disabled={busy || !selected.length}
                 onClick={() =>
                   setSelection({ revision: data.revision, groups: [] })
                 }
               >
                 Clear selection
-              </button>
-              <button
-                className="ui-button is-primary"
+              </Button>
+              <Button
+                variant="primary"
                 disabled={busy || !selected.length}
                 onClick={() => void change('POST')}
               >
                 Join selected groups ({number(selected.length)})
-              </button>
+              </Button>
             </div>
           )}
           {busy && <p role="status">Updating track groups…</p>}
-          {data && !query.isPlaceholderData && !filteredTotal && (
-            <p>
-              {debouncedSearch
-                ? 'No groups match your search.'
-                : mode === 'suggestions'
+          {data &&
+            !query.isPlaceholderData &&
+            !filteredTotal &&
+            (debouncedSearch ? (
+              <Empty
+                title="No groups match your search."
+                action={
+                  <Button
+                    variant="primary"
+                    onClick={() => {
+                      setSearch('');
+                      setPage(0);
+                    }}
+                  >
+                    Clear search
+                  </Button>
+                }
+              />
+            ) : (
+              <p>
+                {mode === 'suggestions'
                   ? 'No matching duplicates to review.'
                   : 'No joined groups yet.'}
-            </p>
-          )}
+              </p>
+            ))}
           {!switchingMode && filteredTotal > pageSize && (
-            <div className="ui-actions">
-              <button
-                disabled={currentPage === 0 || busy}
-                onClick={() => setPage(currentPage - 1)}
-              >
-                Previous groups
-              </button>
-              <span>
-                Page {currentPage + 1} of {Math.ceil(filteredTotal / pageSize)}
-              </span>
-              <button
-                disabled={(currentPage + 1) * pageSize >= filteredTotal || busy}
-                onClick={() => setPage(currentPage + 1)}
-              >
-                Next groups
-              </button>
-            </div>
+            <Pagination
+              ariaLabel="Duplicate song pages"
+              offset={currentPage * pageSize}
+              pageSize={pageSize}
+              total={filteredTotal}
+              disabled={busy}
+              onPageChange={(nextOffset) =>
+                setPage(Math.floor(nextOffset / pageSize))
+              }
+            />
           )}
           <div className="group-cards">
             {shown.map((group) => (
               <article key={group.key} className="group-card">
                 <div className="group-card-heading">
                   {mode === 'suggestions' ? (
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={selected.some(
-                          (item) => item.key === group.key,
-                        )}
-                        disabled={busy}
-                        onChange={() => toggle(group)}
-                      />
-                      <span>
-                        <strong>{group.name}</strong> · {group.artist} ·{' '}
-                        {group.album}
-                      </span>
-                    </label>
+                    <Checkbox
+                      checked={selected.some((item) => item.key === group.key)}
+                      disabled={busy}
+                      onChange={() => toggle(group)}
+                      label={
+                        <>
+                          <strong>{group.name}</strong> · {group.artist} ·{' '}
+                          {group.album}
+                        </>
+                      }
+                    />
                   ) : (
                     <h3>
                       {group.name} · {group.artist}

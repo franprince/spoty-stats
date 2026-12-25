@@ -108,8 +108,8 @@ it('keeps draft custom dates and malformed custom URLs from stranding views or l
   expect(toggle).toHaveTextContent('All history · Podcasts');
 
   // Rediscovery hides period, content and count: none of them is sent.
-  await user.click(screen.getByRole('button', { name: 'Explore' }));
-  await user.click(screen.getByRole('button', { name: 'Rediscovery' }));
+  await user.click(screen.getByRole('link', { name: 'Explore' }));
+  await user.click(screen.getByRole('link', { name: 'Rediscovery' }));
   expect(
     await screen.findByRole('heading', { level: 1, name: 'Rediscovery' }),
   ).toBeInTheDocument();
@@ -120,7 +120,7 @@ it('keeps draft custom dates and malformed custom URLs from stranding views or l
   expect([...rediscovery.keys()]).toEqual(['timezone']);
 
   // Compare eras follows content and count, but never the header's period.
-  await user.click(screen.getByRole('button', { name: 'Compare eras' }));
+  await user.click(screen.getByRole('link', { name: 'Compare eras' }));
   const compare = await paramsOf(calls, '/api/explore/compare');
   for (const key of ['range', 'from', 'to', 'anchor'])
     expect(compare.has(key)).toBe(false);
@@ -128,7 +128,7 @@ it('keeps draft custom dates and malformed custom URLs from stranding views or l
   expect(compare.get('minimum_ms')).toBe('30000');
 
   // Discovery journeys follows content only.
-  await user.click(screen.getByRole('button', { name: 'Discovery journeys' }));
+  await user.click(screen.getByRole('link', { name: 'Discovery journeys' }));
   const journeys = await paramsOf(calls, '/api/explore/journeys');
   for (const key of ['range', 'from', 'to', 'anchor', 'minimum_ms'])
     expect(journeys.has(key)).toBe(false);
@@ -160,7 +160,7 @@ it('keeps the archive coverage banner on views without the dashboard report', as
     ),
   ).toBeInTheDocument();
   expect(screen.getByText(/Archive records span/)).toHaveTextContent(
-    'Archive records span 2024-01-01 to 2026-06-15 (UTC).',
+    'Archive records span Jan 1, 2024 to Jun 15, 2026 (UTC).',
   );
   expect(screen.getByRole('button', { name: 'Manage data' })).toBeVisible();
   expect(calls.some((url) => url.startsWith('/api/report'))).toBe(false);
@@ -187,7 +187,7 @@ it('remembers the spoken kind when returning from Top lists', async () => {
   await user.click(
     within(switcher).getByRole('button', { name: 'Audiobooks' }),
   );
-  await user.click(screen.getByRole('button', { name: 'Top lists' }));
+  await user.click(screen.getByRole('link', { name: 'Top lists' }));
   expect(
     await screen.findByRole('heading', { level: 1, name: 'Top lists' }),
   ).toBeInTheDocument();
@@ -196,9 +196,7 @@ it('remembers the spoken kind when returning from Top lists', async () => {
       screen.queryByRole('group', { name: 'Spoken content type' }),
     ).not.toBeInTheDocument(),
   );
-  await user.click(
-    screen.getByRole('button', { name: 'Podcasts & audiobooks' }),
-  );
+  await user.click(screen.getByRole('link', { name: 'Podcasts & audiobooks' }));
   const back = await screen.findByRole('group', {
     name: 'Spoken content type',
   });

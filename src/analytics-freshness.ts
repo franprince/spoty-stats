@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useEffectEvent } from 'react';
 import {
   useQuery,
   useQueryClient,
@@ -111,8 +111,12 @@ export function installAnalyticsFreshness(
         });
       return;
     }
-    if (event.type === 'mutation') {
-      invalidate();
+    if (event.type === 'mutation' || event.type === 'catalog-mutation') {
+      invalidate(
+        event.type === 'catalog-mutation'
+          ? (query) => analytical(query) && decorated(query)
+          : analytical,
+      );
       void client.invalidateQueries(
         { queryKey: ['analytics-revision'] },
         { cancelRefetch: false },
@@ -227,14 +231,13 @@ export function useAnalyticsFreshness(
   onSessionLost?: (reason?: SessionEndReason) => void,
 ) {
   const client = useQueryClient();
-  const sessionLostRef = useRef(onSessionLost);
-  useEffect(() => {
-    sessionLostRef.current = onSessionLost;
-  }, [onSessionLost]);
+  const handleSessionLost = useEffectEvent((reason?: SessionEndReason) => {
+    onSessionLost?.(reason);
+  });
   useEffect(
     () =>
       installAnalyticsFreshness(client, undefined, (reason) => {
-        sessionLostRef.current?.(reason);
+        handleSessionLost(reason);
       }),
     [client],
   );

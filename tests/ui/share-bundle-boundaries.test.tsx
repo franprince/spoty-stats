@@ -34,9 +34,17 @@ describe('public share bundle boundaries', () => {
         /^\s*import\s+[^;]*from\s+['"][^'"]*FrameEditor['"]/m,
       );
       expect(source).toMatch(/from\s+['"][^'"]*FrameToggle['"]/);
-      expect(source).toMatch(/lazyWithRetry\s*\(/);
-      expect(source).toMatch(/import\(\s*['"][^'"]*FrameEditor['"]\s*\)/);
+      expect(source).toMatch(/from\s+['"][^'"]*FrameEditorPanel['"]/);
     }
+
+    const panelSource = readSource(
+      'src/components/artwork/FrameEditorPanel.tsx',
+    );
+    expect(panelSource).not.toMatch(
+      /^\s*import\s+[^;]*from\s+['"][^'"]*FrameEditor['"]/m,
+    );
+    expect(panelSource).toMatch(/lazyWithRetry\s*\(/);
+    expect(panelSource).toMatch(/import\(\s*['"]\.\/FrameEditor['"]\s*\)/);
   });
 
   it('keeps editor-only CSS rules out of art.css and imported only by FrameEditor.tsx', () => {

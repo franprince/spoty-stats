@@ -300,9 +300,11 @@ it('keeps wall tile selection working with updated callbacks and switches to All
         query={query}
         timezone="UTC"
         onMonthChange={onMonthChange}
-        onAllHistory={() => {
-          onAllHistory();
-          setQuery((current) => wallQuery(current));
+        recovery={{
+          onAllHistory: () => {
+            onAllHistory();
+            setQuery((current) => wallQuery(current));
+          },
         }}
       />
     );

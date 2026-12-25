@@ -119,6 +119,28 @@
     font-size: var(--fs-meta);
     margin: var(--space-32) 0 0;
   }
+  .explore-related-workflows {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-6) var(--space-8);
+    padding: var(--space-12) var(--space-20);
+    font-size: var(--fs-meta);
+  }
+  .explore-related-label,
+  .explore-related-sep {
+    color: var(--muted);
+  }
+  .explore-related-link,
+  .insights-inline-link {
+    color: var(--accent);
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .explore-related-link:hover,
+  .insights-inline-link:hover {
+    text-decoration: underline;
+  }
   .overview-details > summary {
     display: flex;
     justify-content: space-between;

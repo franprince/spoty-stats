@@ -1,0 +1,14 @@
+@layer primitives {
+  /* Inline warning recovery button for swapping inverted date ranges. */
+  .ui-button.ui-date-swap {
+    min-height: var(--target-min);
+    padding: var(--space-4) var(--space-12);
+    border-color: color-mix(in srgb, var(--warning-ink) 35%, transparent);
+    background: var(--warning-bg);
+    color: var(--warning-ink);
+  }
+  .ui-button.ui-date-swap:hover:not(:disabled) {
+    border-color: var(--warning-ink);
+    background: color-mix(in srgb, var(--warning-bg) 80%, var(--warning-ink));
+  }
+}

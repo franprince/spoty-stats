@@ -2,9 +2,6 @@ import { afterEach, expect, test } from 'bun:test';
 import { importHistory } from '../../src/server/importer';
 import { createAnalytics, parseFilters } from '../../src/server/analytics';
 import { calendar } from '../../src/server/analytics/calendar';
-import { getCoverage } from '../../src/server/analytics/coverage';
-import { rankSelection } from '../../src/server/analytics/rankings';
-import { buildReport } from '../../src/server/analytics/report';
 import {
   WEEKLY_FAVORITES_DEFAULT_LIMIT,
   buildWeeklyFavorites,
@@ -15,8 +12,8 @@ import { createApp } from '../../src/server/http';
 import { trackKey } from '../../src/server/insights';
 import { mergeCatalog, setImageOverride } from '../../src/server/catalog';
 import type {
+  DashboardReport,
   Observation,
-  Report,
   WeeklyFavorite,
   WeeklyFavoritesResponse,
 } from '../../src/shared/types';
@@ -46,7 +43,7 @@ test('weekly chart uses the winning track, selected timezone, filtered days and 
     event('2026-09-23T02:10:00Z', 'b', 'Other'),
     event('2026-09-24T12:00:00Z'), // Outside the chosen period.
   ]);
-  const report = createAnalytics(db).report(
+  const weekly = createAnalytics(db).weeklyFavorites(
     parseFilters(
       new URLSearchParams({
         range: 'custom',
@@ -56,13 +53,13 @@ test('weekly chart uses the winning track, selected timezone, filtered days and 
       }),
     ),
   );
-  expect(report.weekly).toHaveLength(1);
-  expect(report.weekly[0]).toMatchObject({
+  expect(weekly).toHaveLength(1);
+  expect(weekly[0]).toMatchObject({
     title: 'Favorite',
     count: 2,
     tied_tracks: 2,
   });
-  expect(report.weekly[0].daily).toEqual([
+  expect(weekly[0].daily).toEqual([
     { date: '2026-09-21', count: 1, in_period: true },
     { date: '2026-09-22', count: 1, in_period: true },
     { date: '2026-09-23', count: 0, in_period: true },
@@ -100,22 +97,31 @@ test('a weekly winner outside the top 100 gets saved artwork and respects explic
   );
   const app = createApp(db, { publicUrl: 'http://127.0.0.1:3005' });
   onBeforeDatabaseClose(() => app.close());
-  const report = async (): Promise<Report> =>
+  const report = async (): Promise<DashboardReport> =>
     (await app.handle(new Request('http://127.0.0.1:3005/api/report'))).json();
-  const before = await report();
-  expect(before.tracks).toHaveLength(100);
-  expect(before.tracks.some((track) => track.name === 'Favorite')).toBe(false);
-  expect(before.weekly[0]).toMatchObject({
+  const weekly = async (): Promise<WeeklyFavoritesResponse> =>
+    (
+      await app.handle(
+        new Request('http://127.0.0.1:3005/api/weekly-favorites'),
+      )
+    ).json();
+  const beforeReport = await report();
+  const beforeWeekly = await weekly();
+  expect(beforeReport.tracks).toHaveLength(100);
+  expect(beforeReport.tracks.some((track) => track.name === 'Favorite')).toBe(
+    false,
+  );
+  expect(beforeWeekly.weekly[0]).toMatchObject({
     title: 'Favorite',
     image,
-    image_kind: 'album',
     spotify_url: `https://open.spotify.com/track/${id}`,
   });
   setImageOverride(db, 'track', id, null);
-  const after = await report();
-  expect(after.weekly[0].image).toBeNull();
-  expect(after.weekly[0].daily).toEqual(before.weekly[0].daily);
-  expect(after.summary).toEqual(before.summary);
+  const afterReport = await report();
+  const afterWeekly = await weekly();
+  expect(afterWeekly.weekly[0].image).toBeNull();
+  expect(afterWeekly.weekly[0].daily).toEqual(beforeWeekly.weekly[0].daily);
+  expect(afterReport.summary).toEqual(beforeReport.summary);
 });
 
 test('saved artist portraits are a fallback when the winner has no cover', async () => {
@@ -131,12 +137,11 @@ test('saved artist portraits are a fallback when the winner has no cover', async
   );
   const app = createApp(db, { publicUrl: 'http://127.0.0.1:3005' });
   onBeforeDatabaseClose(() => app.close());
-  const report: Report = await (
-    await app.handle(new Request('http://127.0.0.1:3005/api/report'))
+  const weekly: WeeklyFavoritesResponse = await (
+    await app.handle(new Request('http://127.0.0.1:3005/api/weekly-favorites'))
   ).json();
-  expect(report.weekly[0]).toMatchObject({
+  expect(weekly.weekly[0]).toMatchObject({
     image,
-    image_kind: 'artist',
     count: 1,
   });
 });
@@ -148,7 +153,7 @@ function selectHomeWeeks(weekly: WeeklyFavorite[], limit = 3) {
   return (full.length ? full : weekly).slice(0, limit);
 }
 
-test('/api/weekly-favorites matches /api/report across full weeks, partial fallback, ties, filters, and catalog overrides', async () => {
+test('/api/weekly-favorites handles full weeks, partial fallback, ties, filters, and catalog overrides', async () => {
   const db = memory();
   // Five weeks:
   // - 2026-08-31 (starts Wed 2026-09-02 => partial first week)
@@ -206,16 +211,14 @@ test('/api/weekly-favorites matches /api/report across full weeks, partial fallb
     // Empty selection.
     'range=custom&from=2025-01-01&to=2025-01-07&timezone=UTC',
   ]) {
-    const report = await fetchJson<Report>(`/api/report?${query}`);
     const allWeekly = await fetchJson<WeeklyFavoritesResponse>(
       `/api/weekly-favorites?${query}`,
     );
-    expect(allWeekly.weekly).toEqual(report.weekly);
 
     const homeWeekly = await fetchJson<WeeklyFavoritesResponse>(
       `/api/weekly-favorites?${query}&limit=3&full_first=1`,
     );
-    expect(homeWeekly.weekly).toEqual(selectHomeWeeks(report.weekly, 3));
+    expect(homeWeekly.weekly).toEqual(selectHomeWeeks(allWeekly.weekly, 3));
   }
 
   // Verify full_first=1 skips the partial 2026-09-28 week and returns the 3 full weeks.
@@ -229,21 +232,18 @@ test('/api/weekly-favorites matches /api/report across full weeks, partial fallb
   ]);
   expect(home.weekly[0]).toMatchObject({
     image: 'https://i.scdn.co/image/coverwinner',
-    image_kind: 'album',
     spotify_url: `https://open.spotify.com/track/${coverId}`,
   });
 
-  // Catalog image override invalidates and matches /api/report.
+  // Catalog image override invalidates cached weekly favorites.
   setImageOverride(db, 'track', coverId, null);
-  const reportAfterHide = await fetchJson<Report>(
-    '/api/report?range=all&timezone=UTC',
+  const allAfterHide = await fetchJson<WeeklyFavoritesResponse>(
+    '/api/weekly-favorites?range=all&timezone=UTC',
   );
   const homeAfterHide = await fetchJson<WeeklyFavoritesResponse>(
     '/api/weekly-favorites?range=all&timezone=UTC&limit=3&full_first=1',
   );
-  expect(homeAfterHide.weekly).toEqual(
-    selectHomeWeeks(reportAfterHide.weekly, 3),
-  );
+  expect(homeAfterHide.weekly).toEqual(selectHomeWeeks(allAfterHide.weekly, 3));
   expect(homeAfterHide.weekly[0].image).toBeNull();
 });
 
@@ -271,9 +271,11 @@ test('/api/weekly-favorites preserves earliest-row metadata in reverse scan and 
   ]);
   const app = createApp(db, { publicUrl: 'http://127.0.0.1:3005' });
   onBeforeDatabaseClose(() => app.close());
-  const report: Report = await (
+  const allWeekly: WeeklyFavoritesResponse = await (
     await app.handle(
-      new Request('http://127.0.0.1:3005/api/report?range=all&timezone=UTC'),
+      new Request(
+        'http://127.0.0.1:3005/api/weekly-favorites?range=all&timezone=UTC',
+      ),
     )
   ).json();
   const weekly: WeeklyFavoritesResponse = await (
@@ -283,7 +285,7 @@ test('/api/weekly-favorites preserves earliest-row metadata in reverse scan and 
       ),
     )
   ).json();
-  expect(weekly.weekly).toEqual(report.weekly);
+  expect(weekly.weekly).toEqual(allWeekly.weekly);
   expect(weekly.weekly[0]).toMatchObject({
     title: 'First Title',
     album: 'First Album',
@@ -305,7 +307,7 @@ test('/api/weekly-favorites preserves earliest-row metadata in reverse scan and 
   }
 });
 
-test('buildReport matches buildWeeklyFavorites and only resolves weekly tracks/artists for the latest 12 weeks', () => {
+test('buildWeeklyFavorites only resolves weekly tracks/artists for the latest 12 weeks', () => {
   const db = memory();
   const totalWeeks = 110; // >2 years of history
   const startMs = Date.UTC(2024, 0, 1, 12, 0, 0); // Monday 2024-01-01
@@ -327,13 +329,6 @@ test('buildReport matches buildWeeklyFavorites and only resolves weekly tracks/a
   const rows = [...createAnalytics(db).statisticalEvents()];
   const local = calendar(filters.timezone);
   const baseResolveArtist = artistResolver(db);
-  const rankings = rankSelection({
-    rows,
-    contentRows: rows,
-    local,
-    keyForTrack: trackKey,
-    resolveArtist: baseResolveArtist,
-  });
 
   const resolvedIds: string[] = [];
   const keyTrackIds: string[] = [];
@@ -346,10 +341,7 @@ test('buildReport matches buildWeeklyFavorites and only resolves weekly tracks/a
     return trackKey(row);
   };
 
-  const report = buildReport({
-    filters,
-    coverage: getCoverage(db),
-    rankings,
+  const weekly = buildWeeklyFavorites({
     rows,
     local,
     from: null,
@@ -357,20 +349,10 @@ test('buildReport matches buildWeeklyFavorites and only resolves weekly tracks/a
     keyForTrack: trackedKeyForTrack,
     resolveArtist: trackedResolveArtist,
   });
-  const expectedWeekly = buildWeeklyFavorites({
-    rows,
-    local,
-    from: null,
-    to: null,
-    keyForTrack: trackKey,
-    resolveArtist: baseResolveArtist,
-  });
 
-  expect(report.weekly).toHaveLength(WEEKLY_FAVORITES_DEFAULT_LIMIT);
-  expect(report.weekly).toEqual(expectedWeekly);
-  expect(report.summary.events).toBe(rows.length);
+  expect(weekly).toHaveLength(WEEKLY_FAVORITES_DEFAULT_LIMIT);
 
-  const latestWeeks = new Set(expectedWeekly.map((item) => item.week));
+  const latestWeeks = new Set(weekly.map((item) => item.week));
   const expectedRecentIds = rows
     .filter((row) => latestWeeks.has(weekStart(local(row.occurred_at).day)))
     .map((row) => row.id);

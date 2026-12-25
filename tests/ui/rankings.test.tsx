@@ -1,10 +1,11 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { Rankings } from '../../src/components/Rankings';
-import type { Report, Ranking } from '../../src/shared/types';
+import type { DashboardReport, Ranking } from '../../src/shared/types';
 import type { RankingKind } from '../../src/shared/rankings';
+import { stubResizeObserver } from './fixtures/observer';
 import { renderWithQuery } from './fixtures/query-harness';
 
 vi.mock('../../src/components/EntityDetails', () => ({
@@ -72,7 +73,7 @@ const reportOf = (lists: Record<RankingKind, Ranking[]>) =>
       unique_albums: lists.albums.length,
     },
     filters: { timezone: 'UTC' },
-  }) as Report;
+  }) as DashboardReport;
 
 /** Answers /api/rankings the way the server does: search, then page, true ranks. */
 function serve(
@@ -404,9 +405,7 @@ it('steps back to the last page when the ranking shrinks underneath it', async (
   await waitFor(() => expect(rows()[0]).toBe('101'));
   lists = { ...archive, tracks: songs.slice(0, 60) };
   serve(lists);
-  rerender(
-    <Rankings report={reportOf(lists)} query="timezone=UTC" />,
-  );
+  rerender(<Rankings report={reportOf(lists)} query="timezone=UTC" />);
   await client.invalidateQueries({ queryKey: ['rankings'] });
   await waitFor(() => expect(rows()[0]).toBe('51'));
   expect(rows()).toHaveLength(10);
@@ -634,4 +633,82 @@ it('serves unfiltered pages 1 and 2 across tracks, artists, and albums from the 
   await waitFor(() =>
     expect(requests(fetcher).at(-1)?.get('kind')).toBe('genres'),
   );
+});
+
+it('tracks horizontal overflow attributes on the Top lists category switcher across resize, scroll, and category switches', async () => {
+  const user = userEvent.setup();
+  const ro = stubResizeObserver();
+  serve(archive);
+  mount(archive);
+
+  const measure = (
+    scroller: HTMLElement,
+    scrollLeft: number,
+    clientWidth: number,
+    scrollWidth: number,
+  ) => {
+    Object.defineProperties(scroller, {
+      scrollLeft: { configurable: true, value: scrollLeft },
+      clientWidth: { configurable: true, value: clientWidth },
+      scrollWidth: { configurable: true, value: scrollWidth },
+    });
+    ro.trigger();
+  };
+
+  const frame = document.querySelector<HTMLDivElement>(
+    '.ranking-category-frame',
+  )!;
+  const scroller = frame.querySelector<HTMLDivElement>(
+    '.ui-chips.is-segmented',
+  )!;
+  expect(frame).toBeInTheDocument();
+  expect(scroller).toBeInTheDocument();
+
+  // Fits without horizontal overflow: neither edge cue is set.
+  measure(scroller, 0, 420, 420);
+  expect(frame).not.toHaveAttribute('data-more-start');
+  expect(frame).not.toHaveAttribute('data-more-end');
+
+  // Overflows past the trailing edge: only data-more-end is set.
+  measure(scroller, 0, 320, 440);
+  expect(frame).not.toHaveAttribute('data-more-start');
+  expect(frame).toHaveAttribute('data-more-end');
+
+  // Scrolled mid-way: both start and end cues are set.
+  Object.defineProperty(scroller, 'scrollLeft', {
+    configurable: true,
+    value: 60,
+  });
+  fireEvent.scroll(scroller);
+  expect(frame).toHaveAttribute('data-more-start');
+  expect(frame).toHaveAttribute('data-more-end');
+
+  // Scrolled to the trailing edge: only data-more-start is set.
+  measure(scroller, 120, 320, 440);
+  expect(frame).toHaveAttribute('data-more-start');
+  expect(frame).not.toHaveAttribute('data-more-end');
+
+  // Switching to a metadata ranking kind remounts the heading; observer re-attaches.
+  await user.click(screen.getByRole('button', { name: 'genres', exact: true }));
+  const nextFrame = document.querySelector<HTMLDivElement>(
+    '.ranking-category-frame',
+  )!;
+  const nextScroller = nextFrame.querySelector<HTMLDivElement>(
+    '.ui-chips.is-segmented',
+  )!;
+  measure(nextScroller, 0, 320, 440);
+  expect(nextFrame).not.toHaveAttribute('data-more-start');
+  expect(nextFrame).toHaveAttribute('data-more-end');
+});
+
+it('degrades safely when ResizeObserver is unavailable for the category switcher', () => {
+  vi.stubGlobal('ResizeObserver', undefined);
+  serve(archive);
+  mount(archive);
+  const frame = document.querySelector<HTMLDivElement>(
+    '.ranking-category-frame',
+  )!;
+  expect(frame).toBeInTheDocument();
+  expect(frame).not.toHaveAttribute('data-more-start');
+  expect(frame).not.toHaveAttribute('data-more-end');
 });

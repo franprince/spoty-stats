@@ -31,7 +31,6 @@ const week: WeeklyFavorite = {
   count: 15,
   tied_tracks: 2,
   image: 'https://i.scdn.co/image/test',
-  image_kind: 'album',
   daily: [2, 0, 5, 3, 5, 0, 0].map((count, i) => ({
     date: `2026-09-${21 + i}`,
     count,

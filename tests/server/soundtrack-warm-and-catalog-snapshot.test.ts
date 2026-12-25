@@ -1,6 +1,8 @@
 import { expect, test } from 'bun:test';
 import { openDatabase } from '../../src/server/database';
 import { importHistory } from '../../src/server/importer';
+import { statisticalEvents } from '../../src/server/activity-estimates';
+import { createArtists } from '../../src/server/artists';
 import { createCatalog, mergeCatalog } from '../../src/server/catalog';
 import { createCalculator } from '../../src/server/analytics-cache/calculator';
 import {
@@ -234,7 +236,6 @@ test('genreAllocator short-circuits only an empty catalog; a genreless catalog s
       snapshot: () => {
         const snap = origEmptySnap();
         expect(snap.isEmpty).toBe(true);
-        expect(snap.hasGenres).toBe(false);
         return {
           ...snap,
           find: (...args: Parameters<typeof snap.find>) => {
@@ -280,7 +281,6 @@ test('genreAllocator short-circuits only an empty catalog; a genreless catalog s
       snapshot: () => {
         const snap = origGenrelessSnap();
         expect(snap.isEmpty).toBe(false);
-        expect(snap.hasGenres).toBe(false);
         return {
           ...snap,
           find: (...args: Parameters<typeof snap.find>) => {
@@ -479,6 +479,257 @@ test('mergeCatalog immediately reflects in /api/soundtrack, Listening Stories, a
     expect(
       afterGenres.items.map((item: { name: string }) => item.name),
     ).toEqual(['post-rock']);
+  } finally {
+    db.close();
+  }
+});
+
+test('cold soundtrackSetup loads artist settings once and skips re-iterating already-seen genre allocation maps', () => {
+  const db = openDatabase(':memory:');
+  try {
+    const records = [];
+    const startMs = Date.parse('2024-01-01T00:00:00Z');
+    for (let i = 0; i < 400; i++) {
+      const slot = i % 4;
+      const artist =
+        slot === 0
+          ? 'Alpha'
+          : slot === 1
+            ? 'Beta'
+            : slot === 2
+              ? 'Gamma'
+              : 'Delta';
+      records.push({
+        ts: new Date(startMs + i * 60_000).toISOString(),
+        ms_played: 180_000,
+        master_metadata_track_name: `Track ${slot}`,
+        master_metadata_album_artist_name: artist,
+        master_metadata_album_album_name: `Album ${slot}`,
+        spotify_track_uri: trackUri(slot + 1),
+      });
+    }
+    importHistory(db, 'repeated.json', records);
+    mergeCatalog(
+      db,
+      'artist',
+      spotifyId(1),
+      { name: 'Alpha', genres: ['Rock', 'Indie'] },
+      'spotify-api',
+    );
+    mergeCatalog(
+      db,
+      'artist',
+      spotifyId(2),
+      { name: 'Beta', genres: ['Jazz'] },
+      'spotify-api',
+    );
+    mergeCatalog(
+      db,
+      'artist',
+      spotifyId(3),
+      { name: 'Gamma', genres: [] },
+      'spotify-api',
+    );
+    mergeCatalog(
+      db,
+      'track',
+      spotifyId(3),
+      {
+        name: 'Track 2',
+        artist: 'Gamma',
+        artists: [
+          { id: spotifyId(2), name: 'Beta' },
+          { id: spotifyId(3), name: 'Gamma' },
+        ],
+      },
+      'spotify-api',
+    );
+
+    const events = statisticalEvents(db);
+    const catalog = createCatalog(db);
+    catalog.snapshot();
+
+    const queries = instrumentQueries(db, {
+      predicates: {
+        artistGroups: (sql) => sql.includes('FROM artist_groups'),
+        artistGroupMembers: (sql) => sql.includes('FROM artist_group_members'),
+        artistProfiles: (sql) => sql.includes('FROM artist_profiles'),
+      },
+    });
+    const origMapKeys = Map.prototype.keys;
+    let mapKeysCalls = 0;
+    Map.prototype.keys = function (...args) {
+      mapKeysCalls++;
+      return origMapKeys.apply(this, args);
+    };
+    try {
+      const setup = soundtrackSetup(db, 'UTC', {
+        statisticalEvents: () => events,
+        catalog,
+      });
+      expect(setup.genres).toEqual(['indie', 'jazz', 'rock']);
+      expect(setup.artists).toEqual([
+        { key: 'alpha', name: 'Alpha' },
+        { key: 'beta', name: 'Beta' },
+        { key: 'delta', name: 'Delta' },
+        { key: 'gamma', name: 'Gamma' },
+      ]);
+      // Artist settings must be loaded once (1 query per settings table), not twice or three times.
+      expect(queries.counts.artistGroups).toBe(1);
+      expect(queries.counts.artistGroupMembers).toBe(1);
+      expect(queries.counts.artistProfiles).toBe(1);
+      // 400 plays resolve to 4 distinct allocation maps; keys() is only read once per distinct map.
+      expect(mapKeysCalls).toBe(4);
+
+      // Warm cache hit does not reload artist settings or iterate genre maps.
+      queries.reset();
+      mapKeysCalls = 0;
+      const warm = soundtrackSetup(db, 'UTC', {
+        statisticalEvents: () => events,
+        catalog,
+      });
+      expect(warm).toEqual(setup);
+      expect(queries.counts.artistGroups).toBe(0);
+      expect(queries.counts.artistGroupMembers).toBe(0);
+      expect(queries.counts.artistProfiles).toBe(0);
+      expect(mapKeysCalls).toBe(0);
+    } finally {
+      Map.prototype.keys = origMapKeys;
+      queries.restore();
+    }
+  } finally {
+    db.close();
+  }
+});
+
+test('soundtrackSetup preserves genre normalization, Unknown exclusion, top-500 artist tie-breaking, invalidation, and minimal catalog compatibility', () => {
+  const db = openDatabase(':memory:');
+  try {
+    const startMs = Date.parse('2023-01-01T00:00:00Z');
+    const records = [];
+    // 505 distinct artists with ties at count=1 and count=2, plus Artist-504 outside the
+    // alphabetical top-500 cutoff promoted by higher play count to displace Artist-499.
+    for (let i = 0; i < 505; i++) {
+      const name = `Artist-${String(i).padStart(3, '0')}`;
+      const plays = i < 5 ? 3 : i < 20 || i === 504 ? 2 : 1;
+      for (let p = 0; p < plays; p++) {
+        records.push({
+          ts: new Date(startMs + (i * 10 + p) * 60_000).toISOString(),
+          ms_played: 120_000,
+          master_metadata_track_name: `Song-${i}`,
+          master_metadata_album_artist_name: name,
+          master_metadata_album_album_name: `Album-${i}`,
+          spotify_track_uri: trackUri(i + 1),
+        });
+      }
+    }
+    // Add an alias artist to be grouped with Artist-000, plus a non-music episode that must be ignored.
+    records.push(
+      {
+        ts: new Date(startMs + 600_000_000).toISOString(),
+        ms_played: 120_000,
+        master_metadata_track_name: 'Alias Song',
+        master_metadata_album_artist_name: 'Artist-Alias',
+        master_metadata_album_album_name: 'Alias Album',
+        spotify_track_uri: trackUri(900),
+      },
+      {
+        ts: new Date(startMs + 600_060_000).toISOString(),
+        ms_played: 600_000,
+        episode_name: 'Podcast Ep',
+        episode_show_name: 'Podcast Show',
+        spotify_episode_uri: 'spotify:episode:' + spotifyId(1),
+      },
+    );
+    importHistory(db, 'top500.json', records);
+
+    // 1. Empty catalog: no genres, top 500 artists ordered by play count then artist key.
+    const emptySetup = soundtrackSetup(db, 'UTC');
+    expect(emptySetup.genres).toEqual([]);
+    expect(emptySetup.artists).toHaveLength(500);
+    expect(emptySetup.artists[0]).toEqual({
+      key: 'artist-000',
+      name: 'Artist-000',
+    });
+    expect(emptySetup.artists[20]).toEqual({
+      key: 'artist-504',
+      name: 'Artist-504',
+    });
+    expect(emptySetup.artists[499]).toEqual({
+      key: 'artist-498',
+      name: 'Artist-498',
+    });
+    expect(
+      emptySetup.artists.some((artist) => artist.key === 'artist-499'),
+    ).toBe(false);
+
+    // 2. Group Artist-000 + Artist-Alias and assign an explicit profile with normalized/duplicate genres.
+    const artists = createArtists(db);
+    const group = artists.group({
+      key: 'artist-000',
+      revision: artists.configuration('artist-000').revision,
+      name: 'Combined Zero',
+      members: ['artist-000', 'artist-alias'],
+    });
+    mergeCatalog(
+      db,
+      'artist',
+      spotifyId(700),
+      {
+        name: 'Combined Zero',
+        genres: [' Synthwave ', 'synthwave', 'Ambient'],
+      },
+      'spotify-api',
+    );
+    artists.profile({
+      key: group.key,
+      revision: artists.configuration(group.key).revision,
+      id: spotifyId(700),
+    });
+    mergeCatalog(
+      db,
+      'artist',
+      spotifyId(701),
+      { name: 'Artist-001', genres: ['Folk', ''] },
+      'spotify-api',
+    );
+
+    // Archive + catalog edits invalidate cache immediately.
+    const updated = soundtrackSetup(db, 'UTC');
+    expect(updated.genres).toEqual(['ambient', 'folk', 'synthwave']);
+    expect(updated.genres).not.toContain(unknownGenre);
+    expect(updated.artists).toHaveLength(500);
+    expect(updated.artists[0]).toEqual({
+      key: group.key,
+      name: 'Combined Zero',
+    });
+
+    // 3. Minimal catalog mock without snapshot() remains compatible.
+    db.run(
+      "UPDATE state SET value=CAST(value AS INTEGER)+1 WHERE key='catalog_revision'",
+    );
+    const mockArtist: CatalogItem = {
+      kind: 'artist',
+      id: spotifyId(700),
+      name: 'Combined Zero',
+      artist: 'Combined Zero',
+      album: null,
+      album_id: null,
+      image: null,
+      genres: ['Dream Pop', ' Shoegaze '],
+      release_date: null,
+      source: 'spotify-api',
+      recovered_at: '2024-01-01T00:00:00.000Z',
+    };
+    const minimalCatalog = {
+      find: () => null,
+      artistById: (id: string) => (id === mockArtist.id ? mockArtist : null),
+    } as unknown as ReturnType<typeof createCatalog>;
+    const minimalSetup = soundtrackSetup(db, 'UTC', {
+      catalog: minimalCatalog,
+    });
+    expect(minimalSetup.genres).toEqual(['dream pop', 'shoegaze']);
+    expect(minimalSetup.artists).toEqual(updated.artists);
   } finally {
     db.close();
   }

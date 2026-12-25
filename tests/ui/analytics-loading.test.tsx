@@ -5,12 +5,12 @@ import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import App from '../../src/App';
 import { CoverageCalendar } from '../../src/components/explore/CoverageCalendar';
-import type { Report } from '../../src/shared/types';
+import type { DashboardReport } from '../../src/shared/types';
 import { json, renderWithQuery } from './fixtures/app-harness';
 import { emptyTimeline } from './fixtures/home-timeline';
 
 vi.mock('../../src/components/favorites/Favorites', () => ({
-  Favorites: ({ report }: { report: Report }) => {
+  Favorites: ({ report }: { report: DashboardReport }) => {
     const [selection, setSelection] = useState('events');
     return (
       <section>
@@ -56,8 +56,7 @@ const report = (events = 10, revision = 1) =>
     period: { from: null, to: null },
     summary: { events },
     filters: { timezone: 'UTC' },
-    hours: [],
-  }) as Report;
+  }) as DashboardReport;
 const cacheOptions = { defaultOptions: { queries: { staleTime: Infinity } } };
 function mount(fetchReport: (url: string) => Promise<Response>) {
   vi.stubGlobal(
@@ -307,7 +306,7 @@ it.each([
       screen.queryByText('Calculating your listening statistics…'),
     ).not.toBeInTheDocument();
     await user.click(
-      screen.getByRole('button', { name: 'Favorites', exact: true }),
+      screen.getByRole('link', { name: 'Favorites', exact: true }),
     );
     await waitFor(() =>
       expect(calls.some((url) => url.startsWith('/api/report'))).toBe(true),
@@ -333,24 +332,26 @@ it('loads Explore Habits from /api/explore/habits without a second /api/report a
   const calls: string[] = [];
   mount(async (url) => {
     calls.push(url);
-    return json({ ...report(), insights: {} });
+    return json(
+      url.startsWith('/api/explore/habits')
+        ? { ...report(), hours: [], insights: {} }
+        : report(),
+    );
   });
   await screen.findByRole('heading', { name: '10 recorded events' });
-  expect(new URL(calls[0], 'http://local').searchParams.get('insights')).toBe(
-    '0',
+  expect(new URL(calls[0], 'http://local').searchParams.has('insights')).toBe(
+    false,
   );
-  await user.click(
-    screen.getByRole('button', { name: 'Explore', exact: true }),
-  );
-  await user.click(await screen.findByRole('button', { name: /Habits/ }));
+  await user.click(screen.getByRole('link', { name: 'Explore', exact: true }));
+  await user.click(await screen.findByRole('link', { name: /Habits/ }));
   await screen.findByRole('heading', { name: 'Insights loaded' });
   const reports = calls.filter((url) => url.startsWith('/api/report'));
   const habits = calls.filter((url) => url.startsWith('/api/explore/habits'));
-  // Favorites fetched /api/report?insights=0 once; Habits uses /api/explore/habits.
+  // Favorites fetched /api/report once; Habits uses /api/explore/habits.
   expect(reports).toHaveLength(1);
   expect(habits).toHaveLength(1);
   await user.click(
-    screen.getByRole('button', { name: 'Favorites', exact: true }),
+    screen.getByRole('link', { name: 'Favorites', exact: true }),
   );
   await screen.findByRole('heading', { name: '10 recorded events' });
   expect(calls.filter((url) => url.startsWith('/api/report'))).toHaveLength(1);
@@ -396,13 +397,14 @@ it('shows the Habits window in the coverage banner without the report', async ()
       return json({
         ...report(),
         period: { from: '2026-01-01', to: '2026-03-31' },
+        hours: [],
         insights: {},
       });
     return json({});
   });
   await screen.findByRole('heading', { name: 'Insights loaded' });
   expect(document.querySelector('.coverage-banner')).toHaveTextContent(
-    'Archive records span 2025-01-01 to 2026-06-01 (UTC). Selected window: 2026-01-01 through 2026-03-31. Coverage may contain gaps.',
+    'Archive records span Jan 1, 2025 to Jun 1, 2026 (UTC). Selected window: Jan 1, 2026 through Mar 31, 2026. Coverage may contain gaps.',
   );
   expect(calls.some((url) => url.startsWith('/api/report'))).toBe(false);
   expect(

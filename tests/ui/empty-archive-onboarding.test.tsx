@@ -8,9 +8,14 @@ import {
 } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import userEvent from '@testing-library/user-event';
+import App from '../../src/App';
 import { EmptyArchiveState } from '../../src/components/ui';
 import { ReadOnlyContext } from '../../src/read-only';
-import { mountApp as renderApp } from './fixtures/app-harness';
+import {
+  createQueryClient,
+  mountApp as renderApp,
+  renderWithQuery,
+} from './fixtures/app-harness';
 import { emptyTimeline } from './fixtures/home-timeline';
 
 afterEach(() => {
@@ -52,9 +57,21 @@ const emptySummary = {
   first_observed_artists: 0,
 };
 
-function mockApi(options: { populated?: boolean } = {}) {
+function mockApi(
+  options: {
+    populated?: boolean;
+    spotifyConfigured?: boolean;
+    omitSpotify?: boolean;
+    coverage?: Partial<typeof emptyCoverage>;
+  } = {},
+) {
   const populated = !!options.populated;
-  const coverage = populated ? populatedCoverage : emptyCoverage;
+  const spotifyConfigured = !!options.spotifyConfigured;
+  const omitSpotify = !!options.omitSpotify;
+  const coverage = {
+    ...(populated ? populatedCoverage : emptyCoverage),
+    ...options.coverage,
+  };
   const mock = vi.fn(async (input: string) => {
     let body: unknown;
     if (input === '/api/session') {
@@ -142,13 +159,17 @@ function mockApi(options: { populated?: boolean } = {}) {
       body = {
         coverage,
         spotify_attempts: [],
-        spotify: {
-          configured: false,
-          connected: false,
-          enabled: false,
-          interval_minutes: 15,
-          cooldown_until: 0,
-        },
+        ...(omitSpotify
+          ? {}
+          : {
+              spotify: {
+                configured: spotifyConfigured,
+                connected: false,
+                enabled: false,
+                interval_minutes: 15,
+                cooldown_until: 0,
+              },
+            }),
       };
     }
     return new Response(JSON.stringify(body), {
@@ -165,10 +186,10 @@ function mountApp(search = '/') {
 }
 
 describe('empty-archive onboarding and import routing', () => {
-  it('shows the onboarding hero on Home and routes primary and secondary CTAs', async () => {
+  it('shows the onboarding hero on Home, hides Connect Spotify when unconfigured, and routes Import listening history', async () => {
     const user = userEvent.setup();
-    mockApi();
-    mountApp('/');
+    const fetcher = mockApi();
+    const { client } = mountApp('/');
 
     expect(
       await screen.findByRole('heading', {
@@ -178,6 +199,17 @@ describe('empty-archive onboarding and import routing', () => {
     expect(screen.getByText(/Streaming_History_Audio…/)).toBeInTheDocument();
     expect(screen.getByText(/StreamingHistory_music…/)).toBeInTheDocument();
     expect(screen.queryByText('No listening in this selection.')).toBeNull();
+    await waitFor(() =>
+      expect(fetcher.mock.calls.some(([url]) => url === '/api/archive')).toBe(
+        true,
+      ),
+    );
+    await waitFor(() =>
+      expect(client.getQueryState(['archive'])?.status).toBe('success'),
+    );
+    expect(
+      screen.queryByRole('button', { name: 'Connect Spotify' }),
+    ).toBeNull();
 
     await user.click(
       screen.getByRole('button', { name: 'Import listening history' }),
@@ -190,19 +222,56 @@ describe('empty-archive onboarding and import routing', () => {
         name: 'Add your listening history',
       }),
     ).toBeInTheDocument();
+  });
 
-    // Navigate back to Home and follow the secondary Connect Spotify link.
-    await user.click(
-      within(
-        screen.getByRole('navigation', { name: 'Main navigation' }),
-      ).getByRole('button', { name: 'Home' }),
-    );
+  it('shows Connect Spotify on Home onboarding when Spotify is configured and routes to connections', async () => {
+    const user = userEvent.setup();
+    mockApi({ spotifyConfigured: true });
+    mountApp('/');
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Bring in your listening history',
+      }),
+    ).toBeInTheDocument();
     await user.click(
       await screen.findByRole('button', { name: 'Connect Spotify' }),
     );
     await waitFor(() =>
       expect(window.location.search).toBe('?tab=data&section=connections'),
     );
+  });
+
+  it('tolerates /api/archive responses that omit the spotify object on Home', async () => {
+    const fetcher = mockApi({ omitSpotify: true });
+    const client = createQueryClient();
+    client.setQueryData(['archive'], {
+      coverage: emptyCoverage,
+      spotify_attempts: [],
+    });
+    window.history.replaceState(null, '', '/');
+    renderWithQuery(<App />, { client });
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Bring in your listening history',
+      }),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(fetcher.mock.calls.some(([url]) => url === '/api/archive')).toBe(
+        true,
+      ),
+    );
+    await waitFor(() =>
+      expect(client.getQueryState(['archive'])?.fetchStatus).toBe('idle'),
+    );
+    expect(client.getQueryState(['archive'])?.status).toBe('success');
+    expect(
+      screen.getByRole('button', { name: 'Import listening history' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Connect Spotify' }),
+    ).toBeNull();
   });
 
   it('routes top-bar Your data clicks directly to Import & backup', async () => {
@@ -214,14 +283,14 @@ describe('empty-archive onboarding and import routing', () => {
       name: 'Bring in your listening history',
     });
     const nav = screen.getByRole('navigation', { name: 'Main navigation' });
-    await user.click(within(nav).getByRole('button', { name: 'Your data' }));
+    await user.click(within(nav).getByRole('link', { name: 'Your data' }));
 
     await waitFor(() =>
       expect(window.location.search).toBe('?tab=data&section=import'),
     );
     const rail = screen.getByRole('navigation', { name: 'Your data sections' });
     expect(
-      within(rail).getByRole('button', { name: /Import & backup/ }),
+      within(rail).getByRole('link', { name: /Import & backup/ }),
     ).toHaveAttribute('aria-current', 'page');
   });
 
@@ -326,6 +395,239 @@ describe('empty-archive onboarding and import routing', () => {
   });
 
   it.each([
+    [
+      'Soundtrack video',
+      '/?tab=favorites&section=video',
+      '/api/soundtrack',
+      'Import your Spotify listening history to unlock your top artists, songs, albums, and shareable cards.',
+      /Import music history to create your video/,
+    ],
+    [
+      'Podcasts & audiobooks',
+      '/?tab=favorites&section=spoken',
+      '/api/spoken',
+      'Import your Spotify listening history to unlock your top artists, songs, albums, and shareable cards.',
+      /No podcast or audiobook records in this selection/,
+    ],
+    [
+      'Coverage calendar',
+      '/?tab=data&section=coverage',
+      '/api/explore/coverage',
+      'Import your Spotify listening history to see your archive coverage calendar and recorded days.',
+      /Nothing is on the tape yet/,
+    ],
+  ])(
+    'opens the empty-archive onboarding on report-free %s without /api/report',
+    async (_label, url, sectionEndpoint, expectedCopy, forbidden) => {
+      const user = userEvent.setup();
+      const archiveApi = mockApi();
+      const fetcher = vi.fn((input: string) =>
+        input.startsWith(sectionEndpoint)
+          ? new Promise<Response>(() => {})
+          : archiveApi(input),
+      );
+      vi.stubGlobal('fetch', fetcher);
+      mountApp(url);
+
+      expect(
+        await screen.findByRole('heading', { name: 'Your archive is empty' }),
+      ).toBeInTheDocument();
+      expect(screen.getByText(expectedCopy)).toBeInTheDocument();
+      expect(screen.queryByText(forbidden)).toBeNull();
+      if (url.includes('tab=data')) {
+        expect(
+          screen.queryByText(
+            /compare eras, explore listening habits, and trace discovery journeys/,
+          ),
+        ).toBeNull();
+      }
+      expect(
+        fetcher.mock.calls.some(([calledUrl]) =>
+          calledUrl.startsWith('/api/report'),
+        ),
+      ).toBe(false);
+      expect(
+        screen.queryByText(
+          'Your archive is empty. Import history to get started.',
+        ),
+      ).toBeNull();
+
+      await user.click(
+        screen.getByRole('button', { name: 'Import listening history' }),
+      );
+      await waitFor(() =>
+        expect(window.location.search).toBe('?tab=data&section=import'),
+      );
+    },
+  );
+
+  it('keeps Archive coverage and Inspect review records visible when an import leaves only rejected records', async () => {
+    const user = userEvent.setup();
+    const archiveApi = mockApi({ coverage: { rejected: 2 } });
+    const fetcher = vi.fn(async (input: string) => {
+      if (input.startsWith('/api/explore/coverage')) {
+        return new Response(
+          JSON.stringify({
+            first: null,
+            last: null,
+            year: null,
+            days: [],
+            yearSummaries: [],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (input === '/api/review') {
+        return new Response(
+          JSON.stringify({
+            ambiguous: [],
+            rejected: [
+              {
+                name: 'StreamingHistory_music_0.json',
+                row_number: 0,
+                reason: 'Missing timestamp',
+              },
+              {
+                name: 'StreamingHistory_music_0.json',
+                row_number: 1,
+                reason: 'Invalid duration',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return archiveApi(input);
+    });
+    vi.stubGlobal('fetch', fetcher);
+    mountApp('/?tab=data&section=coverage');
+
+    expect(
+      await screen.findByRole('heading', { name: 'Archive coverage' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: 'Your archive is empty' }),
+    ).toBeNull();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Inspect review records' }),
+    );
+    expect(await screen.findByText(/Missing timestamp/)).toBeInTheDocument();
+    expect(screen.getByText(/Invalid duration/)).toBeInTheDocument();
+    expect(
+      screen.getByText('StreamingHistory_music_0.json, row 1'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('StreamingHistory_music_0.json, row 2'),
+    ).toBeInTheDocument();
+  });
+
+  it('keeps Archive coverage visible when an empty archive still has ambiguous review records', async () => {
+    const user = userEvent.setup();
+    const archiveApi = mockApi({ coverage: { review: 1 } });
+    const fetcher = vi.fn(async (input: string) => {
+      if (input.startsWith('/api/explore/coverage')) {
+        return new Response(
+          JSON.stringify({
+            first: null,
+            last: null,
+            year: null,
+            days: [],
+            yearSummaries: [],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (input === '/api/review') {
+        return new Response(
+          JSON.stringify({
+            ambiguous: [
+              {
+                title: 'Track A',
+                artist: 'Artist A',
+                reason: 'Ambiguous overlap with extended export',
+              },
+            ],
+            rejected: [],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return archiveApi(input);
+    });
+    vi.stubGlobal('fetch', fetcher);
+    mountApp('/?tab=data&section=coverage');
+
+    expect(
+      await screen.findByRole('heading', { name: 'Archive coverage' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: 'Your archive is empty' }),
+    ).toBeNull();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Inspect review records' }),
+    );
+    expect(
+      await screen.findByText(/Ambiguous overlap with extended export/),
+    ).toBeInTheDocument();
+  });
+
+  it('keeps spoken filter-mismatch copy on a populated archive with no spoken events', async () => {
+    const archiveApi = mockApi({ populated: true });
+    const fetcher = vi.fn(async (input: string) => {
+      if (input.startsWith('/api/spoken')) {
+        return new Response(
+          JSON.stringify({
+            timezone: 'UTC',
+            period: { from: '2024-01-01', to: '2024-06-01' },
+            minimum_ms: 0,
+            podcast: {
+              shows: [],
+              episodes: [],
+              total_ms: 0,
+              events: 0,
+              measured_events: 0,
+              estimated_events: 0,
+              unique_shows: 0,
+              unique_episodes: 0,
+            },
+            audiobook: {
+              books: [],
+              chapters: [],
+              total_ms: 0,
+              events: 0,
+              measured_events: 0,
+              estimated_events: 0,
+              unique_books: 0,
+              unique_chapters: 0,
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return archiveApi(input);
+    });
+    vi.stubGlobal('fetch', fetcher);
+    mountApp('/?tab=favorites&section=spoken');
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'No podcast or audiobook records in this selection',
+      }),
+    ).toBeInTheDocument();
+    expect(await screen.findByText(/Archive records span/)).toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: 'Your archive is empty' }),
+    ).toBeNull();
+    expect(
+      fetcher.mock.calls.some(([calledUrl]) =>
+        calledUrl.startsWith('/api/report'),
+      ),
+    ).toBe(false);
+  });
+
+  it.each([
     'compare',
     'chapters',
     'rediscovery',
@@ -397,7 +699,7 @@ describe('empty-archive onboarding and import routing', () => {
   );
 
   it('preserves filter-mismatch copy when a populated archive has zero events in selection', async () => {
-    mockApi({ populated: true });
+    const homeApi = mockApi({ populated: true });
     mountApp('/');
     expect(
       await screen.findByText('No listening in this selection.'),
@@ -407,6 +709,9 @@ describe('empty-archive onboarding and import routing', () => {
         name: 'Bring in your listening history',
       }),
     ).toBeNull();
+    expect(homeApi.mock.calls.some(([url]) => url === '/api/archive')).toBe(
+      false,
+    );
 
     cleanup();
     mockApi({ populated: true });

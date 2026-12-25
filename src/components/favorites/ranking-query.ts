@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { RankingKind } from '../../shared/rankings';
 import { api } from '../../api';
+import { readUrlParam, writeUrlParam } from '../../navigation';
 
 export const pageSize = 50;
 export const searchDelayMs = 250;
@@ -18,16 +19,16 @@ export function useRankingQuery<T extends RankingQueryPage>(
   shouldFetch: (params: { offset: number; term: string }) => boolean = () =>
     true,
 ) {
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(() => readUrlParam('search'));
   // The search the server was last asked for; typing settles before it changes.
-  const [term, setTerm] = useState('');
+  const [term, setTerm] = useState(() =>
+    readUrlParam('search', { trim: true }),
+  );
   // A page belongs to the ranking it was opened in; another kind or filter starts over.
   const [page, setPage] = useState({ kind, offset: 0 });
   const [lastQuery, setLastQuery] = useState(query);
   if (query !== lastQuery) {
     setLastQuery(query);
-    setSearch('');
-    setTerm('');
     setPage({ kind, offset: 0 });
   }
   const offset = page.kind === kind ? page.offset : 0;
@@ -43,6 +44,24 @@ export function useRankingQuery<T extends RankingQueryPage>(
     }, searchDelayMs);
     return () => clearTimeout(timer);
   }, [search, term]);
+
+  useEffect(() => {
+    writeUrlParam('search', term, 'replace');
+  }, [term]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const syncFromUrl = () => {
+      const next = readUrlParam('search');
+      setSearch(next);
+      setTerm(next.trim());
+      setPage((current) =>
+        current.offset === 0 ? current : { ...current, offset: 0 },
+      );
+    };
+    window.addEventListener('popstate', syncFromUrl);
+    return () => window.removeEventListener('popstate', syncFromUrl);
+  }, []);
 
   const rankings = useQuery({
     queryKey: ['rankings', query, kind, offset, term],

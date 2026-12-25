@@ -1174,3 +1174,100 @@ it('marks required chapter fields and links disabled-submit helper text until fi
   expect(submit).toBeEnabled();
   expect(submit).not.toHaveAttribute('aria-describedby');
 });
+
+it('separates sleeve artwork stage from the title band on pressing and standard records', async () => {
+  const user = userEvent.setup();
+  stub();
+  mount();
+  const buttons = await spines();
+
+  // Default open record is now pressing: stage holds center hole and stamp, followed by title band.
+  const deck = screen.getByRole('region', { name: 'Turntable' });
+  const pressingCover = deck.querySelector('.disco-cover')!;
+  expect(pressingCover).toHaveAttribute('data-pressing');
+  const pressingChildren = Array.from(pressingCover.children);
+  expect(pressingChildren.map((el) => el.className)).toEqual([
+    'disco-cover-stage',
+    'disco-cover-band',
+  ]);
+  expect(
+    pressingChildren[0].querySelector('.disco-cover-hole'),
+  ).toBeInTheDocument();
+  expect(
+    pressingChildren[0].querySelector('.disco-cover-stamp'),
+  ).toHaveTextContent('Now pressing');
+  expect(
+    pressingChildren[0].querySelector('.disco-cover-eq'),
+  ).not.toBeInTheDocument();
+  expect(
+    pressingChildren[1].querySelector('.disco-cover-name'),
+  ).toHaveTextContent('Winter tapes');
+
+  // Pulling a standard record places artwork and monthly bars inside the stage, followed by title band.
+  await user.click(buttons[0]);
+  const standardCover = deck.querySelector('.disco-cover')!;
+  expect(standardCover).not.toHaveAttribute('data-pressing');
+  const standardChildren = Array.from(standardCover.children);
+  expect(standardChildren.map((el) => el.className)).toEqual([
+    'disco-cover-stage',
+    'disco-cover-band',
+  ]);
+  expect(
+    standardChildren[0].querySelector('.disco-cover-art'),
+  ).toBeInTheDocument();
+  expect(
+    standardChildren[0].querySelector('.disco-cover-eq'),
+  ).toBeInTheDocument();
+  expect(
+    standardChildren[0].querySelector('.disco-cover-hole'),
+  ).not.toBeInTheDocument();
+  expect(
+    standardChildren[1].querySelector('.disco-cover-name'),
+  ).toHaveTextContent('Alpha');
+});
+
+it('recovers inverted chapter dates via the inline Swap button between From and Through', async () => {
+  const user = userEvent.setup();
+  stub({ stories: {} });
+  mount();
+  await screen.findByRole('heading', {
+    name: 'No listening events in this selection',
+  });
+  await user.click(screen.getByRole('button', { name: 'Add a chapter' }));
+
+  const name = screen.getByLabelText('Chapter name');
+  const from = screen.getByLabelText('From');
+  const through = screen.getByLabelText('Through');
+  const submit = screen.getByRole('button', { name: 'Add chapter' });
+
+  await user.type(name, 'Autumn in Porto');
+  await user.type(from, '2025-10-15');
+  await user.type(through, '2025-09-01');
+
+  expect(screen.getByRole('alert')).toHaveTextContent(
+    'Choose a start date on or before the end date.',
+  );
+  expect(submit).toBeDisabled();
+
+  const swapButton = screen.getByRole('button', { name: 'Swap' });
+  expect(
+    from.compareDocumentPosition(swapButton) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(
+    swapButton.compareDocumentPosition(through) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+
+  await user.click(swapButton);
+
+  expect(from).toHaveValue('2025-09-01');
+  expect(through).toHaveValue('2025-10-15');
+  expect(from).toHaveFocus();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: 'Swap' }),
+  ).not.toBeInTheDocument();
+  expect(from).not.toHaveAttribute('aria-invalid');
+  expect(through).not.toHaveAttribute('aria-invalid');
+  expect(submit).toBeEnabled();
+});

@@ -7,6 +7,7 @@ import type {
   ArchiveExportSource,
   PreparedExport,
 } from '../shared/archive-export';
+import { isValidIsoDate } from '../shared/calendar';
 import { isRecord } from '../shared/guards';
 import { runJsonDatabaseWorker } from './db-worker';
 import { removeFileIfExists } from './fs';
@@ -41,12 +42,7 @@ function filtersFrom(input: unknown): ArchiveExportFilters {
     const value = fields[key];
     if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value))
       throw new Error('Export dates must use YYYY-MM-DD in UTC.');
-    const timestamp = Date.parse(value + 'T00:00:00Z');
-    if (
-      !Number.isFinite(timestamp) ||
-      new Date(timestamp).toISOString().slice(0, 10) !== value
-    )
-      throw new Error('Invalid export date.');
+    if (!isValidIsoDate(value)) throw new Error('Invalid export date.');
     return value;
   }
   const from = date('from');

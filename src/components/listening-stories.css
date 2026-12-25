@@ -32,6 +32,24 @@
     gap: var(--space-16);
     margin: var(--space-20) 0;
   }
+  .story-panel > .story-fields {
+    gap: var(--space-12);
+    margin: var(--space-20) 0;
+  }
+  .story-panel > .story-fields > label {
+    flex-direction: row;
+    align-items: center;
+    font-size: var(--fs-meta);
+  }
+  .story-panel > .story-fields > label > select {
+    width: auto;
+    font-size: var(--fs-meta);
+  }
+  .story-fields > .ui-search {
+    flex: 1 1 240px;
+    min-width: 0;
+    margin: 0;
+  }
   .story-fields > label,
   .story-panel > label,
   .story-origin-editor > label {
@@ -482,9 +500,16 @@
     height: 35%;
     opacity: 0.55;
   }
-  .story-artwork-empty > span {
+  .story-artwork-initials {
     font-size: var(--fs-lead);
     font-weight: 700;
+    line-height: var(--leading-display);
+  }
+  .story-artwork-compact .story-artwork-empty {
+    gap: 0;
+  }
+  .story-artwork-compact .story-artwork-initials {
+    font-size: var(--fs-meta);
   }
   .month-stage-main {
     display: grid;
@@ -811,10 +836,25 @@
     gap: var(--space-12);
     margin: var(--space-20) 0;
   }
-  .genre-contributor-chips > span {
+  .genre-contributor-chips > button {
     display: flex;
     gap: var(--space-8);
     align-items: center;
+    padding: var(--space-4) var(--space-8) var(--space-4) var(--space-4);
+    border: 1px solid transparent;
+    border-radius: var(--radius-control);
+    background: transparent;
+    color: var(--text);
+    text-align: left;
+    cursor: pointer;
+  }
+  .genre-contributor-chips > button:hover {
+    background: var(--surface-soft);
+    border-color: var(--line);
+  }
+  .genre-contributor-chips > button:hover strong {
+    color: var(--accent);
+    text-decoration: underline;
   }
   .genre-contributor-chips .story-artwork {
     width: 38px;
@@ -832,8 +872,40 @@
   .turning-art-cards {
     display: flex;
     overflow-x: auto;
+    overscroll-behavior-x: contain;
     gap: var(--space-16);
     padding: var(--space-24) 0 var(--space-12);
+  }
+  :is(
+    .genre-art-cards,
+    .turning-art-cards,
+    .month-album-shelf
+  )[data-more-start] {
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      var(--text) var(--space-32)
+    );
+  }
+  :is(.genre-art-cards, .turning-art-cards, .month-album-shelf)[data-more-end] {
+    mask-image: linear-gradient(
+      to left,
+      transparent,
+      var(--text) var(--space-32)
+    );
+  }
+  :is(
+      .genre-art-cards,
+      .turning-art-cards,
+      .month-album-shelf
+    )[data-more-start][data-more-end] {
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      var(--text) var(--space-32),
+      var(--text) calc(100% - var(--space-32)),
+      transparent
+    );
   }
   .turning-art-cards > button {
     display: flex;
@@ -1019,6 +1091,10 @@
     }
   }
   @media (max-width: 480px) {
+    .story-fields > .ui-search {
+      flex: 1 1 100%;
+      max-width: none;
+    }
     .story-premiere {
       padding: var(--space-20) var(--space-16);
     }
@@ -1042,6 +1118,7 @@
     .month-album-shelf {
       display: flex;
       overflow-x: auto;
+      overscroll-behavior-x: contain;
       padding-bottom: var(--space-12);
     }
     .month-album-shelf > button {
@@ -1057,6 +1134,7 @@
     .genre-art-cards {
       gap: var(--space-12);
       overflow-x: auto;
+      overscroll-behavior-x: contain;
       display: flex;
     }
     .genre-art-cards > button {

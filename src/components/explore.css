@@ -298,16 +298,27 @@
     max-width: none;
     margin: 0;
   }
+  .explore-artist-picks {
+    display: grid;
+    gap: var(--space-8);
+    min-width: 0;
+  }
+  .explore-artist-picks-label {
+    color: var(--muted);
+    font-size: var(--fs-meta);
+    font-weight: var(--weight-strong);
+  }
   .explore-artist-strip {
     display: flex;
+    flex-wrap: wrap;
     gap: var(--space-8);
     max-width: 100%;
-    overflow-x: auto;
+    overflow-x: visible;
     padding-block: 2px var(--space-8);
   }
   .explore-artist-strip > button {
     flex: 0 0 auto;
-    max-width: 165px;
+    max-width: min(100%, 260px);
     justify-content: start;
     padding: var(--space-6) var(--space-12) var(--space-6) var(--space-6);
     border-radius: var(--radius-pill);
@@ -406,6 +417,8 @@
     gap: var(--space-12);
   }
   .context-grid article {
+    display: flex;
+    flex-direction: column;
     min-width: 0;
     padding: var(--space-20);
     border: 1px solid var(--line);
@@ -414,7 +427,6 @@
   }
   .context-grid h3 {
     margin-top: var(--space-6);
-    text-transform: capitalize;
     font-size: var(--fs-h4);
   }
   .context-grid p {
@@ -441,6 +453,19 @@
     gap: var(--space-12);
     font-size: var(--fs-meta);
     overflow-wrap: anywhere;
+  }
+  .context-grid .context-evidence {
+    margin-top: auto;
+    padding-top: var(--space-16);
+  }
+  .context-grid .context-evidence > summary {
+    padding-top: var(--space-12);
+    border-top: 1px solid var(--line);
+    color: var(--muted);
+    font-size: var(--fs-meta);
+  }
+  .context-grid .context-evidence > summary:hover {
+    color: var(--text);
   }
 
   @media (max-width: 750px) {
@@ -480,6 +505,21 @@
     }
     .explore-journey-portrait {
       flex-basis: auto;
+    }
+    .explore-artist-strip {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      scroll-snap-type: x proximity;
+      padding-inline-end: var(--space-32);
+      mask-image: linear-gradient(
+        to left,
+        transparent,
+        var(--text) var(--space-32)
+      );
+    }
+    .explore-artist-strip > button {
+      scroll-snap-align: start;
+      max-width: min(78vw, 240px);
     }
   }
   .journey-scrubber {

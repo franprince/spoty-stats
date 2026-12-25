@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
-import { Archive } from '../../src/components/Archive';
+import { YourData } from '../../src/components/YourData';
 import { ScheduledBackups } from '../../src/components/archive/ScheduledBackups';
 import { listenToApi } from '../../src/api';
 import {
@@ -232,7 +232,7 @@ it('lives in Your data → Import & backup only', async () => {
   );
   vi.stubGlobal('fetch', fetcher);
   const mountSection = (section: 'import' | 'library') =>
-    renderWithQuery(<Archive section={section} />);
+    renderWithQuery(<YourData section={section} query="" timezone="UTC" />);
   mountSection('import');
   expect(
     await screen.findByRole('heading', { name: 'Scheduled backups' }),
@@ -264,4 +264,24 @@ it('says a one-observation backup in the singular', async () => {
   expect(await screen.findByText(/^Last backup:/)).toHaveTextContent(
     `${new Date(enabled.last_success!.at).toLocaleString()} · archive revision ${number(1234)} · 1 observation · 3 MiB`,
   );
+});
+
+it('propagates session expiration when Back up now returns 401', async () => {
+  const user = userEvent.setup();
+  const events: string[] = [];
+  const stop = listenToApi((event) => {
+    events.push(event.type);
+  });
+  mount((url) =>
+    url === '/api/backups/run'
+      ? json({ error: 'Sign in to your archive.' }, 401)
+      : json(enabled),
+  );
+  await user.click(await screen.findByRole('button', { name: 'Back up now' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Sign in to your archive.',
+  );
+  expect(events).toContain('session-lost');
+  expect(events).not.toContain('mutation');
+  stop();
 });

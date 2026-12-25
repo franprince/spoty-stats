@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from 'react';
+import { useMemo, type CSSProperties, type ReactNode } from 'react';
 import { Pause, Play } from 'lucide-react';
 import type { StoryMedia } from '../../../shared/listening-stories';
 import { number } from '../../../api';
@@ -60,7 +60,35 @@ export function Deck({
   const count = record.months.length;
   const single = record.format === 'single';
   const month = index >= 0 ? record.months[index] : null;
-  const sides = sidesOf(record);
+  const sides = useMemo(() => sidesOf(record), [record]);
+  const grooves = useMemo(
+    () =>
+      record.months.map((m) => ({
+        share: m.leader?.share ?? 0,
+        color: monthColor(m),
+      })),
+    [record],
+  );
+  const coverArt = useMemo(
+    () => (
+      <EraCover
+        record={record}
+        color={color}
+        media={media}
+        most={most}
+        pressing={pressing}
+      />
+    ),
+    [record, color, media, most, pressing],
+  );
+  const turntableLabel = useMemo(
+    () => (
+      <span className="disco-label">
+        <span>{single ? '' : record.cat}</span>
+      </span>
+    ),
+    [single, record.cat],
+  );
   const side = month
     ? sides.find((s) => s.tracks.some((t) => t.index === index))
     : undefined;
@@ -81,30 +109,15 @@ export function Deck({
           key={`sleeve:${record.id}`}
           className="disco-sleeve"
           size="48%"
-          art={
-            <EraCover
-              record={record}
-              color={color}
-              media={media}
-              most={most}
-              pressing={pressing}
-            />
-          }
+          art={coverArt}
           enter={entered}
         />
         <Turntable
           key={`deck:${record.id}`}
           className="disco-tt"
           size="62%"
-          label={
-            <span className="disco-label">
-              <span>{single ? '' : record.cat}</span>
-            </span>
-          }
-          grooves={record.months.map((m) => ({
-            share: m.leader?.share ?? 0,
-            color: monthColor(m),
-          }))}
+          label={turntableLabel}
+          grooves={grooves}
           progress={running ? (index + 1) / count : 1}
           playing={running}
           rpm={single ? 45 : 33}

@@ -119,9 +119,12 @@ function saveGroup(db: Database, group: ArtistGroup) {
 }
 
 /** A resolver changes music artist identity only, leaving every source row intact. */
-export function artistResolver(db: Database) {
+export function artistResolver(
+  db: Database,
+  settings: ReturnType<typeof exportArtistSettings> = exportArtistSettings(db),
+) {
   const aliases = new Map(
-    exportArtistSettings(db).artist_groups.flatMap((g) =>
+    settings.artist_groups.flatMap((g) =>
       g.members.map((m) => [m, { key: g.key, name: g.name }] as const),
     ),
   );
@@ -264,6 +267,7 @@ export function createArtists(db: Database, options: ArtistsOptions = {}) {
   let cachedRevision = -1;
   let cachedLineage: string | undefined;
   let entries: ArtistEntry[] = [];
+  let searchNames: string[] | null = null;
   let entriesByKey = new Map<string, ArtistEntry>();
   let groupsByKey = new Map<string, ArtistGroup>();
   let profilesByKey = new Map<string, ArtistProfile>();
@@ -275,6 +279,7 @@ export function createArtists(db: Database, options: ArtistsOptions = {}) {
     loadedEntriesByKey?: Map<string, ArtistEntry>,
   ) {
     entries = loadedEntries;
+    searchNames = null;
     entriesByKey =
       loadedEntriesByKey ?? new Map(loadedEntries.map((e) => [e.key, e]));
     groupsByKey = new Map(loadedSettings.artist_groups.map((g) => [g.key, g]));
@@ -541,7 +546,7 @@ export function createArtists(db: Database, options: ArtistsOptions = {}) {
       saveGroup(db, {
         key,
         name: input.name.trim(),
-        members: (members as string[]).slice().sort(),
+        members: (members as string[]).toSorted(),
         updated_at: new Date().toISOString(),
       });
       bumpRevision(db);
@@ -561,14 +566,32 @@ export function createArtists(db: Database, options: ArtistsOptions = {}) {
       return { key: config.members[0].key };
     })();
   }
+  function getSearchNames() {
+    if (!searchNames) searchNames = entries.map((e) => normalize(e.name));
+    return searchNames;
+  }
   function list(search: string) {
     load();
     const term = normalize(search);
-    const matches = entries.filter((e) => normalize(e.name).includes(term));
+    if (!term) {
+      return {
+        revision: cachedRevision,
+        total: entries.length,
+        entries: entries.slice(0, 100),
+      };
+    }
+    const names = getSearchNames();
+    let total = 0;
+    const matches: ArtistEntry[] = [];
+    for (let i = 0; i < names.length; i++) {
+      if (!names[i].includes(term)) continue;
+      total++;
+      if (matches.length < 100) matches.push(entries[i]);
+    }
     return {
       revision: cachedRevision,
-      total: matches.length,
-      entries: matches.slice(0, 100),
+      total,
+      entries: matches,
     };
   }
   function snapshot() {

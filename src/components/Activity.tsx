@@ -1,16 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { QueryFeedback } from './QueryFeedback';
 import {
   EmptyArchiveState,
   EmptySearchState,
   EmptySelectionState,
+  Pagination,
   SearchField,
   filtersFromQuery,
   type FilteredViewProps,
 } from './ui';
 import type { ActivityHistoryItem, EntityDetailItem } from '../shared/types';
-import { allFilters } from '../navigation';
-import { number } from '../api';
+import { allFilters, readUrlParam, writeUrlParam } from '../navigation';
 import { createFormatterCache } from '../shared/intl-cache';
 import { useDebouncedValue, useRetainedQuery } from '../retained-query';
 import {
@@ -46,30 +46,20 @@ export function Activity({
   archiveEmpty?: boolean;
   onOpenImport?: () => void;
 }) {
-  const [search, setSearch] = useState(
-    () => new URLSearchParams(window.location.search).get('search') || '',
-  );
+  const [search, setSearch] = useState(() => readUrlParam('search'));
   const debouncedSearch = useDebouncedValue(search.trim());
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const current = (params.get('search') ?? '').trim();
-    if (debouncedSearch === current) return;
-    if (debouncedSearch) params.set('search', debouncedSearch);
-    else params.delete('search');
-    const nextSearch = params.toString();
-    const nextUrl = nextSearch ? '?' + nextSearch : window.location.pathname;
-    window.history.replaceState(null, '', nextUrl);
+    writeUrlParam('search', debouncedSearch, 'replace');
   }, [debouncedSearch]);
   useEffect(() => {
     const syncFromUrl = () => {
-      setSearch(
-        new URLSearchParams(window.location.search).get('search') || '',
-      );
+      setSearch(readUrlParam('search'));
     };
     window.addEventListener('popstate', syncFromUrl);
     return () => window.removeEventListener('popstate', syncFromUrl);
   }, []);
   const [offset, setOffset] = useState(0);
+  const tableRef = useRef<HTMLDivElement>(null);
   // Every new search term or global filter starts again on the first page.
   const [pagedSearch, setPagedSearch] = useState(debouncedSearch);
   const [pagedQuery, setPagedQuery] = useState(query);
@@ -143,6 +133,7 @@ export function Activity({
           />
           {data && data.total > 0 && (
             <div
+              ref={tableRef}
               className="ui-table-scroll query-results is-stacked"
               aria-busy={isPlaceholderData}
             >
@@ -273,29 +264,17 @@ export function Activity({
               />
             ))}
           {(!data || data.total > 0) && (
-            <div className="ui-table-pagination">
-              <button
-                disabled={offset === 0}
-                onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
-              >
-                Previous
-              </button>
-              <span>
-                {data === undefined
-                  ? history.isFetching
-                    ? 'Loading results…'
-                    : '—'
-                  : data.total
-                    ? `${Math.min(displayOffset + 1, data.total)}–${Math.min(displayOffset + PAGE_SIZE, data.total)} of ${number(data.total)}`
-                    : '0 results'}
-              </span>
-              <button
-                disabled={!data || offset + PAGE_SIZE >= data.total}
-                onClick={() => setOffset(offset + PAGE_SIZE)}
-              >
-                Next
-              </button>
-            </div>
+            <Pagination
+              ariaLabel="Activity pages"
+              offset={offset}
+              displayOffset={displayOffset}
+              pageSize={PAGE_SIZE}
+              total={data?.total}
+              loading={data === undefined && history.isFetching}
+              hideOnSinglePage={false}
+              scrollTargetRef={tableRef}
+              onPageChange={setOffset}
+            />
           )}
         </>
       )}

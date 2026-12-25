@@ -204,7 +204,6 @@ it('tracks progress, supports cancellation, and makes only completed MP4s downlo
     progress: 0.42,
     error: null,
     expires_at: '2099-01-01',
-    bytes: null,
   };
   const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
     if (url.startsWith('/api/soundtrack?')) return json(bounds);
@@ -320,7 +319,6 @@ it('recovers a rendering job after remount and permits a fresh export after the 
     progress: 0.3,
     error: null,
     expires_at: '2099-01-01',
-    bytes: null,
   };
   let expired = false;
   vi.stubGlobal(
@@ -402,7 +400,6 @@ it('shows retryable inline errors for /api/soundtrack and /api/soundtrack/jobs a
       progress: 0.1,
       error: null,
       expires_at: '2099-01-01',
-      bytes: null,
     });
   });
   vi.stubGlobal('fetch', fetcher);
@@ -511,7 +508,6 @@ it('keeps Refresh video status available alongside a job error or an action erro
     progress: 0.3,
     error: 'Renderer crashed.',
     expires_at: '2099-01-01',
-    bytes: null,
   };
   let failStatus = true;
   const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
@@ -562,7 +558,7 @@ it('keeps Refresh video status available alongside a job error or an action erro
   );
 });
 
-it('collapses secondary options behind More video options, aligns initial preview labels, and starts previews from the placeholder button', async () => {
+it('collapses secondary options behind More video options, renders a single primary preview button, and keeps the empty placeholder non-interactive', async () => {
   const user = userEvent.setup();
   let resolvePreview: (() => void) | null = null;
   let payload: SoundtrackOptions | undefined;
@@ -587,23 +583,26 @@ it('collapses secondary options behind More video options, aligns initial previe
   const formButton = await screen.findByRole('button', {
     name: 'Create video preview',
   });
-  const placeholderButton = screen.getByRole('button', {
-    name: 'Create preview',
-  });
+  const placeholder = container.querySelector('.soundtrack-placeholder');
+  expect(placeholder).not.toBeNull();
+  expect(within(placeholder as HTMLElement).queryByRole('button')).toBeNull();
+  expect(placeholder).toHaveTextContent(
+    'Choose your period and click Create video preview to watch the race.',
+  );
   const details = container.querySelector('details.soundtrack-more');
   expect(details).not.toBeNull();
   expect(details).not.toHaveAttribute('open');
-  // Each button has its own name.
   expect(
     screen.getAllByRole('button', { name: /Create (video )?preview/ }),
-  ).toHaveLength(2);
+  ).toHaveLength(1);
+  expect(formButton).toHaveClass('ui-button', 'is-primary');
+  expect(container.querySelectorAll('.ui-button.is-primary')).toHaveLength(1);
   expect(
     screen.queryByRole('button', { name: 'Update video preview' }),
   ).not.toBeInTheDocument();
 
-  const clickPromise = user.click(placeholderButton);
+  const clickPromise = user.click(formButton);
   await waitFor(() => expect(resolvePreview).not.toBeNull());
-  expect(placeholderButton).toBeDisabled();
   expect(formButton).toBeDisabled();
   resolvePreview!();
   await clickPromise;
@@ -614,9 +613,15 @@ it('collapses secondary options behind More video options, aligns initial previe
   expect(
     screen.queryByRole('button', { name: 'Create video preview' }),
   ).not.toBeInTheDocument();
-  expect(
-    screen.getByRole('button', { name: 'Update video preview' }),
-  ).toBeEnabled();
+  const updateButton = screen.getByRole('button', {
+    name: 'Update video preview',
+  });
+  const exportButton = screen.getByRole('button', { name: 'Export MP4' });
+  expect(updateButton).toBeEnabled();
+  expect(updateButton).toHaveClass('ui-button');
+  expect(updateButton).not.toHaveClass('is-primary');
+  expect(exportButton).toHaveClass('ui-button', 'is-primary');
+  expect(container.querySelectorAll('.ui-button.is-primary')).toHaveLength(1);
   expect(payload).toMatchObject({
     period: 'full',
     from: bounds.from,
@@ -624,7 +629,7 @@ it('collapses secondary options behind More video options, aligns initial previe
   });
 });
 
-it('shows per-field inline validation errors, keeps preview buttons clickable, clears date errors on Full history, and keeps More video options open for collapsed errors', async () => {
+it('shows per-field inline validation errors, keeps preview button clickable, clears date errors on Full history, and keeps More video options open for collapsed errors', async () => {
   const user = userEvent.setup();
   vi.stubGlobal(
     'fetch',
@@ -640,9 +645,8 @@ it('shows per-field inline validation errors, keeps preview buttons clickable, c
   const formButton = screen.getByRole('button', {
     name: 'Create video preview',
   });
-  const placeholderButton = screen.getByRole('button', {
-    name: 'Create preview',
-  });
+  expect(start).toHaveClass('ui-input');
+  expect(end).toHaveClass('ui-input');
 
   await user.click(fullHistory);
   await user.clear(start);
@@ -650,10 +654,9 @@ it('shows per-field inline validation errors, keeps preview buttons clickable, c
   await user.tab();
   expect(start).toHaveAttribute('aria-invalid', 'true');
   expect(start).toHaveAccessibleDescription(
-    `Choose a start date between ${bounds.from} and ${bounds.to}.`,
+    'Choose a start date between Sep 6, 2015 and Sep 12, 2026.',
   );
   expect(formButton).toBeEnabled();
-  expect(placeholderButton).toBeEnabled();
   expect(
     screen.queryByText(/Choose a title, a 15–90 second duration/),
   ).not.toBeInTheDocument();
@@ -676,7 +679,6 @@ it('shows per-field inline validation errors, keeps preview buttons clickable, c
   expect(start).not.toHaveAttribute('aria-invalid');
   expect(end).not.toHaveAttribute('aria-invalid');
   expect(formButton).toBeEnabled();
-  expect(placeholderButton).toBeEnabled();
 
   // Collapsed fields validate inline and keep More video options open.
   const summary = screen.getByText('More video options');
@@ -807,9 +809,6 @@ it('keeps field errors quiet while typing and shows them politely once the field
   const formButton = await screen.findByRole('button', {
     name: 'Create video preview',
   });
-  const placeholderButton = screen.getByRole('button', {
-    name: 'Create preview',
-  });
   await user.click(screen.getByText('More video options'));
   const lengthInput = screen.getByLabelText('Video length (seconds)');
 
@@ -822,9 +821,8 @@ it('keeps field errors quiet while typing and shows them politely once the field
   ).not.toBeInTheDocument();
   expect(lengthInput).not.toHaveAttribute('aria-invalid');
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-  // Preview buttons stay clickable so submit can surface validation errors.
+  // Preview button stays clickable so submit can surface validation errors.
   expect(formButton).toBeEnabled();
-  expect(placeholderButton).toBeEnabled();
 
   // Leaving the field reveals the error through a polite live region.
   await user.tab();
@@ -919,9 +917,6 @@ it('surfaces inline errors, focuses the first invalid field, and resets attempte
   const formButton = screen.getByRole('button', {
     name: 'Create video preview',
   });
-  const placeholderButton = screen.getByRole('button', {
-    name: 'Create preview',
-  });
 
   await user.click(screen.getByLabelText(/Full history/));
   await user.clear(start);
@@ -931,19 +926,19 @@ it('surfaces inline errors, focuses the first invalid field, and resets attempte
   await user.click(formButton);
   expect(start).toHaveAttribute('aria-invalid', 'true');
   expect(start).toHaveAccessibleDescription(
-    `Choose a start date between ${bounds.from} and ${bounds.to}.`,
+    'Choose a start date between Sep 6, 2015 and Sep 12, 2026.',
   );
   expect(start).toHaveFocus();
   expect(
     fetcher.mock.calls.filter(([url]) => url === '/api/soundtrack/previews'),
   ).toHaveLength(0);
 
-  // Fixing Video starts while inverting the range focuses Video ends via the placeholder button.
+  // Fixing Video starts while inverting the range focuses Video ends on submit.
   await user.clear(start);
   await user.type(start, '2024-01-01');
   await user.clear(end);
   await user.type(end, '2022-01-01');
-  await user.click(placeholderButton);
+  await user.click(formButton);
   expect(end).toHaveAttribute('aria-invalid', 'true');
   expect(end).toHaveAccessibleDescription(
     'End date must be on or after the start date.',
@@ -978,9 +973,6 @@ it('auto-expands More video options and focuses the first invalid collapsed fiel
   const formButton = await screen.findByRole('button', {
     name: 'Create video preview',
   });
-  const placeholderButton = screen.getByRole('button', {
-    name: 'Create preview',
-  });
   const details = container.querySelector(
     'details.soundtrack-more',
   ) as HTMLDetailsElement;
@@ -1000,14 +992,14 @@ it('auto-expands More video options and focuses the first invalid collapsed fiel
   );
   expect(lengthInput).toHaveFocus();
 
-  // Fix duration, clear title, collapse, and click placeholder button to focus Video title.
+  // Fix duration, clear title, collapse, and submit to focus Video title.
   await user.clear(lengthInput);
   await user.type(lengthInput, '45');
   const titleInput = screen.getByLabelText('Video title');
   await user.clear(titleInput);
   details.open = false;
 
-  await user.click(placeholderButton);
+  await user.click(formButton);
   expect(details.open).toBe(true);
   expect(titleInput).toHaveAttribute('aria-invalid', 'true');
   expect(titleInput).toHaveAccessibleDescription('Enter a video title.');
@@ -1246,7 +1238,6 @@ it('gates job and status queries while hidden on window focus and timers, and re
     progress: 0.25,
     error: null,
     expires_at: '2099-01-01',
-    bytes: null,
   };
   let jobsCalls = 0;
   let statusCalls = 0;
@@ -1468,4 +1459,369 @@ it('gates collapsed exclusion pickers and avoids re-lowercasing or resorting dur
   expect(
     screen.getByRole('button', { name: 'Stop excluding rock' }),
   ).toBeInTheDocument();
+});
+
+it('shows inline override badge and summary text on More video options and resets secondary options to defaults', async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/soundtrack?')) return json(bounds);
+      if (url === '/api/soundtrack/jobs' && !init?.method)
+        return json({ jobs: [] });
+      return json({
+        id: 'preview',
+        expires_at: '2099-01-01',
+        data: { options: JSON.parse(init!.body as string), revision: 2 },
+      });
+    }),
+  );
+  const { container } = await mount();
+  await screen.findByLabelText('Video starts');
+
+  const summary = container.querySelector('summary.soundtrack-more-summary')!;
+  expect(summary).toHaveTextContent('More video options');
+  expect(summary).toHaveTextContent(
+    'Artists, length, theme, language, title, exclusions',
+  );
+  expect(summary.querySelector('.ui-disclosure-badge')).toBeNull();
+  expect(within(summary as HTMLElement).queryByRole('button')).toBeNull();
+
+  // Change a primary form field outside the disclosure; it must not trigger the badge.
+  await user.selectOptions(screen.getByLabelText('Ranking window'), 'year');
+  expect(summary.querySelector('.ui-disclosure-badge')).toBeNull();
+
+  // Expand More video options; Reset to defaults is hidden when no overrides are active.
+  await user.click(screen.getByText('More video options'));
+  expect(
+    screen.queryByRole('button', { name: 'Reset to defaults' }),
+  ).not.toBeInTheDocument();
+
+  // Apply overrides: Top 5, 30s, and 2 excluded genres.
+  await user.selectOptions(screen.getByLabelText('Artists shown'), '5');
+  const duration = screen.getByLabelText('Video length (seconds)');
+  await user.clear(duration);
+  await user.type(duration, '30');
+  const genres = screen.getByRole('combobox', { name: 'Exclude genres' });
+  await user.type(genres, 'jazz{Enter}');
+  await user.type(genres, 'tango{Enter}');
+
+  // Collapse and inspect badge + summary.
+  await user.click(screen.getByText('More video options'));
+  expect(summary.querySelector('.ui-disclosure-badge')).toHaveTextContent(
+    '3 changed',
+  );
+  expect(summary).toHaveTextContent('Top 5 · 30s · 2 genres excluded');
+  expect(summary).not.toHaveTextContent(
+    'Artists, length, theme, language, title, exclusions',
+  );
+
+  // Re-open and test theme, language (auto-title should not double-count), custom title, and artist exclusion.
+  await user.click(screen.getByText('More video options'));
+  await user.selectOptions(screen.getByLabelText('Video theme'), 'Night Drive');
+  await user.selectOptions(screen.getByLabelText('Video language'), 'Español');
+  expect(summary.querySelector('.ui-disclosure-badge')).toHaveTextContent(
+    '5 changed',
+  );
+  expect(summary).toHaveTextContent(
+    'Top 5 · 30s · Night Drive · Español · 2 genres excluded',
+  );
+
+  const title = screen.getByLabelText('Video title');
+  await user.clear(title);
+  await user.type(title, 'Summer mix');
+  const artists = screen.getByRole('combobox', { name: 'Exclude artists' });
+  await user.type(artists, 'Vera');
+  await user.click(screen.getByRole('button', { name: 'Vera Molina' }));
+  expect(summary.querySelector('.ui-disclosure-badge')).toHaveTextContent(
+    '7 changed',
+  );
+  expect(summary).toHaveTextContent(
+    'Top 5 · 30s · Night Drive · Español · Custom title · 2 genres excluded · 1 artist excluded',
+  );
+
+  // Reset to defaults via keyboard restores all 7 secondary fields, clears badge,
+  // moves focus to the summary, keeps the panel open, and preserves primary fields.
+  const details = container.querySelector(
+    'details.soundtrack-more',
+  ) as HTMLDetailsElement;
+  const resetButton = screen.getByRole('button', { name: 'Reset to defaults' });
+  act(() => {
+    resetButton.focus();
+  });
+  expect(resetButton).toHaveFocus();
+  await user.keyboard('{Enter}');
+  expect(summary).toHaveFocus();
+  expect(details.open).toBe(true);
+  expect(summary.querySelector('.ui-disclosure-badge')).toBeNull();
+  expect(summary).toHaveTextContent(
+    'Artists, length, theme, language, title, exclusions',
+  );
+  expect(
+    screen.queryByRole('button', { name: 'Reset to defaults' }),
+  ).not.toBeInTheDocument();
+  expect(screen.getByLabelText('Artists shown')).toHaveValue('7');
+  expect(screen.getByLabelText('Video length (seconds)')).toHaveValue(45);
+  expect(screen.getByLabelText('Video theme')).toHaveValue('mixtape');
+  expect(screen.getByLabelText('Video language')).toHaveValue('en');
+  expect(screen.getByLabelText('Video title')).toHaveValue(
+    'My changing soundtrack',
+  );
+  expect(screen.getByLabelText('Ranking window')).toHaveValue('year');
+});
+
+it('maintains single primary emphasis across preview, edit, render, and download stages using shared form and button primitives', async () => {
+  const user = userEvent.setup();
+  let job = {
+    id: 'job-emphasis',
+    preview_id: 'preview-emphasis',
+    status: 'rendering',
+    progress: 0.5,
+    error: null,
+    expires_at: '2099-01-01',
+  };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/soundtrack?')) return json(bounds);
+      if (url === '/api/soundtrack/jobs' && !init?.method)
+        return json({ jobs: [] });
+      if (url.endsWith('/previews')) {
+        return json({
+          id: 'preview-emphasis',
+          expires_at: '2099-01-01',
+          data: { options: JSON.parse(init!.body as string), revision: 2 },
+        });
+      }
+      if (init?.method === 'DELETE') job = { ...job, status: 'cancelled' };
+      return json(job);
+    }),
+  );
+
+  const { container, client } = await mount();
+
+  // Stage 1: Initial empty state — shared form primitives and single primary CTA.
+  const start = await screen.findByLabelText('Video starts');
+  const end = screen.getByLabelText('Video ends');
+  const fullHistory = screen.getByLabelText(/Full history/);
+  expect(fullHistory.closest('label')).toHaveClass('ui-check');
+  expect(start).toBeDisabled();
+  expect(start).toHaveClass('ui-input');
+  expect(end).toBeDisabled();
+  expect(end).toHaveClass('ui-input');
+  expect(screen.getByLabelText('Ranking window')).toHaveClass('ui-input');
+  expect(screen.getByLabelText('Rank artists by')).toHaveClass('ui-input');
+  expect(container.querySelectorAll('.ui-field').length).toBeGreaterThanOrEqual(
+    4,
+  );
+  const createBtn = screen.getByRole('button', {
+    name: 'Create video preview',
+  });
+  expect(createBtn).toHaveClass('ui-button', 'is-primary');
+  expect(container.querySelectorAll('.ui-button.is-primary')).toHaveLength(1);
+
+  // Stage 2: Preview loaded and in sync — Export MP4 is sole primary, Update demotes to secondary.
+  await user.click(createBtn);
+  const exportBtn = await screen.findByRole('button', { name: 'Export MP4' });
+  const updateBtn = screen.getByRole('button', {
+    name: 'Update video preview',
+  });
+  expect(updateBtn).toHaveClass('ui-button');
+  expect(updateBtn).not.toHaveClass('is-primary');
+  expect(exportBtn).toBeEnabled();
+  expect(exportBtn).toHaveClass('ui-button', 'is-primary');
+  expect(container.querySelectorAll('.ui-button.is-primary')).toHaveLength(1);
+
+  // Stage 3: Settings edited — Update video preview promotes back to sole primary, Export demotes to disabled secondary.
+  await user.selectOptions(screen.getByLabelText('Ranking window'), 'year');
+  expect(updateBtn).toHaveClass('ui-button', 'is-primary');
+  expect(exportBtn).toBeDisabled();
+  expect(exportBtn).toHaveClass('ui-button');
+  expect(exportBtn).not.toHaveClass('is-primary');
+  expect(container.querySelectorAll('.ui-button.is-primary')).toHaveLength(1);
+
+  // Re-sync preview so Export MP4 becomes sole primary again.
+  await user.click(updateBtn);
+  await waitFor(() => expect(exportBtn).toBeEnabled());
+  expect(exportBtn).toHaveClass('ui-button', 'is-primary');
+  expect(updateBtn).not.toHaveClass('is-primary');
+  expect(container.querySelectorAll('.ui-button.is-primary')).toHaveLength(1);
+
+  // Stage 4: Rendering — Cancel video export is destructive; Export and Update are secondary.
+  await user.click(exportBtn);
+  const cancelBtn = await screen.findByRole('button', {
+    name: 'Cancel video export',
+  });
+  expect(cancelBtn).toHaveClass('ui-button', 'is-destructive');
+  expect(exportBtn).toBeDisabled();
+  expect(exportBtn).not.toHaveClass('is-primary');
+  expect(updateBtn).not.toHaveClass('is-primary');
+  expect(container.querySelectorAll('.ui-button.is-primary')).toHaveLength(0);
+
+  // Stage 5: Done — Download MP4 ButtonLink is sole primary; Export MP4 demotes to secondary.
+  job = { ...job, status: 'done', progress: 1 };
+  await client.invalidateQueries({ queryKey: ['soundtrack-job'] });
+  const downloadLink = await screen.findByRole('link', {
+    name: 'Download MP4',
+  });
+  expect(downloadLink).toHaveClass('ui-button', 'is-primary');
+  expect(exportBtn).not.toHaveClass('is-primary');
+  expect(updateBtn).not.toHaveClass('is-primary');
+  expect(container.querySelectorAll('.ui-button.is-primary')).toHaveLength(1);
+
+  // Editing settings while a download is ready promotes Update video preview and demotes Download MP4.
+  await user.selectOptions(screen.getByLabelText('Rank artists by'), 'events');
+  expect(updateBtn).toHaveClass('ui-button', 'is-primary');
+  expect(downloadLink).toHaveClass('ui-button');
+  expect(downloadLink).not.toHaveClass('is-primary');
+  expect(container.querySelectorAll('.ui-button.is-primary')).toHaveLength(1);
+});
+
+it('promotes Export MP4 as sole primary and keeps prior Download MP4 secondary when a new preview replaces an exported one', async () => {
+  const user = userEvent.setup();
+  let previewCount = 0;
+  let job: {
+    id: string;
+    preview_id: string;
+    status: string;
+    progress: number;
+    error: string | null;
+    expires_at: string;
+  } | null = null;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/soundtrack?')) return json(bounds);
+      if (url === '/api/soundtrack/jobs' && !init?.method)
+        return json({ jobs: [] });
+      if (url.endsWith('/previews')) {
+        previewCount += 1;
+        return json({
+          id: `preview-${previewCount}`,
+          expires_at: '2099-01-01',
+          data: { options: JSON.parse(init!.body as string), revision: 2 },
+        });
+      }
+      if (url === '/api/soundtrack/jobs' && init?.method === 'POST') {
+        const { preview_id } = JSON.parse(init.body as string) as {
+          preview_id: string;
+        };
+        job = {
+          id: 'job-1',
+          preview_id,
+          status: 'done',
+          progress: 1,
+          error: null,
+          expires_at: '2099-01-01',
+        };
+        return json(job);
+      }
+      return json(job);
+    }),
+  );
+
+  const { container } = await mount();
+
+  // Build preview-1 and finish exporting it.
+  await user.click(
+    await screen.findByRole('button', { name: 'Create video preview' }),
+  );
+  const exportBtn = await screen.findByRole('button', { name: 'Export MP4' });
+  await user.click(exportBtn);
+
+  const downloadLink = await screen.findByRole('link', {
+    name: 'Download MP4',
+  });
+  expect(downloadLink).toHaveAttribute(
+    'href',
+    '/api/soundtrack/jobs/job-1/download',
+  );
+  expect(downloadLink).toHaveClass('ui-button', 'is-primary');
+  expect(exportBtn).not.toHaveClass('is-primary');
+  expect(container.querySelectorAll('.ui-button.is-primary')).toHaveLength(1);
+
+  // Change settings and build preview-2 with a different id.
+  await user.selectOptions(screen.getByLabelText('Rank artists by'), 'events');
+  const updateBtn = screen.getByRole('button', {
+    name: 'Update video preview',
+  });
+  await user.click(updateBtn);
+  await waitFor(() => expect(exportBtn).toBeEnabled());
+
+  // Export MP4 must be the sole primary action; Download MP4 for preview-1 stays visible as secondary.
+  expect(exportBtn).toHaveClass('ui-button', 'is-primary');
+  expect(updateBtn).not.toHaveClass('is-primary');
+  expect(downloadLink).toBeInTheDocument();
+  expect(downloadLink).toHaveAttribute(
+    'href',
+    '/api/soundtrack/jobs/job-1/download',
+  );
+  expect(downloadLink).toHaveClass('ui-button');
+  expect(downloadLink).not.toHaveClass('is-primary');
+  expect(container.querySelectorAll('.ui-button.is-primary')).toHaveLength(1);
+});
+
+it('shows an inline Swap button for in-bounds inverted dates and hides it when dates fall outside archive bounds', async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (url.startsWith('/api/soundtrack?')) return json(bounds);
+      return json({ jobs: [] });
+    }),
+  );
+  await mount();
+  const start = await screen.findByLabelText('Video starts');
+  const end = screen.getByLabelText('Video ends');
+
+  await user.click(screen.getByLabelText(/Full history/));
+
+  // Out-of-archive start date after bounds.to must not display Swap.
+  await user.clear(start);
+  await user.type(start, '2030-01-01');
+  await user.clear(end);
+  await user.type(end, '2024-01-01');
+  expect(
+    screen.queryByRole('button', { name: 'Swap' }),
+  ).not.toBeInTheDocument();
+
+  // Out-of-archive end date before bounds.from must not display Swap.
+  await user.clear(start);
+  await user.type(start, '2024-01-01');
+  await user.clear(end);
+  await user.type(end, '2010-01-01');
+  expect(
+    screen.queryByRole('button', { name: 'Swap' }),
+  ).not.toBeInTheDocument();
+
+  // Both dates within archive bounds and inverted -> Swap appears between fields.
+  await user.clear(end);
+  await user.type(end, '2022-01-01');
+  await user.tab();
+  expect(end).toHaveAttribute('aria-invalid', 'true');
+  expect(end).toHaveAccessibleDescription(
+    'End date must be on or after the start date.',
+  );
+
+  const swapButton = screen.getByRole('button', { name: 'Swap' });
+  expect(
+    start.compareDocumentPosition(swapButton) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(
+    swapButton.compareDocumentPosition(end) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+
+  await user.click(swapButton);
+
+  expect(start).toHaveValue('2022-01-01');
+  expect(end).toHaveValue('2024-01-01');
+  expect(start).toHaveFocus();
+  expect(end).not.toHaveAttribute('aria-invalid');
+  expect(
+    screen.queryByText('End date must be on or after the start date.'),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: 'Swap' }),
+  ).not.toBeInTheDocument();
 });

@@ -104,10 +104,11 @@ it('buffers custom dates in draft state, validates inline, swaps inverted dates,
   ).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();
 
-  // Swap dates fixes the order, clears the error, and enables Apply.
+  // Swap dates fixes the order, clears the error, moves focus to From, and enables Apply.
   await user.click(screen.getByRole('button', { name: 'Swap dates' }));
   expect(fromInput).toHaveValue('2025-01-01');
   expect(throughInput).toHaveValue('2026-06-01');
+  expect(fromInput).toHaveFocus();
   expect(
     screen.queryByText('Start date must be on or before end date.'),
   ).not.toBeInTheDocument();
@@ -764,7 +765,7 @@ it('resets only enabled dimensions on Coverage, preserving period and content in
   );
 
   // Returning to Favorites keeps the hidden period, content, and count filters intact.
-  await user.click(screen.getByRole('button', { name: 'Favorites' }));
+  await user.click(screen.getByRole('link', { name: 'Favorites' }));
   const favoritesToggle = await screen.findByRole('button', {
     name: /^Period and filters:/,
   });
@@ -857,7 +858,7 @@ it('preserves invalid URL period recovery state when resetting timezone on a per
   await user.click(screen.getByRole('button', { name: 'Reset filters' }));
 
   // Returning to Favorites still surfaces the invalid custom date recovery notice.
-  await user.click(screen.getByRole('button', { name: 'Favorites' }));
+  await user.click(screen.getByRole('link', { name: 'Favorites' }));
   const notice = await screen.findByRole('alert');
   expect(notice).toHaveClass('period-recovery-notice');
   expect(notice).toHaveTextContent(

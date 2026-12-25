@@ -9,6 +9,7 @@ import {
 import userEvent from '@testing-library/user-event';
 import { onlineManager } from '@tanstack/react-query';
 import '@testing-library/jest-dom/vitest';
+import type { CoverageDayRecord } from '../../src/shared/explore';
 import type { DashboardReport } from '../../src/shared/types';
 import { CoverageCalendar } from '../../src/components/explore/CoverageCalendar';
 import {
@@ -16,7 +17,6 @@ import {
   dayState,
   gapWords,
   yearTape,
-  type CoverageDay,
 } from '../../src/components/explore/coverage-tape';
 import { MOMENT_MS } from '../../src/components/motion/useMoment';
 import { json, renderWithQuery } from './fixtures/query-harness';
@@ -27,10 +27,10 @@ const actualTape = await vi.importActual<
   typeof import('../../src/components/explore/coverage-tape')
 >('../../src/components/explore/coverage-tape');
 
-const on = (day: string, total = 1): CoverageDay => ({
+const on = (day: string, total = 1): CoverageDayRecord => ({
   day,
   total,
-  sources: { extended: total },
+  sources: { extended: total, standard: 0, recent: 0 },
 });
 
 describe('yearTape', () => {
@@ -167,18 +167,22 @@ const tapeReport: DashboardReport = {
     ],
   },
 };
-const answers: Record<string, CoverageDay[]> = {
+const answers: Record<string, CoverageDayRecord[]> = {
   '2024': [on('2024-03-01', 3), on('2024-03-02')],
   '2025': [],
   '2026': [
     on('2026-01-01'),
-    { day: '2026-01-04', total: 2, sources: { extended: 1, recent: 1 } },
+    {
+      day: '2026-01-04',
+      total: 2,
+      sources: { extended: 1, standard: 0, recent: 1 },
+    },
     on('2026-01-10', 8),
   ],
 };
 const summaryOf = (
   year: number,
-  days: CoverageDay[],
+  days: CoverageDayRecord[],
   first: string | null,
   last: string | null,
 ) => {
@@ -198,7 +202,7 @@ const summaryOf = (
   };
 };
 const archiveAnswer = (
-  years: Record<string, CoverageDay[]> = answers,
+  years: Record<string, CoverageDayRecord[]> = answers,
   first: string | null = FIRST,
   last: string | null = LAST,
 ) => {
@@ -218,7 +222,7 @@ const archiveAnswer = (
 };
 const respondCoverage =
   (
-    years: Record<string, CoverageDay[]> = answers,
+    years: Record<string, CoverageDayRecord[]> = answers,
     first: string | null = FIRST,
     last: string | null = LAST,
   ) =>
@@ -752,7 +756,13 @@ describe('Coverage as tape', () => {
         json(
           archiveAnswer({
             ...answers,
-            '2026': [{ day: '2026-01-04', total: 3, sources: { extended: 3 } }],
+            '2026': [
+              {
+                day: '2026-01-04',
+                total: 3,
+                sources: { extended: 3, standard: 0, recent: 0 },
+              },
+            ],
           }),
         ),
       );
@@ -832,7 +842,7 @@ describe('Coverage across time zones', () => {
   const local = (
     first: string,
     last: string,
-    years: Record<string, CoverageDay[]>,
+    years: Record<string, CoverageDayRecord[]>,
   ) => respondCoverage(years, first, last);
   const towerYears = async () =>
     within(await tower())

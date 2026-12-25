@@ -3,6 +3,7 @@ import { readState, writeState } from '../../src/server/database';
 import { createSpotify } from '../../src/server/spotify';
 import { createMetadata } from '../../src/server/metadata';
 import {
+  createCatalog,
   getCatalog,
   displayCatalog,
   mergeCatalog,
@@ -11,6 +12,7 @@ import {
   ingestSpotifyCatalog,
   safeImage,
 } from '../../src/server/catalog';
+import { routeMetadata } from '../../src/server/routes/metadata';
 import { importHistory, exportBackup } from '../../src/server/importer';
 import { getCoverage } from '../../src/server/analytics';
 import { createApp } from '../../src/server/http';
@@ -121,7 +123,8 @@ test('exact-ID oEmbed fills a partial record, preserves history, rejects unsafe 
   expect(a.catalog?.name).toBe('Song');
   expect(a.catalog?.image).toBe(image);
   expect(a.catalog?.album_id).toBeNull();
-  expect(a.embed_url).toBe('https://open.spotify.com/embed/track/' + id);
+  expect('embed_url' in a).toBe(false);
+  expect('oembed_budget' in metadata.status()).toBe(false);
   await metadata.resolve('track', id, 'spotify-oembed');
   expect(calls).toBe(1);
   expect(getCoverage(d)).toEqual(before);
@@ -589,7 +592,7 @@ test('coverage splits archive and catalog caches, matches original SQL across ar
   expect(afterSecondImport).toEqual(originalCoverage());
   expect(effectiveEventQueries()).toBe(3);
 
-  // 7. Confirm EXPLAIN QUERY PLAN uses sargable index bounds on observations_content_uri
+  // 7. Confirm EXPLAIN QUERY PLAN uses a covering index scan with sargable bounds on observations_content_uri_id
   const plan = rawQuery(
     `EXPLAIN QUERY PLAN
      SELECT substr(uri,15) AS id,COUNT(*) AS n FROM effective_events
@@ -599,8 +602,443 @@ test('coverage splits archive and catalog caches, matches original SQL across ar
   expect(
     plan.some((row) =>
       row.detail.includes(
-        'observations_content_uri (content_type=? AND uri>? AND uri<?)',
+        'USING COVERING INDEX observations_content_uri_id (content_type=? AND uri>? AND uri<?)',
       ),
     ),
   ).toBe(true);
+
+  // 8. Confirm restoreTrackGroups DISTINCT uri query remains a covering index scan
+  const distinctUriPlan = rawQuery(
+    `EXPLAIN QUERY PLAN
+     SELECT DISTINCT uri FROM observations WHERE content_type='music' AND uri IS NOT NULL`,
+  ).all() as Array<{ detail: string }>;
+  expect(
+    distinctUriPlan.some((row) =>
+      row.detail.includes('USING COVERING INDEX observations_content_uri_id'),
+    ),
+  ).toBe(true);
+});
+
+test('status().recent resolves display_name from catalog, falls back to observations for uncached tracks, and returns null when uncached', () => {
+  const d = db();
+  const trackWithCatalog = '1'.repeat(22);
+  const albumWithArtist = '2'.repeat(22);
+  const albumNoArtist = '3'.repeat(22);
+  const artistCached = '4'.repeat(22);
+  const trackFromObs = '5'.repeat(22);
+  const trackFromObsNoArtist = '6'.repeat(22);
+  const trackUncached = '7'.repeat(22);
+  const albumUncached = '8'.repeat(22);
+
+  mergeCatalog(
+    d,
+    'track',
+    trackWithCatalog,
+    { name: 'Exit Music (For a Film)', artist: 'Radiohead' },
+    'spotify-api',
+  );
+  mergeCatalog(
+    d,
+    'album',
+    albumWithArtist,
+    { name: 'In Rainbows', artist: 'Radiohead' },
+    'spotify-api',
+  );
+  mergeCatalog(
+    d,
+    'album',
+    albumNoArtist,
+    { name: 'Solo Album', artist: '' },
+    'spotify-api',
+  );
+  mergeCatalog(
+    d,
+    'artist',
+    artistCached,
+    { name: 'Radiohead', artist: 'Ignored' },
+    'spotify-api',
+  );
+
+  importHistory(d, 'history.json', [
+    {
+      ...history,
+      ts: '2026-01-01T12:00:00Z',
+      master_metadata_track_name: 'Paranoid Android',
+      master_metadata_album_artist_name: 'Radiohead',
+      spotify_track_uri: 'spotify:track:' + trackFromObs,
+    },
+    {
+      ...history,
+      ts: '2026-01-01T12:05:00Z',
+      master_metadata_track_name: 'Untitled Track',
+      master_metadata_album_artist_name: 'Placeholder',
+      spotify_track_uri: 'spotify:track:' + trackFromObsNoArtist,
+    },
+  ]);
+  d.query('UPDATE observations SET artist=? WHERE uri=?').run(
+    '',
+    'spotify:track:' + trackFromObsNoArtist,
+  );
+
+  const insertJob = d.query(
+    `INSERT INTO metadata_jobs(job_key, kind, entity_id, provider, status, priority, attempts, next_attempt, lease_until, error, updated_at)
+     VALUES (?, ?, ?, 'spotify-api', 'done', 10, 1, 0, 0, NULL, ?)`,
+  );
+  const jobs: Array<[string, string, string]> = [
+    ['track', trackWithCatalog, '2026-01-02T00:08:00Z'],
+    ['album', albumWithArtist, '2026-01-02T00:07:00Z'],
+    ['album', albumNoArtist, '2026-01-02T00:06:00Z'],
+    ['artist', artistCached, '2026-01-02T00:05:00Z'],
+    ['track', trackFromObs, '2026-01-02T00:04:00Z'],
+    ['track', trackFromObsNoArtist, '2026-01-02T00:03:00Z'],
+    ['track', trackUncached, '2026-01-02T00:02:00Z'],
+    ['album', albumUncached, '2026-01-02T00:01:00Z'],
+  ];
+  for (const [kind, entityId, updatedAt] of jobs) {
+    insertJob.run(`spotify-api:${kind}:${entityId}`, kind, entityId, updatedAt);
+  }
+
+  const metadata = createMetadata(
+    d,
+    createSpotify(d, { redirectUri: 'http://localhost/callback' }),
+  );
+  const recent = metadata.status().recent;
+  expect(recent.map((j) => [j.kind, j.entity_id, j.display_name])).toEqual([
+    ['track', trackWithCatalog, 'Exit Music (For a Film) by Radiohead'],
+    ['album', albumWithArtist, 'In Rainbows by Radiohead'],
+    ['album', albumNoArtist, 'Solo Album'],
+    ['artist', artistCached, 'Radiohead'],
+    ['track', trackFromObs, 'Paranoid Android by Radiohead'],
+    ['track', trackFromObsNoArtist, 'Untitled Track'],
+    ['track', trackUncached, null],
+    ['album', albumUncached, null],
+  ]);
+
+  const obsPlan = d
+    .query<{ detail: string }, [string]>(
+      'EXPLAIN QUERY PLAN SELECT title, artist FROM observations WHERE uri=? AND uri IS NOT NULL LIMIT 1',
+    )
+    .all('spotify:track:' + trackFromObs);
+  expect(obsPlan.some((row) => row.detail.includes('observations_uri'))).toBe(
+    true,
+  );
+});
+
+test('status().recent treats invalid catalog rows as unavailable and falls back to observations or null', () => {
+  const d = db();
+  const invalidTrackWithObs = '9'.repeat(22);
+  const invalidTrackNoObs = 'e'.repeat(22);
+  const invalidAlbumMalformed = 'f'.repeat(22);
+
+  importHistory(d, 'history.json', [
+    {
+      ...history,
+      ts: '2026-01-01T12:00:00Z',
+      master_metadata_track_name: 'Karma Police',
+      master_metadata_album_artist_name: 'Radiohead',
+      spotify_track_uri: 'spotify:track:' + invalidTrackWithObs,
+    },
+  ]);
+
+  // Insert catalog rows that fail catalog validation (missing required fields) or JSON parsing.
+  const insertCatalog = d.query(
+    'INSERT INTO catalog (kind, id, data_json, has_image) VALUES (?, ?, ?, ?)',
+  );
+  insertCatalog.run(
+    'track',
+    invalidTrackWithObs,
+    JSON.stringify({ id: invalidTrackWithObs, name: 'Partial Row', image }),
+    1,
+  );
+  insertCatalog.run(
+    'track',
+    invalidTrackNoObs,
+    JSON.stringify({ id: invalidTrackNoObs, name: 'Partial Row No History' }),
+    0,
+  );
+  insertCatalog.run('album', invalidAlbumMalformed, '{not-valid-json', 0);
+
+  const insertJob = d.query(
+    `INSERT INTO metadata_jobs(job_key, kind, entity_id, provider, status, priority, attempts, next_attempt, lease_until, error, updated_at)
+     VALUES (?, ?, ?, 'spotify-api', 'queued', 10, 0, 0, 0, NULL, ?)`,
+  );
+  insertJob.run(
+    `spotify-api:track:${invalidTrackWithObs}`,
+    'track',
+    invalidTrackWithObs,
+    '2026-01-02T00:03:00Z',
+  );
+  insertJob.run(
+    `spotify-api:track:${invalidTrackNoObs}`,
+    'track',
+    invalidTrackNoObs,
+    '2026-01-02T00:02:00Z',
+  );
+  insertJob.run(
+    `spotify-api:album:${invalidAlbumMalformed}`,
+    'album',
+    invalidAlbumMalformed,
+    '2026-01-02T00:01:00Z',
+  );
+
+  const metadata = createMetadata(
+    d,
+    createSpotify(d, { redirectUri: 'http://localhost/callback' }),
+  );
+  const recent = metadata.status().recent;
+  expect(recent.map((j) => [j.kind, j.entity_id, j.display_name])).toEqual([
+    ['track', invalidTrackWithObs, 'Karma Police by Radiohead'],
+    ['track', invalidTrackNoObs, null],
+    ['album', invalidAlbumMalformed, null],
+  ]);
+});
+
+test('POST and DELETE /api/metadata/artwork reuse the active catalog without full reloads and refresh incrementally', async () => {
+  const d = db();
+  const creditedTrackArtistId = '1'.repeat(22);
+  const creditedAlbumArtistId = '2'.repeat(22);
+  const unknownArtistId = '3'.repeat(22);
+
+  // Seed enough catalog rows so single-row updates stay well below the 25% bulk-delta threshold.
+  for (let i = 0; i < 12; i++) {
+    const tid = ('trk' + String(i).padStart(19, '0')).slice(0, 22);
+    mergeCatalog(
+      d,
+      'track',
+      tid,
+      {
+        name: `Track ${i}`,
+        artist: i === 0 ? 'Credited Track Artist' : `Filler Artist ${i}`,
+        artists:
+          i === 0
+            ? [{ id: creditedTrackArtistId, name: 'Credited Track Artist' }]
+            : [],
+      },
+      'spotify-api',
+    );
+  }
+  mergeCatalog(
+    d,
+    'album',
+    aid,
+    {
+      name: 'Credited Album',
+      artist: 'Credited Album Artist',
+      artists: [{ id: creditedAlbumArtistId, name: 'Credited Album Artist' }],
+    },
+    'spotify-api',
+  );
+
+  // Confirm neither credited artist has a stored artist profile row yet.
+  expect(getCatalog(d, 'artist', creditedTrackArtistId)).toBeNull();
+  expect(getCatalog(d, 'artist', creditedAlbumArtistId)).toBeNull();
+
+  const metadata = createMetadata(
+    d,
+    createSpotify(d, { redirectUri: 'http://localhost/callback' }),
+  );
+  const catalog = createCatalog(d);
+  // Warm the active catalog once before measuring live requests.
+  expect(catalog.artistById(creditedTrackArtistId)?.name).toBe(
+    'Credited Track Artist',
+  );
+  expect(catalog.artistById(creditedAlbumArtistId)?.name).toBe(
+    'Credited Album Artist',
+  );
+
+  let fullCatalogScans = 0;
+  let deltaCatalogScans = 0;
+  const origQuery = d.query.bind(d);
+  (d as unknown as { query: typeof d.query }).query = ((
+    sql: string,
+    ...rest: unknown[]
+  ) => {
+    if (sql.includes('SELECT data_json FROM catalog WHERE updated_rev >')) {
+      deltaCatalogScans++;
+    } else if (sql.includes('SELECT data_json FROM catalog ORDER BY kind,id')) {
+      fullCatalogScans++;
+    }
+    return origQuery(sql, ...(rest as []));
+  }) as typeof d.query;
+
+  const artworkUrl = new URL('http://127.0.0.1:3005/api/metadata/artwork');
+  const sendArtwork = (method: 'POST' | 'DELETE', body: unknown) =>
+    routeMetadata(
+      new Request(artworkUrl, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
+      artworkUrl,
+      d,
+      metadata,
+      catalog,
+    );
+
+  // 1. Setting artwork for an unstored credited artist reuses the active catalog (0 full scans).
+  const setRes = await sendArtwork('POST', {
+    kind: 'artist',
+    id: creditedTrackArtistId,
+    image: image2,
+  });
+  expect(setRes?.status).toBe(200);
+  expect(await setRes?.json()).toEqual({ updated: true });
+  expect(fullCatalogScans).toBe(0);
+  expect(getCatalog(d, 'artist', creditedTrackArtistId)).toMatchObject({
+    kind: 'artist',
+    id: creditedTrackArtistId,
+    name: 'Credited Track Artist',
+    source: 'owner-selection',
+    overrides: { image: image2 },
+  });
+
+  // Subsequent active-catalog read reflects the new artwork incrementally (0 full scans, 1 delta scan).
+  expect(catalog.artistById(creditedTrackArtistId)).toMatchObject({
+    id: creditedTrackArtistId,
+    name: 'Credited Track Artist',
+    image: image2,
+    overrides: { image: image2 },
+  });
+  expect(fullCatalogScans).toBe(0);
+  expect(deltaCatalogScans).toBe(1);
+
+  // 2. Removing artwork clears the override without a full reload and refreshes incrementally.
+  const delRes = await sendArtwork('DELETE', {
+    kind: 'artist',
+    id: creditedTrackArtistId,
+  });
+  expect(delRes?.status).toBe(200);
+  expect(await delRes?.json()).toEqual({ updated: true });
+  expect(fullCatalogScans).toBe(0);
+  expect(catalog.artistById(creditedTrackArtistId)).toMatchObject({
+    id: creditedTrackArtistId,
+    name: 'Credited Track Artist',
+    image: null,
+  });
+  expect(catalog.artistById(creditedTrackArtistId)?.overrides).toBeUndefined();
+  expect(fullCatalogScans).toBe(0);
+  expect(deltaCatalogScans).toBe(2);
+
+  // 3. Setting artwork for an unstored album-credited artist also reuses the active catalog.
+  const albumArtistRes = await sendArtwork('POST', {
+    kind: 'artist',
+    id: creditedAlbumArtistId,
+    image,
+  });
+  expect(albumArtistRes?.status).toBe(200);
+  expect(fullCatalogScans).toBe(0);
+  expect(catalog.artistById(creditedAlbumArtistId)).toMatchObject({
+    id: creditedAlbumArtistId,
+    name: 'Credited Album Artist',
+    image,
+    overrides: { image },
+  });
+  expect(fullCatalogScans).toBe(0);
+  expect(deltaCatalogScans).toBe(3);
+
+  // 4. Unknown artist IDs fail without triggering a full catalog reload.
+  await expect(
+    sendArtwork('POST', {
+      kind: 'artist',
+      id: unknownArtistId,
+      image: image2,
+    }),
+  ).rejects.toThrow('Choose a metadata profile or load metadata');
+  expect(fullCatalogScans).toBe(0);
+});
+
+test('live HTTP /api/metadata/artwork requests through createApp reuse the server catalog for unstored credited artists', async () => {
+  const d = db();
+  const warmupArtistId = '4'.repeat(22);
+  const targetArtistId = '5'.repeat(22);
+
+  for (let i = 0; i < 12; i++) {
+    const tid = ('htt' + String(i).padStart(19, '0')).slice(0, 22);
+    mergeCatalog(
+      d,
+      'track',
+      tid,
+      {
+        name: `HTTP Track ${i}`,
+        artist:
+          i === 0
+            ? 'Warmup Artist'
+            : i === 1
+              ? 'Target Credited Artist'
+              : `Other Artist ${i}`,
+        artists:
+          i === 0
+            ? [{ id: warmupArtistId, name: 'Warmup Artist' }]
+            : i === 1
+              ? [{ id: targetArtistId, name: 'Target Credited Artist' }]
+              : [],
+      },
+      'spotify-api',
+    );
+  }
+
+  let fullCatalogScans = 0;
+  const origQuery = d.query.bind(d);
+  (d as unknown as { query: typeof d.query }).query = ((
+    sql: string,
+    ...rest: unknown[]
+  ) => {
+    if (sql.includes('SELECT data_json FROM catalog ORDER BY kind,id')) {
+      fullCatalogScans++;
+    }
+    return origQuery(sql, ...(rest as []));
+  }) as typeof d.query;
+
+  const app = createApp(d, { publicUrl: 'http://127.0.0.1:3005' });
+  try {
+    const postArtwork = (body: unknown) =>
+      app.handle(
+        new Request('http://127.0.0.1:3005/api/metadata/artwork', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        }),
+      );
+    const deleteArtwork = (body: unknown) =>
+      app.handle(
+        new Request('http://127.0.0.1:3005/api/metadata/artwork', {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        }),
+      );
+
+    // First live unstored artist override warms the server's active catalog once.
+    const first = await postArtwork({
+      kind: 'artist',
+      id: warmupArtistId,
+      image,
+    });
+    expect(first.status).toBe(200);
+    expect(fullCatalogScans).toBe(1);
+
+    // Second live unstored artist override reuses the warmed catalog with zero full reloads.
+    const second = await postArtwork({
+      kind: 'artist',
+      id: targetArtistId,
+      image: image2,
+    });
+    expect(second.status).toBe(200);
+    expect(fullCatalogScans).toBe(1);
+    expect(getCatalog(d, 'artist', targetArtistId)).toMatchObject({
+      name: 'Target Credited Artist',
+      overrides: { image: image2 },
+    });
+
+    // Clearing the override through DELETE /api/metadata/artwork also triggers zero full reloads.
+    const cleared = await deleteArtwork({
+      kind: 'artist',
+      id: targetArtistId,
+    });
+    expect(cleared.status).toBe(200);
+    expect(fullCatalogScans).toBe(1);
+    expect(getCatalog(d, 'artist', targetArtistId)?.overrides).toBeUndefined();
+  } finally {
+    await app.close();
+  }
 });

@@ -6,30 +6,33 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { useState } from 'react';
-import { House, Library } from 'lucide-react';
 import { renderWithQuery } from './fixtures/query-harness';
 import {
   PeriodControl,
   periodSummary,
 } from '../../src/components/filters/PeriodControl';
-import { SectionTabs } from '../../src/components/SectionTabs';
 import { Dialog } from '../../src/components/ui';
-import { SectionTabsSlot } from '../../src/components/section-tabs-slot';
 import { Frame } from '../../src/components/home/Frame';
 import { Home } from '../../src/components/home/Home';
 import { leadRun } from '../../src/components/home/lead-run';
+import { PreferenceContext } from '../../src/preferences';
 import { spotifySrcSet } from '../../src/components/spotify-image';
 import type { HomeMonth, HomeTimeline } from '../../src/shared/home-timeline';
 import type { Filters } from '../../src/shared/types';
 import { leader, month as baseMonth } from './fixtures/home-timeline';
 
+let mockWall:
+  | ((props: { onChoose: (month: string, whole: boolean) => void }) => unknown)
+  | null = null;
+
 vi.mock('../../src/components/home/record-wall-loader', () => ({
-  useRecordWall: () => null,
+  useRecordWall: (ready: boolean) => (ready ? mockWall : null),
 }));
 
 const base: Filters = {
@@ -57,6 +60,7 @@ const gap = (m: string) =>
   month(m, { events: 0, leaders: [], active_days: 0, supported: false });
 
 afterEach(() => {
+  mockWall = null;
   vi.unstubAllGlobals();
   document.documentElement.removeAttribute('style');
 });
@@ -285,65 +289,6 @@ it('leaves the period panel open when Escape or a tap belongs to a dialog above 
   expect(toggle).toHaveFocus();
 });
 
-it('draws section tabs as a slim row, in the shell slot when there is one', async () => {
-  const user = userEvent.setup();
-  const onSelect = vi.fn();
-  const sections = [
-    {
-      id: 'top',
-      label: 'Top lists',
-      hint: 'Search every ranking',
-      icon: Library,
-    },
-    {
-      id: 'weekly',
-      label: 'Weekly favorites',
-      hint: 'One card per week',
-      icon: House,
-    },
-  ];
-  const tabs = (
-    <SectionTabs
-      label="Favorites sections"
-      sections={sections}
-      current="top"
-      onSelect={onSelect}
-    />
-  );
-  const alone = render(<div data-testid="page">{tabs}</div>);
-  const nav = screen.getByRole('navigation', { name: 'Favorites sections' });
-  expect(screen.getByTestId('page')).toContainElement(nav);
-  expect(
-    within(nav)
-      .getAllByRole('button')
-      .map((button) => button.textContent),
-  ).toEqual(['Top lists', 'Weekly favorites']);
-  expect(
-    within(nav).getByRole('button', { name: 'Top lists' }),
-  ).toHaveAttribute('aria-current', 'page');
-  expect(
-    within(nav).getByRole('button', { name: 'Weekly favorites' }),
-  ).not.toHaveAttribute('aria-current');
-  await user.click(
-    within(nav).getByRole('button', { name: 'Weekly favorites' }),
-  );
-  expect(onSelect).toHaveBeenCalledWith('weekly');
-  alone.unmount();
-
-  const slot = document.createElement('div');
-  document.body.append(slot);
-  render(
-    <SectionTabsSlot value={slot}>
-      <div data-testid="page">{tabs}</div>
-    </SectionTabsSlot>,
-  );
-  expect(slot).toContainElement(
-    screen.getByRole('navigation', { name: 'Favorites sections' }),
-  );
-  expect(screen.getByTestId('page')).toBeEmptyDOMElement();
-  slot.remove();
-});
-
 it('counts consecutive months at the top and stops at a recording gap', () => {
   const gamma = [leader('gamma', 30, 0.3)];
   const months = [
@@ -477,7 +422,10 @@ const timeline: HomeTimeline = {
     },
   },
 };
-function mountHome(body: HomeTimeline = timeline) {
+function mountHome(
+  body: HomeTimeline = timeline,
+  options?: { savePreferences?: () => Promise<void> },
+) {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string) =>
@@ -487,19 +435,30 @@ function mountHome(body: HomeTimeline = timeline) {
     ),
   );
   const onPlayStory = vi.fn();
-  renderWithQuery(
+  const content = (
     <Home
       query="range=all&timezone=UTC"
       timezone="UTC"
       onPlayStory={onPlayStory}
-    />,
+    />
+  );
+  renderWithQuery(
+    options?.savePreferences ? (
+      <PreferenceContext.Provider
+        value={{ values: {}, save: options.savePreferences, failed: false }}
+      >
+        {content}
+      </PreferenceContext.Provider>
+    ) : (
+      content
+    ),
   );
   return onPlayStory;
 }
 
 /** Home opens on the selection's summary: open a month from the strip. */
-async function openMonth(name: string) {
-  await userEvent.click(
+async function openMonth(name: string, user = userEvent.setup()) {
+  await user.click(
     await screen.findByRole('button', { name: new RegExp(`^${name}`) }),
   );
   return screen.getByRole('region', { name });
@@ -766,50 +725,64 @@ it('brings the deck’s words back on a click only when they are above the scree
   delete Element.prototype.scrollIntoView;
 });
 
-it('scrolls the artwork frame editor into view when clipped, respects reduced motion, and focuses its heading', async () => {
+it('embeds the artwork frame editor inside the hero deck, scrolls the deck with block nearest only when clipped, and manages focus', async () => {
   const user = userEvent.setup();
   const scroll = vi.fn();
   Element.prototype.scrollIntoView = scroll;
-  let editorRect = { top: 702, bottom: 1432 } as DOMRect;
+  let deckRect = { top: -120, bottom: 380, height: 500 } as DOMRect;
   const origRect = HTMLElement.prototype.getBoundingClientRect;
   const rectSpy = vi
     .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
     .mockImplementation(function (this: HTMLElement) {
-      if (this.classList.contains('artist-editor')) return editorRect;
+      if (this.classList.contains('home-deck-top')) return deckRect;
       return origRect.call(this);
     });
   try {
     localStorage.removeItem('spotystats-reduced-motion');
-    mountHome();
-    const view = await openMonth('March 2025');
+    const save = vi.fn().mockResolvedValue(undefined);
+    mountHome(timeline, { savePreferences: save });
+    const view = await openMonth('March 2025', user);
 
-    // When the mounted editor extends past the viewport, it scrolls to the top smoothly and focuses its heading.
+    // When the hero deck is clipped above the viewport, opening Frame art embeds the
+    // editor inside .home-deck-top, removes the thumbnail preview, focuses its heading,
+    // and scrolls the parent deck with block: 'nearest'.
     await user.click(within(view).getByRole('button', { name: 'Frame art' }));
     const heading = await within(view).findByRole('heading', {
       name: 'Artwork frame',
     });
-    const editor = view.querySelector('.artist-editor')!;
+    const deckTop = view.querySelector('.home-deck-top')!;
+    const editor = deckTop.querySelector('.home-deck-meta .artist-editor');
+    expect(editor).not.toBeNull();
+    expect(deckTop.querySelector('.artist-preview')).toBeNull();
+    expect(
+      deckTop.querySelector('.home-deck-art > .artist-art'),
+    ).not.toBeNull();
     expect(heading).toHaveFocus();
     expect(scroll).toHaveBeenCalledTimes(1);
-    expect(scroll.mock.contexts[0]).toBe(editor);
+    expect(scroll.mock.contexts[0]).toBe(deckTop);
     expect(scroll).toHaveBeenLastCalledWith({
-      block: 'start',
+      block: 'nearest',
       behavior: 'smooth',
     });
 
-    // Closing and reopening when the editor fits in view focuses the heading without scrolling.
+    // Closing with Cancel returns focus to the Frame art trigger, and reopening when
+    // the hero deck fits in view focuses the heading without scrolling.
     await user.click(within(view).getByRole('button', { name: 'Cancel' }));
-    editorRect = { top: 120, bottom: 520 } as DOMRect;
-    await user.click(within(view).getByRole('button', { name: 'Frame art' }));
+    const frameTrigger = within(view).getByRole('button', {
+      name: 'Frame art',
+    });
+    expect(frameTrigger).toHaveFocus();
+    deckRect = { top: 80, bottom: 560, height: 480 } as DOMRect;
+    await user.click(frameTrigger);
     const fittedHeading = await within(view).findByRole('heading', {
       name: 'Artwork frame',
     });
     expect(fittedHeading).toHaveFocus();
     expect(scroll).toHaveBeenCalledTimes(1);
 
-    // Under reduced motion, a clipped editor jumps with behavior: 'auto'.
+    // Under reduced motion, a clipped hero deck jumps with behavior: 'auto'.
     await user.click(within(view).getByRole('button', { name: 'Cancel' }));
-    editorRect = { top: 702, bottom: 1432 } as DOMRect;
+    deckRect = { top: -120, bottom: 380, height: 500 } as DOMRect;
     localStorage.setItem('spotystats-reduced-motion', 'true');
     act(() => {
       window.dispatchEvent(new Event('spotystats-motion-change'));
@@ -820,11 +793,18 @@ it('scrolls the artwork frame editor into view when clipped, respects reduced mo
     });
     expect(reducedHeading).toHaveFocus();
     expect(scroll).toHaveBeenCalledTimes(2);
-    expect(scroll.mock.contexts[1]).toBe(view.querySelector('.artist-editor'));
+    expect(scroll.mock.contexts[1]).toBe(deckTop);
     expect(scroll).toHaveBeenLastCalledWith({
-      block: 'start',
+      block: 'nearest',
       behavior: 'auto',
     });
+
+    // Saving with Done also closes the editor and returns focus to Frame art.
+    await user.click(within(view).getByRole('button', { name: 'Done' }));
+    expect(view.querySelector('.artist-editor')).toBeNull();
+    expect(
+      within(view).getByRole('button', { name: 'Frame art' }),
+    ).toHaveFocus();
   } finally {
     rectSpy.mockRestore();
     localStorage.removeItem('spotystats-reduced-motion');
@@ -834,4 +814,283 @@ it('scrolls the artwork frame editor into view when clipped, respects reduced mo
     // @ts-expect-error jsdom has no scrollIntoView of its own to restore.
     delete Element.prototype.scrollIntoView;
   }
+});
+
+it('uses block start when a framing deck taller than the viewport is clipped at the top, and keeps the deck heading target when choosing a same-leader month from the wall', async () => {
+  const user = userEvent.setup();
+  const scroll = vi.fn();
+  Element.prototype.scrollIntoView = scroll;
+  const tallClippedRect = {
+    top: -120,
+    bottom: window.innerHeight + 240,
+    height: window.innerHeight + 360,
+  } as DOMRect;
+  const origRect = HTMLElement.prototype.getBoundingClientRect;
+  const rectSpy = vi
+    .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains('home-deck-top')) return tallClippedRect;
+      return origRect.call(this);
+    });
+  mockWall = ({ onChoose }) => (
+    <button type="button" onClick={() => onChoose('2025-02', true)}>
+      Wall February 2025
+    </button>
+  );
+  try {
+    localStorage.removeItem('spotystats-reduced-motion');
+    mountHome();
+    const view = await openMonth('March 2025', user);
+
+    // Deck exceeds viewport height and is clipped both top and bottom: must use
+    // block: 'start' so artwork and title scroll back into view.
+    await user.click(within(view).getByRole('button', { name: 'Frame art' }));
+    const editorHeading = await within(view).findByRole('heading', {
+      name: 'Artwork frame',
+    });
+    const deckTop = view.querySelector('.home-deck-top')!;
+    await waitFor(() => {
+      expect(editorHeading).toHaveFocus();
+      expect(scroll).toHaveBeenCalledTimes(1);
+    });
+    expect(scroll.mock.contexts[0]).toBe(deckTop);
+    expect(scroll).toHaveBeenLastCalledWith({
+      block: 'start',
+      behavior: 'smooth',
+    });
+
+    // While framing ALPHA on March 2025, choosing February 2025 (same leader)
+    // from the wall must still scroll to and focus the deck's heading.
+    scroll.mockClear();
+    await user.click(
+      await screen.findByRole('button', { name: 'Wall February 2025' }),
+    );
+    const febView = screen.getByRole('region', { name: 'February 2025' });
+    expect(febView.querySelector('.artist-editor')).not.toBeNull();
+    const deckHeading = within(febView).getByRole('heading', {
+      level: 2,
+      name: /February 2025/,
+    });
+    expect(scroll).toHaveBeenCalledTimes(1);
+    expect(scroll.mock.contexts[0]).toBe(deckHeading);
+    expect(scroll).toHaveBeenLastCalledWith({
+      block: 'start',
+      behavior: 'smooth',
+    });
+    expect(deckHeading).toHaveFocus();
+  } finally {
+    rectSpy.mockRestore();
+    // @ts-expect-error jsdom has no scrollIntoView of its own to restore.
+    delete Element.prototype.scrollIntoView;
+  }
+});
+
+it('shows saving progress with aria-busy during slow saves and restores controls on error', async () => {
+  const user = userEvent.setup();
+  let finishSave!: () => void;
+  let failSave!: (err: Error) => void;
+  const savePreferences = vi
+    .fn<() => Promise<void>>()
+    .mockImplementationOnce(
+      () =>
+        new Promise<void>((_resolve, reject) => {
+          failSave = reject;
+        }),
+    )
+    .mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finishSave = resolve;
+        }),
+    );
+
+  mountHome(timeline, { savePreferences });
+  const view = await openMonth('March 2025', user);
+  await user.click(within(view).getByRole('button', { name: 'Frame art' }));
+  await within(view).findByRole('heading', { name: 'Artwork frame' });
+  const editor = within(view).getByRole('region', { name: 'Artwork frame' });
+
+  await user.click(within(editor).getByRole('button', { name: 'Gallery' }));
+  await user.click(within(editor).getByRole('button', { name: 'Done' }));
+
+  const savingButton = within(editor).getByRole('button', {
+    name: 'Saving...',
+  });
+  expect(savingButton).toBeDisabled();
+  expect(savingButton).toHaveAttribute('aria-busy', 'true');
+  const status = within(editor).getByRole('status');
+  expect(status).toHaveAttribute('aria-live', 'polite');
+  expect(status).toHaveTextContent('Saving artwork frame...');
+
+  // If saving fails, pending resets to idle and the alert remains for retry.
+  act(() => {
+    failSave(new Error('network down'));
+  });
+  expect(await within(editor).findByRole('alert')).toHaveTextContent(
+    /Could not save this frame/,
+  );
+  const retryButton = within(editor).getByRole('button', { name: 'Done' });
+  expect(retryButton).toBeEnabled();
+  expect(retryButton).toHaveAttribute('aria-busy', 'false');
+  expect(within(editor).queryByRole('status')).toBeNull();
+
+  // Retrying succeeds and closes the editor.
+  await user.click(retryButton);
+  const secondSaving = within(editor).getByRole('button', {
+    name: 'Saving...',
+  });
+  expect(secondSaving).toHaveAttribute('aria-busy', 'true');
+  act(() => {
+    finishSave();
+  });
+  await waitFor(() => {
+    expect(view.querySelector('.artist-editor')).toBeNull();
+  });
+});
+
+it('announces Opening photo... while decoding a chosen local image', async () => {
+  const user = userEvent.setup();
+  let finishDecode!: () => void;
+  const createUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:1');
+  const revokeUrl = vi
+    .spyOn(URL, 'revokeObjectURL')
+    .mockImplementation(() => {});
+  class DeferredImage {
+    src = '';
+    decode() {
+      return new Promise<void>((resolve) => {
+        finishDecode = resolve;
+      });
+    }
+  }
+  vi.stubGlobal('Image', DeferredImage);
+
+  try {
+    mountHome();
+    const view = await openMonth('March 2025', user);
+    await user.click(within(view).getByRole('button', { name: 'Frame art' }));
+    await within(view).findByRole('heading', { name: 'Artwork frame' });
+    const editor = within(view).getByRole('region', { name: 'Artwork frame' });
+
+    const input = editor.querySelector<HTMLInputElement>(
+      '.artist-upload input[type="file"]',
+    )!;
+    const file = new File(['png-bytes'], 'cover.png', { type: 'image/png' });
+    fireEvent.change(input, { target: { files: [file] } });
+
+    expect(editor.querySelector('.artist-upload')).toHaveTextContent(
+      'Opening photo...',
+    );
+    const status = within(editor).getByRole('status');
+    expect(status).toHaveAttribute('aria-live', 'polite');
+    expect(status).toHaveTextContent('Opening photo...');
+    const doneButton = within(editor).getByRole('button', { name: 'Done' });
+    expect(doneButton).toBeDisabled();
+    expect(doneButton).toHaveAttribute('aria-busy', 'false');
+
+    act(() => {
+      finishDecode();
+    });
+    await waitFor(() => {
+      expect(editor.querySelector('.artist-upload')).toHaveTextContent(
+        'Choose photo',
+      );
+    });
+    expect(within(editor).queryByRole('status')).toBeNull();
+    expect(
+      within(editor).getByRole('button', { name: 'Photo' }),
+    ).toHaveAttribute('aria-pressed', 'true');
+  } finally {
+    createUrl.mockRestore();
+    revokeUrl.mockRestore();
+  }
+});
+
+it('stages Reset with Confirm reset, clears on edit, discards on Cancel, and announces Resetting...', async () => {
+  const user = userEvent.setup();
+  let finishReset!: () => void;
+  const savePreferences = vi.fn().mockImplementation(
+    () =>
+      new Promise<void>((resolve) => {
+        finishReset = resolve;
+      }),
+  );
+
+  mountHome(timeline, { savePreferences });
+  const view = await openMonth('March 2025', user);
+  await user.click(within(view).getByRole('button', { name: 'Frame art' }));
+  await within(view).findByRole('heading', { name: 'Artwork frame' });
+  const editor = within(view).getByRole('region', { name: 'Artwork frame' });
+
+  // Clicking Reset stages the reset without saving yet and moves focus to Cancel.
+  await user.click(within(editor).getByRole('button', { name: 'Reset' }));
+  expect(within(editor).getByRole('button', { name: 'Reset' })).toBeDisabled();
+  const cancelButton = within(editor).getByRole('button', { name: 'Cancel' });
+  const confirmResetButton = within(editor).getByRole('button', {
+    name: 'Confirm reset',
+  });
+  expect(cancelButton).toHaveFocus();
+  expect(view.contains(document.activeElement)).toBe(true);
+  expect(confirmResetButton).toBeEnabled();
+  expect(within(editor).getByRole('status')).toHaveTextContent(
+    /Reset staged for ALPHA/,
+  );
+  expect(savePreferences).not.toHaveBeenCalled();
+
+  // Pressing Tab once from Cancel reaches Confirm reset (Reset is disabled).
+  await user.tab();
+  expect(confirmResetButton).toHaveFocus();
+
+  // Adjusting any frame control clears pendingReset, restores Done, and keeps focus on the edited control.
+  const galleryButton = within(editor).getByRole('button', { name: 'Gallery' });
+  await user.click(galleryButton);
+  expect(galleryButton).toHaveFocus();
+  expect(within(editor).getByRole('button', { name: 'Reset' })).toBeEnabled();
+  expect(within(editor).getByRole('button', { name: 'Done' })).toBeEnabled();
+  expect(within(editor).queryByRole('status')).toBeNull();
+
+  // Clicking Reset and then Cancel discards the pending reset without saving.
+  await user.click(within(editor).getByRole('button', { name: 'Reset' }));
+  expect(
+    within(editor).getByRole('button', { name: 'Confirm reset' }),
+  ).toBeEnabled();
+  await user.click(within(editor).getByRole('button', { name: 'Cancel' }));
+  expect(view.querySelector('.artist-editor')).toBeNull();
+  expect(savePreferences).not.toHaveBeenCalled();
+
+  // Reopening, clicking Reset, and confirming shows Resetting... until save resolves.
+  await user.click(within(view).getByRole('button', { name: 'Frame art' }));
+  await within(view).findByRole('heading', { name: 'Artwork frame' });
+  const reopenedEditor = within(view).getByRole('region', {
+    name: 'Artwork frame',
+  });
+  await user.click(
+    within(reopenedEditor).getByRole('button', { name: 'Reset' }),
+  );
+  await user.click(
+    within(reopenedEditor).getByRole('button', { name: 'Confirm reset' }),
+  );
+
+  const resettingButton = within(reopenedEditor).getByRole('button', {
+    name: 'Resetting...',
+  });
+  expect(resettingButton).toBeDisabled();
+  expect(resettingButton).toHaveAttribute('aria-busy', 'true');
+  expect(within(reopenedEditor).getByRole('status')).toHaveTextContent(
+    'Resetting artwork frame...',
+  );
+
+  act(() => {
+    finishReset();
+  });
+  await waitFor(() => {
+    expect(view.querySelector('.artist-editor')).toBeNull();
+  });
+  expect(savePreferences).toHaveBeenCalledTimes(1);
+  expect(savePreferences).toHaveBeenCalledWith(
+    expect.objectContaining({
+      artistKey: 'alpha',
+      frame: null,
+    }),
+  );
 });

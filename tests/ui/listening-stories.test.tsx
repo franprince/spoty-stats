@@ -1,9 +1,16 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, expect, it, vi } from 'vitest';
-import { act, waitFor, screen, within } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  waitFor,
+  screen,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import type { QueryClient } from '@tanstack/react-query';
+import { EntityDetailsProvider } from '../../src/components/entity-details-context';
 import { ListeningStories } from '../../src/components/ListeningStories';
 import { identityColor } from '../../src/components/motion/identityColor';
 import type {
@@ -13,7 +20,7 @@ import type {
   StoryMonth,
 } from '../../src/shared/listening-stories';
 import type { FavoriteTimelinePart } from '../../src/shared/listening-stories-favorites';
-import { stubObserver } from './fixtures/observer';
+import { stubObserver, stubResizeObserver } from './fixtures/observer';
 import { renderWithQuery } from './fixtures/query-harness';
 vi.mock('../../src/components/EntityDetails', () => ({
   EntityDetails: ({
@@ -188,7 +195,7 @@ it('shares one selected calendar month across genres and countries and keeps gap
     })
   ).closest('section')!;
   expect(
-    within(genre).getByRole('heading', { name: '2025-01 · genres' }),
+    within(genre).getByRole('heading', { name: 'Jan 2025 · genres' }),
   ).toBeInTheDocument();
   expect(
     within(origin).getByRole('button', { name: /Argentina\s*100%/ }),
@@ -196,14 +203,14 @@ it('shares one selected calendar month across genres and countries and keeps gap
   await user.click(timeline().getByRole('button', { name: 'Next step' }));
   await user.click(timeline().getByRole('button', { name: 'Next step' }));
   expect(
-    within(genre).getByRole('heading', { name: '2025-03 · genres' }),
+    within(genre).getByRole('heading', { name: 'Mar 2025 · genres' }),
   ).toBeInTheDocument();
   expect(
     within(origin).getByRole('button', { name: /Uruguay\s*100%/ }),
   ).toBeInTheDocument();
   await user.click(timeline().getByRole('button', { name: 'Previous step' }));
   expect(
-    within(genre).getByRole('heading', { name: '2025-02 · genres' }),
+    within(genre).getByRole('heading', { name: 'Feb 2025 · genres' }),
   ).toBeInTheDocument();
   await user.click(within(genre).getByText(/^Monthly values/));
   expect(within(genre).getAllByText('No records')).toHaveLength(2);
@@ -220,7 +227,7 @@ it('opens on the month passed as initialMonth', async () => {
     .closest('section')!;
   await user.click(within(genre).getByText('Genre ranks & attribution'));
   expect(
-    within(genre).getByRole('heading', { name: '2025-02 · genres' }),
+    within(genre).getByRole('heading', { name: 'Feb 2025 · genres' }),
   ).toBeInTheDocument();
   const scene = document.querySelector('.month-cover-scene')!;
   expect(scene.querySelector('.month-empty-record')).toBeInTheDocument();
@@ -1231,9 +1238,6 @@ it('keeps stories and selections through a failed refresh and extends the defaul
   });
   const { client } = view;
   await screen.findByRole('heading', { name: /Your soundtrack/ });
-  await user.click(
-    screen.getByText('Date range, measures & recording details'),
-  );
   await user.selectOptions(screen.getByLabelText('Landscape measure'), 'hours');
   await user.click(timeline().getByRole('button', { name: 'Next step' }));
   response = pending();
@@ -1265,15 +1269,14 @@ it('keeps stories and selections through a failed refresh and extends the defaul
     );
   });
   await waitFor(() =>
-    expect(screen.getByLabelText('Through month')).toHaveValue('3'),
+    expect(
+      screen.getByRole('slider', { name: 'Shared era timeline' }),
+    ).toHaveAttribute('max', '3'),
   );
   expect(screen.getByLabelText('Landscape measure')).toHaveValue('hours');
   expect(
     screen.getByRole('slider', { name: 'Shared era timeline' }),
   ).toHaveValue('1');
-  expect(
-    screen.getByRole('slider', { name: 'Shared era timeline' }),
-  ).toHaveAttribute('max', '3');
   response = pending();
   view.rerender(<ListeningStories active query={query + '&range=28d'} />);
   expect(
@@ -1487,7 +1490,7 @@ it('keeps Musical eras and Origins unmounted until their details panels are open
 
   expect(erasDetails.querySelector('.story-cursor')).toBeNull();
   expect(
-    within(erasDetails).queryByRole('heading', { name: '2025-01 · artists' }),
+    within(erasDetails).queryByRole('heading', { name: 'Jan 2025 · artists' }),
   ).not.toBeInTheDocument();
   expect(
     within(worldDetails).queryByRole('heading', {
@@ -1498,7 +1501,7 @@ it('keeps Musical eras and Origins unmounted until their details panels are open
   await user.click(screen.getByText('Musical eras'));
   expect(erasDetails.querySelector('.story-cursor')).not.toBeNull();
   expect(
-    within(erasDetails).getByRole('heading', { name: '2025-01 · artists' }),
+    within(erasDetails).getByRole('heading', { name: 'Jan 2025 · artists' }),
   ).toBeInTheDocument();
 
   await user.click(screen.getByText('Your music around the world'));
@@ -2047,7 +2050,7 @@ it('preserves EmptyArchiveState when archiveEmpty is true on Stories', async () 
       active
       query="range=all&content=unknown&timezone=UTC"
       archiveEmpty
-      onOpenImport={vi.fn()}
+      recovery={{ onOpenData: vi.fn() }}
     />,
     { defaultOptions: { queries: { retry: false, gcTime: 0 } } },
   );
@@ -2060,4 +2063,328 @@ it('preserves EmptyArchiveState when archiveEmpty is true on Stories', async () 
       name: 'No listening events in this selection',
     }),
   ).toBeNull();
+});
+
+it('keeps Recording details & motion free of measure overrides and syncs inline Landscape measure across Genre landscape and Musical eras', async () => {
+  const user = userEvent.setup();
+  const onMetricChange = vi.fn();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (url.startsWith(favoritesUrl)) return favoritesAnswer(url);
+      if (url.startsWith(originsUrl))
+        return new Response(JSON.stringify(originsData));
+      return new Response(JSON.stringify(data));
+    }),
+  );
+  renderWithQuery(
+    <ListeningStories
+      active
+      query="timezone=UTC&content=music"
+      metric="hours"
+      onMetricChange={onMetricChange}
+    />,
+    {
+      defaultOptions: {
+        queries: { retry: false, gcTime: 0 },
+        mutations: { retry: false },
+      },
+    },
+  );
+  await screen.findByRole('heading', { name: /Your soundtrack/ });
+
+  const details = document.querySelector(
+    'details.story-fine-print',
+  ) as HTMLDetailsElement;
+  const summary = details.querySelector(':scope > summary')! as HTMLElement;
+  expect(details.open).toBe(false);
+  expect(summary).toHaveTextContent('Recording details & motion');
+  expect(summary.querySelector('.ui-disclosure-badge')).toBeNull();
+  expect(summary.querySelector('.story-fine-print-overrides')).toBeNull();
+  expect(within(summary).queryByRole('button')).toBeNull();
+
+  // Expanding Recording details & motion shows motion + recording details without Landscape measure or reset controls.
+  await user.click(screen.getByText('Recording details & motion'));
+  expect(within(details).queryByLabelText('Landscape measure')).toBeNull();
+  expect(
+    within(details).queryByRole('button', { name: 'Reset to defaults' }),
+  ).toBeNull();
+  expect(details).not.toHaveTextContent('The artwork stage uses event share.');
+  expect(details).toHaveTextContent('Missing months remain gaps.');
+  expect(
+    within(details).getByText('How these stories are calculated'),
+  ).toBeInTheDocument();
+
+  // Genre landscape renders Landscape measure inline with the active metric selected.
+  const genreSection = screen
+    .getByRole('heading', { name: 'Genre landscape' })
+    .closest('section')!;
+  const genreMeasure = within(genreSection).getByLabelText('Landscape measure');
+  expect(genreMeasure).toHaveValue('hours');
+  expect(
+    within(genreSection).getByText('Monthly values (measured hours)'),
+  ).toBeInTheDocument();
+
+  // Musical eras uses the measure-neutral subtitle and renders a synchronized inline select when expanded.
+  const erasSummary = screen.getByText('Musical eras').closest('summary')!;
+  expect(erasSummary).toHaveTextContent('Artist landscape & monthly values');
+  const erasDetails = erasSummary.closest('details')!;
+  await user.click(screen.getByText('Musical eras'));
+  const erasMeasure = within(erasDetails).getByLabelText('Landscape measure');
+  expect(erasMeasure).toHaveValue('hours');
+  expect(
+    within(erasDetails).getByText('Monthly values (measured hours)'),
+  ).toBeInTheDocument();
+
+  // Changing Landscape measure from Musical eras notifies the handler.
+  await user.selectOptions(erasMeasure, 'events');
+  expect(onMetricChange).toHaveBeenCalledWith('events');
+});
+
+it('synchronizes uncontrolled inline Landscape measure between Genre landscape, PeriodRanking, and Musical eras', async () => {
+  const user = userEvent.setup();
+  mount();
+  await screen.findByRole('heading', { name: /Your soundtrack/ });
+
+  const genreSection = screen
+    .getByRole('heading', { name: 'Genre landscape' })
+    .closest('section')!;
+  await user.click(within(genreSection).getByText('Genre ranks & attribution'));
+  await user.click(screen.getByText('Musical eras'));
+  const erasDetails = screen.getByText('Musical eras').closest('details')!;
+
+  const genreMeasure = within(genreSection).getByLabelText('Landscape measure');
+  const erasMeasure = within(erasDetails).getByLabelText('Landscape measure');
+  expect(genreMeasure).toHaveValue('share');
+  expect(erasMeasure).toHaveValue('share');
+
+  // Switch in Genre landscape -> updates Genre landscape, PeriodRanking, and Musical eras.
+  await user.selectOptions(genreMeasure, 'hours');
+  expect(genreMeasure).toHaveValue('hours');
+  expect(erasMeasure).toHaveValue('hours');
+  expect(
+    within(genreSection).getByText('Monthly values (measured hours)'),
+  ).toBeInTheDocument();
+  expect(
+    within(
+      genreSection.querySelector('.story-period-ranking')! as HTMLElement,
+    ).getByRole('listitem'),
+  ).toHaveTextContent('Rock1 h');
+  expect(
+    within(erasDetails).getByText('Monthly values (measured hours)'),
+  ).toBeInTheDocument();
+
+  // Switch in Musical eras -> updates both Musical eras and Genre landscape.
+  await user.selectOptions(erasMeasure, 'events');
+  expect(genreMeasure).toHaveValue('events');
+  expect(erasMeasure).toHaveValue('events');
+  expect(
+    within(genreSection).getByText('Monthly values (recorded events)'),
+  ).toBeInTheDocument();
+  expect(
+    within(erasDetails).getByText('Monthly values (recorded events)'),
+  ).toBeInTheDocument();
+});
+
+it('uses SearchField with focus-returning inline clear for Public artist search in Origins', async () => {
+  const user = userEvent.setup();
+  mount(async (url) => {
+    if (url.startsWith(originsUrl)) {
+      return new Response(JSON.stringify(originsData));
+    }
+    if (url.startsWith('/api/artist-origins/artists')) {
+      return new Response(
+        JSON.stringify({
+          total: 1,
+          archive_total: 1,
+          artists: [{ key: 'A', name: 'A', count: 100, ms: 3600000, rank: 1 }],
+        }),
+      );
+    }
+    return new Response(JSON.stringify(data));
+  });
+
+  await screen.findByRole('heading', { name: /Your soundtrack/ });
+  await user.click(screen.getByText('Your music around the world'));
+  await user.click(
+    await screen.findByText('Add or correct sourced artist geography'),
+  );
+  const artistBox = screen.getByRole('combobox', { name: /Archive artist/ });
+  await user.click(artistBox);
+  await user.click(await screen.findByRole('option', { name: /^A · / }));
+
+  const searchInput = screen.getByRole('textbox', {
+    name: 'Public artist search',
+  });
+  const lookupBtn = screen.getByRole('button', { name: 'Search MusicBrainz' });
+
+  // Selected artist name 'A' is 1 char -> Search MusicBrainz stays disabled until >= 2 chars.
+  expect(searchInput).toHaveValue('A');
+  expect(lookupBtn).toBeDisabled();
+
+  await user.type(searchInput, 'rtist A');
+  expect(searchInput).toHaveValue('Artist A');
+  expect(lookupBtn).toBeEnabled();
+
+  const inlineClear = searchInput
+    .closest('.ui-search')!
+    .querySelector('button.ui-search-clear') as HTMLButtonElement;
+  expect(inlineClear).toHaveAccessibleName('Clear search');
+  await user.click(inlineClear);
+
+  expect(searchInput).toHaveValue('');
+  expect(searchInput).toHaveFocus();
+  expect(lookupBtn).toBeDisabled();
+});
+
+it('opens artist EntityDetails when clicking or activating a Genre landscape artist chip', async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (url.startsWith(favoritesUrl)) return favoritesAnswer(url);
+      if (url.startsWith(originsUrl))
+        return new Response(JSON.stringify(originsData));
+      if (url.startsWith(genreArtistsUrl)) {
+        return new Response(
+          JSON.stringify({
+            genre: 'Rock',
+            months: {
+              '2025-01': [{ key: 'artist-a', name: 'Artist A', events: 12 }],
+            },
+            media: {},
+          }),
+        );
+      }
+      return new Response(JSON.stringify(data));
+    }),
+  );
+  renderWithQuery(
+    <EntityDetailsProvider query="timezone=UTC&content=music" timezone="UTC">
+      <ListeningStories active query="timezone=UTC&content=music" />
+    </EntityDetailsProvider>,
+    {
+      defaultOptions: {
+        queries: { retry: false, gcTime: 0 },
+        mutations: { retry: false },
+      },
+    },
+  );
+  await screen.findByRole('heading', { name: /Your soundtrack/ });
+  const genre = screen
+    .getByRole('heading', { name: 'Genre landscape' })
+    .closest('section')!;
+  await user.click(
+    within(genre).getAllByRole('button', { name: /Rock/, pressed: false })[0],
+  );
+  const chip = await within(genre).findByRole('button', { name: /Artist A/ });
+  chip.focus();
+  await user.keyboard('{Enter}');
+  const dialog = await screen.findByRole('dialog');
+  expect(dialog).toHaveTextContent('artist: Artist A (artist-a)');
+});
+
+it('tracks horizontal overflow attributes on genre, turning, and month album shelves', async () => {
+  const ro = stubResizeObserver();
+  const storyWithShelves: StoryData = {
+    ...data,
+    months: [
+      {
+        ...data.months[0],
+        genres: [value('Rock', 0.6), value('Jazz', 0.4)],
+        albums: [
+          { key: 'alb-1', name: 'Album 1', artist: 'Artist A', events: 20 },
+          { key: 'alb-2', name: 'Album 2', artist: 'Artist B', events: 15 },
+        ],
+      },
+      ...data.months.slice(1),
+    ],
+    turning_points: [
+      {
+        id: 'tp-1',
+        month: '2025-01',
+        onset_from: '2024-12',
+        onset_to: '2025-01',
+        distance: 0.8,
+        kind: 'abrupt',
+        before: [value('B', 0.8)],
+        after: [value('A', 0.8)],
+        contributors: [
+          { key: 'A', name: 'A', before: 0.1, after: 0.5, change: 0.4 },
+        ],
+        genre_before: [value('Jazz', 0.8)],
+        genre_after: [value('Rock', 0.8)],
+        genre_distance: 0.6,
+        interpretation: 'Observed shift toward Artist A.',
+        checkpoints: [],
+        persistence: 'sustained shift',
+        sustained_through: '2025-03',
+      },
+    ],
+  };
+
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (url.startsWith(favoritesUrl)) return favoritesAnswer(url);
+      if (url.startsWith(originsUrl))
+        return new Response(JSON.stringify(originsData));
+      return new Response(JSON.stringify(storyWithShelves));
+    }),
+  );
+
+  renderWithQuery(
+    <ListeningStories active query="timezone=UTC&content=music" />,
+  );
+  await screen.findByRole('heading', { name: /Your soundtrack/ });
+
+  for (const selector of [
+    '.genre-art-cards',
+    '.turning-art-cards',
+    '.month-album-shelf',
+  ]) {
+    const shelf = document.querySelector<HTMLDivElement>(selector)!;
+    expect(shelf).toBeInTheDocument();
+
+    const measure = (
+      scrollLeft: number,
+      clientWidth: number,
+      scrollWidth: number,
+    ) => {
+      Object.defineProperties(shelf, {
+        scrollLeft: { configurable: true, value: scrollLeft },
+        clientWidth: { configurable: true, value: clientWidth },
+        scrollWidth: { configurable: true, value: scrollWidth },
+      });
+      ro.trigger();
+    };
+
+    // Fits within viewport: neither fade attribute is set.
+    measure(0, 500, 500);
+    expect(shelf).not.toHaveAttribute('data-more-start');
+    expect(shelf).not.toHaveAttribute('data-more-end');
+
+    // Overflowing past trailing edge: only data-more-end is set.
+    measure(0, 320, 640);
+    expect(shelf).not.toHaveAttribute('data-more-start');
+    expect(shelf).toHaveAttribute('data-more-end');
+
+    // Scrolled mid-way: both start and end fade attributes are set.
+    Object.defineProperty(shelf, 'scrollLeft', {
+      configurable: true,
+      value: 120,
+    });
+    fireEvent.scroll(shelf);
+    expect(shelf).toHaveAttribute('data-more-start');
+    expect(shelf).toHaveAttribute('data-more-end');
+
+    // Scrolled to end: only data-more-start is set.
+    Object.defineProperty(shelf, 'scrollLeft', {
+      configurable: true,
+      value: 320,
+    });
+    fireEvent.scroll(shelf);
+    expect(shelf).toHaveAttribute('data-more-start');
+    expect(shelf).not.toHaveAttribute('data-more-end');
+  }
 });

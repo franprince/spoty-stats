@@ -1,4 +1,12 @@
-import { Suspense, useEffect, useId, useRef, useState } from 'react';
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   MILESTONE_RULES as RULES,
@@ -82,8 +90,6 @@ export function Milestones({
   archive,
   timezone,
   archiveEmpty,
-  onOpenImport,
-  onAllHistory,
   recovery,
 }: PanelProps) {
   const headingId = useId();
@@ -130,10 +136,10 @@ export function Milestones({
     replayed ??
     (queued ? { list: queued.queue, replay: false, opener: null } : null);
   // This visit's new milestones keep a New pill on the page.
-  const fresh = new Set([
-    ...earlier,
-    ...(plan?.queue.map((item) => item.id) ?? []),
-  ]);
+  const fresh = useMemo(
+    () => new Set([...earlier, ...(plan?.queue.map((item) => item.id) ?? [])]),
+    [earlier, plan],
+  );
 
   // The page's own moment plays once per visit, and never behind a
   // celebration: after one, the page rests until it is replayed.
@@ -173,13 +179,27 @@ export function Milestones({
     });
   };
 
-  const open: Open = (kind, entity) =>
-    setDetail({
-      kind,
-      item: { key: entity.key, name: entity.name, artist: entity.artist },
-      query: historyQuery(query),
+  const open: Open = useCallback(
+    (kind, entity) =>
+      setDetail({
+        kind,
+        item: { key: entity.key, name: entity.name, artist: entity.artist },
+        query: historyQuery(query),
+      }),
+    [query],
+  );
+  const replay = useCallback((item: Milestone, opener: HTMLElement) => {
+    setReplayed({
+      list: [item],
+      replay: true,
+      opener,
     });
+  }, []);
   const reached = data?.reached ?? [];
+  const reachedByYear = useMemo(
+    () => byYear(data?.reached ?? []),
+    [data?.reached],
+  );
   const inPeriod = wholeHistory ? '' : ` within ${period}`;
   const empty = wholeHistory
     ? 'No milestones recorded yet.'
@@ -210,7 +230,7 @@ export function Milestones({
           variant="compact"
           title="Your archive is empty"
           description="Import your Spotify listening history to track listen milestones, hours reached, and artist anniversaries."
-          onImport={onOpenImport}
+          onImport={recovery?.onOpenData}
         />
       ) : (
         <>
@@ -222,11 +242,7 @@ export function Milestones({
                 capabilities={milestonesCapabilities}
                 archive={archive}
                 headingLevel={3}
-                recovery={{
-                  ...recovery,
-                  onAllHistory: onAllHistory ?? recovery?.onAllHistory,
-                  onOpenData: onOpenImport ?? recovery?.onOpenData,
-                }}
+                recovery={recovery}
               />
             ) : (
               <>
@@ -284,11 +300,11 @@ export function Milestones({
                       Coming up and Next count your whole history. Choose All
                       history to see them.
                     </p>
-                    {!wholeHistory && onAllHistory && (
+                    {!wholeHistory && recovery?.onAllHistory && (
                       <Button
                         size="large"
                         className="moments-all-history-btn"
-                        onClick={onAllHistory}
+                        onClick={recovery.onAllHistory}
                       >
                         Switch to All history
                       </Button>
@@ -322,7 +338,7 @@ export function Milestones({
                   <h3>Reached</h3>
                   {reached.length ? (
                     <ol className="ms-years" aria-label="Reached">
-                      {byYear(reached).map(([year, items]) => (
+                      {reachedByYear.map(([year, items]) => (
                         <li key={year}>
                           <MilestoneYear
                             year={year}
@@ -330,13 +346,7 @@ export function Milestones({
                             media={data.media}
                             open={open}
                             fresh={wholeHistory ? fresh : undefined}
-                            onReplay={(item, opener) =>
-                              setReplayed({
-                                list: [item],
-                                replay: true,
-                                opener,
-                              })
-                            }
+                            onReplay={replay}
                           />
                         </li>
                       ))}
@@ -396,7 +406,12 @@ const byYear = (items: Milestone[]) => {
   const years = new Map<string, Milestone[]>();
   for (const item of items) {
     const year = item.day.slice(0, 4);
-    years.set(year, [...(years.get(year) ?? []), item]);
+    let list = years.get(year);
+    if (!list) {
+      list = [];
+      years.set(year, list);
+    }
+    list.push(item);
   }
   return [...years];
 };

@@ -1,16 +1,8 @@
 import type {
-  CoverageDay,
-  YearSummary,
-} from '../../../src/components/explore/coverage-tape';
-import type { EraSummary } from '../../../src/shared/explore';
-
-export interface ExploreCoveragePayload {
-  first: string | null;
-  last: string | null;
-  year: number | null;
-  days: CoverageDay[];
-  yearSummaries: YearSummary[];
-}
+  CompactArchiveCoverage,
+  CoverageYearSummary,
+  EraSummary,
+} from '../../../src/shared/explore';
 
 export interface ExploreCompareOverrides extends Omit<
   Partial<EraSummary>,
@@ -21,8 +13,8 @@ export interface ExploreCompareOverrides extends Omit<
   relationship?: Partial<EraSummary['relationship']>;
 }
 
-export interface ThreeYearCoverageOverrides extends Partial<ExploreCoveragePayload> {
-  latestYear?: Partial<YearSummary>;
+export interface ThreeYearCoverageOverrides extends Partial<CompactArchiveCoverage> {
+  latestYear?: Partial<CoverageYearSummary>;
 }
 
 export const exploreCompare = (
@@ -55,8 +47,6 @@ export const exploreCompare = (
       ...later,
     },
     relationship: {
-      earlier_artists: 1,
-      later_artists: 1,
       shared_artists: 1,
       new_artists: 0,
       past_artists: 0,
@@ -71,12 +61,18 @@ export const exploreCompare = (
 export const defaultExploreCompare: EraSummary = exploreCompare();
 
 export const singleYearCoverage = (
-  extra: Partial<ExploreCoveragePayload> = {},
-): ExploreCoveragePayload => ({
+  extra: Partial<CompactArchiveCoverage> = {},
+): CompactArchiveCoverage => ({
   first: '2026-01-01',
   last: '2026-06-15',
   year: 2026,
-  days: [{ day: '2026-06-15', total: 2, sources: { extended: 2 } }],
+  days: [
+    {
+      day: '2026-06-15',
+      total: 2,
+      sources: { extended: 2, standard: 0, recent: 0 },
+    },
+  ],
   yearSummaries: [
     {
       year: 2026,
@@ -92,18 +88,24 @@ export const singleYearCoverage = (
   ...extra,
 });
 
-export const defaultSingleYearCoverage: ExploreCoveragePayload =
+export const defaultSingleYearCoverage: CompactArchiveCoverage =
   singleYearCoverage();
 
 export const threeYearCoverage = (
   extra: ThreeYearCoverageOverrides = {},
-): ExploreCoveragePayload => {
+): CompactArchiveCoverage => {
   const { latestYear, yearSummaries, ...rest } = extra;
   return {
     first: '2024-01-01',
     last: '2026-06-15',
     year: 2026,
-    days: [{ day: '2026-06-15', total: 2, sources: { extended: 2 } }],
+    days: [
+      {
+        day: '2026-06-15',
+        total: 2,
+        sources: { extended: 2, standard: 0, recent: 0 },
+      },
+    ],
     yearSummaries: yearSummaries ?? [
       {
         year: 2024,
@@ -141,5 +143,5 @@ export const threeYearCoverage = (
   };
 };
 
-export const defaultThreeYearCoverage: ExploreCoveragePayload =
+export const defaultThreeYearCoverage: CompactArchiveCoverage =
   threeYearCoverage();

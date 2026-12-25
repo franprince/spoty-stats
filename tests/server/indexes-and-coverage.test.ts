@@ -516,7 +516,8 @@ describe('metadata indexes, coverage cache, and batched backlog writes', () => {
     ).toEqual([{ version: 2 }]);
     first.run(`
       DROP INDEX observations_uri;
-      DROP INDEX observations_content_uri;
+      DROP INDEX observations_content_uri_id;
+      CREATE INDEX observations_content_uri ON observations(content_type, uri) WHERE uri IS NOT NULL;
       DROP INDEX metadata_jobs_recent;
       DROP INDEX metadata_jobs_tick;
     `);
@@ -525,24 +526,46 @@ describe('metadata indexes, coverage cache, and batched backlog writes', () => {
     const reopened = trackDatabase(openDatabase(dbPath));
     const indexes = reopened
       .query<{ name: string; sql: string | null }, []>(
-        "SELECT name, sql FROM sqlite_master WHERE type='index' AND name IN ('observations_uri','observations_content_uri','metadata_jobs_recent','metadata_jobs_tick')",
+        "SELECT name, sql FROM sqlite_master WHERE type='index' AND name IN ('observations_uri','observations_content_uri','observations_content_uri_id','metadata_jobs_recent','metadata_jobs_tick')",
       )
       .all();
     expect(indexes.map((row) => row.name).sort()).toEqual([
       'metadata_jobs_recent',
       'metadata_jobs_tick',
-      'observations_content_uri',
+      'observations_content_uri_id',
       'observations_uri',
     ]);
     const uriIndex = indexes.find((row) => row.name === 'observations_uri');
     expect(uriIndex?.sql).toContain('WHERE uri IS NOT NULL');
     const contentUriIndex = indexes.find(
-      (row) => row.name === 'observations_content_uri',
+      (row) => row.name === 'observations_content_uri_id',
     );
-    expect(contentUriIndex?.sql).toContain('observations(content_type, uri)');
+    expect(contentUriIndex?.sql).toContain(
+      'observations(content_type, uri, id)',
+    );
     expect(contentUriIndex?.sql).toContain('WHERE uri IS NOT NULL');
     expect(
       reopened
+        .query<{ version: number }, []>('SELECT version FROM schema_info')
+        .all(),
+    ).toEqual([{ version: 2 }]);
+
+    // Reopening is idempotent and keeps the covering index without recreating the legacy index.
+    const reopenedAgain = trackDatabase(openDatabase(dbPath));
+    const reopenedAgainIndexes = reopenedAgain
+      .query<{ name: string; sql: string | null }, []>(
+        "SELECT name, sql FROM sqlite_master WHERE type='index' AND name IN ('observations_content_uri','observations_content_uri_id')",
+      )
+      .all();
+    expect(reopenedAgainIndexes.map((row) => row.name)).toEqual([
+      'observations_content_uri_id',
+    ]);
+    expect(reopenedAgainIndexes[0]?.sql).toContain(
+      'observations(content_type, uri, id)',
+    );
+    expect(reopenedAgainIndexes[0]?.sql).toContain('WHERE uri IS NOT NULL');
+    expect(
+      reopenedAgain
         .query<{ version: number }, []>('SELECT version FROM schema_info')
         .all(),
     ).toEqual([{ version: 2 }]);
@@ -579,7 +602,7 @@ describe('metadata indexes, coverage cache, and batched backlog writes', () => {
     expect(
       trackGroupsPlan.some((detail) =>
         detail.includes(
-          'SEARCH observations USING INDEX observations_content_uri',
+          'SEARCH observations USING INDEX observations_content_uri_id',
         ),
       ),
     ).toBe(true);
@@ -607,8 +630,9 @@ describe('metadata indexes, coverage cache, and batched backlog writes', () => {
     expect(
       backlogPlan.some(
         (detail) =>
-          detail.includes('SEARCH o USING INDEX observations_content_uri') &&
-          detail.includes('content_type=? AND uri>? AND uri<?'),
+          detail.includes(
+            'SEARCH o USING COVERING INDEX observations_content_uri_id',
+          ) && detail.includes('content_type=? AND uri>? AND uri<?'),
       ),
     ).toBe(true);
     expect(
@@ -1581,10 +1605,10 @@ describe('exclusion lookup indexes and query plans', () => {
           !detail.includes('USING COVERING INDEX'),
       );
 
-    // Either URI index serves the lookup (observations_content_uri may sit
+    // Either URI index serves the lookup (observations_content_uri_id may sit
     // next to observations_uri); what matters is an index search, not a scan.
     const uriIndexSearch =
-      /\bSEARCH observations USING (COVERING )?INDEX observations_(content_)?uri\b/;
+      /\bSEARCH observations USING (COVERING )?INDEX observations_(content_uri_id|uri)\b/;
     const trackUriPlan = planDetails(
       db,
       "SELECT content_type,uri,title,artist FROM observations WHERE content_type='music' AND uri IS NOT NULL AND uri IN (?) ORDER BY artist,title,uri LIMIT 1",

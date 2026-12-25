@@ -590,7 +590,7 @@ test('coverage splits archive and catalog caches, matches original SQL across ar
   expect(afterSecondImport).toEqual(originalCoverage());
   expect(effectiveEventQueries()).toBe(3);
 
-  // 7. Confirm EXPLAIN QUERY PLAN uses sargable index bounds on observations_content_uri
+  // 7. Confirm EXPLAIN QUERY PLAN uses a covering index scan with sargable bounds on observations_content_uri_id
   const plan = rawQuery(
     `EXPLAIN QUERY PLAN
      SELECT substr(uri,15) AS id,COUNT(*) AS n FROM effective_events
@@ -600,8 +600,19 @@ test('coverage splits archive and catalog caches, matches original SQL across ar
   expect(
     plan.some((row) =>
       row.detail.includes(
-        'observations_content_uri (content_type=? AND uri>? AND uri<?)',
+        'USING COVERING INDEX observations_content_uri_id (content_type=? AND uri>? AND uri<?)',
       ),
+    ),
+  ).toBe(true);
+
+  // 8. Confirm restoreTrackGroups DISTINCT uri query remains a covering index scan
+  const distinctUriPlan = rawQuery(
+    `EXPLAIN QUERY PLAN
+     SELECT DISTINCT uri FROM observations WHERE content_type='music' AND uri IS NOT NULL`,
+  ).all() as Array<{ detail: string }>;
+  expect(
+    distinctUriPlan.some((row) =>
+      row.detail.includes('USING COVERING INDEX observations_content_uri_id'),
     ),
   ).toBe(true);
 });

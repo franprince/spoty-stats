@@ -757,3 +757,63 @@ test('GET /api/search canonicalizes empty defaults and invalidates cache on arti
   expect(afterImportBody.totals.tracks).toBe(3);
   expect(afterImportBody.artists[0].count).toBe(3);
 });
+
+test('GET /api/search requires local authentication when enabled and rejects non-GET methods', async () => {
+  const db = memory();
+  importHistory(db, 'history.json', [
+    {
+      ts: '2025-05-01T12:00:00.000Z',
+      ms_played: 180000,
+      master_metadata_track_name: 'Private Song',
+      master_metadata_album_artist_name: 'Private Artist',
+      master_metadata_album_album_name: 'Private Album',
+      spotify_track_uri: uri(701),
+      skipped: false,
+    },
+  ]);
+
+  const app = createApp(db, { publicUrl: base, password: 'secret-password' });
+  onBeforeDatabaseClose(() => app.close());
+
+  const unauth = await app.handle(
+    new Request(`${base}/api/search?q=Private&timezone=UTC`),
+  );
+  expect(unauth.status).toBe(401);
+
+  const bogusBearer = await app.handle(
+    new Request(`${base}/api/search?q=Private&timezone=UTC`, {
+      headers: { Authorization: 'Bearer bogus-token' },
+    }),
+  );
+  expect(bogusBearer.status).toBe(401);
+
+  const login = await app.handle(
+    new Request(`${base}/api/session`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: base,
+      },
+      body: JSON.stringify({ password: 'secret-password' }),
+    }),
+  );
+  expect(login.status).toBe(200);
+  const cookie = login.headers.get('Set-Cookie')!.split(';')[0];
+
+  const authed = await app.handle(
+    new Request(`${base}/api/search?q=Private&timezone=UTC`, {
+      headers: { Cookie: cookie },
+    }),
+  );
+  expect(authed.status).toBe(200);
+  const authedBody = (await authed.json()) as GlobalSearchResponse;
+  expect(authedBody.tracks.map((t) => t.name)).toEqual(['Private Song']);
+
+  const postRes = await app.handle(
+    new Request(`${base}/api/search?q=Private&timezone=UTC`, {
+      method: 'POST',
+      headers: { Cookie: cookie, Origin: base },
+    }),
+  );
+  expect(postRes.status).toBe(404);
+});

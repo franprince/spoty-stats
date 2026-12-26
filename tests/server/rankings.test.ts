@@ -466,3 +466,102 @@ test('a track group sums the estimates of its members', () => {
     },
   ]);
 });
+
+test('sort=measured_time ranks by measured_ms, then count, then key, without folding estimates', async () => {
+  const db = memory();
+  const [
+    shortMany,
+    longFew,
+    tiedHighCount,
+    tiedLowCount,
+    estimatedOnly,
+    unknownOnly,
+  ] = [1, 2, 3, 4, 5, 6].map(uri);
+  const repeat = <T>(n: number, fn: () => T) => Array.from({ length: n }, fn);
+  importHistory(db, 'history.json', [
+    // 4 short listens -> 400_000 ms (No. 1 by events)
+    ...repeat(4, () =>
+      play(
+        1,
+        { ms_played: 100000, spotify_track_uri: shortMany },
+        'Artist Short',
+      ),
+    ),
+    // 2 long listens -> 1_200_000 ms (No. 1 by measured_time)
+    ...repeat(2, () =>
+      play(2, { ms_played: 600000, spotify_track_uri: longFew }, 'Artist Long'),
+    ),
+    // Tied on measured_ms = 500_000: higher count wins
+    ...repeat(2, () =>
+      play(
+        3,
+        { ms_played: 250000, spotify_track_uri: tiedHighCount },
+        'Artist Tie A',
+      ),
+    ),
+    play(
+      4,
+      { ms_played: 500000, spotify_track_uri: tiedLowCount },
+      'Artist Tie B',
+    ),
+  ]);
+  importHistory(db, 'recent.json', [
+    // Huge estimated duration (10_000_000 ms) but 0 measured_ms: must stay after measured rows.
+    ...repeat(2, () => recent(5, 5000000, estimatedOnly.slice(14))),
+    // Unknown duration (0 measured_ms, 0 estimated_ms)
+    recent(6, null, unknownOnly.slice(14)),
+  ]);
+  const analytics = createAnalytics(db);
+  const measuredRequest = (kind: RankingKind, search = '') =>
+    parseRankingRequest(
+      new URLSearchParams({ kind, sort: 'measured_time', search }),
+    );
+  // Default events order is preserved.
+  expect(
+    analytics.rankings(filters(), request('tracks')).items.map((i) => i.name),
+  ).toEqual(['Song 1', 'Song 2', 'Song 3', 'Song 5', 'Song 4', 'Song 6']);
+  // Measured-time order: longFew -> tiedHighCount -> tiedLowCount -> shortMany -> estimatedOnly -> unknownOnly
+  const measured = analytics.rankings(filters(), measuredRequest('tracks'));
+  expect(
+    measured.items.map((i) => [i.rank, i.name, i.measured_ms, i.count]),
+  ).toEqual([
+    [1, 'Song 2', 1200000, 2],
+    [2, 'Song 3', 500000, 2],
+    [3, 'Song 4', 500000, 1],
+    [4, 'Song 1', 400000, 4],
+    [5, 'Song 5', 0, 2],
+    [6, 'Song 6', 0, 1],
+  ]);
+  // Search keeps true measured-time rank.
+  const searched = analytics.rankings(
+    filters(),
+    measuredRequest('tracks', 'Song 1'),
+  );
+  expect(searched.items.map((i) => [i.name, i.rank])).toEqual([['Song 1', 4]]);
+  // Cache keys canonicalize omitted sort == sort=events, distinct from sort=measured_time.
+  const calc = (query: string) =>
+    calculationFor(new URL('/api/rankings?' + query, base));
+  expect(calc('kind=tracks')?.query).toBe(
+    calc('kind=tracks&sort=events')?.query,
+  );
+  expect(calc('kind=tracks&sort=measured_time')?.query).not.toBe(
+    calc('kind=tracks')?.query,
+  );
+  // Invalid sort is rejected with 400.
+  expect(() => calc('kind=tracks&sort=estimated')).toThrow(
+    'Invalid ranking sort.',
+  );
+  const app = createApp(db, { publicUrl: base });
+  onBeforeDatabaseClose(() => app.close());
+  const bad = await app.handle(
+    new Request(base + '/api/rankings?kind=tracks&sort=estimated'),
+  );
+  expect(bad.status).toBe(400);
+  expect(await bad.json()).toEqual({ error: 'Invalid ranking sort.' });
+  const ok = await app.handle(
+    new Request(base + '/api/rankings?kind=tracks&sort=measured_time'),
+  );
+  expect(ok.status).toBe(200);
+  const body = (await ok.json()) as RankingPage;
+  expect(body.items[0].name).toBe('Song 2');
+});

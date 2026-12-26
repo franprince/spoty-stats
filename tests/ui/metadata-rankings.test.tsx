@@ -831,3 +831,94 @@ it('keeps genre and decade deep links, and Back, in the address', () => {
     screen.getByRole('heading', { name: 'Your most recorded decades' }),
   ).toBeInTheDocument();
 });
+
+it('switches Genres to Measured time without showing previous rows while loading and updates expanded leader notes', async () => {
+  window.history.replaceState(
+    null,
+    '',
+    '/?tab=favorites&section=top&kind=genres',
+  );
+  const user = userEvent.setup();
+  let releaseMeasured = () => {};
+  const holdMeasured = new Promise<void>((resolve) => {
+    releaseMeasured = resolve;
+  });
+  const measuredGenres: GenreRankedItem[] = [
+    { ...genres[1], rank: 1, measured_ms: 18000000, measured_events: 37.5 },
+    { ...genres[0], rank: 2 },
+  ];
+  const mock = vi.fn(async (input: string) => {
+    const sort = new URL(input, 'http://local').searchParams.get('sort');
+    const items = sort === 'measured_time' ? measuredGenres : genres;
+    if (sort === 'measured_time') await holdMeasured;
+    return Response.json({
+      kind: 'genres',
+      total: items.length,
+      offset: 0,
+      limit: 50,
+      coverage,
+      items,
+    });
+  });
+  vi.stubGlobal('fetch', mock);
+
+  try {
+    mount({ initialKind: 'genres' });
+    await screen.findByRole('button', { name: 'rock' });
+    expect(
+      screen.getByRole('columnheader', { name: 'Listens' }),
+    ).toHaveAttribute('aria-sort', 'descending');
+
+    const rankBy = screen.getByRole('group', { name: 'Rank by' });
+    await user.click(
+      within(rankBy).getByRole('button', { name: 'Measured time' }),
+    );
+
+    // Delayed response: new heading must never show rows from the previous measure order.
+    expect(
+      screen.getByRole('heading', { name: 'Your most listened genres' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'rock' }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText('Loading rankings…')).toBeInTheDocument();
+
+    releaseMeasured();
+    const table = await screen.findByRole('table');
+    expect(
+      within(table).getByRole('columnheader', { name: 'Time listened' }),
+    ).toHaveAttribute('aria-sort', 'descending');
+    expect(
+      within(table).getByRole('columnheader', { name: 'Listens' }),
+    ).not.toHaveAttribute('aria-sort');
+    expect(within(table).getAllByRole('row')[1]).toHaveTextContent('dream pop');
+    expect(
+      mock.mock.calls.some(([input]) =>
+        String(input).includes('sort=measured_time'),
+      ),
+    ).toBe(true);
+
+    await user.click(screen.getByRole('button', { name: 'rock' }));
+    expect(
+      screen.getByText(/by measured time credited to this genre/i),
+    ).toBeInTheDocument();
+
+    const search = locationSearch({
+      tab: 'favorites',
+      section: 'top',
+      rankingKind: 'genres',
+      rankingSort: 'measured_time',
+    });
+    expect(search).toBe(
+      '?tab=favorites&section=top&kind=genres&sort=measured_time',
+    );
+    expect(parseLocation(search)).toMatchObject({
+      rankingKind: 'genres',
+      rankingSort: 'measured_time',
+    });
+  } finally {
+    releaseMeasured();
+    window.history.replaceState(null, '', '/');
+  }
+});

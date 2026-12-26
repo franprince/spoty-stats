@@ -49,6 +49,8 @@ import { EraName } from './listening-stories/EraName';
 import { TurningEvidence } from './listening-stories/TurningEvidence';
 import {
   type Metric,
+  compareStoryValues,
+  formatStoryMetric,
   oneDecimal,
   percent,
   valueOf,
@@ -230,9 +232,9 @@ function StoryWorkspace({
     () =>
       [...(monthGenres || EMPTY_VALUES)]
         .filter((item) => !['other', 'unknown'].includes(item.key))
-        .sort((a, b) => b.share - a.share)
+        .sort((a, b) => compareStoryValues(a, b, metric))
         .slice(0, 3),
-    [monthGenres],
+    [monthGenres, metric],
   );
   const monthTurns = month ? turningPointsByMonth.get(month.month) : undefined;
   const turn =
@@ -433,7 +435,7 @@ function StoryWorkspace({
                 </div>
                 <span className="genre-art-caption">
                   <strong>{genre.name}</strong>
-                  <span>{percent(genre.share)}</span>
+                  <span>{formatStoryMetric(genre, metric)}</span>
                 </span>
               </button>
             );

@@ -1,6 +1,5 @@
 import { afterEach, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { openDatabase } from '../../src/server/database';
 import { importHistory } from '../../src/server/importer';
@@ -16,6 +15,7 @@ import { createVideos, VideoError } from '../../src/server/videos';
 import type { SoundtrackOptions } from '../../src/shared/soundtrack';
 import { soundtrackEvent as makeEvent } from './fixtures/database';
 import { instrumentQueries } from './fixtures/instrumentation';
+import { createTempDir, removeTempDirs } from './fixtures/temp-dir';
 
 const base = 'http://127.0.0.1:3005';
 const cleanups: (() => void | Promise<void>)[] = [];
@@ -23,6 +23,7 @@ const cleanups: (() => void | Promise<void>)[] = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
+afterEach(removeTempDirs);
 
 const baseOptions: SoundtrackOptions = {
   period: 'full',
@@ -41,12 +42,11 @@ const baseOptions: SoundtrackOptions = {
 };
 
 function createFixture(file = false) {
-  const dir = file ? mkdtempSync(join(tmpdir(), 'soundtrack-offload-')) : null;
+  const dir = file ? createTempDir('soundtrack-offload-') : null;
   const path = dir ? join(dir, 'archive.db') : ':memory:';
   const db = openDatabase(path);
   cleanups.push(() => {
     db.close();
-    if (dir) rmSync(dir, { recursive: true, force: true });
   });
   importHistory(db, 'seed.json', [
     makeEvent('2023-01-01', 'Alpha', 3600000),
@@ -255,12 +255,11 @@ test('preview worker classifies validation errors as HTTP 400 and crashes/timeou
 });
 
 test('file-backed GET /api/soundtrack and POST /api/soundtrack/previews leave /api/health responsive', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'soundtrack-health-'));
+  const dir = createTempDir('soundtrack-health-');
   const path = join(dir, 'archive.db');
   const db = openDatabase(path);
   cleanups.push(() => {
     db.close();
-    rmSync(dir, { recursive: true, force: true });
   });
   const baseTs = Date.UTC(2023, 0, 1);
   importHistory(

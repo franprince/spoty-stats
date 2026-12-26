@@ -1325,3 +1325,339 @@ it('scrolls a tall details deck clipped behind the sticky dialog header to start
     delete Element.prototype.scrollIntoView;
   }
 });
+
+it('navigates from a song modal to its parent artist and primary album and opens Discovery journey with artist_key', async () => {
+  const user = userEvent.setup();
+  const trackKey = `spotify:track:${String(1).padStart(22, '0')}`;
+  const albumKey = 'beta:con todo el mundo';
+  const ALBUM_RANKING: Ranking = {
+    key: albumKey,
+    name: 'Con Todo El Mundo',
+    artist: 'Beta',
+    uri: null,
+    count: 42,
+    measured_ms: 42 * 60000,
+    measured_events: 42,
+    first_observed: '2025-01-01',
+  };
+  const TRACK: Detail = {
+    ...ARTIST,
+    kind: 'track',
+    key: trackKey,
+    name: 'Song 1',
+    artist: 'Beta',
+    artist_key: 'group:beta-canonical',
+    music_artist: undefined,
+    music_track: true,
+    events: 99,
+    tracks: [],
+    albums: [ALBUM_RANKING],
+    catalog: {
+      kind: 'track',
+      id: '1'.padStart(22, '0'),
+      name: 'Song 1',
+      artist: 'Beta',
+      album: 'Catalog Fallback Album',
+      album_id: null,
+      image: null,
+      genres: [],
+      release_date: null,
+      source: 'spotify-api',
+      recovered_at: '2025-01-01',
+    },
+  };
+  const ALBUM: Detail = {
+    ...ARTIST,
+    kind: 'album',
+    key: albumKey,
+    name: 'Con Todo El Mundo',
+    artist: 'Beta',
+    artist_key: 'group:beta-canonical',
+    music_artist: undefined,
+    events: 120,
+    tracks: [ranking(1)],
+    albums: [],
+  };
+  const GROUPED_ARTIST: Detail = {
+    ...ARTIST,
+    key: 'group:beta-canonical',
+    artist_key: 'group:beta-canonical',
+    albums: [ALBUM_RANKING],
+  };
+
+  const fetcher = vi.fn(async (input: string) => {
+    if (input.includes('kind=track'))
+      return new Response(JSON.stringify(TRACK));
+    if (input.includes('kind=album'))
+      return new Response(JSON.stringify(ALBUM));
+    if (input.includes('kind=artist'))
+      return new Response(JSON.stringify(GROUPED_ARTIST));
+    return new Response('{}', { status: 500 });
+  });
+  vi.stubGlobal('fetch', fetcher);
+
+  const onOpenJourney = vi.fn();
+  renderWithQuery(
+    <EntityDetails
+      kind="track"
+      item={item('track', trackKey, 'Song 1')}
+      query={ALL}
+      timezone="UTC"
+      close={vi.fn()}
+      onOpenJourney={onOpenJourney}
+    />,
+  );
+
+  const dialog = await screen.findByRole('dialog', { name: 'Song 1' });
+  const deck = dialog.querySelector<HTMLElement>('.details-deck')!;
+
+  // Discovery journey pill is exposed on songs and passes the canonical artist_key.
+  const journeyBtn = await within(deck).findByRole('button', {
+    name: 'Discovery journey',
+  });
+  await user.click(journeyBtn);
+  expect(onOpenJourney).toHaveBeenCalledWith('group:beta-canonical');
+
+  // History-backed primary album (Con Todo El Mundo) is preferred over catalog.album.
+  const by = deck.querySelector<HTMLElement>('.details-by')!;
+  expect(by).not.toHaveTextContent('Catalog Fallback Album');
+  const albumLink = within(by).getByRole('button', {
+    name: 'Con Todo El Mundo',
+  });
+  await user.click(albumLink);
+
+  expect(
+    await within(dialog).findByRole('heading', {
+      level: 2,
+      name: 'Con Todo El Mundo',
+    }),
+  ).toBeInTheDocument();
+  expect(within(dialog).getByRole('button', { name: 'Back' })).toHaveFocus();
+  expect(
+    within(dialog).getByRole('navigation', { name: 'Breadcrumb' }),
+  ).toHaveTextContent(/^Song 1\s*\/\s*Con Todo El Mundo$/);
+
+  // Album modal also exposes Discovery journey and an interactive artist credit.
+  await user.click(
+    await within(deck).findByRole('button', { name: 'Discovery journey' }),
+  );
+  expect(onOpenJourney).toHaveBeenCalledTimes(2);
+  expect(onOpenJourney).toHaveBeenLastCalledWith('group:beta-canonical');
+
+  const albumBy = deck.querySelector<HTMLElement>('.details-by')!;
+  await user.click(within(albumBy).getByRole('button', { name: 'Beta' }));
+  expect(
+    await within(dialog).findByRole('heading', { level: 2, name: 'Beta' }),
+  ).toBeInTheDocument();
+  expect(within(dialog).getByRole('button', { name: 'Back' })).toHaveFocus();
+  expect(
+    within(dialog).getByRole('navigation', { name: 'Breadcrumb' }),
+  ).toHaveTextContent(/^Song 1\s*\/\s*Con Todo El Mundo\s*\/\s*Beta$/);
+});
+
+it('falls back to plain text credits and hides Discovery journey while loading or without canonical keys', async () => {
+  const trackKey = `spotify:track:${String(2).padStart(22, '0')}`;
+  let release: () => void = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const TRACK_NO_KEYS: Detail = {
+    ...ARTIST,
+    kind: 'track',
+    key: trackKey,
+    name: 'Song 2',
+    artist: 'Beta',
+    artist_key: undefined,
+    music_artist: undefined,
+    music_track: true,
+    events: 10,
+    tracks: [],
+    albums: [],
+    catalog: {
+      kind: 'track',
+      id: '2'.padStart(22, '0'),
+      name: 'Song 2',
+      artist: 'Beta',
+      album: 'Plain Catalog Album',
+      album_id: null,
+      image: null,
+      genres: [],
+      release_date: null,
+      source: 'spotify-api',
+      recovered_at: '2025-01-01',
+    },
+  };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => {
+      await gate;
+      return new Response(JSON.stringify(TRACK_NO_KEYS));
+    }),
+  );
+
+  renderWithQuery(
+    <EntityDetails
+      kind="track"
+      item={item('track', trackKey, 'Song 2')}
+      query={ALL}
+      timezone="UTC"
+      close={vi.fn()}
+      onOpenJourney={vi.fn()}
+    />,
+  );
+
+  const dialog = await screen.findByRole('dialog', { name: 'Song 2' });
+  const deck = dialog.querySelector<HTMLElement>('.details-deck')!;
+  // While loading: artist is plain text, no interactive credit buttons, no Discovery journey.
+  expect(deck.querySelector('.details-by')).toHaveTextContent('Beta');
+  expect(
+    within(deck.querySelector<HTMLElement>('.details-by')!).queryAllByRole(
+      'button',
+    ),
+  ).toHaveLength(0);
+  expect(
+    within(deck).queryByRole('button', { name: 'Discovery journey' }),
+  ).not.toBeInTheDocument();
+
+  // After loading without artist_key or history-backed albums: catalog.album is plain text.
+  release();
+  expect(await within(deck).findByText('Plain Catalog Album')).toBeVisible();
+  expect(
+    within(deck.querySelector<HTMLElement>('.details-by')!).queryAllByRole(
+      'button',
+    ),
+  ).toHaveLength(0);
+  expect(
+    within(deck).queryByRole('button', { name: 'Discovery journey' }),
+  ).not.toBeInTheDocument();
+});
+
+it('pops back to an existing stack entry instead of pushing duplicates when navigating upward', async () => {
+  const user = userEvent.setup();
+  const trackKey = `spotify:track:${String(1).padStart(22, '0')}`;
+  const albumKey = 'beta:first album';
+  const ALBUM_RANKING: Ranking = {
+    key: albumKey,
+    name: 'First Album',
+    artist: 'Beta',
+    uri: null,
+    count: 50,
+    measured_ms: 50 * 60000,
+    measured_events: 50,
+    first_observed: '2025-01-01',
+  };
+  const ARTIST_WITH_ALBUM: Detail = {
+    ...ARTIST,
+    artist_key: 'beta',
+    albums: [ALBUM_RANKING],
+  };
+  const ALBUM_DETAIL: Detail = {
+    ...ARTIST,
+    kind: 'album',
+    key: albumKey,
+    name: 'First Album',
+    artist: 'Beta',
+    artist_key: 'beta',
+    music_artist: undefined,
+    events: 50,
+    tracks: [ranking(1)],
+    albums: [],
+  };
+  const TRACK_DETAIL: Detail = {
+    ...ARTIST,
+    kind: 'track',
+    key: trackKey,
+    name: 'Song 1',
+    artist: 'Beta',
+    artist_key: 'beta',
+    music_artist: undefined,
+    music_track: true,
+    events: 25,
+    tracks: [],
+    albums: [ALBUM_RANKING],
+  };
+
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string) => {
+      if (input.includes('kind=track'))
+        return new Response(JSON.stringify(TRACK_DETAIL));
+      if (input.includes('kind=album'))
+        return new Response(JSON.stringify(ALBUM_DETAIL));
+      if (input.includes('kind=artist'))
+        return new Response(JSON.stringify(ARTIST_WITH_ALBUM));
+      return new Response('{}', { status: 500 });
+    }),
+  );
+
+  renderWithQuery(
+    <EntityDetails
+      kind="artist"
+      item={item('artist', 'beta', 'Beta')}
+      query={ALL}
+      timezone="UTC"
+      close={vi.fn()}
+    />,
+  );
+
+  const dialog = await screen.findByRole('dialog', { name: 'Beta' });
+
+  // Drill Artist -> Album -> Song.
+  const albumsSection = (
+    await within(dialog).findByRole('heading', {
+      name: 'Albums in your history',
+    })
+  ).closest('section')!;
+  await user.click(
+    within(albumsSection).getByRole('button', { name: /First Album/ }),
+  );
+  await within(dialog).findByRole('heading', { level: 2, name: 'First Album' });
+
+  const tracksSection = (
+    await within(dialog).findByRole('heading', {
+      name: 'Tracks in this selection',
+    })
+  ).closest('section')!;
+  await user.click(
+    within(tracksSection).getByRole('button', { name: /Song 1/ }),
+  );
+  await within(dialog).findByRole('heading', { level: 2, name: 'Song 1' });
+
+  expect(
+    within(dialog).getByRole('navigation', { name: 'Breadcrumb' }),
+  ).toHaveTextContent(/^Beta\s*\/\s*First Album\s*\/\s*Song 1$/);
+
+  // Clicking the album credit pops back to First Album (stack length 2), not a duplicate.
+  const byOnSong = dialog.querySelector<HTMLElement>('.details-by')!;
+  await user.click(
+    within(byOnSong).getByRole('button', { name: 'First Album' }),
+  );
+  await within(dialog).findByRole('heading', { level: 2, name: 'First Album' });
+  expect(
+    within(dialog).getByRole('navigation', { name: 'Breadcrumb' }),
+  ).toHaveTextContent(/^Beta\s*\/\s*First Album$/);
+  expect(within(dialog).getByRole('button', { name: 'Back' })).toHaveFocus();
+
+  // Drill into Song 1 again, then click Beta artist credit -> pops directly to root Artist.
+  const tracksAgain = (
+    await within(dialog).findByRole('heading', {
+      name: 'Tracks in this selection',
+    })
+  ).closest('section')!;
+  await user.click(within(tracksAgain).getByRole('button', { name: /Song 1/ }));
+  await within(dialog).findByRole('heading', { level: 2, name: 'Song 1' });
+
+  const byOnSongAgain = dialog.querySelector<HTMLElement>('.details-by')!;
+  await user.click(within(byOnSongAgain).getByRole('button', { name: 'Beta' }));
+  const artistTitle = await within(dialog).findByRole('heading', {
+    level: 2,
+    name: 'Beta',
+  });
+  expect(
+    within(dialog).queryByRole('button', { name: 'Back' }),
+  ).not.toBeInTheDocument();
+  expect(
+    within(dialog).queryByRole('navigation', { name: 'Breadcrumb' }),
+  ).not.toBeInTheDocument();
+  expect(artistTitle).toHaveFocus();
+});

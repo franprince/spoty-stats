@@ -1,7 +1,6 @@
 import { afterEach, expect, test } from 'bun:test';
 import { Database } from 'bun:sqlite';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   createCatalog,
@@ -28,13 +27,10 @@ import {
   memory,
 } from './fixtures/database';
 import { instrumentQueries } from './fixtures/instrumentation';
+import { createTempDir, removeTempDirs } from './fixtures/temp-dir';
 
-const dirs: string[] = [];
 afterEach(closeDatabases);
-afterEach(() => {
-  for (const dir of dirs.splice(0))
-    rmSync(dir, { recursive: true, force: true });
-});
+afterEach(removeTempDirs);
 const id = 'a'.repeat(22);
 const albumId = 'b'.repeat(22);
 const artistId = 'c'.repeat(22);
@@ -125,8 +121,7 @@ test('artist references preserve ambiguity, support album credits, and never inf
 });
 
 test('legacy catalog recovery is read-only and idempotent, and does not change history or cached statistics', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'spoty-catalog-'));
-  dirs.push(dir);
+  const dir = createTempDir('spoty-catalog-');
   const path = join(dir, 'legacy.db');
   const legacy = new Database(path);
   legacy.run(

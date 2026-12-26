@@ -1,13 +1,6 @@
 import { addExclusion, listExclusions } from '../../src/server/exclusions';
 import { afterEach, expect, spyOn, test } from 'bun:test';
-import {
-  mkdtempSync,
-  readdirSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { openDatabase, writeState } from '../../src/server/database';
 import {
@@ -16,6 +9,7 @@ import {
   onBeforeDatabaseClose,
   trackDatabase,
 } from './fixtures/database';
+import { createTempDir, removeTempDirs } from './fixtures/temp-dir';
 import { createExports } from '../../src/server/exporter';
 import { buildPartialExportQueries } from '../../src/server/export-worker';
 import { exportBackup, importHistory } from '../../src/server/importer';
@@ -33,16 +27,11 @@ import type { CatalogItem, Observation } from '../../src/shared/types';
 import { createArtists, exportArtistSettings } from '../../src/server/artists';
 import { setImageOverride } from '../../src/server/catalog';
 
-const directories: string[] = [];
 afterEach(closeDatabases);
-afterEach(() => {
-  for (const directory of directories.splice(0))
-    rmSync(directory, { recursive: true, force: true });
-});
+afterEach(removeTempDirs);
 
 async function fixture() {
-  const directory = mkdtempSync(join(tmpdir(), 'spotystats-export-test-'));
-  directories.push(directory);
+  const directory = createTempDir('spotystats-export-test-');
   const path = join(directory, 'archive.db');
   const db = trackDatabase(openDatabase(path));
   async function controller() {

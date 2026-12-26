@@ -1,3 +1,4 @@
+import { counted } from '../../shared/labels';
 import type { StoryValue } from '../../shared/listening-stories';
 export type Metric = 'events' | 'share' | 'hours';
 export const oneDecimal = new Intl.NumberFormat(undefined, {
@@ -10,3 +11,17 @@ export const valueOf = (item: StoryValue, metric: Metric) =>
     : metric === 'share'
       ? item.share * 100
       : item.measured_ms / 3600000;
+export const compareStoryValues = (
+  a: StoryValue,
+  b: StoryValue,
+  metric: Metric,
+) =>
+  valueOf(b, metric) - valueOf(a, metric) ||
+  b.events - a.events ||
+  a.name.localeCompare(b.name);
+export const formatStoryMetric = (item: StoryValue, metric: Metric) =>
+  metric === 'share'
+    ? percent(item.share)
+    : metric === 'events'
+      ? counted(item.events, 'event', undefined, oneDecimal)
+      : `${valueOf(item, 'hours').toFixed(1)} h`;

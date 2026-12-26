@@ -1,7 +1,5 @@
-import { expect, test } from 'bun:test';
+import { afterEach, expect, test } from 'bun:test';
 import { Database } from 'bun:sqlite';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { CatalogItem, CatalogSource } from '../../src/shared/types';
 import { openDatabase, readState, writeState } from '../../src/server/database';
@@ -12,6 +10,9 @@ import {
   restoreCatalog,
   setImageOverride,
 } from '../../src/server/catalog';
+import { createTempDir, removeTempDirs } from './fixtures/temp-dir';
+
+afterEach(removeTempDirs);
 
 function memory() {
   return openDatabase(':memory:');
@@ -32,12 +33,11 @@ function mulberry32(seed: number) {
 }
 
 test('openDatabase idempotently migrates existing v2 databases with catalog.updated_rev, index, and associations_revision', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'spoty-v2-migrate-'));
+  const dir = createTempDir('spoty-v2-migrate-');
   const dbPath = join(dir, 'listening.db');
-  try {
-    // Simulate a pre-migration v2 database (without updated_rev, catalog_updated_rev, or associations_revision).
-    const raw = new Database(dbPath, { create: true, strict: true });
-    raw.run(`
+  // Simulate a pre-migration v2 database (without updated_rev, catalog_updated_rev, or associations_revision).
+  const raw = new Database(dbPath, { create: true, strict: true });
+  raw.run(`
       CREATE TABLE schema_info (version INTEGER PRIMARY KEY CHECK(version=2));
       INSERT INTO schema_info VALUES (2);
       CREATE TABLE state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -48,104 +48,101 @@ test('openDatabase idempotently migrates existing v2 databases with catalog.upda
         PRIMARY KEY(kind,id)
       );
     `);
-    const existingTrack: CatalogItem = {
-      kind: 'track',
-      id: idOf('trk', 1),
-      name: 'Existing Track',
-      artist: 'Existing Artist',
-      album: 'Existing Album',
-      album_id: null,
-      image: 'https://i.scdn.co/image/existing1',
-      genres: [],
-      release_date: '2020-01-01',
-      source: 'spotify-api',
-      recovered_at: '2026-01-01T00:00:00Z',
-    };
-    raw
-      .query('INSERT INTO catalog (kind, id, data_json) VALUES (?,?,?)')
-      .run('track', existingTrack.id, JSON.stringify(existingTrack));
-    raw.close();
+  const existingTrack: CatalogItem = {
+    kind: 'track',
+    id: idOf('trk', 1),
+    name: 'Existing Track',
+    artist: 'Existing Artist',
+    album: 'Existing Album',
+    album_id: null,
+    image: 'https://i.scdn.co/image/existing1',
+    genres: [],
+    release_date: '2020-01-01',
+    source: 'spotify-api',
+    recovered_at: '2026-01-01T00:00:00Z',
+  };
+  raw
+    .query('INSERT INTO catalog (kind, id, data_json) VALUES (?,?,?)')
+    .run('track', existingTrack.id, JSON.stringify(existingTrack));
+  raw.close();
 
-    // First openDatabase migrates idempotently while keeping schema_info at version 2.
-    const migrated = openDatabase(dbPath);
-    try {
-      const version = migrated
-        .query<{ version: number }, []>('SELECT version FROM schema_info')
-        .get()?.version;
-      expect(version).toBe(2);
+  // First openDatabase migrates idempotently while keeping schema_info at version 2.
+  const migrated = openDatabase(dbPath);
+  try {
+    const version = migrated
+      .query<{ version: number }, []>('SELECT version FROM schema_info')
+      .get()?.version;
+    expect(version).toBe(2);
 
-      const cols = migrated
-        .query<{ name: string }, []>('PRAGMA table_info(catalog)')
-        .all()
-        .map((c) => c.name);
-      expect(cols).toContain('updated_rev');
+    const cols = migrated
+      .query<{ name: string }, []>('PRAGMA table_info(catalog)')
+      .all()
+      .map((c) => c.name);
+    expect(cols).toContain('updated_rev');
 
-      const indexes = migrated
-        .query<{ name: string }, []>(
-          "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='catalog'",
-        )
-        .all()
-        .map((i) => i.name);
-      expect(indexes).toContain('catalog_updated_rev');
+    const indexes = migrated
+      .query<{ name: string }, []>(
+        "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='catalog'",
+      )
+      .all()
+      .map((i) => i.name);
+    expect(indexes).toContain('catalog_updated_rev');
 
-      expect(readState(migrated, 'associations_revision')).toBe('0');
-      expect(readState(migrated, 'catalog_revision')).toBe('3');
+    expect(readState(migrated, 'associations_revision')).toBe('0');
+    expect(readState(migrated, 'catalog_revision')).toBe('3');
 
-      const row = migrated
+    const row = migrated
+      .query<{ updated_rev: number }, [string]>(
+        "SELECT updated_rev FROM catalog WHERE kind='track' AND id=?",
+      )
+      .get(existingTrack.id);
+    expect(row?.updated_rev).toBe(0);
+
+    // Verify existing data loads and subsequent writes stamp updated_rev > 3.
+    const catalog = createCatalog(migrated);
+    expect(catalog.find('track', 'Existing Track', 'Existing Artist')?.id).toBe(
+      existingTrack.id,
+    );
+    mergeCatalog(
+      migrated,
+      'track',
+      idOf('trk', 2),
+      {
+        name: 'New Track',
+        artist: 'New Artist',
+        image: 'https://i.scdn.co/image/new2',
+      },
+      'spotify-api',
+    );
+    expect(readState(migrated, 'catalog_revision')).toBe('4');
+    expect(
+      migrated
         .query<{ updated_rev: number }, [string]>(
           "SELECT updated_rev FROM catalog WHERE kind='track' AND id=?",
         )
-        .get(existingTrack.id);
-      expect(row?.updated_rev).toBe(0);
-
-      // Verify existing data loads and subsequent writes stamp updated_rev > 3.
-      const catalog = createCatalog(migrated);
-      expect(
-        catalog.find('track', 'Existing Track', 'Existing Artist')?.id,
-      ).toBe(existingTrack.id);
-      mergeCatalog(
-        migrated,
-        'track',
-        idOf('trk', 2),
-        {
-          name: 'New Track',
-          artist: 'New Artist',
-          image: 'https://i.scdn.co/image/new2',
-        },
-        'spotify-api',
-      );
-      expect(readState(migrated, 'catalog_revision')).toBe('4');
-      expect(
-        migrated
-          .query<{ updated_rev: number }, [string]>(
-            "SELECT updated_rev FROM catalog WHERE kind='track' AND id=?",
-          )
-          .get(idOf('trk', 2))?.updated_rev,
-      ).toBe(4);
-      expect(catalog.find('track', 'New Track', 'New Artist')?.id).toBe(
-        idOf('trk', 2),
-      );
-    } finally {
-      migrated.close();
-    }
-
-    // Second openDatabase must be completely idempotent.
-    const reopened = openDatabase(dbPath);
-    try {
-      expect(readState(reopened, 'catalog_revision')).toBe('4');
-      expect(readState(reopened, 'associations_revision')).toBe('0');
-      const catalog = createCatalog(reopened);
-      expect(
-        catalog.find('track', 'Existing Track', 'Existing Artist')?.id,
-      ).toBe(existingTrack.id);
-      expect(catalog.find('track', 'New Track', 'New Artist')?.id).toBe(
-        idOf('trk', 2),
-      );
-    } finally {
-      reopened.close();
-    }
+        .get(idOf('trk', 2))?.updated_rev,
+    ).toBe(4);
+    expect(catalog.find('track', 'New Track', 'New Artist')?.id).toBe(
+      idOf('trk', 2),
+    );
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    migrated.close();
+  }
+
+  // Second openDatabase must be completely idempotent.
+  const reopened = openDatabase(dbPath);
+  try {
+    expect(readState(reopened, 'catalog_revision')).toBe('4');
+    expect(readState(reopened, 'associations_revision')).toBe('0');
+    const catalog = createCatalog(reopened);
+    expect(catalog.find('track', 'Existing Track', 'Existing Artist')?.id).toBe(
+      existingTrack.id,
+    );
+    expect(catalog.find('track', 'New Track', 'New Artist')?.id).toBe(
+      idOf('trk', 2),
+    );
+  } finally {
+    reopened.close();
   }
 });
 

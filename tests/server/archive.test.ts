@@ -1,6 +1,4 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   backfillImportCoverage,
@@ -27,8 +25,10 @@ import {
   memory as database,
 } from './fixtures/database';
 import { instrumentQueries } from './fixtures/instrumentation';
+import { createTempDir, removeTempDirs } from './fixtures/temp-dir';
 
 afterEach(closeDatabases);
+afterEach(removeTempDirs);
 const ext = (
   ts = '2026-01-01T12:00:00Z',
   ms = 180000,
@@ -1275,7 +1275,7 @@ describe('lossless archive', () => {
     ]);
   }, 30_000);
   test('full backup stays consistent when another connection commits between its reads', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'spotystats-backup-snapshot-'));
+    const dir = createTempDir('spotystats-backup-snapshot-');
     const path = join(dir, 'archive.db');
     const reader = openDatabase(path);
     const writer = openDatabase(path);
@@ -1305,23 +1305,18 @@ describe('lossless archive', () => {
       query.mockRestore();
       reader.close();
       writer.close();
-      rmSync(dir, { recursive: true, force: true });
     }
   });
   test('database persists and rejects legacy database paths', () => {
     expect(() => openDatabase('data/spoty.db')).toThrow('Legacy');
-    const dir = mkdtempSync(join(tmpdir(), 'spotystats-test-'));
-    try {
-      const path = join(dir, 'archive.db');
-      const db = openDatabase(path);
-      importHistory(db, 'a', [ext()]);
-      db.close();
-      const reopened = openDatabase(path);
-      expect(getCoverage(reopened).effective).toBe(1);
-      reopened.close();
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    const dir = createTempDir('spotystats-test-');
+    const path = join(dir, 'archive.db');
+    const db = openDatabase(path);
+    importHistory(db, 'a', [ext()]);
+    db.close();
+    const reopened = openDatabase(path);
+    expect(getCoverage(reopened).effective).toBe(1);
+    reopened.close();
   });
 });
 

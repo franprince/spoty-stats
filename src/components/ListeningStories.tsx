@@ -49,6 +49,9 @@ import { EraName } from './listening-stories/EraName';
 import { TurningEvidence } from './listening-stories/TurningEvidence';
 import {
   type Metric,
+  compareStoryValues,
+  formatStoryMetric,
+  oneDecimal,
   percent,
   valueOf,
 } from './listening-stories/story-values';
@@ -62,10 +65,6 @@ const Origins = lazyWithRetry(
 );
 
 const EMPTY_VALUES: StoryValue[] = [];
-
-const oneDecimal = new Intl.NumberFormat(undefined, {
-  maximumFractionDigits: 1,
-});
 
 const storiesCapabilities = navigation
   .find((item) => item.id === 'explore')!
@@ -233,9 +232,9 @@ function StoryWorkspace({
     () =>
       [...(monthGenres || EMPTY_VALUES)]
         .filter((item) => !['other', 'unknown'].includes(item.key))
-        .sort((a, b) => b.share - a.share)
+        .sort((a, b) => compareStoryValues(a, b, metric))
         .slice(0, 3),
-    [monthGenres],
+    [monthGenres, metric],
   );
   const monthTurns = month ? turningPointsByMonth.get(month.month) : undefined;
   const turn =
@@ -436,7 +435,7 @@ function StoryWorkspace({
                 </div>
                 <span className="genre-art-caption">
                   <strong>{genre.name}</strong>
-                  <span>{percent(genre.share)}</span>
+                  <span>{formatStoryMetric(genre, metric)}</span>
                 </span>
               </button>
             );
@@ -712,9 +711,7 @@ const PeriodRanking = memo(function PeriodRanking({
           <li key={item.key}>
             <button onClick={() => onSelect(item.key)}>{item.name}</button>
             <strong>
-              {valueOf(item, metric).toLocaleString(undefined, {
-                maximumFractionDigits: 1,
-              })}
+              {oneDecimal.format(valueOf(item, metric))}
               {metric === 'share' ? '%' : metric === 'hours' ? ' h' : ''}
             </strong>
           </li>

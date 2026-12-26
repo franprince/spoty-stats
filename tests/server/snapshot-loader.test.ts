@@ -1,7 +1,5 @@
 import { Database } from 'bun:sqlite';
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   bumpRevision,
@@ -32,8 +30,10 @@ import {
   untrackDatabase,
   uri as trackUri,
 } from './fixtures/database';
+import { createTempDir, removeTempDirs } from './fixtures/temp-dir';
 
 afterEach(closeDatabases);
+afterEach(removeTempDirs);
 
 const defaultFilters = parseFilters(new URLSearchParams('timezone=UTC'));
 
@@ -376,7 +376,7 @@ describe('snapshot loader optimization', () => {
   });
 
   test('a write committed mid-load never caches coverage from mixed snapshots', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'snapshot-race-'));
+    const dir = createTempDir('snapshot-race-');
     const path = join(dir, 'archive.db');
     const writer = trackDatabase(openDatabase(path));
     importHistory(writer, 'extended.json', [
@@ -435,7 +435,6 @@ describe('snapshot loader optimization', () => {
       writer.close();
       untrackDatabase(reader);
       untrackDatabase(writer);
-      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

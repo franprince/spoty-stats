@@ -1,7 +1,5 @@
 import { afterEach, expect, spyOn, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDatabase, readState, writeState } from '../../src/server/database';
 import { exportBackup, importHistory } from '../../src/server/importer';
@@ -33,8 +31,10 @@ import {
   memory,
 } from './fixtures/database';
 import { instrumentQueries } from './fixtures/instrumentation';
+import { createTempDir, removeTempDirs } from './fixtures/temp-dir';
 
 afterEach(closeDatabases);
+afterEach(removeTempDirs);
 const uri = (id: string) => `spotify:track:${id.repeat(22)}`;
 const event = (
   id: string,
@@ -602,7 +602,7 @@ test('createCalculator shares analytics.statisticalEvents with createTrackGroups
 });
 
 test('GET /api/track-groups routes through analytics cache, canonicalizes uri, invalidates on mutations and catalog updates, and runs off-thread', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'track-groups-worker-'));
+  const dir = createTempDir('track-groups-worker-');
   const path = join(dir, 'archive.db');
   const db = openDatabase(path);
   const analyticsService = createAnalyticsService(db, { databasePath: path });
@@ -707,12 +707,11 @@ test('GET /api/track-groups routes through analytics cache, canonicalizes uri, i
   } finally {
     analyticsService.close();
     db.close();
-    rmSync(dir, { recursive: true, force: true });
   }
 });
 
 test('POST /api/track-groups reuses cached snapshot off-thread without scanning effective_events on the main thread', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'track-groups-preload-'));
+  const dir = createTempDir('track-groups-preload-');
   const path = join(dir, 'archive.db');
   const db = openDatabase(path);
   const analyticsService = createAnalyticsService(db, { databasePath: path });
@@ -809,7 +808,6 @@ test('POST /api/track-groups reuses cached snapshot off-thread without scanning 
   } finally {
     analyticsService.close();
     db.close();
-    rmSync(dir, { recursive: true, force: true });
   }
 });
 

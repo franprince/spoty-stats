@@ -1,7 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import type { Database } from 'bun:sqlite';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getCatalog } from '../../src/server/catalog';
 import { openDatabase, readState } from '../../src/server/database';
@@ -12,14 +10,10 @@ import {
   reconcileRecent,
 } from '../../src/server/importer';
 import { closeDatabases, memory, trackDatabase } from './fixtures/database';
-
-const dirs: string[] = [];
+import { createTempDir, removeTempDirs } from './fixtures/temp-dir';
 
 afterEach(closeDatabases);
-afterEach(() => {
-  for (const dir of dirs.splice(0))
-    rmSync(dir, { recursive: true, force: true });
-});
+afterEach(removeTempDirs);
 
 function makeExtended(
   ts: string,
@@ -337,8 +331,7 @@ describe('incremental reconciliation for recent Spotify syncs', () => {
   });
 
   test('preserves revision bumps, already_imported short-circuiting, catalog ingestion, and backup restore', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'spoty-inc-reconcile-'));
-    dirs.push(dir);
+    const dir = createTempDir('spoty-inc-reconcile-');
     const db = trackDatabase(openDatabase(join(dir, 'archive.db')));
 
     const rev0 = Number(readState(db, 'revision'));

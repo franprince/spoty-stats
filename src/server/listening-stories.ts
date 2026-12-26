@@ -682,19 +682,43 @@ export function createListeningStories(
     const foldedGenresByMonth = months.map((m) =>
       fold(m.genres, genreCategories, true),
     );
-    const topVisibleGenresByMonth = foldedGenresByMonth.map((foldedGenres) =>
-      foldedGenres
-        .filter((item) => item.key !== 'unknown' && item.key !== 'other')
-        .sort((a, b) => b.share - a.share)
-        .slice(0, 3),
-    );
+    const topVisibleGenresByMonth = foldedGenresByMonth.map((foldedGenres) => {
+      const visible = foldedGenres.filter(
+        (item) => item.key !== 'unknown' && item.key !== 'other',
+      );
+      const byShare = visible
+        .toSorted(
+          (a, b) =>
+            b.share - a.share ||
+            b.events - a.events ||
+            a.name.localeCompare(b.name),
+        )
+        .slice(0, 3);
+      const byMeasuredMs = visible
+        .toSorted(
+          (a, b) =>
+            b.measured_ms - a.measured_ms ||
+            b.events - a.events ||
+            a.name.localeCompare(b.name),
+        )
+        .slice(0, 3);
+      const seen = new Set<string>();
+      const top: typeof visible = [];
+      for (const genre of [...byShare, ...byMeasuredMs]) {
+        if (seen.has(genre.key)) continue;
+        seen.add(genre.key);
+        top.push(genre);
+      }
+      return top;
+    });
     const displayedMonths: StoryMonth[] = months.map((m, idx) => {
       const foldedGenres = foldedGenresByMonth[idx];
       const topVisible = topVisibleGenresByMonth[idx];
       const bucket = monthData.get(m.month);
       const collageGenreArtists: Record<string, StoryGenreArtist[]> = {};
-      // Keep only the top 3 artists for each month's top 3 visible genres
-      // (used by the genre collage); full 12-artist lists load on demand.
+      // Keep only the top 3 artists for each month's top 3 visible genres by
+      // share or measured duration (used by the genre collage); full 12-artist
+      // lists load on demand.
       if (bucket && topVisible.length) {
         for (const genre of topVisible) {
           const contributors: StoryGenreArtist[] = [];

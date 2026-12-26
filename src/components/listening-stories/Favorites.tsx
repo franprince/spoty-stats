@@ -27,6 +27,7 @@ import { QueryFeedback } from '../QueryFeedback';
 import { Field, Select } from '../ui';
 import { useShown } from '../use-shown';
 import { responsiveImage } from '../spotify-image';
+import { oneDecimal } from './story-values';
 import './favorites-stage.css';
 
 const CHART_WIDTH = 720;
@@ -41,9 +42,6 @@ const headingDateFormatter = new Intl.DateTimeFormat(undefined, {
 });
 const integerFormatter = new Intl.NumberFormat(undefined, {
   maximumFractionDigits: 0,
-});
-const oneDecimalFormatter = new Intl.NumberFormat(undefined, {
-  maximumFractionDigits: 1,
 });
 
 const rankY = (rank: number) => ((rank - 1) * CHART_HEIGHT) / 9;
@@ -351,7 +349,7 @@ function FavoriteStory({
   const stageValue = (item: FavoriteRank) =>
     timeline.metric === 'events' ? item.events : item.measured_ms / 3600000;
   const valueFormatter =
-    timeline.metric === 'events' ? integerFormatter : oneDecimalFormatter;
+    timeline.metric === 'events' ? integerFormatter : oneDecimal;
   const shownWindows = timeline.windows;
   const cursorX = windowX[playback.index] ?? CHART_WIDTH / 2;
   const seriesGeometry = useMemo<SeriesGeometry>(() => {
@@ -643,9 +641,7 @@ function FavoriteStory({
                               {item.name}
                             </button>
                           </th>
-                          <td>
-                            {oneDecimalFormatter.format(stageValue(item))}
-                          </td>
+                          <td>{oneDecimal.format(stageValue(item))}</td>
                           <td>
                             {(
                               (timeline.metric === 'events'

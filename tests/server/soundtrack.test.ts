@@ -1,13 +1,6 @@
 import { addExclusion } from '../../src/server/exclusions';
 import { afterEach, expect, test } from 'bun:test';
-import {
-  mkdtempSync,
-  readdirSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { openDatabase, readState } from '../../src/server/database';
 import {
@@ -17,6 +10,7 @@ import {
   soundtrackEvent as event,
   trackDatabase,
 } from './fixtures/database';
+import { createTempDir, removeTempDirs } from './fixtures/temp-dir';
 import { importHistory } from '../../src/server/importer';
 import {
   artistResolver,
@@ -42,12 +36,8 @@ import type {
   SoundtrackStep,
 } from '../../src/shared/soundtrack';
 
-const directories: string[] = [];
 afterEach(closeDatabases);
-afterEach(() => {
-  for (const dir of directories.splice(0))
-    rmSync(dir, { recursive: true, force: true });
-});
+afterEach(removeTempDirs);
 const options: SoundtrackOptions = {
   period: 'full',
   from: '',
@@ -308,8 +298,7 @@ test('options reject malformed dates, ranges, enums and empty periods while full
 });
 
 async function manager(settings: Parameters<typeof createVideos>[2] = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'spotystats-video-test-'));
-  directories.push(dir);
+  const dir = createTempDir('spotystats-video-test-');
   const path = join(dir, 'archive.db');
   const db = fixture(path);
   const videos = await createVideos(db, path, settings);

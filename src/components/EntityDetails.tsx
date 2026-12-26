@@ -139,6 +139,16 @@ export function EntityDetails({
   };
 
   const pushEntity = (nextKind: CatalogKind, nextItem: EntityDetailItem) => {
+    const existingIndex = stack.findIndex(
+      (entry) =>
+        entry.kind === nextKind &&
+        (entry.item.key === nextItem.key ||
+          entry.formerKeys?.includes(nextItem.key)),
+    );
+    if (existingIndex !== -1) {
+      popTo(existingIndex);
+      return;
+    }
     setNav({
       rootKey,
       stack: [...stack, { kind: nextKind, item: nextItem }],
@@ -292,10 +302,15 @@ export function EntityDetails({
           timezone={timezone}
           allHistory={isAllHistory(query)}
           onOpenJourney={
-            activeKind === 'artist' && onOpenJourney
-              ? () => onOpenJourney(data?.key ?? activeItem.key)
+            onOpenJourney
+              ? activeKind === 'artist'
+                ? () => onOpenJourney(data?.key ?? activeItem.key)
+                : data?.artist_key
+                  ? () => onOpenJourney(data.artist_key!)
+                  : undefined
               : undefined
           }
+          onSelectEntity={pushEntity}
         />
         <QueryFeedback
           query={detail}

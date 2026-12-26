@@ -1,7 +1,5 @@
 import { Database } from 'bun:sqlite';
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   BACKFILL_OBSERVATION_ARRIVALS_SQL,
@@ -31,8 +29,10 @@ import {
   onBeforeDatabaseClose,
   trackDatabase,
 } from './fixtures/database';
+import { createTempDir, removeTempDirs } from './fixtures/temp-dir';
 
 afterEach(closeDatabases);
+afterEach(removeTempDirs);
 
 describe('readRevisionState', () => {
   test('returns all four seeded revision and lineage keys and reflects updates', () => {
@@ -227,20 +227,8 @@ describe('createObservationContextWriter', () => {
 });
 
 describe('observation_arrivals backfill on openDatabase', () => {
-  const tempDirs: string[] = [];
-
-  afterEach(async () => {
-    // Nested hooks run before the file-level one, so close archives before removing them.
-    await closeDatabases();
-    for (const dir of tempDirs.splice(0)) {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
   function tempDbPath() {
-    const dir = mkdtempSync(join(tmpdir(), 'spoty-arrival-sync-'));
-    tempDirs.push(dir);
-    return join(dir, 'archive.db');
+    return join(createTempDir('spoty-arrival-sync-'), 'archive.db');
   }
 
   function sampleRecords(count: number) {

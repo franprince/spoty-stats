@@ -243,7 +243,7 @@ export function MonthStage({
           </div>
           <div
             ref={albumShelfRef}
-            className="month-album-shelf"
+            className="month-album-shelf ui-overflow-fade"
             data-more-start={albumShelfMore.start ? '' : undefined}
             data-more-end={albumShelfMore.end ? '' : undefined}
           >

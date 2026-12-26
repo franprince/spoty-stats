@@ -410,7 +410,7 @@ function StoryWorkspace({
         <LandscapeMeasureField metric={metric} onChange={selectMetric} />
         <div
           ref={genreShelfRef}
-          className="genre-art-cards"
+          className="genre-art-cards ui-overflow-fade"
           data-more-start={genreShelfMore.start ? '' : undefined}
           data-more-end={genreShelfMore.end ? '' : undefined}
         >
@@ -623,7 +623,7 @@ const TurningPointCards = memo(function TurningPointCards({
   return (
     <div
       ref={turningShelfRef}
-      className="turning-art-cards"
+      className="turning-art-cards ui-overflow-fade"
       data-more-start={turningShelfMore.start ? '' : undefined}
       data-more-end={turningShelfMore.end ? '' : undefined}
     >

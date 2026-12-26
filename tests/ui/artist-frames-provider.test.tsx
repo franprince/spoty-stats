@@ -20,6 +20,7 @@ import {
   center,
   useArtistFrame,
   type ArtistFrame,
+  type Finish,
 } from '../../src/components/artwork/frames';
 import { RecordWall } from '../../src/components/home/RecordWall';
 import { ReadOnlyContext } from '../../src/read-only';
@@ -605,6 +606,94 @@ describe('ArtistFramesProvider shared query hoisting', () => {
     expect(
       screen.getByTestId('no-idb').querySelector('.artist-art'),
     ).toHaveAttribute('data-finish', 'Sleeve');
+
+    client.clear();
+  });
+
+  it('ignores cached local photos and local default finish in read-only mode without ArtistFramesProvider', () => {
+    const localPhoto = new Blob(['photo-bytes'], { type: 'image/png' });
+    const createObjectURL = vi
+      .spyOn(URL, 'createObjectURL')
+      .mockReturnValue('blob:cached-local-photo');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+
+    const client = makeQueryClient();
+    const cachedDefault: Finish = {
+      style: 'Gallery',
+      mat: 'Apricot',
+      size: 24,
+      pad: 10,
+    };
+    const cachedPhotoFrame: ArtistFrame = {
+      style: 'Bare',
+      mat: 'Ink',
+      size: 30,
+      pad: 0,
+      source: 'Photo',
+      photo: localPhoto,
+      fill: true,
+      zoom: 130,
+      x: 40,
+      y: 60,
+    };
+
+    client.setQueryData(
+      ['frame-keys'],
+      new Set(['default', 'artist:a-photo', 'artist:a-shared']),
+    );
+    client.setQueryData(['frame', 'default'], cachedDefault);
+    client.setQueryData(['frame', 'artist:a-photo'], cachedPhotoFrame);
+    client.setQueryData(['frame', 'artist:a-shared'], cachedPhotoFrame);
+
+    render(
+      <QueryClientProvider client={client}>
+        <ReadOnlyContext
+          value={{
+            frames: {
+              'artist:a-shared': {
+                style: 'Bare',
+                mat: 'Lilac',
+                size: 26,
+                pad: 0,
+                source: 'Catalog',
+              },
+            },
+          }}
+        >
+          <div data-testid="ro-photo">
+            <ArtistThumbnail artistKey="a-photo" name="Photo Artist" />
+          </div>
+          <div data-testid="ro-default">
+            <ArtistThumbnail artistKey="a-default" name="Default Artist" />
+          </div>
+          <div data-testid="ro-shared">
+            <ArtistThumbnail artistKey="a-shared" name="Shared Artist" />
+          </div>
+        </ReadOnlyContext>
+      </QueryClientProvider>,
+    );
+
+    const photoTile = screen.getByTestId('ro-photo');
+    expect(photoTile.querySelector('img[alt*="local photo"]')).toBeNull();
+    expect(photoTile.querySelector('.artist-art')).toHaveAttribute(
+      'data-finish',
+      'Sleeve',
+    );
+
+    const defaultTile = screen.getByTestId('ro-default');
+    expect(defaultTile.querySelector('.artist-art')).toHaveAttribute(
+      'data-finish',
+      'Sleeve',
+    );
+
+    const sharedTile = screen.getByTestId('ro-shared');
+    expect(sharedTile.querySelector('img[alt*="local photo"]')).toBeNull();
+    expect(sharedTile.querySelector('.artist-art')).toHaveAttribute(
+      'data-finish',
+      'Bare',
+    );
+
+    expect(createObjectURL).not.toHaveBeenCalled();
 
     client.clear();
   });

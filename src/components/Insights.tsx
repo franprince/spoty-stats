@@ -1,6 +1,7 @@
-import { memo, useCallback, type MouseEvent } from 'react';
+import { memo, useCallback } from 'react';
 import type { HabitsReport } from '../shared/types';
-import { isPlainLeftClick, locationSearch } from '../navigation';
+import { ExploreSectionLink } from './ExploreSectionLink';
+import { exploreSectionHref } from './explore-section-link';
 import { useInsightEntityDetails } from './useInsightEntityDetails';
 import { useSectionScrollspy } from './insights/useSectionScrollspy';
 import type { EntityName } from './insights/types';
@@ -61,11 +62,6 @@ const InsightsSections = memo(function InsightsSections({
   const openRediscovery = useCallback(() => {
     onOpenSection?.('rediscovery');
   }, [onOpenSection]);
-  const openSection = (id: string) => (event: MouseEvent) => {
-    if (!onOpenSection || !isPlainLeftClick(event.nativeEvent)) return;
-    event.preventDefault();
-    onOpenSection(id);
-  };
 
   return (
     <>
@@ -136,13 +132,14 @@ const InsightsSections = memo(function InsightsSections({
         <p>
           Events are grouped by source timestamp. These patterns do not
           reconstruct continuous listening sessions{' '}
-          <a
+          <ExploreSectionLink
+            section="sessions"
             className="insights-inline-link"
             href={sessionsHref}
-            onClick={openSection('sessions')}
+            onOpenSection={onOpenSection}
           >
             (view continuous sittings in Sessions →)
-          </a>
+          </ExploreSectionLink>
           . Runs and pairings require both events inside the selection; returns
           use the complete earlier archive. Missing records can affect every
           pattern. Longest runs and returns show up to eight results; artist
@@ -168,15 +165,6 @@ export function Insights({
     query,
     report.filters.timezone,
   );
-  const sectionHref = (id: string) =>
-    hrefForSection
-      ? hrefForSection(id)
-      : locationSearch({
-          tab: 'explore',
-          section: id,
-          filters: report.filters,
-        });
-
   return (
     <>
       <InsightsSectionNav />
@@ -184,8 +172,16 @@ export function Insights({
         report={report}
         name={name}
         onOpenSection={onOpenSection}
-        rediscoveryHref={sectionHref('rediscovery')}
-        sessionsHref={sectionHref('sessions')}
+        rediscoveryHref={exploreSectionHref(
+          'rediscovery',
+          report.filters,
+          hrefForSection,
+        )}
+        sessionsHref={exploreSectionHref(
+          'sessions',
+          report.filters,
+          hrefForSection,
+        )}
       />
       {dialog}
     </>

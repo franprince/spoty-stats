@@ -1,4 +1,5 @@
 import { memo, Suspense, useLayoutEffect, useRef } from 'react';
+import type { ListeningExclusion } from '../shared/exclusions';
 import type { CatalogKind, EntityDetailItem } from '../shared/types';
 import { lazyWithRetry } from '../lib/lazy-recovery';
 import { Dialog, ErrorBoundary } from './ui';
@@ -29,12 +30,14 @@ function EntityDetailsDialogImpl({
   timezone,
   onClose,
   onOpenJourney,
+  onExcluded,
 }: {
   detail: EntityDetailTarget | null;
   query: string;
   timezone: string;
   onClose: () => void;
   onOpenJourney?: (artistKey: string) => void;
+  onExcluded?: (exclusion: ListeningExclusion) => void;
 }) {
   const controller = useEntityDetails();
   const openerRef = useRef<HTMLElement | null>(null);
@@ -61,6 +64,16 @@ function EntityDetailsDialogImpl({
       ? (artistKey: string) => {
           onClose();
           controller.openArtistJourney?.(artistKey);
+        }
+      : undefined);
+
+  const handleExcluded =
+    onExcluded ??
+    (controller?.notifyExcluded
+      ? (exclusion: ListeningExclusion) => {
+          const opener = openerRef.current;
+          onClose();
+          controller.notifyExcluded?.(exclusion, opener);
         }
       : undefined);
 
@@ -95,6 +108,7 @@ function EntityDetailsDialogImpl({
           close={onClose}
           returnFocusTo={openerRef}
           onOpenJourney={handleOpenJourney}
+          onExcluded={handleExcluded}
         />
       </Suspense>
     </ErrorBoundary>
@@ -109,5 +123,6 @@ export const EntityDetailsDialog = memo(
       prev.query === next.query &&
       prev.timezone === next.timezone &&
       prev.onClose === next.onClose &&
-      prev.onOpenJourney === next.onOpenJourney),
+      prev.onOpenJourney === next.onOpenJourney &&
+      prev.onExcluded === next.onExcluded),
 );

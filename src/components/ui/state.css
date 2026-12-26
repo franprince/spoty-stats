@@ -228,6 +228,67 @@
     font-size: var(--fs-title);
   }
 
+  /* Floating status/undo toast, anchored bottom-right on desktop and above
+     the mobile bottom tab bar on narrow viewports. */
+  .ui-toast {
+    position: fixed;
+    right: var(--space-24);
+    bottom: var(--space-24);
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    gap: var(--space-12);
+    max-width: calc(100vw - var(--space-32));
+    padding: var(--space-8) var(--space-12) var(--space-8) var(--space-16);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-pill);
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: var(--shadow-raised);
+  }
+  .ui-toast.is-error {
+    border-color: color-mix(in srgb, var(--error-ink) 25%, transparent);
+    background: var(--error-bg);
+    color: var(--error-ink);
+  }
+  .ui-toast-message {
+    min-width: 0;
+    margin: 0;
+    color: inherit;
+    font-size: var(--fs-meta);
+    font-weight: var(--weight-strong);
+    line-height: var(--leading-control);
+    overflow-wrap: anywhere;
+  }
+  .ui-toast-actions {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-4);
+  }
+  .ui-toast-undo {
+    background: var(--bg);
+  }
+  .ui-toast.is-error .ui-toast-undo {
+    border-color: color-mix(in srgb, var(--error-ink) 40%, transparent);
+    background: var(--surface);
+    color: var(--error-ink);
+  }
+  @media (max-width: 750px) {
+    .ui-toast {
+      right: var(--space-16);
+      left: var(--space-16);
+      bottom: calc(
+        var(--tabbar-height, calc(var(--control-l) + var(--space-16))) +
+          var(--space-16) + env(safe-area-inset-bottom)
+      );
+      justify-content: space-between;
+      max-width: none;
+      padding: var(--space-12) var(--space-12) var(--space-12) var(--space-16);
+      border-radius: var(--radius-card);
+    }
+  }
+
   .ui-muted {
     color: var(--muted);
     font-size: var(--fs-meta);

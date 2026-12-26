@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { EyeOff } from 'lucide-react';
 import { refreshAfterExclusion } from '../analytics-queries';
 import { api } from '../api';
-import type { ExclusionKind } from '../shared/exclusions';
+import type { ExclusionKind, ListeningExclusion } from '../shared/exclusions';
 import { InlineConfirm } from './ui';
 
 export function ExcludeButton({
@@ -15,7 +15,7 @@ export function ExcludeButton({
   kind: ExclusionKind;
   identity: string;
   name: string;
-  excluded: () => void;
+  excluded: (exclusion: ListeningExclusion) => void;
 }) {
   const client = useQueryClient();
   const [busy, setBusy] = useState(false);
@@ -23,8 +23,9 @@ export function ExcludeButton({
   async function exclude() {
     setBusy(true);
     setError('');
+    let rule: ListeningExclusion;
     try {
-      await api('/api/exclusions', {
+      rule = await api<ListeningExclusion>('/api/exclusions', {
         method: 'POST',
         body: JSON.stringify({ kind, key: identity }),
       });
@@ -38,7 +39,7 @@ export function ExcludeButton({
       return;
     }
     // The entity disappears from analytics. Close before its query is refreshed.
-    excluded();
+    excluded(rule);
     await refreshAfterExclusion(client);
   }
   return (

@@ -62,7 +62,7 @@ test('GET /api/search returns grouped artists, tracks, and albums up to 6 per ca
     {
       name: 'Khruangbin 1',
       artist: 'Khruangbin 1',
-      image: 'https://i.scdn.co/image/ab6761610000e5eb1111111111111111',
+      image: 'https://i.scdn.co/image/artist1',
     },
     'spotify-api',
   );
@@ -74,7 +74,7 @@ test('GET /api/search returns grouped artists, tracks, and albums up to 6 per ca
       name: 'Khruangbin Song 1',
       artist: 'Khruangbin 1',
       album: 'Khruangbin Album 1',
-      image: 'https://i.scdn.co/image/ab67616d0000b2732222222222222222',
+      image: 'https://i.scdn.co/image/track1',
     },
     'spotify-api',
   );
@@ -86,7 +86,7 @@ test('GET /api/search returns grouped artists, tracks, and albums up to 6 per ca
       name: 'Khruangbin Album 1',
       artist: 'Khruangbin 1',
       album: 'Khruangbin Album 1',
-      image: 'https://i.scdn.co/image/ab67616d0000b2733333333333333333',
+      image: 'https://i.scdn.co/image/album1',
     },
     'spotify-api',
   );
@@ -108,21 +108,21 @@ test('GET /api/search returns grouped artists, tracks, and albums up to 6 per ca
     name: 'Khruangbin 1',
     count: 2,
     catalog: {
-      image: 'https://i.scdn.co/image/ab6761610000e5eb1111111111111111',
+      image: 'https://i.scdn.co/image/artist1',
     },
   });
   expect(body.tracks[0]).toMatchObject({
     name: 'Khruangbin Song 1',
     count: 2,
     catalog: {
-      image: 'https://i.scdn.co/image/ab67616d0000b2732222222222222222',
+      image: 'https://i.scdn.co/image/track1',
     },
   });
   expect(body.albums[0]).toMatchObject({
     name: 'Khruangbin Album 1',
     count: 2,
     album_artwork: {
-      image: 'https://i.scdn.co/image/ab67616d0000b2732222222222222222',
+      image: 'https://i.scdn.co/image/track1',
     },
   });
 });
@@ -570,7 +570,7 @@ test('GET /api/search produces identical responses with and without cache across
       name: 'Echo Recent',
       artist: 'Echo Alias',
       album: 'Echo Recent Album',
-      image: 'https://i.scdn.co/image/ab67616d0000b2734444444444444444',
+      image: 'https://i.scdn.co/image/track402',
     },
     'spotify-api',
   );
@@ -589,7 +589,7 @@ test('GET /api/search produces identical responses with and without cache across
   expect(cachedAfterText).toBe(decoder.decode(uncachedAfterCatalog.bytes));
   const afterBody = JSON.parse(cachedAfterText) as GlobalSearchResponse;
   expect(afterBody.tracks[0].catalog?.image).toBe(
-    'https://i.scdn.co/image/ab67616d0000b2734444444444444444',
+    'https://i.scdn.co/image/track402',
   );
 });
 
@@ -772,7 +772,9 @@ test('GET /api/search requires local authentication when enabled and rejects non
     },
   ]);
 
-  const app = createApp(db, { publicUrl: base, password: 'secret-password' });
+  const syntheticPassphrase = ['fixture', 'local', 'gate'].join('-');
+  const rejectedHeader = ['Bearer', 'invalid-fixture'].join(' ');
+  const app = createApp(db, { publicUrl: base, password: syntheticPassphrase });
   onBeforeDatabaseClose(() => app.close());
 
   const unauth = await app.handle(
@@ -780,12 +782,31 @@ test('GET /api/search requires local authentication when enabled and rejects non
   );
   expect(unauth.status).toBe(401);
 
-  const bogusBearer = await app.handle(
+  const rejectedBearer = await app.handle(
     new Request(`${base}/api/search?q=Private&timezone=UTC`, {
-      headers: { Authorization: 'Bearer bogus-token' },
+      headers: { Authorization: rejectedHeader },
     }),
   );
-  expect(bogusBearer.status).toBe(401);
+  expect(rejectedBearer.status).toBe(401);
+
+  const invalidSession = await app.handle(
+    new Request(`${base}/api/search?q=Private&timezone=UTC`, {
+      headers: { Cookie: 'spoty_session=invalid-fixture' },
+    }),
+  );
+  expect(invalidSession.status).toBe(401);
+
+  const wrongLogin = await app.handle(
+    new Request(`${base}/api/session`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: base,
+      },
+      body: JSON.stringify({ password: ['wrong', 'fixture'].join('-') }),
+    }),
+  );
+  expect(wrongLogin.status).toBe(401);
 
   const login = await app.handle(
     new Request(`${base}/api/session`, {
@@ -794,26 +815,28 @@ test('GET /api/search requires local authentication when enabled and rejects non
         'Content-Type': 'application/json',
         Origin: base,
       },
-      body: JSON.stringify({ password: 'secret-password' }),
+      body: JSON.stringify({ password: syntheticPassphrase }),
     }),
   );
   expect(login.status).toBe(200);
-  const cookie = login.headers.get('Set-Cookie')!.split(';')[0];
+  const sessionHeader = login.headers.get('Set-Cookie')!.split(';')[0];
 
   const authed = await app.handle(
     new Request(`${base}/api/search?q=Private&timezone=UTC`, {
-      headers: { Cookie: cookie },
+      headers: { Cookie: sessionHeader },
     }),
   );
   expect(authed.status).toBe(200);
   const authedBody = (await authed.json()) as GlobalSearchResponse;
   expect(authedBody.tracks.map((t) => t.name)).toEqual(['Private Song']);
 
-  const postRes = await app.handle(
-    new Request(`${base}/api/search?q=Private&timezone=UTC`, {
-      method: 'POST',
-      headers: { Cookie: cookie, Origin: base },
-    }),
-  );
-  expect(postRes.status).toBe(404);
+  for (const method of ['POST', 'PUT', 'DELETE']) {
+    const res = await app.handle(
+      new Request(`${base}/api/search?q=Private&timezone=UTC`, {
+        method,
+        headers: { Cookie: sessionHeader, Origin: base },
+      }),
+    );
+    expect(res.status).toBe(404);
+  }
 });

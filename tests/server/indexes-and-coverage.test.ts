@@ -17,6 +17,7 @@ import {
   setImageOverride,
 } from '../../src/server/catalog';
 import { createExports } from '../../src/server/exporter';
+import { CONTEXT_ROWS_SQL } from '../../src/server/explore/context-index';
 import { exportBackup, importHistory } from '../../src/server/importer';
 import { reconcile } from '../../src/server/importer/reconciliation';
 import { createMetadata } from '../../src/server/metadata';
@@ -470,6 +471,18 @@ describe('targeted indexes and import_coverage', () => {
       );
       expect(spanPlan.some((d) => d.includes('TEMP B-TREE'))).toBe(false);
     }
+  });
+
+  test('EXPLAIN QUERY PLAN uses observations_date_id for queryContextRows without temp B-tree', () => {
+    const db = memory();
+    const contextPlan = planDetails(db, CONTEXT_ROWS_SQL);
+    expect(
+      contextPlan.some((d) => d.includes('USING INDEX observations_date_id')),
+    ).toBe(true);
+    expect(
+      contextPlan.some((d) => d.includes('observations_source_match')),
+    ).toBe(false);
+    expect(contextPlan.some((d) => d.includes('TEMP B-TREE'))).toBe(false);
   });
 });
 

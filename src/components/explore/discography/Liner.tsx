@@ -76,6 +76,7 @@ export function Liner({
   onSave,
   onDelete,
   onCompare,
+  onFilterChapter,
 }: {
   record: PressedRecord;
   color: string;
@@ -101,6 +102,7 @@ export function Liner({
   onSave: (draft: ChapterDraft) => void;
   onDelete: (id: string) => void | Promise<void>;
   onCompare: (periods: ComparePeriods) => void;
+  onFilterChapter?: (from: string, to: string) => void;
 }) {
   const details = useEntityDetails();
   const openEntity = details?.openEntityDetails;
@@ -422,6 +424,15 @@ export function Liner({
         >
           {chapter ? 'Edit chapter' : 'Name this record'}
         </button>
+        {chapter && onFilterChapter && (
+          <button
+            type="button"
+            className="disco-button"
+            onClick={() => onFilterChapter(chapter.from_day, chapter.to_day)}
+          >
+            Filter views by chapter
+          </button>
+        )}
         {chapter && (
           <InlineConfirm
             triggerLabel="Delete chapter"

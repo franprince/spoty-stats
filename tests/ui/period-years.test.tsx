@@ -274,9 +274,14 @@ it('lists years from the app shell revision and keeps the year across views', as
   );
   const year = screen.getByRole('combobox', { name: 'Calendar year' });
   await waitFor(() => expect(year).toBeEnabled());
-  // Home still starts with the session, the revision poll and its timeline only.
+  // Home starts with session, revision poll, timeline, and the period bar's chapters list only.
   expect(new Set(calls.map((url) => url.split('?')[0]))).toEqual(
-    new Set(['/api/session', '/api/analytics/revision', '/api/home-timeline']),
+    new Set([
+      '/api/session',
+      '/api/analytics/revision',
+      '/api/home-timeline',
+      '/api/chapters',
+    ]),
   );
   expect(calls).toContain('/api/analytics/revision?timezone=Asia%2FTokyo');
   await user.selectOptions(year, '2023');

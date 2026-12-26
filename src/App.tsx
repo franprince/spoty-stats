@@ -1,4 +1,11 @@
-import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { QueryFeedback } from './components/QueryFeedback';
 import { SectionShell } from './components/SectionShell';
 import { refreshDependentAnalytics } from './analytics-queries';
@@ -31,6 +38,7 @@ import {
 } from './components/ui';
 import { lazyWithRetry } from './lib/lazy-recovery';
 import { PeriodControl } from './components/filters/PeriodControl';
+import { orderPeriodChapters } from './components/filters/period-chapters';
 import type { CustomDateDraftSeed } from './components/filters/PeriodPicker';
 import { selectionLabel } from './components/filters/selection-label';
 import { EntityDetailsProvider } from './components/entity-details-context';
@@ -46,6 +54,8 @@ import { useHydrating } from './hydration';
 import { useTheme } from './theme';
 import './sign-in.css';
 import type { SessionStatus } from './shared/auth';
+import { parseChapters } from './shared/chapters';
+import type { LifeChapter } from './shared/explore';
 import type { HomeTimeline } from './shared/home-timeline';
 import type { ListeningStories } from './shared/listening-stories';
 import {
@@ -406,6 +416,15 @@ function Workspace({
     enabled: !!session.data?.authenticated && customValid && onHabits,
   });
   const authenticated = !!session.data?.authenticated;
+  const chaptersQuery = useQuery({
+    queryKey: ['chapters'],
+    queryFn: () => api<{ chapters: LifeChapter[] }>('/api/chapters'),
+    enabled: authenticated && view.filters.period,
+  });
+  const chapters = useMemo(
+    () => orderPeriodChapters(parseChapters(chaptersQuery.data)),
+    [chaptersQuery.data],
+  );
   const archiveEmpty =
     freshness.data?.first_day === null && freshness.data?.last_day === null
       ? true
@@ -1148,6 +1167,7 @@ function Workspace({
               onReset={onResetPopoverFilters}
               initialDraft={pickerDraftSeed}
               archive={freshness.data}
+              chapters={chapters}
               capabilities={view.filters}
               open={openHeaderPanel === 'period'}
               onOpenChange={handlePeriodOpenChange}
@@ -1484,6 +1504,10 @@ function Workspace({
                     onStoryMonthChange={setStoryMonth}
                     onStoryMetricChange={setStoryMetric}
                     onChapterChange={setLifeChapter}
+                    onFilterChapter={(from, to) => {
+                      applyCustomPeriod(from, to);
+                      navigate({ tab: 'favorites', section: 'top' });
+                    }}
                     archiveEmpty={archiveEmpty}
                     journeyLaunch={journeyLaunch}
                     onReturnFromJourney={(from) => {

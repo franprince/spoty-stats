@@ -1,24 +1,24 @@
 import { afterEach, expect, test } from 'bun:test';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDatabase, readState, writeState } from '../../src/server/database';
 import { createApp } from '../../src/server/http';
-import { createTempDir, removeTempDirs } from './fixtures/temp-dir';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const cleanups: (() => void | Promise<void>)[] = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
-afterEach(removeTempDirs);
 
 function setup(
   fetcher: typeof fetch,
   expired = false,
   password = 'test-only-password',
 ) {
-  const dir = createTempDir('spotystats-sync-cli-');
+  const dir = mkdtempSync(join(tmpdir(), 'spotystats-sync-cli-'));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   const db = openDatabase(':memory:');
   cleanups.push(() => db.close());
   writeState(db, 'spotify_enabled', 'true');

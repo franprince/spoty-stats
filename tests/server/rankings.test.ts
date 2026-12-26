@@ -578,3 +578,190 @@ test('sort=measured_time ranks by measured_ms, then count, then key, without fol
   const body = (await ok.json()) as RankingPage;
   expect(body.items[0].name).toBe('Song 2');
 });
+
+test('sort=measured_time breaks measured_ms+count ties by key, supports artists/albums search & paging, and preserves default events order', () => {
+  const db = memory();
+  const trackA = 'spotify:track:' + 'a'.repeat(22);
+  const trackB = 'spotify:track:' + 'b'.repeat(22);
+  const trackC = 'spotify:track:' + 'c'.repeat(22);
+  const trackD = 'spotify:track:' + 'd'.repeat(22);
+  const recent = (n: number, durationMs: number | null, id: string) => ({
+    played_at: new Date(
+      Date.UTC(2025, 0, 2) + minute++ * 10800000,
+    ).toISOString(),
+    track: {
+      id,
+      uri: 'spotify:track:' + id,
+      name: 'Unmeasured ' + n,
+      duration_ms: durationMs,
+      artists: [{ name: 'Unmeasured Artist ' + n }],
+      album: { name: 'Unmeasured Album ' + n },
+    },
+  });
+  importHistory(db, 'history.json', [
+    // Artist Short / Album Short: 3 short listens = 180_000 ms (No. 1 by events)
+    play(
+      1,
+      {
+        ms_played: 60000,
+        spotify_track_uri: trackD,
+        master_metadata_album_album_name: 'Short Album',
+      },
+      'Artist Short',
+    ),
+    play(
+      1,
+      {
+        ms_played: 60000,
+        spotify_track_uri: trackD,
+        master_metadata_album_album_name: 'Short Album',
+      },
+      'Artist Short',
+    ),
+    play(
+      1,
+      {
+        ms_played: 60000,
+        spotify_track_uri: trackD,
+        master_metadata_album_album_name: 'Short Album',
+      },
+      'Artist Short',
+    ),
+    // Track B & Track A: tied on measured_ms = 500_000 AND count = 1 -> key ASC puts trackA before trackB.
+    play(
+      2,
+      {
+        ms_played: 500000,
+        spotify_track_uri: trackB,
+        master_metadata_album_album_name: 'Tie Album B',
+      },
+      'Artist Tie B',
+    ),
+    play(
+      3,
+      {
+        ms_played: 500000,
+        spotify_track_uri: trackA,
+        master_metadata_album_album_name: 'Tie Album A',
+      },
+      'Artist Tie A',
+    ),
+    // Grouped artist members: 2 listens totaling 800_000 ms (No. 1 by measured_time)
+    play(
+      4,
+      {
+        ms_played: 700000,
+        spotify_track_uri: trackC,
+        master_metadata_album_album_name: 'Long Album',
+      },
+      'Member Alias',
+    ),
+    play(
+      4,
+      {
+        ms_played: 100000,
+        spotify_track_uri: trackC,
+        master_metadata_album_album_name: 'Long Album Part 2',
+      },
+      'Member Alias Two',
+    ),
+  ]);
+  importHistory(db, 'recent.json', [
+    // Two unmeasured tracks tied on measured_ms = 0 and count = 1 -> key ASC breaks tie.
+    recent(2, 9000000, 'z'.repeat(22)),
+    recent(1, 1000000, 'y'.repeat(22)),
+  ]);
+  const artists = createArtists(db);
+  artists.group({
+    key: 'member alias',
+    revision: artists.configuration('member alias').revision,
+    name: 'Grouped Collective',
+    members: ['member alias', 'member alias two'],
+  });
+  const analytics = createAnalytics(db);
+  const query = (
+    kind: RankingKind,
+    params: Record<string, string> = {},
+  ): RankingPage =>
+    analytics.rankings(
+      filters(),
+      parseRankingRequest(new URLSearchParams({ kind, ...params })),
+    );
+
+  // Tracks: measured_ms DESC -> count DESC -> key ASC (both measured > 0 and measured == 0).
+  const tracksMeasured = query('tracks', { sort: 'measured_time' });
+  expect(tracksMeasured.items.map((item) => [item.rank, item.key])).toEqual([
+    [1, trackC],
+    [2, trackA],
+    [3, trackB],
+    [4, trackD],
+    [5, 'spotify:track:' + 'y'.repeat(22)],
+    [6, 'spotify:track:' + 'z'.repeat(22)],
+  ]);
+
+  // Pagination under sort=measured_time returns the exact slice with true ranks.
+  const tracksPage2 = query('tracks', {
+    sort: 'measured_time',
+    offset: '2',
+    limit: '2',
+  });
+  expect(tracksPage2.total).toBe(6);
+  expect(tracksPage2.items.map((item) => [item.rank, item.key])).toEqual([
+    [3, trackB],
+    [4, trackD],
+  ]);
+
+  // Artists & albums also reorder by measured_time, and artist search matches group member names.
+  const artistsMeasured = query('artists', { sort: 'measured_time' });
+  expect(artistsMeasured.items.slice(0, 4).map((item) => item.name)).toEqual([
+    'Grouped Collective',
+    'Artist Tie A',
+    'Artist Tie B',
+    'Artist Short',
+  ]);
+  const memberSearch = query('artists', {
+    sort: 'measured_time',
+    search: 'member alias',
+  });
+  expect(memberSearch.total).toBe(1);
+  expect(memberSearch.items.map((item) => [item.rank, item.name])).toEqual([
+    [1, 'Grouped Collective'],
+  ]);
+  const albumsMeasured = query('albums', { sort: 'measured_time' });
+  expect(albumsMeasured.items.slice(0, 4).map((item) => item.name)).toEqual([
+    'Long Album',
+    'Tie Album A',
+    'Tie Album B',
+    'Short Album',
+  ]);
+  const albumSearch = query('albums', {
+    sort: 'measured_time',
+    search: 'short album',
+  });
+  expect(albumSearch.items.map((item) => [item.rank, item.name])).toEqual([
+    [4, 'Short Album'],
+  ]);
+
+  // Default order (omitted sort, empty sort, sort=events) and dashboard remain untouched after measured_time calls.
+  const defaultTracks = query('tracks');
+  const emptySortTracks = query('tracks', { sort: '' });
+  const explicitEventsTracks = query('tracks', { sort: 'events' });
+  expect(defaultTracks.items[0].key).toBe(trackD);
+  expect(emptySortTracks).toEqual(defaultTracks);
+  expect(explicitEventsTracks).toEqual(defaultTracks);
+  expect(analytics.dashboard(filters()).tracks[0].key).toBe(trackD);
+  expect(
+    query('albums', { search: 'short album' }).items.map((item) => [
+      item.rank,
+      item.name,
+    ]),
+  ).toEqual([[1, 'Short Album']]);
+
+  // Canonicalization treats omitted, empty, and explicit sort=events identically and rejects uppercase/invalid values.
+  const calc = (qs: string) =>
+    calculationFor(new URL('/api/rankings?' + qs, base));
+  expect(calc('kind=artists&sort=')?.query).toBe(calc('kind=artists')?.query);
+  expect(() => calc('kind=artists&sort=EVENTS')).toThrow(
+    'Invalid ranking sort.',
+  );
+});

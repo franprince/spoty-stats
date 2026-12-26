@@ -481,12 +481,6 @@ function Workspace({
             new URLSearchParams(window.location.search).has('kind')
               ? { rankingKind: currentLoc.rankingKind }
               : {}),
-            ...(next.rankingSort === undefined &&
-            next.tab === 'favorites' &&
-            targetSection === 'top' &&
-            currentLoc.rankingSort !== 'events'
-              ? { rankingSort: currentLoc.rankingSort }
-              : {}),
             ...(next.search === undefined && currentLoc.search
               ? { search: currentLoc.search }
               : {}),

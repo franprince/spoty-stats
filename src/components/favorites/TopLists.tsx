@@ -8,8 +8,7 @@ import {
   type ReactNode,
 } from 'react';
 import { RotateCcw } from 'lucide-react';
-import type { CatalogKind, DashboardReport, Ranking } from '../../shared/types';
-import type { RankingSort } from '../../shared/rankings';
+import type { CatalogKind, DashboardReport } from '../../shared/types';
 import { hours, number } from '../../api';
 import { ArtistThumbnail } from '../artwork/ArtistArt';
 import { Frame } from '../home/Frame';
@@ -96,14 +95,10 @@ function picture(row: ChartRow, kind: ChartKind, width: string) {
 export function CountdownModal({
   report,
   kind,
-  sort = 'events',
-  leaders,
   onClose,
 }: {
   report: DashboardReport;
   kind: ChartKind;
-  sort?: RankingSort;
-  leaders?: readonly Ranking[];
   onClose: () => void;
 }) {
   const [sound, setSound] = useState(false);
@@ -122,9 +117,7 @@ export function CountdownModal({
       : { label: 'Tracks', noun: 'tracks' },
     albums: { label: 'Albums', noun: 'albums' },
   };
-  const source =
-    sort === 'measured_time' && leaders ? leaders : (report[kind] ?? []);
-  const rows = chartRows(source, report.artists ?? [], kind, undefined, sort);
+  const rows = chartRows(report[kind] ?? [], report.artists ?? [], kind);
   const { noun } = nouns[kind];
   const allTime = !report.period?.from && !report.period?.to;
   const period = periodPhrase(report);
@@ -155,22 +148,15 @@ export function CountdownModal({
   const entries: CountdownEntry[] = rows.map((row) => ({
     key: row.item.key,
     rank: row.rank,
-    value: sort === 'measured_time' ? row.item.measured_ms : row.item.count,
+    value: row.item.count,
     art: picture(row, kind, '220px'),
     thumb: picture(row, kind, '44px'),
   }));
   const leader = rows[0];
-  const leaderSummary = leader
-    ? sort === 'measured_time'
-      ? leader.item.measured_events > 0
-        ? `${hours(leader.item.measured_ms)} h measured`
-        : '0 measured'
-      : listens(leader.item.count)
-    : '';
   const status = countdown.playing
     ? `Counting down your top ${length} ${noun}.`
     : countdown.reveal > 0 && leader
-      ? `${leader.level ? 'Tied at number one' : 'Number one'}: ${leader.item.name}${kind === 'artists' ? '' : ` by ${artistOf(leader)}`}, ${leaderSummary}.`
+      ? `${leader.level ? 'Tied at number one' : 'Number one'}: ${leader.item.name}${kind === 'artists' ? '' : ` by ${artistOf(leader)}`}, ${listens(leader.item.count)}.`
       : '';
   const progress =
     countdown.playing && countdown.phase === 'count'
@@ -201,11 +187,7 @@ export function CountdownModal({
               <Head
                 id={headingId}
                 title={allTime ? 'The all-time countdown' : 'The countdown'}
-                sub={
-                  sort === 'measured_time'
-                    ? `Your ${length} most-listened ${noun} by measured time ${period}, counted down to number one.`
-                    : `Your ${length} most-played ${noun} ${period}, counted down to number one.`
-                }
+                sub={`Your ${length} most-played ${noun} ${period}, counted down to number one.`}
               />
             }
             callout={
@@ -213,10 +195,8 @@ export function CountdownModal({
                 rows={rows}
                 state={countdown}
                 kind={kind}
-                sort={sort}
                 allTime={allTime}
                 events={report.summary?.events ?? 0}
-                measuredMs={report.summary?.measured_ms ?? 0}
               />
             }
             controls={
@@ -280,9 +260,8 @@ export function CountdownModal({
 
 const artistOf = (row: ChartRow) => row.item.artist || 'Unknown artist';
 
-function byline(row: ChartRow, kind: ChartKind, sort: RankingSort) {
+function byline(row: ChartRow, kind: ChartKind) {
   if (kind !== 'artists') return artistOf(row);
-  if (sort === 'measured_time') return listens(row.item.count);
   return row.item.measured_events > 0
     ? `${hours(row.item.measured_ms)} h measured`
     : '';
@@ -306,18 +285,14 @@ function Callout({
   rows,
   state,
   kind,
-  sort,
   allTime,
   events,
-  measuredMs,
 }: {
   rows: ChartRow[];
   state: CountdownState;
   kind: ChartKind;
-  sort: RankingSort;
   allTime: boolean;
   events: number;
-  measuredMs: number;
 }) {
   if (state.phase === 'roll')
     return (
@@ -339,47 +314,18 @@ function Callout({
       ? `${row.level ? 'Tied at number one' : 'Number one'}${allTime ? ', all time' : ''}`
       : `${row.level ? 'Tied at number' : 'At number'} ${row.rank}`;
   const chips: { text: ReactNode; hot?: boolean }[] = [
-    sort === 'measured_time'
-      ? {
-          text:
-            row.item.measured_events > 0 ? (
-              <>
-                <b>{hours(row.item.measured_ms)} h</b> measured
-              </>
-            ) : (
-              <>
-                <b>0</b> measured
-              </>
-            ),
-        }
-      : {
-          text: (
-            <>
-              <b>{number(row.item.count)}</b>{' '}
-              {row.item.count === 1 ? 'listen' : 'listens'}
-            </>
-          ),
-        },
+    {
+      text: (
+        <>
+          <b>{number(row.item.count)}</b>{' '}
+          {row.item.count === 1 ? 'listen' : 'listens'}
+        </>
+      ),
+    },
   ];
-  const gap = gapText(row, sort);
+  const gap = gapText(row);
   if (gap) chips.push({ text: gap });
-  if (sort === 'measured_time') {
-    if (
-      kind === 'artists' &&
-      row.rank === 1 &&
-      measuredMs > 0 &&
-      row.item.measured_ms > 0
-    )
-      chips.push({
-        text: (
-          <>
-            <b>{((row.item.measured_ms / measuredMs) * 100).toFixed(1)}%</b> of
-            measured time in this selection
-          </>
-        ),
-        hot: true,
-      });
-  } else if (kind === 'artists' && row.rank === 1 && events > 0) {
+  if (kind === 'artists' && row.rank === 1 && events > 0)
     chips.push({
       text: (
         <>
@@ -389,7 +335,6 @@ function Callout({
       ),
       hot: true,
     });
-  }
   if (kind !== 'artists' && row.rank <= 2) {
     const same = rows.filter((other) => other.artistKey === row.artistKey);
     if (same.length > 1)
@@ -408,7 +353,7 @@ function Callout({
       <p className="countdown-name" data-size={nameSize(row.item.name)}>
         {row.item.name}
       </p>
-      <p className="countdown-by">{byline(row, kind, sort)}</p>
+      <p className="countdown-by">{byline(row, kind)}</p>
       <ul className="countdown-chips">
         {chips.map((chip, i) => (
           <li key={i} data-hot={chip.hot ? '' : undefined}>

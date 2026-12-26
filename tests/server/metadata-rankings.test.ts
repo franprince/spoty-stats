@@ -1031,3 +1031,192 @@ test('sort=measured_time reorders genres, decades, and expanded leaders by measu
     )?.query,
   ).not.toBe(calculationFor(new URL('/api/rankings?kind=genres', base))?.query);
 });
+
+test('metadata sort=measured_time handles tiebreakers, unmeasured estimates, search, leader limit, and HTTP validation', async () => {
+  current = memory();
+  const recent = (
+    n: number,
+    artistName: string,
+    albumName: string,
+    durationMs: number | null,
+  ) => ({
+    played_at: new Date(
+      Date.UTC(2025, 0, 2) + minute++ * 7200000,
+    ).toISOString(),
+    track: {
+      id: id(n),
+      uri: uri(n),
+      name: 'Recent ' + n,
+      duration_ms: durationMs,
+      artists: [{ name: artistName }],
+      album: { name: albumName },
+    },
+  });
+  // Genre "rock" / 2010s has 11 artists (exceeding metadataLeaderLimit=10):
+  // Artists 1..10 have 2 short listens each (20_000 ms each), Artist 11 has 1 long listen (500_000 ms).
+  // Under events, Artist 11 is cut off outside the top 10; under measured_time, Artist 11 must be leader #1.
+  const shortIds = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+  importHistory(current, 'history.json', [
+    ...shortIds.flatMap((n) => [
+      play(n, 'Short Artist ' + n, {
+        ms_played: 10000,
+        master_metadata_album_album_name: 'Short Album ' + n,
+      }),
+      play(n, 'Short Artist ' + n, {
+        ms_played: 10000,
+        master_metadata_album_album_name: 'Short Album ' + n,
+      }),
+    ]),
+    play(11, 'Long Artist 11', {
+      ms_played: 500000,
+      master_metadata_album_album_name: 'Long Album 11',
+    }),
+    // Two genres ("alpha" and "beta") tied on measured_ms=300_000 and count=1 -> key ASC puts "alpha" first.
+    play(12, 'Artist Beta', {
+      ms_played: 300000,
+      master_metadata_album_album_name: 'Beta Album',
+    }),
+    play(13, 'Artist Alpha', {
+      ms_played: 300000,
+      master_metadata_album_album_name: 'Alpha Album',
+    }),
+    // Genre "gamma" tied on measured_ms=300_000 with count=2 -> higher count beats alpha/beta.
+    play(14, 'Artist Gamma', {
+      ms_played: 150000,
+      master_metadata_album_album_name: 'Gamma Album',
+    }),
+    play(14, 'Artist Gamma', {
+      ms_played: 150000,
+      master_metadata_album_album_name: 'Gamma Album',
+    }),
+  ]);
+  // Unmeasured genre "zephyr" / 1980s with huge estimated duration (10_000_000 ms) but 0 measured_ms.
+  importHistory(current, 'recent.json', [
+    recent(15, 'Artist Zephyr', 'Zephyr Album', 5000000),
+    recent(15, 'Artist Zephyr', 'Zephyr Album', 5000000),
+  ]);
+
+  for (const n of shortIds) artist(n, 'Short Artist ' + n, ['rock']);
+  artist(11, 'Long Artist 11', ['rock']);
+  artist(12, 'Artist Beta', ['beta']);
+  artist(13, 'Artist Alpha', ['alpha']);
+  artist(14, 'Artist Gamma', ['gamma']);
+  artist(15, 'Artist Zephyr', ['zephyr']);
+
+  for (const n of shortIds)
+    savedTrack(n, '2015-01-01', 'day', [
+      { id: id(n, 'a'), name: 'Short Artist ' + n },
+    ]);
+  savedTrack(11, '2016-01-01', 'day', [
+    { id: id(11, 'a'), name: 'Long Artist 11' },
+  ]);
+  savedTrack(12, '2001-01-01', 'day', [
+    { id: id(12, 'a'), name: 'Artist Beta' },
+  ]);
+  savedTrack(13, '1991-01-01', 'day', [
+    { id: id(13, 'a'), name: 'Artist Alpha' },
+  ]);
+  savedTrack(14, '1971-01-01', 'day', [
+    { id: id(14, 'a'), name: 'Artist Gamma' },
+  ]);
+  savedTrack(15, '1981-01-01', 'day', [
+    { id: id(15, 'a'), name: 'Artist Zephyr' },
+  ]);
+
+  const analytics = createAnalytics(current);
+  const rankings = createMetadataRankings(current, analytics);
+  const run = <K extends MetadataRankingKind>(
+    kind: K,
+    params: Record<string, string> = {},
+  ) =>
+    rankings(filters(), {
+      ...parseRankingRequest(new URLSearchParams({ kind, ...params })),
+      kind,
+    });
+
+  // Measured-time order: rock (700s) -> gamma (300s, count 2) -> alpha (300s, count 1) -> beta (300s, count 1) -> zephyr (0ms measured, 10_000s estimated).
+  const genresMeasured = run('genres', {
+    sort: 'measured_time',
+  }) as GenreRankingPage;
+  expect(
+    genresMeasured.items.map((item) => [
+      item.rank,
+      item.name,
+      item.measured_ms,
+      item.count,
+    ]),
+  ).toEqual([
+    [1, 'rock', 700000, 21],
+    [2, 'gamma', 300000, 2],
+    [3, 'alpha', 300000, 1],
+    [4, 'beta', 300000, 1],
+    [5, 'zephyr', 0, 2],
+  ]);
+
+  // Leader slicing happens AFTER byMeasuredTime: Long Artist 11 leads rock in measured_time, absent from events top 10.
+  expect(genresMeasured.items[0].artists[0].name).toBe('Long Artist 11');
+  const genresDefault = run('genres') as GenreRankingPage;
+  expect(
+    genresDefault.items[0].artists.some((a) => a.name === 'Long Artist 11'),
+  ).toBe(false);
+  expect(run('genres', { sort: 'events' })).toEqual(genresDefault);
+
+  // Search under sort=measured_time preserves true measured-time ranks, distinct from events search ranks.
+  const searchedMeasured = run('genres', {
+    sort: 'measured_time',
+    search: 'zephyr',
+  }) as GenreRankingPage;
+  expect(searchedMeasured.items.map((item) => [item.rank, item.name])).toEqual([
+    [5, 'zephyr'],
+  ]);
+  const searchedDefault = run('genres', {
+    search: 'zephyr',
+  }) as GenreRankingPage;
+  expect(searchedDefault.items.map((item) => [item.rank, item.name])).toEqual([
+    [3, 'zephyr'],
+  ]);
+
+  // Decades: Long Album 11 leads 2010s in measured_time and 1980s (unmeasured) is last.
+  const decadesMeasured = run('decades', {
+    sort: 'measured_time',
+  }) as DecadeRankingPage;
+  expect(decadesMeasured.items.map((item) => [item.rank, item.name])).toEqual([
+    [1, '2010s'],
+    [2, '1970s'],
+    [3, '1990s'],
+    [4, '2000s'],
+    [5, '1980s'],
+  ]);
+  expect(decadesMeasured.items[0].albums[0].name).toBe('Long Album 11');
+  const decadesPaged = run('decades', {
+    sort: 'measured_time',
+    offset: '2',
+    limit: '2',
+  }) as DecadeRankingPage;
+  expect(decadesPaged.items.map((item) => [item.rank, item.name])).toEqual([
+    [3, '1990s'],
+    [4, '2000s'],
+  ]);
+
+  // HTTP endpoint supports sort=measured_time for genres/decades and rejects invalid sort with 400.
+  const app = createApp(current, { publicUrl: base });
+  onBeforeDatabaseClose(() => app.close());
+  const httpGenres = await app.handle(
+    new Request(base + '/api/rankings?kind=genres&sort=measured_time'),
+  );
+  expect(httpGenres.status).toBe(200);
+  expect(((await httpGenres.json()) as GenreRankingPage).items[1].name).toBe(
+    'gamma',
+  );
+  const httpBad = await app.handle(
+    new Request(base + '/api/rankings?kind=decades&sort=estimated'),
+  );
+  expect(httpBad.status).toBe(400);
+  expect(await httpBad.json()).toEqual({ error: 'Invalid ranking sort.' });
+  expect(
+    calculationFor(new URL('/api/rankings?kind=decades', base))?.query,
+  ).toBe(
+    calculationFor(new URL('/api/rankings?kind=decades&sort=events', base))
+      ?.query,
+  );
+});

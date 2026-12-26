@@ -3,7 +3,15 @@ import { importHistory } from '../../src/server/importer';
 import { createArtists } from '../../src/server/artists';
 import { mergeCatalog } from '../../src/server/catalog';
 import { createApp } from '../../src/server/http';
-import type { GlobalSearchResponse } from '../../src/shared/search';
+import { createAnalyticsService } from '../../src/server/analytics-cache/service';
+import { createCalculator } from '../../src/server/analytics-cache/calculator';
+import { calculationFor } from '../../src/server/analytics-cache/request';
+import { rankingSearchLimit } from '../../src/shared/rankings';
+import {
+  globalSearchLimit,
+  globalSearchMaxLimit,
+  type GlobalSearchResponse,
+} from '../../src/shared/search';
 import {
   closeDatabases,
   memory,
@@ -223,4 +231,364 @@ test('GET /api/search handles empty queries and validates parameters', async () 
     new Request(`${base}/api/search?q=test&limit=99&timezone=UTC`),
   );
   expect(badLimit.status).toBe(400);
+});
+
+test('GET /api/search enforces default, custom, maximum, and invalid limits and query length bounds', async () => {
+  const db = memory();
+  const totalEntities = globalSearchMaxLimit + 3;
+  importHistory(
+    db,
+    'history.json',
+    Array.from({ length: totalEntities }, (_, index) => ({
+      ts: new Date(Date.UTC(2025, 0, 1) + index * 600000).toISOString(),
+      ms_played: 180000,
+      master_metadata_track_name: `Limit Song ${index + 1}`,
+      master_metadata_album_artist_name: `Limit Artist ${index + 1}`,
+      master_metadata_album_album_name: `Limit Album ${index + 1}`,
+      spotify_track_uri: uri(index + 1),
+      skipped: false,
+    })),
+  );
+
+  const app = createApp(db, { publicUrl: base });
+  onBeforeDatabaseClose(() => app.close());
+
+  // Default limit returns globalSearchLimit (6) while totals reflect all matches.
+  const defaultRes = await app.handle(
+    new Request(`${base}/api/search?q=Limit&timezone=UTC`),
+  );
+  expect(defaultRes.status).toBe(200);
+  const defaultBody = (await defaultRes.json()) as GlobalSearchResponse;
+  expect(defaultBody.artists).toHaveLength(globalSearchLimit);
+  expect(defaultBody.tracks).toHaveLength(globalSearchLimit);
+  expect(defaultBody.albums).toHaveLength(globalSearchLimit);
+  expect(defaultBody.totals).toEqual({
+    artists: totalEntities,
+    tracks: totalEntities,
+    albums: totalEntities,
+  });
+
+  // Custom lower limit (1) and maximum allowed limit (20).
+  for (const limit of [1, 3, globalSearchMaxLimit]) {
+    const res = await app.handle(
+      new Request(`${base}/api/search?q=Limit&limit=${limit}&timezone=UTC`),
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as GlobalSearchResponse;
+    expect(body.artists).toHaveLength(limit);
+    expect(body.tracks).toHaveLength(limit);
+    expect(body.albums).toHaveLength(limit);
+    expect(body.totals).toEqual({
+      artists: totalEntities,
+      tracks: totalEntities,
+      albums: totalEntities,
+    });
+  }
+
+  // Invalid limits are rejected with HTTP 400.
+  for (const invalid of [
+    '0',
+    '-1',
+    String(globalSearchMaxLimit + 1),
+    '2.5',
+    'abc',
+    '%20',
+  ]) {
+    const res = await app.handle(
+      new Request(`${base}/api/search?q=Limit&limit=${invalid}&timezone=UTC`),
+    );
+    expect(res.status).toBe(400);
+  }
+
+  // Query length boundary: exact rankingSearchLimit is accepted, +1 is rejected.
+  const atMax = await app.handle(
+    new Request(
+      `${base}/api/search?q=${'a'.repeat(rankingSearchLimit)}&timezone=UTC`,
+    ),
+  );
+  expect(atMax.status).toBe(200);
+
+  const overMax = await app.handle(
+    new Request(
+      `${base}/api/search?q=${'a'.repeat(rankingSearchLimit + 1)}&timezone=UTC`,
+    ),
+  );
+  expect(overMax.status).toBe(400);
+});
+
+test('GET /api/search enforces period filters (custom range, minimum_ms, content) only when scope=period', async () => {
+  const db = memory();
+  importHistory(db, 'history.json', [
+    // Short listen (< 30s) inside custom window.
+    {
+      ts: '2025-06-10T12:00:00.000Z',
+      ms_played: 10000,
+      master_metadata_track_name: 'Pulse Short',
+      master_metadata_album_artist_name: 'Pulse Artist',
+      master_metadata_album_album_name: 'Pulse Short Album',
+      spotify_track_uri: uri(201),
+      skipped: false,
+    },
+    // Full listen (>= 30s) inside custom window.
+    {
+      ts: '2025-06-12T12:00:00.000Z',
+      ms_played: 180000,
+      master_metadata_track_name: 'Pulse Full',
+      master_metadata_album_artist_name: 'Pulse Artist',
+      master_metadata_album_album_name: 'Pulse Full Album',
+      spotify_track_uri: uri(202),
+      skipped: false,
+    },
+    // Full listen outside custom window.
+    {
+      ts: '2025-01-05T12:00:00.000Z',
+      ms_played: 180000,
+      master_metadata_track_name: 'Pulse Early',
+      master_metadata_album_artist_name: 'Pulse Early Artist',
+      master_metadata_album_album_name: 'Pulse Early Album',
+      spotify_track_uri: uri(203),
+      skipped: false,
+    },
+  ]);
+
+  const app = createApp(db, { publicUrl: base });
+  onBeforeDatabaseClose(() => app.close());
+
+  // scope=all ignores custom date range and minimum_ms=30000.
+  const allRes = await app.handle(
+    new Request(
+      `${base}/api/search?q=Pulse&scope=all&range=custom&from=2025-06-01&to=2025-06-30&minimum_ms=30000&timezone=UTC`,
+    ),
+  );
+  expect(allRes.status).toBe(200);
+  const allBody = (await allRes.json()) as GlobalSearchResponse;
+  expect(allBody.tracks.map((t) => t.name).sort()).toEqual([
+    'Pulse Early',
+    'Pulse Full',
+    'Pulse Short',
+  ]);
+
+  // scope=period enforces custom date window and minimum_ms=30000.
+  const periodRes = await app.handle(
+    new Request(
+      `${base}/api/search?q=Pulse&scope=period&range=custom&from=2025-06-01&to=2025-06-30&minimum_ms=30000&timezone=UTC`,
+    ),
+  );
+  expect(periodRes.status).toBe(200);
+  const periodBody = (await periodRes.json()) as GlobalSearchResponse;
+  expect(periodBody.tracks.map((t) => t.name)).toEqual(['Pulse Full']);
+  expect(periodBody.albums.map((a) => a.name)).toEqual(['Pulse Full Album']);
+  expect(periodBody.artists.map((a) => a.name)).toEqual(['Pulse Artist']);
+  expect(periodBody.artists[0].count).toBe(1);
+
+  // scope=period with minimum_ms=0 includes the short listen inside the window, still excludes earlier play.
+  const periodWithShortRes = await app.handle(
+    new Request(
+      `${base}/api/search?q=Pulse&scope=period&range=custom&from=2025-06-01&to=2025-06-30&minimum_ms=0&timezone=UTC`,
+    ),
+  );
+  expect(periodWithShortRes.status).toBe(200);
+  const periodWithShort =
+    (await periodWithShortRes.json()) as GlobalSearchResponse;
+  expect(periodWithShort.tracks.map((t) => t.name).sort()).toEqual([
+    'Pulse Full',
+    'Pulse Short',
+  ]);
+  expect(periodWithShort.artists[0].count).toBe(2);
+
+  // Invalid filter combinations fail with HTTP 400.
+  const badDates = await app.handle(
+    new Request(
+      `${base}/api/search?q=Pulse&scope=period&range=custom&from=2025-07-01&to=2025-06-01&timezone=UTC`,
+    ),
+  );
+  expect(badDates.status).toBe(400);
+});
+
+test('GET /api/search supports query parameter aliases, Unicode normalization, and artist group aliases in period scope', async () => {
+  const db = memory();
+  importHistory(db, 'history.json', [
+    {
+      ts: '2025-11-01T12:00:00.000Z',
+      ms_played: 210000,
+      master_metadata_track_name: 'Jóga',
+      master_metadata_album_artist_name: 'Björk',
+      master_metadata_album_album_name: 'Homogenic',
+      spotify_track_uri: uri(301),
+      skipped: false,
+    },
+    {
+      ts: '2025-11-02T12:00:00.000Z',
+      ms_played: 200000,
+      master_metadata_track_name: 'Hyperballad',
+      master_metadata_album_artist_name: 'Bjork Side Project',
+      master_metadata_album_album_name: 'Post',
+      spotify_track_uri: uri(302),
+      skipped: false,
+    },
+  ]);
+
+  const artists = createArtists(db);
+  artists.group({
+    key: 'björk',
+    revision: artists.configuration('björk').revision,
+    name: 'Björk',
+    members: ['björk', 'bjork side project'],
+  });
+
+  const app = createApp(db, { publicUrl: base });
+  onBeforeDatabaseClose(() => app.close());
+
+  // ?search= parameter alias behaves identically to ?q=
+  const viaQ = await app.handle(
+    new Request(
+      `${base}/api/search?q=Side+Project&scope=period&range=28d&timezone=UTC`,
+    ),
+  );
+  const viaSearch = await app.handle(
+    new Request(
+      `${base}/api/search?search=Side+Project&scope=period&range=28d&timezone=UTC`,
+    ),
+  );
+  expect(viaQ.status).toBe(200);
+  expect(viaSearch.status).toBe(200);
+  const viaQText = await viaQ.text();
+  expect(await viaSearch.text()).toBe(viaQText);
+  const parsed = JSON.parse(viaQText) as GlobalSearchResponse;
+  expect(parsed.artists.map((a) => a.name)).toEqual(['Björk']);
+  expect(parsed.artists[0].count).toBe(2);
+
+  // ?q= takes precedence when both q and search are provided.
+  const precedence = await app.handle(
+    new Request(`${base}/api/search?q=Homogenic&search=Post&timezone=UTC`),
+  );
+  expect(precedence.status).toBe(200);
+  const precedenceBody = (await precedence.json()) as GlobalSearchResponse;
+  expect(precedenceBody.query).toBe('homogenic');
+  expect(precedenceBody.albums.map((a) => a.name)).toEqual(['Homogenic']);
+
+  // NFD decomposed query normalizes to NFC and matches NFC data.
+  const nfdQuery = encodeURIComponent('Bjo\u0308rk');
+  const nfdRes = await app.handle(
+    new Request(`${base}/api/search?q=${nfdQuery}&timezone=UTC`),
+  );
+  expect(nfdRes.status).toBe(200);
+  const nfdBody = (await nfdRes.json()) as GlobalSearchResponse;
+  expect(nfdBody.query).toBe('björk');
+  expect(nfdBody.artists.map((a) => a.name)).toEqual(['Björk']);
+});
+
+test('GET /api/search produces identical responses with and without cache across scopes, aliases, and invalidations', async () => {
+  const db = memory();
+  importHistory(db, 'history.json', [
+    {
+      ts: '2024-05-01T12:00:00.000Z',
+      ms_played: 15000,
+      master_metadata_track_name: 'Echo Old Short',
+      master_metadata_album_artist_name: 'Echo Artist',
+      master_metadata_album_album_name: 'Echo Old Album',
+      spotify_track_uri: uri(401),
+      skipped: false,
+    },
+    {
+      ts: '2025-12-15T12:00:00.000Z',
+      ms_played: 200000,
+      master_metadata_track_name: 'Echo Recent',
+      master_metadata_album_artist_name: 'Echo Alias',
+      master_metadata_album_album_name: 'Echo Recent Album',
+      spotify_track_uri: uri(402),
+      skipped: false,
+    },
+  ]);
+
+  const artists = createArtists(db);
+  artists.group({
+    key: 'echo artist',
+    revision: artists.configuration('echo artist').revision,
+    name: 'Echo Artist',
+    members: ['echo artist', 'echo alias'],
+  });
+
+  const cache = createAnalyticsService(db);
+  const calculate = createCalculator(db);
+  const app = createApp(db, { publicUrl: base, analyticsService: cache });
+  onBeforeDatabaseClose(() => {
+    app.close();
+    cache.close();
+  });
+
+  const decoder = new TextDecoder();
+  const paths = [
+    '/api/search?q=Echo&timezone=UTC',
+    '/api/search?q=Echo&scope=all&limit=1&timezone=UTC',
+    '/api/search?q=Echo&scope=period&range=28d&timezone=UTC',
+    '/api/search?q=Echo&scope=period&range=custom&from=2025-12-01&to=2025-12-31&minimum_ms=30000&timezone=UTC',
+    '/api/search?q=Alias&scope=all&timezone=UTC',
+  ];
+
+  for (const path of paths) {
+    const uncached = await calculate(
+      calculationFor(new URL(path, base))!,
+      Date.now(),
+    );
+    const cold = await app.handle(new Request(base + path));
+    const warm = await app.handle(new Request(base + path));
+    const expectedText = decoder.decode(uncached.bytes);
+
+    expect(cold.status).toBe(uncached.status);
+    expect(warm.status).toBe(uncached.status);
+    expect(await cold.text()).toBe(expectedText);
+    expect(await warm.text()).toBe(expectedText);
+    expect(cold.headers.get('X-Analytics-Cache')).toBe('miss');
+    expect(warm.headers.get('X-Analytics-Cache')).toBe('hit');
+  }
+
+  // Canonicalization: scope=all with ignored period/minimum_ms and ?search= alias hits the exact cached entry.
+  const computationsBefore = cache.stats.computations;
+  const canonicalHit = await app.handle(
+    new Request(
+      `${base}/api/search?search=ECHO&scope=all&range=28d&anchor=today&minimum_ms=30000&timezone=UTC`,
+    ),
+  );
+  const uncachedCanonical = await calculate(
+    calculationFor(new URL('/api/search?q=Echo&timezone=UTC', base))!,
+    Date.now(),
+  );
+  expect(canonicalHit.status).toBe(200);
+  expect(canonicalHit.headers.get('X-Analytics-Cache')).toBe('hit');
+  expect(cache.stats.computations).toBe(computationsBefore);
+  expect(await canonicalHit.text()).toBe(
+    decoder.decode(uncachedCanonical.bytes),
+  );
+
+  // Catalog revision bump invalidates cached search and stays identical to uncached output.
+  mergeCatalog(
+    db,
+    'track',
+    uri(402).slice(14),
+    {
+      name: 'Echo Recent',
+      artist: 'Echo Alias',
+      album: 'Echo Recent Album',
+      image: 'https://i.scdn.co/image/ab67616d0000b2734444444444444444',
+    },
+    'spotify-api',
+  );
+  const invalidatedUrl =
+    '/api/search?q=Echo&scope=period&range=28d&timezone=UTC';
+  const uncachedAfterCatalog = await calculate(
+    calculationFor(new URL(invalidatedUrl, base))!,
+    Date.now(),
+  );
+  const cachedAfterCatalog = await app.handle(
+    new Request(base + invalidatedUrl),
+  );
+  expect(cachedAfterCatalog.status).toBe(200);
+  expect(cachedAfterCatalog.headers.get('X-Analytics-Cache')).toBe('miss');
+  const cachedAfterText = await cachedAfterCatalog.text();
+  expect(cachedAfterText).toBe(decoder.decode(uncachedAfterCatalog.bytes));
+  const afterBody = JSON.parse(cachedAfterText) as GlobalSearchResponse;
+  expect(afterBody.tracks[0].catalog?.image).toBe(
+    'https://i.scdn.co/image/ab67616d0000b2734444444444444444',
+  );
 });

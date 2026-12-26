@@ -18,7 +18,9 @@ import {
 } from '../../src/server/metadata-rankings';
 import { createListeningStories } from '../../src/server/listening-stories';
 import {
+  allocationWeight,
   genreAllocator,
+  isUnknownOnly,
   unknownGenre,
 } from '../../src/server/genre-attribution';
 import { createArtists } from '../../src/server/artists';
@@ -822,10 +824,11 @@ test('genreAllocator two-level cache preserves parity, reference identity, and e
     },
     { key: 'show', name: 'Show' },
   );
-  expect([...podAlloc.entries()]).toEqual([[unknownGenre, 1]]);
+  expect(podAlloc).toEqual([{ key: 'unknown', tag: unknownGenre, weight: 1 }]);
+  expect(isUnknownOnly(podAlloc)).toBe(true);
   expect(snapshotFindCalls).toBe(0);
 
-  // Profiled artist bypasses track lookup and reuses artistIdAllocations map.
+  // Profiled artist bypasses track lookup and reuses artistIdAllocations array.
   const gammaRow = {
     content_type: 'music' as const,
     title: 'Track G',
@@ -835,10 +838,13 @@ test('genreAllocator two-level cache preserves parity, reference identity, and e
   const gammaFirst = allocate(gammaRow, { key: 'gamma', name: 'Gamma' });
   const gammaSecond = allocate(gammaRow, { key: 'gamma', name: 'Gamma' });
   expect(gammaSecond).toBe(gammaFirst);
-  expect([...gammaFirst.entries()]).toEqual([['ambient', 1]]);
+  expect(gammaFirst).toEqual([
+    { key: 'genre:ambient', tag: 'ambient', weight: 1 },
+  ]);
+  expect(isUnknownOnly(gammaFirst)).toBe(false);
   expect(snapshotFindCalls).toBe(0);
 
-  // Multi-credit track deduplicates credits and caches by (artist.key, uri).
+  // Multi-credit track deduplicates credits and caches by non-local URI.
   const collabRow = {
     content_type: 'music' as const,
     title: 'Song 1',
@@ -850,10 +856,10 @@ test('genreAllocator two-level cache preserves parity, reference identity, and e
   const collabSecond = allocate(collabRow, { key: 'alpha', name: 'Alpha' });
   expect(collabSecond).toBe(collabFirst);
   expect(snapshotFindCalls).toBe(findsAfterFirst);
-  expect([...collabFirst.entries()]).toEqual([
-    ['rock', 0.25],
-    ['pop', 0.25],
-    ['jazz', 0.5],
+  expect(collabFirst).toEqual([
+    { key: 'genre:rock', tag: 'rock', weight: 0.25 },
+    { key: 'genre:pop', tag: 'pop', weight: 0.25 },
+    { key: 'genre:jazz', tag: 'jazz', weight: 0.5 },
   ]);
 
   // Null URI with empty title maps cleanly as an inner key and caches on repeat.
@@ -868,13 +874,13 @@ test('genreAllocator two-level cache preserves parity, reference identity, and e
   const emptySecond = allocate(emptyTitleRow, { key: 'alpha', name: 'Alpha' });
   expect(emptySecond).toBe(emptyFirst);
   expect(snapshotFindCalls).toBe(findsAfterEmpty);
-  expect([...emptyFirst.entries()]).toEqual([
-    ['rock', 0.5],
-    ['pop', 0.5],
+  expect(emptyFirst).toEqual([
+    { key: 'genre:rock', tag: 'rock', weight: 0.5 },
+    { key: 'genre:pop', tag: 'pop', weight: 0.5 },
   ]);
 
   // Same artist with null URI and non-empty title uses a separate inner entry,
-  // but shares the fallback allocation map reference.
+  // but shares the fallback allocation array reference.
   const namedFallbackRow = {
     content_type: 'music' as const,
     title: 'Unknown Track',
@@ -896,8 +902,200 @@ test('genreAllocator two-level cache preserves parity, reference identity, and e
     { content_type: 'music', title: 'b:c', artist: 'a', uri: null },
     { key: 'a', name: 'a' },
   );
-  expect([...colonA.entries()]).toEqual([['shoegaze', 1]]);
-  expect([...colonB.entries()]).toEqual([['dub', 1]]);
+  expect(colonA).toEqual([
+    { key: 'genre:shoegaze', tag: 'shoegaze', weight: 1 },
+  ]);
+  expect(colonB).toEqual([{ key: 'genre:dub', tag: 'dub', weight: 1 }]);
+});
+
+test('genreAllocator flat URI cache avoids repeat finds, scopes fallbacks to artist.key, isolates local:music: URIs, and skips empty profile lookups', () => {
+  current = memory();
+  artist(1, 'Alpha', ['Rock', 'Pop']);
+  artist(2, 'Beta', ['Jazz']);
+  artist(3, 'Gamma', ['Ambient']);
+  savedTrack(1, '2020-01-01', 'day', [
+    { id: id(1, 'a'), name: 'Alpha' },
+    { id: id(2, 'a'), name: 'Beta' },
+  ]);
+
+  const realCatalog = createCatalog(current);
+  let findCalls = 0;
+  const spyCatalog: ReturnType<typeof createCatalog> = {
+    ...realCatalog,
+    snapshot: () => {
+      const snap = realCatalog.snapshot();
+      return {
+        ...snap,
+        find: (...args) => {
+          findCalls++;
+          return snap.find(...args);
+        },
+      };
+    },
+  };
+
+  // Empty profiles map must skip profiles.get completely.
+  let emptyProfileGets = 0;
+  const emptyProfiles = new Map<string, string>();
+  const origGet = emptyProfiles.get.bind(emptyProfiles);
+  emptyProfiles.get = ((key: string) => {
+    emptyProfileGets++;
+    return origGet(key);
+  }) as typeof emptyProfiles.get;
+
+  const allocate = genreAllocator(spyCatalog, emptyProfiles);
+
+  // Catalog-resolved non-local URI caches with artistKey: null so repeat plays
+  // (even under a different artist.key) perform zero catalog find calls.
+  const catalogRow = {
+    content_type: 'music' as const,
+    title: 'Song 1',
+    artist: 'Alpha',
+    uri: uri(1),
+  };
+  const firstTrack = allocate(catalogRow, { key: 'alpha', name: 'Alpha' });
+  expect(findCalls).toBe(1);
+  const repeatSameArtist = allocate(catalogRow, {
+    key: 'alpha',
+    name: 'Alpha',
+  });
+  const repeatOtherArtist = allocate(catalogRow, {
+    key: 'beta',
+    name: 'Beta',
+  });
+  expect(repeatSameArtist).toBe(firstTrack);
+  expect(repeatOtherArtist).toBe(firstTrack);
+  expect(findCalls).toBe(1);
+  expect(emptyProfileGets).toBe(0);
+
+  // Unmatched non-local URI caches artist fallback scoped to artist.key.
+  const unmatchedUri = uri(999);
+  const alphaFallback1 = allocate(
+    {
+      content_type: 'music',
+      title: 'Unmatched',
+      artist: 'Alpha',
+      uri: unmatchedUri,
+    },
+    { key: 'alpha', name: 'Alpha' },
+  );
+  const findsAfterAlphaFallback = findCalls;
+  const alphaFallback2 = allocate(
+    {
+      content_type: 'music',
+      title: 'Unmatched',
+      artist: 'Alpha',
+      uri: unmatchedUri,
+    },
+    { key: 'alpha', name: 'Alpha' },
+  );
+  expect(alphaFallback2).toBe(alphaFallback1);
+  expect(findCalls).toBe(findsAfterAlphaFallback);
+  expect(alphaFallback1).toEqual([
+    { key: 'genre:rock', tag: 'rock', weight: 0.5 },
+    { key: 'genre:pop', tag: 'pop', weight: 0.5 },
+  ]);
+
+  // Same unmatched non-local URI under a different artist.key must not reuse
+  // Alpha's fallback allocation; it resolves Beta's fallback and caches it.
+  const betaFallback1 = allocate(
+    {
+      content_type: 'music',
+      title: 'Unmatched',
+      artist: 'Beta',
+      uri: unmatchedUri,
+    },
+    { key: 'beta', name: 'Beta' },
+  );
+  const findsAfterBetaFallback = findCalls;
+  const betaFallback2 = allocate(
+    {
+      content_type: 'music',
+      title: 'Unmatched',
+      artist: 'Beta',
+      uri: unmatchedUri,
+    },
+    { key: 'beta', name: 'Beta' },
+  );
+  expect(betaFallback2).toBe(betaFallback1);
+  expect(betaFallback1).not.toBe(alphaFallback1);
+  expect(findCalls).toBe(findsAfterBetaFallback);
+  expect(betaFallback1).toEqual([
+    { key: 'genre:jazz', tag: 'jazz', weight: 1 },
+  ]);
+
+  // local:music: URIs bypass uriCache and route through the two-level cache.
+  const localAlpha = allocate(
+    {
+      content_type: 'music',
+      title: 'Local Track',
+      artist: 'Alpha',
+      uri: 'local:music:shared-local-id',
+    },
+    { key: 'alpha', name: 'Alpha' },
+  );
+  const localBeta = allocate(
+    {
+      content_type: 'music',
+      title: 'Local Track',
+      artist: 'Beta',
+      uri: 'local:music:shared-local-id',
+    },
+    { key: 'beta', name: 'Beta' },
+  );
+  const findsAfterLocals = findCalls;
+  expect(
+    allocate(
+      {
+        content_type: 'music',
+        title: 'Local Track',
+        artist: 'Alpha',
+        uri: 'local:music:shared-local-id',
+      },
+      { key: 'alpha', name: 'Alpha' },
+    ),
+  ).toBe(localAlpha);
+  expect(
+    allocate(
+      {
+        content_type: 'music',
+        title: 'Local Track',
+        artist: 'Beta',
+        uri: 'local:music:shared-local-id',
+      },
+      { key: 'beta', name: 'Beta' },
+    ),
+  ).toBe(localBeta);
+  expect(findCalls).toBe(findsAfterLocals);
+  expect(localAlpha).toBe(alphaFallback1);
+  expect(localBeta).toBe(betaFallback1);
+
+  // Helpers reflect weights and unknown-only status accurately.
+  expect(allocationWeight(firstTrack, 'rock')).toBe(0.25);
+  expect(allocationWeight(firstTrack, 'jazz')).toBe(0.5);
+  expect(allocationWeight(firstTrack, 'missing')).toBe(0);
+
+  // Explicit artist profile still takes precedence over cached catalog URIs.
+  const profiledAllocate = genreAllocator(
+    spyCatalog,
+    new Map([['alpha', id(3, 'a')]]),
+  );
+  const unprofiledTrack = profiledAllocate(catalogRow, {
+    key: 'beta',
+    name: 'Beta',
+  });
+  const profiledTrack = profiledAllocate(catalogRow, {
+    key: 'alpha',
+    name: 'Alpha',
+  });
+  expect(unprofiledTrack).toEqual([
+    { key: 'genre:rock', tag: 'rock', weight: 0.25 },
+    { key: 'genre:pop', tag: 'pop', weight: 0.25 },
+    { key: 'genre:jazz', tag: 'jazz', weight: 0.5 },
+  ]);
+  expect(profiledTrack).toEqual([
+    { key: 'genre:ambient', tag: 'ambient', weight: 1 },
+  ]);
 });
 
 test('genres ranking matches Stories for null-uri and multi-credit listens', () => {

@@ -11,6 +11,7 @@ import { importHistory } from '../../src/server/importer';
 import { createCatalog, mergeCatalog } from '../../src/server/catalog';
 import { artistProfileMap } from '../../src/server/artists';
 import {
+  allocationWeight,
   genreAllocator,
   unknownGenre,
 } from '../../src/server/genre-attribution';
@@ -688,11 +689,10 @@ test('createListeningStories skips unknown and non-top-3 genre artist attributio
       const ms = row.ms_played ?? 0;
       const byGenre = fullGenreArtists.get(month) ?? new Map<string, Values>();
       fullGenreArtists.set(month, byGenre);
-      for (const [tag, weight] of allocate(row, artist)) {
-        const key = tag === unknownGenre ? 'unknown' : 'genre:' + tag;
-        const contrib = byGenre.get(key) ?? new Map();
-        add(contrib, artist.key, artist.name, weight, ms * weight);
-        byGenre.set(key, contrib);
+      for (const entry of allocate(row, artist)) {
+        const contrib = byGenre.get(entry.key) ?? new Map();
+        add(contrib, artist.key, artist.name, entry.weight, ms * entry.weight);
+        byGenre.set(entry.key, contrib);
       }
     }
 
@@ -986,7 +986,7 @@ test('genreAllocator reuses Map references for non-music, profiled, fallback, an
       { key: 'author', name: 'Author' },
     );
     expect(pod1).toBe(pod2);
-    expect([...pod1.entries()]).toEqual([[unknownGenre, 1]]);
+    expect(pod1).toEqual([{ key: 'unknown', tag: unknownGenre, weight: 1 }]);
 
     // Profiled artist shares one Map reference across different tracks, and also
     // with a single-credit track referencing the same artist ID.
@@ -1040,9 +1040,9 @@ test('genreAllocator reuses Map references for non-music, profiled, fallback, an
       { key: 'fallback artist', name: 'Fallback Artist' },
     );
     expect(fb1).toBe(fb2);
-    expect([...fb1.entries()]).toEqual([
-      ['jazz', 0.5],
-      ['soul', 0.5],
+    expect(fb1).toEqual([
+      { key: 'genre:jazz', tag: 'jazz', weight: 0.5 },
+      { key: 'genre:soul', tag: 'soul', weight: 0.5 },
     ]);
 
     // Multi-credit tracks with the same deduplicated credit list share one Map.
@@ -1065,10 +1065,10 @@ test('genreAllocator reuses Map references for non-music, profiled, fallback, an
       { key: 'solo artist', name: 'Solo Artist' },
     );
     expect(duet1).toBe(duet2);
-    expect(duet1.get('rock')).toBeCloseTo(1 / 6 + 1 / 4, 15);
-    expect(duet1.get('indie')).toBeCloseTo(1 / 6, 15);
-    expect(duet1.get('shoegaze')).toBeCloseTo(1 / 6, 15);
-    expect(duet1.get('pop')).toBeCloseTo(1 / 4, 15);
+    expect(allocationWeight(duet1, 'rock')).toBeCloseTo(1 / 6 + 1 / 4, 15);
+    expect(allocationWeight(duet1, 'indie')).toBeCloseTo(1 / 6, 15);
+    expect(allocationWeight(duet1, 'shoegaze')).toBeCloseTo(1 / 6, 15);
+    expect(allocationWeight(duet1, 'pop')).toBeCloseTo(1 / 4, 15);
   } finally {
     db.close();
   }

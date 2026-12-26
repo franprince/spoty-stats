@@ -546,7 +546,7 @@ function referenceFullSortSoundtrack(
   const hasExcludedGenre = (row: (typeof music)[number]) =>
     Boolean(
       allocate &&
-      [...allocate(row, artistFor(row)).keys()].some((g) => excluded.has(g)),
+      allocate(row, artistFor(row)).some((entry) => excluded.has(entry.tag)),
     );
   if (allocate) {
     const tally = new Map<string, [number, number]>();

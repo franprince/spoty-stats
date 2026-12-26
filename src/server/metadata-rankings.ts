@@ -133,29 +133,42 @@ export function createMetadataRankings(
       unknown = tally();
     const byGenre = new Map<
       string,
-      { name: string; totals: Tally; artists: Map<string, LeaderTally> }
+      {
+        key: string;
+        name: string;
+        totals: Tally;
+        artists: Map<string, LeaderTally>;
+      }
     >();
-    for (const row of rows) {
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
       const artist = data.resolveArtist(row);
       count(all, row);
-      for (const [tag, weight] of allocate(row, artist)) {
-        if (tag === unknownGenre) {
-          count(unknown, row, weight);
+      const allocations = allocate(row, artist);
+      for (let j = 0; j < allocations.length; j++) {
+        const entry = allocations[j];
+        if (entry.tag === unknownGenre) {
+          count(unknown, row, entry.weight);
           continue;
         }
-        let genre = byGenre.get(tag);
+        let genre = byGenre.get(entry.tag);
         if (!genre) {
-          genre = { name: tag, totals: tally(), artists: new Map() };
-          byGenre.set(tag, genre);
+          genre = {
+            key: entry.key,
+            name: entry.tag,
+            totals: tally(),
+            artists: new Map(),
+          };
+          byGenre.set(entry.tag, genre);
         }
-        count(genre.totals, row, weight);
+        count(genre.totals, row, entry.weight);
         lead(
           genre.artists,
           artist.key,
           artist.name,
           artist.name,
           row,
-          weight,
+          entry.weight,
           true,
         );
       }
@@ -164,7 +177,7 @@ export function createMetadataRankings(
       .map((genre) => {
         const totals = rounded(genre.totals);
         return {
-          key: 'genre:' + genre.name,
+          key: genre.key,
           name: genre.name,
           ...totals,
           share: round(totals.count / all.count),

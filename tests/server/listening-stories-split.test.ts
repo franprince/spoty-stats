@@ -16,6 +16,7 @@ import {
 import {
   genreAllocator,
   unknownGenre,
+  type GenreAllocation,
 } from '../../src/server/genre-attribution';
 import type { Analytics } from '../../src/server/explore/shared';
 import type { Observation } from '../../src/shared/types';
@@ -437,9 +438,9 @@ test('createListeningStoriesGenreArtists("other") matches core stories including
       const artist = data.resolveArtist(row);
       const alloc = allocate(row, artist);
       let otherWeight = 0;
-      for (const [tag, w] of alloc) {
-        if (tag === unknownGenre) continue;
-        if (!visibleKeys.has('genre:' + tag)) otherWeight += w;
+      for (const entry of alloc) {
+        if (entry.tag === unknownGenre) continue;
+        if (!visibleKeys.has(entry.key)) otherWeight += entry.weight;
       }
       if (otherWeight > 0) {
         let monthMap = refByMonth.get(month);
@@ -577,13 +578,13 @@ test('100,000-play synthetic benchmark verifies zero cache-hit lookups and parit
       },
     };
 
-    // Measure current two-level cache genreAllocator across 100,000 plays.
+    // Measure current flat-URI-cache genreAllocator across 100,000 plays.
     const allocate = genreAllocator(spyCatalog, new Map());
     const t0 = performance.now();
     let checksum = 0;
     for (let i = 0; i < totalPlays; i++) {
       const alloc = allocate(rows[i], artists[i]);
-      checksum += alloc.size;
+      checksum += alloc.length;
     }
     const twoLevelMs = performance.now() - t0;
 
@@ -592,9 +593,9 @@ test('100,000-play synthetic benchmark verifies zero cache-hit lookups and parit
 
     // Compare against a flat-key baseline (artist.key + ':' + (row.uri ?? row.title)).
     const snap = catalog.snapshot();
-    const flatCache = new Map<string, Map<string, number>>();
+    const flatCache = new Map<string, GenreAllocation>();
     const baselineAlloc = genreAllocator(catalog, new Map());
-    // Seed baselineAlloc once per distinct pair so both compute identical maps.
+    // Seed baselineAlloc once per distinct pair so both compute identical allocations.
     const t1 = performance.now();
     let baselineChecksum = 0;
     for (let i = 0; i < totalPlays; i++) {
@@ -606,7 +607,7 @@ test('100,000-play synthetic benchmark verifies zero cache-hit lookups and parit
         alloc = baselineAlloc(row, artist);
         flatCache.set(key, alloc);
       }
-      baselineChecksum += alloc.size;
+      baselineChecksum += alloc.length;
     }
     const flatKeyMs = performance.now() - t1;
     void snap;
@@ -645,11 +646,13 @@ test('100,000-play synthetic benchmark verifies zero cache-hit lookups and parit
     const refAlloc = genreAllocator(catalog, new Map());
     for (let i = 0; i < totalPlays; i++) {
       const alloc = refAlloc(rows[i], artists[i]);
-      for (const [tag, weight] of alloc) {
-        const key = tag === unknownGenre ? 'unknown' : 'genre:' + tag;
-        const entry = refTotals.get(key) ?? { key, events: 0 };
-        entry.events += weight;
-        refTotals.set(key, entry);
+      for (const entry of alloc) {
+        const refEntry = refTotals.get(entry.key) ?? {
+          key: entry.key,
+          events: 0,
+        };
+        refEntry.events += entry.weight;
+        refTotals.set(entry.key, refEntry);
       }
     }
     const refVisible = new Set(
@@ -667,9 +670,9 @@ test('100,000-play synthetic benchmark verifies zero cache-hit lookups and parit
       if (!rows[i].occurred_at.startsWith('2024-06')) continue;
       const alloc = refAlloc(rows[i], artists[i]);
       let w = 0;
-      for (const [tag, weight] of alloc) {
-        if (tag === unknownGenre || refVisible.has('genre:' + tag)) continue;
-        w += weight;
+      for (const entry of alloc) {
+        if (entry.tag === unknownGenre || refVisible.has(entry.key)) continue;
+        w += entry.weight;
       }
       if (w > 0) {
         const artist = artists[i];

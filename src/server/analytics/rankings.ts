@@ -9,6 +9,11 @@ import {
   type RankingPage,
   type RankingSort,
 } from '../../shared/rankings';
+import {
+  globalSearchLimit,
+  globalSearchMaxLimit,
+  type SearchScope,
+} from '../../shared/search';
 import { createAlbumKeyMemoizer, normalize } from '../importer';
 import type { artistResolver } from '../artists';
 import type { calendar } from './calendar';
@@ -28,6 +33,39 @@ export interface RankingRequest {
   /** Normalized like the history search; empty means no search. */
   search: string;
   sort: RankingSort;
+}
+
+export interface SearchRequest {
+  q: string;
+  scope: SearchScope;
+  limit: number;
+}
+
+/** Validate and canonicalize global search parameters. */
+export function parseSearchRequest(params: URLSearchParams): SearchRequest {
+  const rawQuery = params.get('q') ?? params.get('search') ?? '';
+  if (rawQuery.length > rankingSearchLimit)
+    throw new Error('Search query is too long.');
+  const rawScope = params.get('scope') || 'all';
+  if (rawScope !== 'all' && rawScope !== 'period')
+    throw new Error('Invalid search scope.');
+  const rawLimit = params.get('limit');
+  let limit = globalSearchLimit;
+  if (rawLimit !== null && rawLimit !== '') {
+    const parsed = Number(rawLimit);
+    if (
+      !Number.isSafeInteger(parsed) ||
+      parsed < 1 ||
+      parsed > globalSearchMaxLimit
+    )
+      throw new Error('Invalid search limit.');
+    limit = parsed;
+  }
+  return {
+    q: normalize(rawQuery),
+    scope: rawScope,
+    limit,
+  };
 }
 
 /** Validate and canonicalize the ranking parameters of a request. */

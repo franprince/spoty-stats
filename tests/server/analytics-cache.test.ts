@@ -98,6 +98,7 @@ test('all analytical routes have identical cold/warm bodies and canonical defaul
     '/api/report',
     '/api/chapter-summary?range=custom&from=2026-01-01&to=2026-01-31',
     '/api/rankings?kind=artists',
+    '/api/search?q=Track&scope=all',
     '/api/on-this-day?day=2026-01-01',
     '/api/milestones',
     '/api/home-timeline',

@@ -18,7 +18,11 @@ import {
   exportArtistSettings,
 } from './artists';
 import { createCatalog } from './catalog';
-import { genreAllocator, unknownGenre } from './genre-attribution';
+import {
+  genreAllocator,
+  unknownGenre,
+  type GenreAllocation,
+} from './genre-attribution';
 import {
   readArchiveCatalogStamp,
   readRevisionState,
@@ -220,15 +224,18 @@ function choicesFromMusic(
   );
   const allocate = genreAllocator(catalog ?? createCatalog(db), profiles);
   const artistFor = artistResolver(db, settings);
-  const seenAllocations = new Set<Map<string, number>>();
+  const seenAllocations = new Set<GenreAllocation>();
   const genres = new Set<string>();
   const plays = new Map<string, { key: string; name: string; count: number }>();
-  for (const row of music) {
+  for (let i = 0; i < music.length; i++) {
+    const row = music[i];
     const artist = artistFor(row);
     const allocation = allocate(row, artist);
     if (!seenAllocations.has(allocation)) {
       seenAllocations.add(allocation);
-      for (const genre of allocation.keys()) genres.add(genre);
+      for (let j = 0; j < allocation.length; j++) {
+        genres.add(allocation[j].tag);
+      }
     }
     const item = plays.get(artist.key);
     if (item) {
@@ -331,7 +338,7 @@ function computeSoundtrack(
   let totalUnknown = 0;
 
   if (allocate) {
-    const excludedAllocations = new Map<Map<string, number>, boolean>();
+    const excludedAllocations = new Map<GenreAllocation, boolean>();
     const hasExcludedGenre = (
       row: PreviewMusicEvent,
       artist: { key: string; name: string },
@@ -340,8 +347,8 @@ function computeSoundtrack(
       let hit = excludedAllocations.get(allocation);
       if (hit === undefined) {
         hit = false;
-        for (const genre of allocation.keys()) {
-          if (excluded.has(genre)) {
+        for (let j = 0; j < allocation.length; j++) {
+          if (excluded.has(allocation[j].tag)) {
             hit = true;
             break;
           }

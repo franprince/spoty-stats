@@ -33,7 +33,13 @@ import {
 } from './story-values';
 import { createStoryArtwork } from './story-artwork';
 import { createAlbumKeyMemoizer } from './importer';
-import { genreAllocator, unknownGenre } from './genre-attribution';
+import {
+  allocationWeight,
+  genreAllocator,
+  isUnknownOnly,
+  unknownGenre,
+  type GenreAllocation,
+} from './genre-attribution';
 import { artistProfileMap } from './artists';
 import { readArchiveCatalogStamp } from './database';
 import { listEraNames } from './listening-stories-eras';
@@ -448,16 +454,16 @@ function resolveArtistMedia(
 interface ArtistAllocationEntry {
   key: string;
   name: string;
-  firstAlloc: Map<string, number>;
+  firstAlloc: GenreAllocation;
   firstCount: number;
-  extra: Map<Map<string, number>, number> | null;
+  extra: Map<GenreAllocation, number> | null;
 }
 
 function recordArtistAllocation(
   map: Map<string, ArtistAllocationEntry>,
   key: string,
   name: string,
-  alloc: Map<string, number>,
+  alloc: GenreAllocation,
 ): void {
   const entry = map.get(key);
   if (!entry) {
@@ -485,10 +491,6 @@ function recordArtistAllocation(
 function addRepeated(sum: number, weight: number, count: number): number {
   for (let i = 0; i < count; i++) sum += weight;
   return sum;
-}
-
-function isUnknownOnly(alloc: Map<string, number>): boolean {
-  return alloc.size === 1 && alloc.has(unknownGenre);
 }
 
 export function createListeningStories(
@@ -597,10 +599,16 @@ export function createListeningStories(
           allocations,
         );
       }
-      for (const [tag, weight] of allocations) {
-        const key = tag === unknownGenre ? 'unknown' : 'genre:' + tag;
-        add(bucket.genres, key, tag, weight, ms * weight);
-        add(totalGenres, key, tag, weight, ms * weight);
+      for (let j = 0; j < allocations.length; j++) {
+        const entry = allocations[j];
+        add(
+          bucket.genres,
+          entry.key,
+          entry.tag,
+          entry.weight,
+          ms * entry.weight,
+        );
+        add(totalGenres, entry.key, entry.tag, entry.weight, ms * entry.weight);
       }
       total++;
       totalMs += ms;
@@ -716,13 +724,12 @@ export function createListeningStories(
           const contributors: StoryGenreArtist[] = [];
           for (const entry of bucket.artistAllocs.values()) {
             let events = 0;
-            const w0 = entry.firstAlloc.get(genre.name);
-            if (w0 !== undefined)
-              events = addRepeated(events, w0, entry.firstCount);
+            const w0 = allocationWeight(entry.firstAlloc, genre.name);
+            if (w0 > 0) events = addRepeated(events, w0, entry.firstCount);
             if (entry.extra) {
               for (const [alloc, count] of entry.extra) {
-                const w = alloc.get(genre.name);
-                if (w !== undefined) events = addRepeated(events, w, count);
+                const w = allocationWeight(alloc, genre.name);
+                if (w > 0) events = addRepeated(events, w, count);
               }
             }
             if (events > 0) {
@@ -1176,7 +1183,7 @@ export function createListeningStoriesGenreArtists(
       firstEligible = -1;
     const isOther = genre === 'other';
     const byAlloc = isOther
-      ? new Map<Map<string, number>, { events: number; ms: number }>()
+      ? new Map<GenreAllocation, { events: number; ms: number }>()
       : null;
     const targetTag = isOther
       ? ''
@@ -1205,7 +1212,11 @@ export function createListeningStoriesGenreArtists(
         bucket.events++;
         bucket.ms += ms;
       }
-      if (isOther ? !isUnknownOnly(allocations) : allocations.has(targetTag)) {
+      if (
+        isOther
+          ? !isUnknownOnly(allocations)
+          : allocationWeight(allocations, targetTag) > 0
+      ) {
         let monthAllocs = monthlyArtistAllocs.get(rowMonth);
         if (!monthAllocs) {
           monthAllocs = new Map();
@@ -1221,14 +1232,14 @@ export function createListeningStoriesGenreArtists(
     }
     if (byAlloc) {
       for (const [allocations, bucket] of byAlloc) {
-        for (const [tag, weight] of allocations) {
-          const key = tag === unknownGenre ? 'unknown' : 'genre:' + tag;
+        for (let j = 0; j < allocations.length; j++) {
+          const entry = allocations[j];
           add(
             totalGenres,
-            key,
-            tag,
-            weight * bucket.events,
-            bucket.ms * weight,
+            entry.key,
+            entry.tag,
+            entry.weight * bucket.events,
+            bucket.ms * entry.weight,
           );
         }
       }
@@ -1242,23 +1253,24 @@ export function createListeningStoriesGenreArtists(
         )
       : null;
     const otherWeightCache = isOther
-      ? new Map<Map<string, number>, number>()
+      ? new Map<GenreAllocation, number>()
       : null;
-    const getOtherWeight = (alloc: Map<string, number>): number => {
+    const getOtherWeight = (alloc: GenreAllocation): number => {
       let weight = otherWeightCache!.get(alloc);
       if (weight !== undefined) return weight;
       weight = 0;
-      for (const [tag, w] of alloc) {
-        if (tag === unknownGenre) continue;
-        if (visibleKeys!.has('genre:' + tag)) continue;
-        weight += w;
+      for (let j = 0; j < alloc.length; j++) {
+        const entry = alloc[j];
+        if (entry.tag === unknownGenre) continue;
+        if (visibleKeys!.has(entry.key)) continue;
+        weight += entry.weight;
       }
       otherWeightCache!.set(alloc, weight);
       return weight;
     };
     const getWeight = isOther
       ? getOtherWeight
-      : (alloc: Map<string, number>) => alloc.get(targetTag) ?? 0;
+      : (alloc: GenreAllocation) => allocationWeight(alloc, targetTag);
     const contributorsForMonth = (m: string): StoryGenreArtist[] => {
       const monthAllocs = monthlyArtistAllocs.get(m);
       if (!monthAllocs) return [];

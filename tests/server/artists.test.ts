@@ -1618,3 +1618,99 @@ test('artists.list caches normalized names lazily per revision and refreshes on 
   expect(afterPreloaded.entries[0].name).toBe('Preloaded Artist');
   expect(otherArtists.list('alpha').total).toBe(0);
 });
+
+test('GET /api/entity returns canonical artist_key for tracks and albums, including grouped music artists', async () => {
+  const db = memory();
+  const base = 'https://stats.example.test';
+  const req = (path: string, method = 'GET', body?: unknown) =>
+    new Request(base + path, {
+      method,
+      headers: {
+        origin: base,
+        ...(body ? { 'content-type': 'application/json' } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  const trackA = `spotify:track:${id('a')}`;
+  const trackB = `spotify:track:${id('b')}`;
+  importHistory(db, 'entity-artist-keys.json', [
+    {
+      ts: '2025-05-01T12:00:00Z',
+      ms_played: 180000,
+      master_metadata_track_name: 'Song A',
+      master_metadata_album_artist_name: 'Alpha',
+      master_metadata_album_album_name: 'Alpha LP',
+      spotify_track_uri: trackA,
+    },
+    {
+      ts: '2025-05-02T12:00:00Z',
+      ms_played: 180000,
+      master_metadata_track_name: 'Song B',
+      master_metadata_album_artist_name: 'アルファ',
+      master_metadata_album_album_name: 'Alias LP',
+      spotify_track_uri: trackB,
+    },
+  ]);
+
+  const offline = (() => {
+    throw new Error('Unexpected network request');
+  }) as unknown as typeof fetch;
+  const app = createApp(db, {
+    publicUrl: base,
+    spotifyFetch: offline,
+    metadataFetch: offline,
+  });
+
+  // Before grouping, track and album resolve to normalized ungrouped artist keys.
+  const trackBefore = await (
+    await app.handle(
+      req(`/api/entity?kind=track&key=${encodeURIComponent(trackA)}`),
+    )
+  ).json();
+  expect(trackBefore.artist_key).toBe('alpha');
+  expect(trackBefore.albums[0]?.key).toBeTruthy();
+
+  const albumBefore = await (
+    await app.handle(
+      req(
+        `/api/entity?kind=album&key=${encodeURIComponent(trackBefore.albums[0].key)}`,
+      ),
+    )
+  ).json();
+  expect(albumBefore.artist_key).toBe('alpha');
+
+  // Group 'alpha' and 'アルファ' into one canonical music artist group.
+  const artists = createArtists(db);
+  const groupRes = await app.handle(
+    req('/api/artist-groups', 'POST', {
+      key: 'alpha',
+      revision: artists.configuration('alpha').revision,
+      name: 'Combined Alpha',
+      members: ['alpha', 'アルファ'],
+    }),
+  );
+  expect(groupRes.status).toBe(200);
+  const group = await groupRes.json();
+
+  const trackAfterA = await (
+    await app.handle(
+      req(`/api/entity?kind=track&key=${encodeURIComponent(trackA)}`),
+    )
+  ).json();
+  const trackAfterB = await (
+    await app.handle(
+      req(`/api/entity?kind=track&key=${encodeURIComponent(trackB)}`),
+    )
+  ).json();
+  const albumAfter = await (
+    await app.handle(
+      req(
+        `/api/entity?kind=album&key=${encodeURIComponent(trackAfterB.albums[0].key)}`,
+      ),
+    )
+  ).json();
+
+  expect(trackAfterA.artist_key).toBe(group.key);
+  expect(trackAfterB.artist_key).toBe(group.key);
+  expect(albumAfter.artist_key).toBe(group.key);
+});

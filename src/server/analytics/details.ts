@@ -260,6 +260,7 @@ export function buildEntityDetails(
       )
       .slice(0, 50);
   const first = rows[0];
+  const resolvedArtist = resolveArtist(first);
   const onThisDayPlaces =
     onThisDay && kind !== 'album'
       ? (kind === 'artist' ? onThisDay.artists : onThisDay.tracks).get(key)
@@ -275,11 +276,12 @@ export function buildEntityDetails(
       : {}),
     name:
       kind === 'artist'
-        ? resolveArtist(first).name
+        ? resolvedArtist.name
         : kind === 'album'
           ? first.album!
           : first.title,
     artist: first.artist,
+    artist_key: resolvedArtist.key,
     catalog: null,
     events: rows.length,
     measured_ms: rows.reduce((sum, row) => sum + (row.ms_played ?? 0), 0),

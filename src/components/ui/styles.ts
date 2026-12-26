@@ -3,6 +3,7 @@
 import './kicker.css';
 import './page-heading.css';
 import './tabs.css';
+import './overflow-fade.css';
 import './panel.css';
 import './button.css';
 import './date-swap-button.css';

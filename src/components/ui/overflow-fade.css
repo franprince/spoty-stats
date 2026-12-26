@@ -1,0 +1,26 @@
+@layer primitives {
+  /* Fade edges of a horizontal scroll container where more content sits off-screen. */
+  .ui-overflow-fade[data-more-start] {
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      var(--text) var(--space-32)
+    );
+  }
+  .ui-overflow-fade[data-more-end] {
+    mask-image: linear-gradient(
+      to left,
+      transparent,
+      var(--text) var(--space-32)
+    );
+  }
+  .ui-overflow-fade[data-more-start][data-more-end] {
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      var(--text) var(--space-32),
+      var(--text) calc(100% - var(--space-32)),
+      transparent
+    );
+  }
+}

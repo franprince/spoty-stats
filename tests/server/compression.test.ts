@@ -1,14 +1,13 @@
 import { afterEach, expect, spyOn, test } from 'bun:test';
 import { brotliDecompressSync, gunzipSync } from 'node:zlib';
-import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import {
   acceptsBrotli,
   acceptsGzip,
   createGzipCache,
 } from '../../src/server/compression';
 import { createStaticHandler } from '../../src/server/static';
+import { createTempDir, removeTempDirs } from './fixtures/temp-dir';
 
 const cleanups: (() => void)[] = [];
 afterEach(() =>
@@ -17,6 +16,7 @@ afterEach(() =>
     .reverse()
     .forEach((close) => close()),
 );
+afterEach(removeTempDirs);
 
 test('gzip negotiation honors explicit refusals, wildcard and weights', () => {
   for (const header of [
@@ -67,11 +67,10 @@ test('same-key compression is shared and cached; source revisions stay separate'
 });
 
 test('static assets compress, hashed assets remain cacheable and HTML revalidates', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'spoty-static-'));
+  const dir = createTempDir('spoty-static-');
   const handler = createStaticHandler(dir);
   cleanups.push(() => {
     handler.close();
-    rmSync(dir, { recursive: true, force: true });
   });
   const source = 'export const example = "music";\n'.repeat(1000);
   const html = '<!doctype html><title>Archive</title>';
@@ -266,7 +265,7 @@ test('lazy compression source skips loading on hits, small inputs, saturated que
 });
 
 test('static handler defers disk reads on warm hits, small files, and reads once on brotli-to-gzip fallback', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'spoty-static-lazy-'));
+  const dir = createTempDir('spoty-static-lazy-');
   const handler = createStaticHandler(dir);
   const originalBunFile = Bun.file.bind(Bun);
   let arrayBufferCalls = 0;
@@ -284,7 +283,6 @@ test('static handler defers disk reads on warm hits, small files, and reads once
   cleanups.push(() => {
     fileSpy.mockRestore();
     handler.close();
-    rmSync(dir, { recursive: true, force: true });
   });
 
   const source = 'export const example = "music";\n'.repeat(1000);

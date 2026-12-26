@@ -1,15 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import {
-  mkdtemp,
-  readFile,
-  readdir,
-  rename,
-  rm,
-  stat,
-  writeFile,
-} from 'node:fs/promises';
+import { readFile, readdir, rename, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { openDatabase } from '../../src/server/database';
 import {
   createImportJobs,
@@ -18,6 +9,7 @@ import {
 import { createApp } from '../../src/server/http';
 import { exportBackup } from '../../src/server/importer';
 import { terminalImport, type ImportJob } from '../../src/shared/import-jobs';
+import { createTempDir, removeTempDirs } from './fixtures/temp-dir';
 
 const resources: {
   root: string;
@@ -26,7 +18,7 @@ const resources: {
 }[] = [];
 const servers: ReturnType<typeof Bun.serve>[] = [];
 async function setup(options: Parameters<typeof createImportJobs>[1] = {}) {
-  const root = await mkdtemp(join(tmpdir(), 'spotystats-import-test-'));
+  const root = createTempDir('spotystats-import-test-');
   const path = join(root, 'archive.db');
   const db = openDatabase(path);
   const resource = { root, db, jobs: await createImportJobs(path, options) };
@@ -35,12 +27,12 @@ async function setup(options: Parameters<typeof createImportJobs>[1] = {}) {
 }
 afterEach(async () => {
   for (const server of servers.splice(0)) server.stop(true);
-  for (const { root, db, jobs } of resources.splice(0)) {
+  for (const { db, jobs } of resources.splice(0)) {
     await jobs?.close();
     db.close();
-    await rm(root, { recursive: true, force: true });
   }
 });
+afterEach(removeTempDirs);
 const history = (n = 1) =>
   Array.from({ length: n }, (_, index) => ({
     ts: new Date(Date.UTC(2026, 0, 1) + index * 60000).toISOString(),

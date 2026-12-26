@@ -1,25 +1,13 @@
 import { afterEach, expect, test } from 'bun:test';
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { removeFileIfExists } from '../../src/server/fs';
+import { createTempDir, removeTempDirs } from './fixtures/temp-dir';
 
-const dirs: string[] = [];
-afterEach(() => {
-  for (const dir of dirs.splice(0))
-    rmSync(dir, { recursive: true, force: true });
-});
+afterEach(removeTempDirs);
 
 function makeTempDir() {
-  const dir = mkdtempSync(join(tmpdir(), 'spoty-stats-fs-'));
-  dirs.push(dir);
-  return dir;
+  return createTempDir('spoty-stats-fs-');
 }
 
 test('removeFileIfExists deletes an existing file', async () => {

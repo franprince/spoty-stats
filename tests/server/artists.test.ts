@@ -1,6 +1,4 @@
 import { afterEach, expect, spyOn, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDatabase, readState } from '../../src/server/database';
 import {
@@ -39,8 +37,10 @@ import { createMetadataRankings } from '../../src/server/metadata-rankings';
 import { createCalculator } from '../../src/server/analytics-cache/calculator';
 import { calculationFor } from '../../src/server/analytics-cache/request';
 import { createAnalyticsService } from '../../src/server/analytics-cache/service';
+import { createTempDir, removeTempDirs } from './fixtures/temp-dir';
 
 afterEach(closeDatabases);
+afterEach(removeTempDirs);
 
 test('an explicit artwork lookup replaces an owner-supplied name with provider evidence and retains the override', async () => {
   const { db, artists } = fixture();
@@ -871,7 +871,7 @@ test('cold /api/report decoration performs zero direct effective_events scans wh
 });
 
 test('GET /api/artists and artist mutations run off-thread without main-thread effective_events scans on a file-backed server', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'artists-worker-'));
+  const dir = createTempDir('artists-worker-');
   const path = join(dir, 'archive.db');
   const db = openDatabase(path);
   const analyticsService = createAnalyticsService(db, { databasePath: path });
@@ -1068,7 +1068,6 @@ test('GET /api/artists and artist mutations run off-thread without main-thread e
   } finally {
     analyticsService.close();
     db.close();
-    rmSync(dir, { recursive: true, force: true });
   }
 });
 

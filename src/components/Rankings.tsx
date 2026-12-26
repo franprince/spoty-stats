@@ -1,4 +1,5 @@
 import { Suspense, useState, type ReactNode } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import type {
   DashboardReport,
   Filters,
@@ -13,6 +14,7 @@ import {
   type RankedItem,
   type RankingKind,
   type RankingPage,
+  type RankingSort,
 } from '../shared/rankings';
 import { allFilters } from '../navigation';
 import { hours, number } from '../api';
@@ -32,10 +34,17 @@ import {
 } from './ui';
 import { lazyWithRetry } from '../lib/lazy-recovery';
 import { TimeListened } from './favorites/TimeListened';
-import { pageSize, useRankingQuery } from './favorites/ranking-query';
+import {
+  fetchRankingPage,
+  pageSize,
+  rankingPageQueryKey,
+  useRankingQuery,
+  useRankingSort,
+} from './favorites/ranking-query';
 import {
   RankingPagination,
   RankingSearchField,
+  RankingSortControl,
 } from './favorites/RankingControls';
 import { listens } from './favorites/countdown-copy';
 import { EntityDetailsDialog } from './EntityDetailsDialog';
@@ -122,6 +131,7 @@ export function Rankings({
     ...report.filters,
   };
   const [kind, setKind] = useState<RankingKind>(initialKind);
+  const [sort, setSort] = useRankingSort();
   const [prevInitialKind, setPrevInitialKind] =
     useState<RankingKind>(initialKind);
   if (prevInitialKind !== initialKind) {
@@ -130,11 +140,15 @@ export function Rankings({
   }
   const { ref: categoryRef, more: categoryMore } =
     useHorizontalOverflow<HTMLDivElement>(kind);
+  const title =
+    sort === 'measured_time'
+      ? `Your most listened ${kind}`
+      : `Your most recorded ${kind}`;
   const heading = (
     <div className="ui-panel-heading is-section">
       <div>
         <span className="ui-kicker is-row">Favorites / Top lists</span>
-        <h2>Your most recorded {kind}</h2>
+        <h2>{title}</h2>
       </div>
       <div
         className="ranking-category-frame"
@@ -170,7 +184,7 @@ export function Rankings({
       <section className="ui-panel rankings-panel">
         {heading}
         <SectionShell
-          name={`Your most recorded ${kind}`}
+          name={title}
           subject="these rankings"
           resetKey={`${kind}:${query}`}
           loadingLabel="Loading rankings…"
@@ -182,6 +196,8 @@ export function Rankings({
             filters={activeFilters}
             archive={archive}
             recovery={recovery}
+            sort={sort}
+            onSortChange={setSort}
           />
         </SectionShell>
       </section>
@@ -189,6 +205,8 @@ export function Rankings({
   return (
     <EntityRankings
       kind={kind}
+      sort={sort}
+      onSortChange={setSort}
       heading={heading}
       report={report}
       query={query}
@@ -202,6 +220,8 @@ export function Rankings({
 
 function EntityRankings({
   kind,
+  sort,
+  onSortChange,
   heading,
   report,
   query,
@@ -211,6 +231,8 @@ function EntityRankings({
   onOpenWeekly,
 }: FilteredViewProps & {
   kind: EntityRankingKind;
+  sort: RankingSort;
+  onSortChange: (next: RankingSort) => void;
   heading: ReactNode;
   report: DashboardReport;
   filters: Filters;
@@ -225,10 +247,30 @@ function EntityRankings({
     loaded,
     tableRef,
     go,
-  } = useRankingQuery<RankingPage>(kind, query, ({ offset, term }) => {
-    if (term) return true;
-    const page = reportPage(report, kind, offset);
-    return !page || page.total === null;
+  } = useRankingQuery<RankingPage>(
+    kind,
+    query,
+    ({ offset, term, sort: activeSort }) => {
+      if (activeSort === 'measured_time' || term) return true;
+      const page = reportPage(report, kind, offset);
+      return !page || page.total === null;
+    },
+    sort,
+  );
+  // Shares the page-1 queryKey with useRankingQuery so React Query deduplicates
+  // it on page 1 while keeping the No. 1 spotlight and countdown aligned on later pages.
+  const measuredLeadersQuery = useQuery({
+    queryKey: rankingPageQueryKey(query, kind, 'measured_time', 0, ''),
+    queryFn: ({ signal }) =>
+      fetchRankingPage<RankingPage>(
+        query,
+        kind,
+        'measured_time',
+        0,
+        '',
+        signal,
+      ),
+    enabled: sort === 'measured_time',
   });
   const [selected, setSelected] = useState<{
     kind: CatalogKind;
@@ -237,8 +279,11 @@ function EntityRankings({
   const [countdownOpen, setCountdownOpen] = useState(false);
   const details = kindDetails[kind];
   const leaders =
-    (report as Partial<Record<EntityRankingKind, Ranking[]>>)[kind] ?? [];
-  const seed = !term ? reportPage(report, kind, offset) : undefined;
+    sort === 'measured_time'
+      ? (measuredLeadersQuery.data?.items ?? [])
+      : ((report as Partial<Record<EntityRankingKind, Ranking[]>>)[kind] ?? []);
+  const seed =
+    sort === 'events' && !term ? reportPage(report, kind, offset) : undefined;
   // Loaded results first, then what the report already holds, then the last page.
   const shown: Shown | undefined = loaded ?? seed ?? rankings.data;
   const seeded = !!shown && shown === seed;
@@ -260,7 +305,11 @@ function EntityRankings({
   const open = (item: Ranking) => setSelected({ kind: details.entity, item });
   const leader = leaders[0];
   const tiedAtOne =
-    !!leader && leaders.length > 1 && leaders[1].count === leader.count;
+    !!leader &&
+    leaders.length > 1 &&
+    (sort === 'measured_time'
+      ? leaders[1].measured_ms === leader.measured_ms
+      : leaders[1].count === leader.count);
   const allTime = !report.period?.from && !report.period?.to;
   const hasWeekly = report.summary.events > 0;
 
@@ -284,6 +333,7 @@ function EntityRankings({
                 <span className="ranking-spotlight-rank">No. 1</span>
                 {tiedAtOne ? ' · Tied' : ''}
                 {allTime ? ' · All time' : ''}
+                {sort === 'measured_time' ? ' · Measured time' : ''}
               </p>
               <div className="ranking-spotlight-title">
                 <button
@@ -297,10 +347,22 @@ function EntityRankings({
                   {kind !== 'artists' && leader.artist
                     ? `${leader.artist} · `
                     : ''}
-                  {listens(leader.count)}
-                  {leader.measured_events > 0
-                    ? ` · ${hours(leader.measured_ms)} h measured`
-                    : ''}
+                  {sort === 'measured_time' ? (
+                    <>
+                      {leader.measured_events > 0
+                        ? `${hours(leader.measured_ms)} h measured`
+                        : '0 measured'}
+                      {' · '}
+                      {listens(leader.count)}
+                    </>
+                  ) : (
+                    <>
+                      {listens(leader.count)}
+                      {leader.measured_events > 0
+                        ? ` · ${hours(leader.measured_ms)} h measured`
+                        : ''}
+                    </>
+                  )}
                 </span>
               </div>
             </div>
@@ -329,12 +391,15 @@ function EntityRankings({
         </section>
       )}
       <div className="ranking-search-bar">
-        <RankingSearchField
-          label="Search these rankings"
-          placeholder="Artist, track or album"
-          value={search}
-          onChange={onSearchChange}
-        />
+        <div className="ranking-search-controls">
+          <RankingSearchField
+            label="Search these rankings"
+            placeholder="Artist, track or album"
+            value={search}
+            onChange={onSearchChange}
+          />
+          <RankingSortControl value={sort} onChange={onSortChange} />
+        </div>
         <p className="ranking-count" aria-live="polite">
           {total === null
             ? 'Counting results…'
@@ -367,8 +432,24 @@ function EntityRankings({
               <tr>
                 <th>Rank</th>
                 <th>{details.column}</th>
-                <th>Events</th>
-                <th>Time listened</th>
+                <th
+                  className={
+                    sort === 'events' ? 'ranking-col-active' : undefined
+                  }
+                  aria-sort={sort === 'events' ? 'descending' : undefined}
+                >
+                  Events
+                </th>
+                <th
+                  className={
+                    sort === 'measured_time' ? 'ranking-col-active' : undefined
+                  }
+                  aria-sort={
+                    sort === 'measured_time' ? 'descending' : undefined
+                  }
+                >
+                  Time listened
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -421,10 +502,23 @@ function EntityRankings({
                       </div>
                     </div>
                   </td>
-                  <td className="ui-table-stacked-events" data-label="Events">
+                  <td
+                    className={
+                      item.rank === 1 && sort === 'events'
+                        ? 'ui-table-stacked-events ranking-cell-leader'
+                        : 'ui-table-stacked-events'
+                    }
+                    data-label="Events"
+                  >
                     {number(item.count)}
                   </td>
-                  <td className="ui-table-stacked-time">
+                  <td
+                    className={
+                      item.rank === 1 && sort === 'measured_time'
+                        ? 'ui-table-stacked-time ranking-cell-leader'
+                        : 'ui-table-stacked-time'
+                    }
+                  >
                     <TimeListened item={item} />
                   </td>
                 </tr>
@@ -483,6 +577,8 @@ function EntityRankings({
             <CountdownModal
               report={report}
               kind={kind}
+              sort={sort}
+              leaders={sort === 'measured_time' ? leaders : undefined}
               onClose={() => setCountdownOpen(false)}
             />
           </Suspense>

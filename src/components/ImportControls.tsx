@@ -138,6 +138,7 @@ export function ImportControls({
   const [error, setError] = useState('');
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [showQueue, setShowQueue] = useState(false);
+  const [queueNotice, setQueueNotice] = useState('');
   const [phase, setPhase] = useState<QueuePhase>('idle');
   const [stopping, setStopping] = useState(false);
   // The file this page is sending, and its place in the selection.
@@ -328,6 +329,7 @@ export function ImportControls({
     stopRequested.current = false;
     setStopping(false);
     setError('');
+    setQueueNotice('');
     return controller;
   }
 
@@ -360,20 +362,23 @@ export function ImportControls({
       queueRef.current = [];
       setQueue([]);
       setShowQueue(false);
+      setQueueNotice('');
     }
   }
 
-  async function runQueue(controller: AbortController, singleId?: string) {
+  async function runQueue(controller: AbortController, startId?: string) {
     const { signal } = controller;
     let currentItem: QueueItem | undefined;
+    let pendingStartId = startId;
     try {
       while (true) {
         if (stopRequested.current || signal.aborted) break;
-        const next = singleId
+        const next = pendingStartId
           ? queueRef.current.find(
-              (item) => item.id === singleId && item.status === 'waiting',
+              (item) => item.id === pendingStartId && item.status === 'waiting',
             )
           : queueRef.current.find((item) => item.status === 'waiting');
+        pendingStartId = undefined;
         if (!next) break;
         currentItem = next;
         const total = queueRef.current.length;
@@ -400,7 +405,6 @@ export function ImportControls({
         await waitForImport(saved, signal);
         setItemStatus(next.id, 'complete', { jobId: saved.id });
         currentItem = undefined;
-        if (singleId) break;
       }
       if (!stopRequested.current && !signal.aborted) {
         clearIfDone();
@@ -445,8 +449,14 @@ export function ImportControls({
         item.status === 'waiting' || (showQueue && item.status === 'failed'),
     );
     if (hasPausedQueue) {
-      setQueueItems((previous) => [...previous, ...items]);
+      const nextQueue = setQueueItems((previous) => [...previous, ...items]);
       setShowQueue(true);
+      const hasFailed = nextQueue.some((item) => item.status === 'failed');
+      setQueueNotice(
+        hasFailed
+          ? `Added ${counted(items.length, 'file')} to the paused queue. Retry failed files or click Continue remaining to upload.`
+          : `Added ${counted(items.length, 'file')} to the paused queue. Click Continue remaining to upload.`,
+      );
       if (input.current) input.current.value = '';
       return;
     }
@@ -484,7 +494,10 @@ export function ImportControls({
     const next = setQueueItems((previous) =>
       previous.filter((item) => !(item.id === id && item.status === 'waiting')),
     );
-    if (!next.length) setShowQueue(false);
+    if (!next.length) {
+      setShowQueue(false);
+      setQueueNotice('');
+    }
   }
 
   function clearQueue() {
@@ -492,6 +505,7 @@ export function ImportControls({
     queueRef.current = [];
     setQueue([]);
     setShowQueue(false);
+    setQueueNotice('');
     setError('');
   }
 
@@ -505,6 +519,7 @@ export function ImportControls({
     setActivity(`Retrying ${job.name}…`);
     setLoading({ name: job.name, at: 0, of: 1 });
     holdBatch(true, coverage);
+    let resumeQueue = false;
     try {
       const retried = await api<ImportJob>(
         `/api/import-jobs/${encodeURIComponent(job.id)}/retry`,
@@ -519,7 +534,13 @@ export function ImportControls({
       await waitForImport(saved, signal);
       if (queued) {
         setItemStatus(queued.id, 'complete', { jobId: saved.id });
-        clearIfDone();
+        if (!stopRequested.current && !signal.aborted) {
+          if (queueRef.current.some((item) => item.status === 'waiting')) {
+            resumeQueue = true;
+          } else {
+            clearIfDone();
+          }
+        }
       }
     } catch (cause) {
       if (!signal.aborted) {
@@ -530,7 +551,10 @@ export function ImportControls({
         setError(`${job.name}: ${message} Earlier completed imports are kept.`);
       }
     } finally {
-      finish(controller);
+      if (!resumeQueue) finish(controller);
+    }
+    if (resumeQueue) {
+      await runQueue(controller);
     }
   }
 
@@ -563,7 +587,7 @@ export function ImportControls({
       : phase === 'processing'
         ? stopping
           ? `Stopping after current file finishes · ${waitingCount} waiting`
-          : `Stops after current file finishes · ${waitingCount} waiting`
+          : `Processing · ${waitingCount} waiting`
         : failedCount > 0
           ? `Paused on ${counted(failedCount, 'failed file')} · ${waitingCount} waiting`
           : waitingCount > 0
@@ -703,7 +727,9 @@ export function ImportControls({
                 <h3 className="import-queue-title">
                   Import queue ({counted(queue.length, 'file')})
                 </h3>
-                <p className="import-queue-subtitle">{queueSubtitle}</p>
+                <p className="import-queue-subtitle" role="status">
+                  {queueSubtitle}
+                </p>
               </div>
               <div className="import-queue-actions">
                 {queueRunning ? (
@@ -738,6 +764,11 @@ export function ImportControls({
                 )}
               </div>
             </div>
+            {queueNotice && (
+              <p className="import-queue-notice" role="status">
+                {queueNotice}
+              </p>
+            )}
             <ul className="import-queue-list" aria-label="Queued files">
               {queue.map((item) => (
                 <li

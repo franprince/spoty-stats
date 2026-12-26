@@ -970,3 +970,81 @@ test('GET /api/search handles no-match queries, scope=period content filters, in
   expect(periodCustom).not.toBeNull();
   expect(periodCustom!.clock).toBe(false);
 });
+
+test('GET /api/search shares cache across ignored period params in scope=all while isolating scope=period and rejecting malformed period filters', async () => {
+  const db = memory();
+  importHistory(db, 'history.json', [
+    {
+      ts: '2025-02-10T12:00:00.000Z',
+      ms_played: 20000,
+      master_metadata_track_name: 'Pulse Early',
+      master_metadata_album_artist_name: 'Pulse Artist',
+      master_metadata_album_album_name: 'Pulse Album',
+      spotify_track_uri: uri(901),
+      skipped: false,
+    },
+    {
+      ts: '2025-09-10T12:00:00.000Z',
+      ms_played: 180000,
+      master_metadata_track_name: 'Pulse Late',
+      master_metadata_album_artist_name: 'Pulse Artist',
+      master_metadata_album_album_name: 'Pulse Album',
+      spotify_track_uri: uri(902),
+      skipped: false,
+    },
+  ]);
+
+  const cache = createAnalyticsService(db);
+  const app = createApp(db, { publicUrl: base, analyticsService: cache });
+  onBeforeDatabaseClose(() => {
+    app.close();
+    cache.close();
+  });
+
+  const allCold = await app.handle(
+    new Request(`${base}/api/search?q=Pulse&scope=all&timezone=UTC`),
+  );
+  expect(allCold.status).toBe(200);
+  expect(allCold.headers.get('X-Analytics-Cache')).toBe('miss');
+  expect(((await allCold.json()) as GlobalSearchResponse).totals.tracks).toBe(
+    2,
+  );
+
+  // Varying range, anchor, custom dates, and minimum_ms in scope=all hits the same cache entry.
+  const computationsBefore = cache.stats.computations;
+  const allWithPeriodParams = await app.handle(
+    new Request(
+      `${base}/api/search?q=Pulse&scope=all&range=custom&from=2025-09-01&to=2025-09-30&minimum_ms=30000&timezone=UTC`,
+    ),
+  );
+  expect(allWithPeriodParams.status).toBe(200);
+  expect(allWithPeriodParams.headers.get('X-Analytics-Cache')).toBe('hit');
+  expect(cache.stats.computations).toBe(computationsBefore);
+
+  // scope=period with the same query and window does not collide with scope=all and filters results.
+  const periodRes = await app.handle(
+    new Request(
+      `${base}/api/search?q=Pulse&scope=period&range=custom&from=2025-09-01&to=2025-09-30&minimum_ms=30000&timezone=UTC`,
+    ),
+  );
+  expect(periodRes.status).toBe(200);
+  expect(periodRes.headers.get('X-Analytics-Cache')).toBe('miss');
+  const periodBody = (await periodRes.json()) as GlobalSearchResponse;
+  expect(periodBody.scope).toBe('period');
+  expect(periodBody.tracks.map((t) => t.name)).toEqual(['Pulse Late']);
+
+  // Malformed period filters are still rejected with 400 even when scope=all.
+  const badFrom = await app.handle(
+    new Request(
+      `${base}/api/search?q=Pulse&scope=all&range=custom&from=not-a-date&to=2025-09-30&timezone=UTC`,
+    ),
+  );
+  expect(badFrom.status).toBe(400);
+
+  const badMinMs = await app.handle(
+    new Request(
+      `${base}/api/search?q=Pulse&scope=all&minimum_ms=-5&timezone=UTC`,
+    ),
+  );
+  expect(badMinMs.status).toBe(400);
+});

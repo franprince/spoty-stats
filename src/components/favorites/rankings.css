@@ -152,16 +152,8 @@
     gap: var(--space-8) var(--space-16);
     margin-bottom: var(--space-12);
   }
-  .ranking-search-controls {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-end;
-    gap: var(--space-8) var(--space-16);
-    flex: 1 1 320px;
-    min-width: 0;
-  }
-  .ranking-search-controls > .ui-search {
-    flex: 0 1 300px;
+  .ranking-search-bar > .ui-search {
+    flex: 1 1 260px;
     margin: 0;
   }
   .ranking-sort {
@@ -263,13 +255,7 @@
       gap: var(--space-8);
       margin-bottom: var(--space-8);
     }
-    .ranking-search-controls {
-      flex: none;
-      flex-direction: column;
-      align-items: stretch;
-      gap: var(--space-8);
-    }
-    .ranking-search-controls > .ui-search {
+    .ranking-search-bar > .ui-search {
       flex: none;
       width: 100%;
       max-width: none;

@@ -391,15 +391,13 @@ function EntityRankings({
         </section>
       )}
       <div className="ranking-search-bar">
-        <div className="ranking-search-controls">
-          <RankingSearchField
-            label="Search these rankings"
-            placeholder="Artist, track or album"
-            value={search}
-            onChange={onSearchChange}
-          />
-          <RankingSortControl value={sort} onChange={onSortChange} />
-        </div>
+        <RankingSearchField
+          label="Search these rankings"
+          placeholder="Artist, track or album"
+          value={search}
+          onChange={onSearchChange}
+        />
+        <RankingSortControl value={sort} onChange={onSortChange} />
         <p className="ranking-count" aria-live="polite">
           {total === null
             ? 'Counting results…'

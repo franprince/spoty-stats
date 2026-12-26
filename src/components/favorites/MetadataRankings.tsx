@@ -265,15 +265,13 @@ export function MetadataRankings({
         shown && (
           <>
             <div className="ranking-search-bar">
-              <div className="ranking-search-controls">
-                <RankingSearchField
-                  label={words.searchLabel}
-                  placeholder={words.placeholder}
-                  value={search}
-                  onChange={onSearchChange}
-                />
-                <RankingSortControl value={sort} onChange={onSortChange} />
-              </div>
+              <RankingSearchField
+                label={words.searchLabel}
+                placeholder={words.placeholder}
+                value={search}
+                onChange={onSearchChange}
+              />
+              <RankingSortControl value={sort} onChange={onSortChange} />
               <p className="ranking-count" aria-live="polite">
                 {`${number(shown.total)} ${shown.total === 1 ? words.one : words.many}` +
                   (term && !stale ? ` for “${term}”` : '')}

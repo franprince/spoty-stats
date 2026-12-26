@@ -1,7 +1,4 @@
 import { afterEach, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { importHistory } from '../../src/server/importer';
 import { createAnalyticsService } from '../../src/server/analytics-cache/service';
 import {
@@ -12,8 +9,10 @@ import { createApp } from '../../src/server/http';
 import { createFetch } from '../../src/server/fetch';
 import type { PublicPageState } from '../../src/shared/public-page';
 import { closeDatabases, memory } from './fixtures/database';
+import { createTempDir, removeTempDirs } from './fixtures/temp-dir';
 
 afterEach(closeDatabases);
+afterEach(removeTempDirs);
 const base = 'http://127.0.0.1:3005';
 
 function fakePage(available = true) {
@@ -274,7 +273,7 @@ test('the page is answered before the API and before signed-in Home', async () =
 });
 
 test('switching on through the route builds the copy in the same request', async () => {
-  const directory = mkdtempSync(join(tmpdir(), 'spotystats-public-http-'));
+  const directory = createTempDir('spotystats-public-http-');
   const db = memory();
   importHistory(db, 'one.json', [
     {
@@ -342,7 +341,6 @@ test('switching on through the route builds the copy in the same request', async
     expect(nextState.built_at).not.toBeNull();
   } finally {
     analytics.close?.();
-    rmSync(directory, { recursive: true, force: true });
   }
 });
 

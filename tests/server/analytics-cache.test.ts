@@ -1,6 +1,5 @@
 import { afterEach, expect, test } from 'bun:test';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { join } from 'node:path';
 import {
@@ -32,19 +31,20 @@ import { encodeEntry } from '../../src/server/analytics-cache/entry';
 import { saveArtistOrigin } from '../../src/server/listening-stories-origins';
 import { saveEraName } from '../../src/server/listening-stories-eras';
 import { ANALYTICS_VERSION } from '../../src/shared/analytics-cache';
+import { createTempDir, removeTempDirs } from './fixtures/temp-dir';
 
 const base = 'http://127.0.0.1:3005';
 const cleanups: (() => void)[] = [];
 afterEach(() => {
   for (const close of cleanups.splice(0).reverse()) close();
 });
+afterEach(removeTempDirs);
 function database(file = false) {
-  const dir = file ? mkdtempSync(join(tmpdir(), 'analytics-cache-')) : null;
+  const dir = file ? createTempDir('analytics-cache-') : null;
   const path = dir ? join(dir, 'archive.db') : ':memory:';
   const db = openDatabase(path);
   cleanups.push(() => {
     db.close();
-    if (dir) rmSync(dir, { recursive: true, force: true });
   });
   return { db, path };
 }

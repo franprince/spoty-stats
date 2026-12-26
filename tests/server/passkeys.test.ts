@@ -5,8 +5,6 @@ import {
   randomBytes,
   sign,
 } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isoCBOR } from '@simplewebauthn/server/helpers';
 import type {
@@ -21,18 +19,15 @@ import {
   trackDatabase,
   untrackDatabase,
 } from './fixtures/database';
+import { createTempDir, removeTempDirs } from './fixtures/temp-dir';
 import { createApp } from '../../src/server/http';
 import { exportBackup, importHistory } from '../../src/server/importer';
 import { createExports } from '../../src/server/exporter';
 
 const base = 'https://stats.example.com';
 const password = 'test-only-archive-password';
-const directories: string[] = [];
 afterEach(closeDatabases);
-afterEach(() => {
-  for (const path of directories.splice(0))
-    rmSync(path, { recursive: true, force: true });
-});
+afterEach(removeTempDirs);
 const sha = (value: string | Uint8Array) =>
   createHash('sha256').update(value).digest();
 const b64 = (value: Uint8Array) => Buffer.from(value).toString('base64url');
@@ -532,8 +527,7 @@ test('expires pending ceremonies after five minutes and sessions after seven day
 });
 
 test('persists credentials across restart but not sessions or pending ceremonies', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'spoty-passkeys-'));
-  directories.push(dir);
+  const dir = createTempDir('spoty-passkeys-');
   const path = join(dir, 'archive.db');
   const f = fixture(path);
   const session = await f.login();
@@ -975,8 +969,7 @@ test('a production server rejects Vite origins and credentials from another host
 });
 
 test('prepared archive exports also exclude passkey credentials and owner handles', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'spoty-passkey-export-'));
-  directories.push(dir);
+  const dir = createTempDir('spoty-passkey-export-');
   const path = join(dir, 'archive.db');
   const f = fixture(path);
   const device = await enrollment(f, await f.login());

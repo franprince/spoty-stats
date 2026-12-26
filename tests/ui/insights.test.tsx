@@ -13,7 +13,7 @@ import { Insights } from '../../src/components/Insights';
 import { Explore } from '../../src/components/Explore';
 import App from '../../src/App';
 import { renderWithQuery } from './fixtures/query-harness';
-import { stubResizeObserver } from './fixtures/observer';
+import { stubObserver, stubResizeObserver } from './fixtures/observer';
 
 function render(ui: ReactNode) {
   return renderWithQuery(ui, {
@@ -752,4 +752,196 @@ it('resolves stale chart selections after filtering and shows finite empty state
     screen.getByText(/No boomerangs in this selection/),
   ).toBeInTheDocument();
   expect(screen.queryByText(/NaN|Infinity/)).not.toBeInTheDocument();
+});
+
+it('tracks the active Habits section with IntersectionObserver scrollspy', () => {
+  const io = stubObserver();
+  render(<Insights report={report} query="content=music" />);
+
+  const nav = screen.getByRole('navigation', { name: 'Insights sections' });
+  const links = [...nav.querySelectorAll<HTMLAnchorElement>('a')];
+  expect(links).toHaveLength(5);
+  expect(
+    links.filter((link) => link.getAttribute('aria-current') === 'location'),
+  ).toHaveLength(1);
+  expect(screen.getByRole('link', { name: 'Patterns' })).toHaveAttribute(
+    'aria-current',
+    'location',
+  );
+
+  const rhythm = document.getElementById('insights-rhythm')!;
+  const evolution = document.getElementById('insights-evolution')!;
+  expect(io.observe).toHaveBeenCalledWith(rhythm);
+  expect(io.observe).toHaveBeenCalledWith(evolution);
+
+  io.notify({ target: rhythm, isIntersecting: true });
+  expect(screen.getByRole('link', { name: 'Rhythms' })).toHaveAttribute(
+    'aria-current',
+    'location',
+  );
+  expect(screen.getByRole('link', { name: 'Patterns' })).not.toHaveAttribute(
+    'aria-current',
+  );
+
+  io.notify({ target: rhythm, isIntersecting: false });
+  io.notify({ target: evolution, isIntersecting: true });
+  expect(screen.getByRole('link', { name: 'Evolution' })).toHaveAttribute(
+    'aria-current',
+    'location',
+  );
+  expect(
+    links.filter((link) => link.getAttribute('aria-current') === 'location'),
+  ).toHaveLength(1);
+});
+
+it('jumps to sections smoothly and respects reduced motion preferences', async () => {
+  const user = userEvent.setup();
+  const scrollIntoView = vi.fn();
+  const originalScrollIntoView = Object.getOwnPropertyDescriptor(
+    HTMLElement.prototype,
+    'scrollIntoView',
+  );
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+    configurable: true,
+    value: scrollIntoView,
+  });
+
+  try {
+    render(<Insights report={report} query="content=music" />);
+    const returnsLink = screen.getByRole('link', { name: 'Returns' });
+    await user.click(returnsLink);
+    expect(returnsLink).toHaveAttribute('aria-current', 'location');
+    expect(scrollIntoView).toHaveBeenCalledWith({
+      block: 'start',
+      behavior: 'smooth',
+    });
+    expect(window.location.hash).toBe('#insights-returns');
+
+    scrollIntoView.mockClear();
+    document.documentElement.setAttribute('data-reduce-motion', '');
+    await user.click(screen.getByRole('link', { name: 'Rhythms' }));
+    expect(screen.getByRole('link', { name: 'Rhythms' })).toHaveAttribute(
+      'aria-current',
+      'location',
+    );
+    expect(scrollIntoView).toHaveBeenCalledWith({
+      block: 'start',
+      behavior: 'auto',
+    });
+    document.documentElement.removeAttribute('data-reduce-motion');
+
+    scrollIntoView.mockClear();
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((query: string) => ({
+        matches: query === '(prefers-reduced-motion: reduce)',
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    );
+    await user.click(screen.getByRole('link', { name: 'Evolution' }));
+    expect(scrollIntoView).toHaveBeenCalledWith({
+      block: 'start',
+      behavior: 'auto',
+    });
+  } finally {
+    document.documentElement.removeAttribute('data-reduce-motion');
+    if (originalScrollIntoView) {
+      Object.defineProperty(
+        HTMLElement.prototype,
+        'scrollIntoView',
+        originalScrollIntoView,
+      );
+    } else {
+      Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+    }
+  }
+});
+
+it('keeps the active pill scrolled into view on horizontally overflowing mobile strips', () => {
+  const io = stubObserver();
+  const scrollTo = vi.fn();
+  const originalScrollWidth = Object.getOwnPropertyDescriptor(
+    HTMLElement.prototype,
+    'scrollWidth',
+  );
+  const originalClientWidth = Object.getOwnPropertyDescriptor(
+    HTMLElement.prototype,
+    'clientWidth',
+  );
+
+  Object.defineProperty(HTMLElement.prototype, 'scrollWidth', {
+    configurable: true,
+    get() {
+      return this.classList?.contains('section-index') ? 520 : 0;
+    },
+  });
+  Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+    configurable: true,
+    get() {
+      return this.classList?.contains('section-index') ? 320 : 0;
+    },
+  });
+  Object.defineProperty(HTMLElement.prototype, 'scrollTo', {
+    configurable: true,
+    value: scrollTo,
+  });
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+    function (this: HTMLElement) {
+      const box = (left: number, width: number) =>
+        ({ left, right: left + width, width, top: 0, bottom: 40 }) as DOMRect;
+      if (this.classList.contains('section-index')) return box(0, 320);
+      if (this.getAttribute('href') === '#insights-evolution')
+        return box(420, 90);
+      return box(0, 80);
+    },
+  );
+
+  try {
+    render(<Insights report={report} query="content=music" />);
+    scrollTo.mockClear();
+    const evolution = document.getElementById('insights-evolution')!;
+    io.notify({ target: evolution, isIntersecting: true });
+    expect(scrollTo).toHaveBeenCalledWith({
+      left: 305,
+      behavior: 'smooth',
+    });
+  } finally {
+    if (originalScrollWidth)
+      Object.defineProperty(
+        HTMLElement.prototype,
+        'scrollWidth',
+        originalScrollWidth,
+      );
+    else Reflect.deleteProperty(HTMLElement.prototype, 'scrollWidth');
+    if (originalClientWidth)
+      Object.defineProperty(
+        HTMLElement.prototype,
+        'clientWidth',
+        originalClientWidth,
+      );
+    else Reflect.deleteProperty(HTMLElement.prototype, 'clientWidth');
+    Reflect.deleteProperty(HTMLElement.prototype, 'scrollTo');
+    vi.restoreAllMocks();
+  }
+});
+
+it('moves focus to the target section on keyboard jump so Tab continues inside that section', async () => {
+  const user = userEvent.setup();
+  render(<Insights report={report} query="content=music" />);
+
+  const evolutionLink = screen.getByRole('link', { name: 'Evolution' });
+  const evolutionSection = document.getElementById('insights-evolution')!;
+  const focusSpy = vi.spyOn(evolutionSection, 'focus');
+
+  evolutionLink.focus();
+  expect(evolutionLink).toHaveFocus();
+
+  await user.keyboard('{Enter}');
+  expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true });
+  expect(evolutionSection).toHaveFocus();
+
+  await user.tab();
+  expect(screen.getByRole('combobox', { name: 'Insights year' })).toHaveFocus();
 });

@@ -1011,3 +1011,133 @@ it('Shift with the arrows marks a span, Enter hands it over', async () => {
   expect(select.mock.calls).toEqual([['c', 'keys']]);
   expect(picked).toHaveBeenCalledTimes(1);
 });
+
+it('240-month scrubbing and range sweeps reuse cached layout/styles and focus with preventScroll', async () => {
+  const user = userEvent.setup();
+  let derivedReads = 0;
+  const makeTrackedBar = (i: number): WaveBar => {
+    const isGap = i === 120;
+    const value = isGap ? 0 : (i % 12) + 1;
+    const tick = i % 12 === 0 ? String(2006 + i / 12) : undefined;
+    const color = isGap ? undefined : i % 2 === 0 ? 'red' : 'blue';
+    const hollow = i === 239;
+    const faded = i === 1;
+    const bar: WaveBar = {
+      key: `m-${String(i).padStart(3, '0')}`,
+      value,
+      label: `Month ${i}`,
+      disabled: isGap,
+    };
+    Object.defineProperties(bar, {
+      value: {
+        enumerable: true,
+        get: () => {
+          derivedReads++;
+          return value;
+        },
+      },
+      tick: {
+        enumerable: true,
+        get: () => {
+          derivedReads++;
+          return tick;
+        },
+      },
+      color: {
+        enumerable: true,
+        get: () => {
+          derivedReads++;
+          return color;
+        },
+      },
+      hollow: {
+        enumerable: true,
+        get: () => {
+          derivedReads++;
+          return hollow;
+        },
+      },
+      faded: {
+        enumerable: true,
+        get: () => {
+          derivedReads++;
+          return faded;
+        },
+      },
+    });
+    return bar;
+  };
+
+  const archive = Array.from({ length: 240 }, (_, i) => makeTrackedBar(i));
+  const select = vi.fn();
+  const { unmount } = render(<Wave bars={archive} onSelect={select} />);
+  expect(derivedReads).toBeGreaterThan(0);
+
+  const initialButtons = bars();
+  expect(initialButtons).toHaveLength(240);
+
+  derivedReads = 0;
+  const focusSpy = vi.spyOn(HTMLElement.prototype, 'focus');
+
+  // Clicking the inner .kit-wave-fill delegates cleanly to the owning bar button.
+  const bar119 = initialButtons[119];
+  const fill119 = bar119.querySelector('.kit-wave-fill') as HTMLElement;
+  await user.click(fill119);
+  expect(select).toHaveBeenLastCalledWith('m-119', 'pointer');
+  expect(derivedReads).toBe(0);
+
+  // Keyboard navigation skips the gap at 120 and focuses 121 without scrolling.
+  focusSpy.mockClear();
+  await user.keyboard('{ArrowRight}');
+  expect(select).toHaveBeenLastCalledWith('m-121', 'keys');
+  expect(initialButtons[121]).toHaveFocus();
+  expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true });
+  expect(derivedReads).toBe(0);
+
+  // Non-span pointer drag release focuses the target bar without scrolling.
+  vi.spyOn(group(), 'getBoundingClientRect').mockReturnValue({
+    left: 0,
+    width: 240,
+  } as DOMRect);
+  focusSpy.mockClear();
+  await user.pointer([
+    { keys: '[MouseLeft>]', target: group(), coords: { clientX: 10 } },
+    { coords: { clientX: 50.5 } },
+    { keys: '[/MouseLeft]' },
+  ]);
+  expect(select).toHaveBeenLastCalledWith('m-050', 'keys');
+  expect(initialButtons[50]).toHaveFocus();
+  expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true });
+  expect(derivedReads).toBe(0);
+
+  // Every bar DOM node remained attached in place.
+  const afterButtons = bars();
+  for (let i = 0; i < 240; i++) expect(afterButtons[i]).toBe(initialButtons[i]);
+
+  unmount();
+
+  // Range sweeps on the same 240-month archive also skip recomputing cached layout data.
+  const picked = vi.fn();
+  render(<Wave bars={archive} span={spanOf(picked)} />);
+  vi.spyOn(group(), 'getBoundingClientRect').mockReturnValue({
+    left: 0,
+    width: 240,
+  } as DOMRect);
+  derivedReads = 0;
+
+  await user.pointer([
+    { keys: '[MouseLeft>]', target: group(), coords: { clientX: 10.5 } },
+    { coords: { clientX: 30.5 } },
+    { coords: { clientX: 60.5 } },
+    { keys: '[/MouseLeft]' },
+  ]);
+  expect(picked).toHaveBeenLastCalledWith('m-010', 'm-060');
+  expect(derivedReads).toBe(0);
+
+  // Keyboard range sweep + Enter commit.
+  const bar10 = bars()[10];
+  bar10.focus();
+  await user.keyboard('{Shift>}{ArrowRight}{ArrowRight}{/Shift}{Enter}');
+  expect(picked).toHaveBeenLastCalledWith('m-010', 'm-012');
+  expect(derivedReads).toBe(0);
+});

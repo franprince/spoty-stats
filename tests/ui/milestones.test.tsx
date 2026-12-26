@@ -3,6 +3,7 @@ import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { Moments } from '../../src/components/moments/Moments';
+import * as milestoneBadges from '../../src/components/moments/milestone-badges';
 import * as plaqueCard from '../../src/components/moments/plaque-card';
 import { readSeen, seenKey } from '../../src/components/moments/unlock-seen';
 import { planImportUnlocks } from '../../src/components/archive/import-summary';
@@ -1134,4 +1135,52 @@ it('renders EmptySelectionState with All history and Reset filters on an out-of-
   );
   expect(onAllHistory).toHaveBeenCalledOnce();
   expect(onResetFilters).toHaveBeenCalledOnce();
+});
+
+it('defers mounting collapsed song rows until expanded and updates aria-controls', async () => {
+  const user = userEvent.setup();
+  mount(only(panel({ reached: many(14), total: 14, upcoming: [] })));
+  const year = await within(await milestones()).findByRole('article', {
+    name: '2024',
+  });
+  const fold = within(year).getByRole('button', {
+    name: '13 songs that reached 250 counted listens',
+  });
+  expect(fold).toHaveAttribute('aria-expanded', 'false');
+  expect(fold).not.toHaveAttribute('aria-controls');
+  expect(year.querySelector('.ms-song-list')).toBeNull();
+
+  await user.click(fold);
+  expect(fold).toHaveAttribute('aria-expanded', 'true');
+  const list = within(year).getByRole('list', {
+    name: 'Songs that reached 250 counted listens in 2024',
+  });
+  expect(fold).toHaveAttribute('aria-controls', list.id);
+  expect(within(list).getAllByRole('listitem')).toHaveLength(13);
+
+  await user.click(fold);
+  expect(fold).toHaveAttribute('aria-expanded', 'false');
+  expect(fold).not.toHaveAttribute('aria-controls');
+  expect(year.querySelector('.ms-song-list')).toBeNull();
+});
+
+it('does not re-render unchanged MilestoneYear sections when opening EntityDetailsDialog', async () => {
+  const user = userEvent.setup();
+  stubDialog();
+  const yearBadgesSpy = vi.spyOn(milestoneBadges, 'yearBadges');
+  const monthDaySpy = vi.spyOn(milestoneBadges, 'monthDay');
+  mount();
+  const region = await milestones();
+  await within(region).findByRole('list', { name: 'Reached' });
+  expect(yearBadgesSpy).toHaveBeenCalledTimes(3);
+
+  yearBadgesSpy.mockClear();
+  monthDaySpy.mockClear();
+
+  await user.click(within(region).getByRole('button', { name: 'Alpha' }));
+  expect(await screen.findByRole('dialog')).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Close details' }));
+
+  expect(yearBadgesSpy).not.toHaveBeenCalled();
+  expect(monthDaySpy).not.toHaveBeenCalled();
 });

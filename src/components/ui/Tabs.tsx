@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, type KeyboardEvent } from 'react';
+import { useHorizontalOverflow } from './useHorizontalOverflow';
 
 export type TabItem = { id: string; label: string; hint?: string };
 
@@ -11,68 +12,97 @@ export function Tabs({
   items,
   current,
   onSelect,
+  tabId,
+  panelId,
 }: {
   label: string;
   items: TabItem[];
   current: string;
   onSelect: (id: string) => void;
+  tabId?: (id: string) => string;
+  panelId?: (id: string) => string;
 }) {
-  const row = useRef<HTMLElement>(null);
-  const [more, setMore] = useState({ start: false, end: false });
+  const { ref, node, more } = useHorizontalOverflow<HTMLDivElement>(
+    items.length,
+  );
 
   // Scroll the row itself, never the page, so the current tab is on screen.
   useLayoutEffect(() => {
-    const nav = row.current;
-    const tab = nav?.querySelector<HTMLElement>('[aria-current="page"]');
-    if (!nav || !tab) return;
-    const frame = nav.getBoundingClientRect();
+    const tab = node?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!node || !tab) return;
+    const frame = node.getBoundingClientRect();
     const box = tab.getBoundingClientRect();
     if (box.left >= frame.left && box.right <= frame.right) return;
-    const left = box.left - frame.left + nav.scrollLeft;
-    nav.scrollTo?.({ left: Math.max(0, left - (frame.width - box.width) / 2) });
-  }, [current, items.length]);
+    const left = box.left - frame.left + node.scrollLeft;
+    node.scrollTo?.({
+      left: Math.max(0, left - (frame.width - box.width) / 2),
+    });
+  }, [node, current, items.length]);
 
-  useEffect(() => {
-    const nav = row.current;
-    if (!nav || typeof ResizeObserver === 'undefined') return;
-    const read = () => {
-      const start = nav.scrollLeft > 1;
-      const end = nav.scrollLeft + nav.clientWidth < nav.scrollWidth - 1;
-      setMore((was) =>
-        was.start === start && was.end === end ? was : { start, end },
-      );
-    };
-    // The observer reports once on observe, and again when the row resizes.
-    const observer = new ResizeObserver(read);
-    observer.observe(nav);
-    nav.addEventListener('scroll', read, { passive: true });
-    return () => {
-      observer.disconnect();
-      nav.removeEventListener('scroll', read);
-    };
-  }, [items.length]);
+  const currentIndex = items.findIndex((item) => item.id === current);
+  const focusableIndex = currentIndex >= 0 ? currentIndex : 0;
+
+  const handleKeyDown = (
+    event: KeyboardEvent<HTMLButtonElement>,
+    index: number,
+  ) => {
+    // Held with a modifier, the keys belong to the browser (e.g. Alt+Left is Back).
+    if (items.length <= 1 || event.altKey || event.ctrlKey || event.metaKey)
+      return;
+    let nextIndex: number;
+    switch (event.key) {
+      case 'ArrowRight':
+        nextIndex = (index + 1) % items.length;
+        break;
+      case 'ArrowLeft':
+        nextIndex = (index - 1 + items.length) % items.length;
+        break;
+      case 'Home':
+        nextIndex = 0;
+        break;
+      case 'End':
+        nextIndex = items.length - 1;
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    const tabs = node?.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+    tabs?.[nextIndex]?.focus();
+    const nextItem = items[nextIndex];
+    if (nextItem && nextItem.id !== current) {
+      onSelect(nextItem.id);
+    }
+  };
 
   return (
-    <nav
-      ref={row}
+    <div
+      ref={ref}
+      role="tablist"
       className="ui-tabs"
       aria-label={label}
+      aria-orientation="horizontal"
       data-more-start={more.start ? '' : undefined}
       data-more-end={more.end ? '' : undefined}
     >
-      {items.map((item) => (
+      {items.map((item, index) => (
         <button
           key={item.id}
+          id={tabId?.(item.id)}
           type="button"
+          role="tab"
           className="ui-tab"
           aria-label={item.label}
-          aria-current={current === item.id ? 'page' : undefined}
+          aria-selected={current === item.id}
+          aria-controls={panelId?.(item.id)}
+          tabIndex={index === focusableIndex ? 0 : -1}
           title={item.hint}
           onClick={() => onSelect(item.id)}
+          onKeyDown={(event) => handleKeyDown(event, index)}
         >
           {item.label}
         </button>
       ))}
-    </nav>
+    </div>
   );
 }

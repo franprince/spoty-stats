@@ -1070,6 +1070,183 @@ describe('background import controls', () => {
       screen.queryByRole('region', { name: 'Import queue' }),
     ).not.toBeInTheDocument();
   });
+
+  it('pauses list polling during a multi-second upload and refreshes once after completion', async () => {
+    let current = job();
+    let accepted = false;
+    let abortedListPolls = 0;
+    const fetcher = mockApi((url, init) => {
+      if (url === '/api/import-jobs') {
+        init.signal?.addEventListener(
+          'abort',
+          () => {
+            abortedListPolls += 1;
+          },
+          { once: true },
+        );
+        return { jobs: accepted ? [current] : [] };
+      }
+      if (init.method === 'POST') {
+        accepted = true;
+        return json(current, 202);
+      }
+      return current;
+    });
+    const listPolls = () =>
+      fetcher.mock.calls.filter(([url]) => url === '/api/import-jobs').length;
+    const detailPolls = () =>
+      fetcher.mock.calls.filter(([url]) => url === '/api/import-jobs/job-1')
+        .length;
+
+    await mount();
+    expect(listPolls()).toBe(1);
+
+    await select([file().value]);
+    expect(listPolls()).toBe(1);
+
+    for (let step = 1; step <= 4; step += 1) {
+      current = {
+        ...current,
+        stage: 'importing',
+        processed: step,
+        total: 5,
+        updated_at: new Date(
+          Date.parse(current.updated_at) + 1000,
+        ).toISOString(),
+      };
+      await tick(1000);
+      expect(listPolls()).toBe(1);
+      expect(detailPolls()).toBe(step);
+    }
+
+    current = complete(current);
+    await tick(1000);
+    expect(detailPolls()).toBe(5);
+    expect(listPolls()).toBe(2);
+    expect(abortedListPolls).toBe(0);
+    expect(uploadButton()).toBeEnabled();
+  });
+
+  it('pauses list polling during a multi-second retry and refreshes once after completion', async () => {
+    const user = userEvent.setup({ delay: null });
+    let current = job({
+      stage: 'failed',
+      retryable: true,
+      error: 'Worker stopped before completion.',
+    });
+    let abortedListPolls = 0;
+    const fetcher = mockApi((url, init) => {
+      if (url === '/api/import-jobs') {
+        init.signal?.addEventListener(
+          'abort',
+          () => {
+            abortedListPolls += 1;
+          },
+          { once: true },
+        );
+        return { jobs: [current] };
+      }
+      if (init.method === 'POST') {
+        current = {
+          ...current,
+          stage: 'queued',
+          error: undefined,
+          retryable: false,
+          updated_at: '2026-09-12T12:02:00.000Z',
+        };
+        return json(current, 202);
+      }
+      return current;
+    });
+    const listPolls = () =>
+      fetcher.mock.calls.filter(([url]) => url === '/api/import-jobs').length;
+    const detailPolls = () =>
+      fetcher.mock.calls.filter(([url]) => url === '/api/import-jobs/job-1')
+        .length;
+
+    await mount();
+    expect(listPolls()).toBe(1);
+
+    await user.click(
+      screen.getByRole('button', { name: 'Retry history.json' }),
+    );
+    await tick();
+    expect(listPolls()).toBe(1);
+
+    for (let step = 1; step <= 4; step += 1) {
+      current = {
+        ...current,
+        stage: 'importing',
+        processed: step,
+        total: 5,
+        updated_at: new Date(
+          Date.parse(current.updated_at) + 1000,
+        ).toISOString(),
+      };
+      await tick(1000);
+      expect(listPolls()).toBe(1);
+      expect(detailPolls()).toBe(step);
+    }
+
+    current = complete(current);
+    await tick(1000);
+    expect(detailPolls()).toBe(5);
+    expect(listPolls()).toBe(2);
+    expect(abortedListPolls).toBe(0);
+    expect(uploadButton()).toBeEnabled();
+  });
+
+  it('resumes 1,000 ms list polling after a detail poll failure until the server job completes', async () => {
+    let current = job();
+    let accepted = false;
+    const fetcher = mockApi((url, init) => {
+      if (url === '/api/import-jobs')
+        return { jobs: accepted ? [current] : [] };
+      if (init.method === 'POST') {
+        accepted = true;
+        return json(current, 202);
+      }
+      throw new TypeError('Network unavailable.');
+    });
+    const listPolls = () =>
+      fetcher.mock.calls.filter(([url]) => url === '/api/import-jobs').length;
+
+    await mount();
+    expect(listPolls()).toBe(1);
+
+    await select([file().value]);
+    expect(listPolls()).toBe(1);
+
+    // First detail poll fails -> finish() resets phase to idle and invalidates jobsKey.
+    await tick(1010);
+    expect(alerts()).toContain('Network unavailable.');
+    expect(listPolls()).toBe(2);
+    expect(uploadButton()).toBeDisabled();
+
+    // Now idle with an active job, jobsQuery polls GET /api/import-jobs every 1,000 ms.
+    current = {
+      ...current,
+      stage: 'importing',
+      processed: 2,
+      total: 4,
+      updated_at: '2026-09-12T12:00:03.000Z',
+    };
+    await tick(1010);
+    expect(listPolls()).toBe(3);
+    expect(
+      screen.getByText(
+        'history.json: Importing records · 2 / 4 rows processed',
+      ),
+    ).toBeInTheDocument();
+
+    current = complete(current);
+    await tick(1010);
+    expect(listPolls()).toBe(4);
+    expect(
+      screen.getByText(/history.json: 3 observations added/),
+    ).toBeInTheDocument();
+    expect(uploadButton()).toBeEnabled();
+  });
 });
 
 type JobsResponse = { jobs: ImportJob[] };

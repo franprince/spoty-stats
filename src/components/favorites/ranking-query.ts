@@ -1,6 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import type { RankingKind } from '../../shared/rankings';
+import {
+  isRankingSort,
+  type RankingKind,
+  type RankingSort,
+} from '../../shared/rankings';
 import { api } from '../../api';
 import { readUrlParam, writeUrlParam } from '../../navigation';
 
@@ -13,26 +17,85 @@ export interface RankingQueryPage {
   offset: number;
 }
 
+export function readRankingSort(): RankingSort {
+  const raw = readUrlParam('sort', { trim: true });
+  return isRankingSort(raw) ? raw : 'events';
+}
+
+export function useRankingSort() {
+  const [sort, setSortState] = useState<RankingSort>(readRankingSort);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const syncFromUrl = () => setSortState(readRankingSort());
+    window.addEventListener('popstate', syncFromUrl);
+    return () => window.removeEventListener('popstate', syncFromUrl);
+  }, []);
+
+  const setSort = useCallback((next: RankingSort) => {
+    setSortState(next);
+    writeUrlParam(
+      'sort',
+      next === 'measured_time' ? 'measured_time' : '',
+      'push',
+    );
+  }, []);
+
+  return [sort, setSort] as const;
+}
+
+export function rankingPageQueryKey(
+  query: string,
+  kind: RankingKind,
+  sort: RankingSort,
+  offset: number,
+  term: string,
+) {
+  return ['rankings', query, kind, sort, offset, term] as const;
+}
+
+export function fetchRankingPage<T extends RankingQueryPage>(
+  query: string,
+  kind: RankingKind,
+  sort: RankingSort,
+  offset: number,
+  term: string,
+  signal?: AbortSignal,
+) {
+  const params = new URLSearchParams({
+    kind,
+    offset: String(offset),
+    limit: String(pageSize),
+    search: term,
+  });
+  if (sort !== 'events') params.set('sort', sort);
+  return api<T>(`/api/rankings?${query}&${params}`, { signal });
+}
+
 export function useRankingQuery<T extends RankingQueryPage>(
   kind: RankingKind,
   query: string,
-  shouldFetch: (params: { offset: number; term: string }) => boolean = () =>
-    true,
+  shouldFetch: (params: {
+    offset: number;
+    term: string;
+    sort: RankingSort;
+  }) => boolean = () => true,
+  sort: RankingSort = 'events',
 ) {
   const [search, setSearch] = useState(() => readUrlParam('search'));
   // The search the server was last asked for; typing settles before it changes.
   const [term, setTerm] = useState(() =>
     readUrlParam('search', { trim: true }),
   );
-  // A page belongs to the ranking it was opened in; another kind or filter starts over.
-  const [page, setPage] = useState({ kind, offset: 0 });
+  // A page belongs to the ranking it was opened in; another kind, sort or filter starts over.
+  const [page, setPage] = useState({ kind, sort, offset: 0 });
   const [lastQuery, setLastQuery] = useState(query);
   if (query !== lastQuery) {
     setLastQuery(query);
-    setPage({ kind, offset: 0 });
+    setPage({ kind, sort, offset: 0 });
   }
-  const offset = page.kind === kind ? page.offset : 0;
-  const setOffset = (next: number) => setPage({ kind, offset: next });
+  const offset = page.kind === kind && page.sort === sort ? page.offset : 0;
+  const setOffset = (next: number) => setPage({ kind, sort, offset: next });
   const tableRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -64,22 +127,20 @@ export function useRankingQuery<T extends RankingQueryPage>(
   }, []);
 
   const rankings = useQuery({
-    queryKey: ['rankings', query, kind, offset, term],
+    queryKey: rankingPageQueryKey(query, kind, sort, offset, term),
     queryFn: ({ signal }) =>
-      api<T>(
-        `/api/rankings?${query}&` +
-          new URLSearchParams({
-            kind,
-            offset: String(offset),
-            limit: String(pageSize),
-            search: term,
-          }),
-        { signal },
-      ),
-    enabled: shouldFetch({ offset, term }),
-    // Keep the previous page of the same ranking visible while the next loads.
-    placeholderData: (previous) =>
-      previous?.kind === kind ? previous : undefined,
+      fetchRankingPage<T>(query, kind, sort, offset, term, signal),
+    enabled: shouldFetch({ offset, term, sort }),
+    // Keep the previous page of the same ranking and sort order visible while the next loads.
+    placeholderData: (previous, previousQuery) => {
+      if (!previous || !previousQuery) return undefined;
+      const [, , previousKind, previousSort] = previousQuery.queryKey;
+      return previous.kind === kind &&
+        previousKind === kind &&
+        previousSort === sort
+        ? previous
+        : undefined;
+    },
   });
 
   const loaded = rankings.isPlaceholderData ? undefined : rankings.data;

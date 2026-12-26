@@ -1,10 +1,7 @@
 import { expect, test } from 'bun:test';
 import { openDatabase, readState } from '../../src/server/database';
 import { createAnalytics, parseFilters } from '../../src/server/analytics';
-import {
-  buildEntityDetails,
-  buildEntityDetailsIndex,
-} from '../../src/server/analytics/details';
+import { buildEntityDetails } from '../../src/server/analytics/details';
 import { createArtists } from '../../src/server/artists';
 import {
   createAlbumKeyMemoizer,
@@ -367,37 +364,35 @@ test('entity detail cache invalidates when archive revision changes', () => {
   }
 });
 
-test('buildEntityDetails reads only the requested entity bucket on cache hits without rescanning selectedRows', () => {
+test('buildEntityDetails computes a single entity directly and analytics.details caches per-entity hits across kinds', () => {
   const db = openDatabase(':memory:');
   try {
     importHistory(db, 'scan.json', [
       ...times(3, '2025-01-01', 'Alpha', 'One'),
       ...times(20, '2025-01-05', 'Beta', 'Two'),
+      ...times(15, '2025-02-01', 'Beta', 'Two'),
     ]);
     const analytics = createAnalytics(db);
-    const data = analytics.exploreData(filters());
+    const f = filters();
+    const data = analytics.exploreData(f);
     const albumKey = createAlbumKeyMemoizer();
-    const index = buildEntityDetailsIndex(
-      'artist',
-      data.rows,
-      data.keyForTrack,
-      data.resolveArtist,
-      data.local,
-      albumKey,
-    );
     let trackKeyCalls = 0;
     let albumKeyCalls = 0;
+    let resolveArtistCalls = 0;
     const details = buildEntityDetails(
-      filters(),
+      f,
       'artist',
       'alpha',
-      index,
+      data.rows,
       new Map(),
       (row) => {
         trackKeyCalls++;
         return data.keyForTrack(row);
       },
-      data.resolveArtist,
+      (row) => {
+        resolveArtistCalls++;
+        return data.resolveArtist(row);
+      },
       data.local,
       (artist, album) => {
         albumKeyCalls++;
@@ -405,11 +400,65 @@ test('buildEntityDetails reads only the requested entity bucket on cache hits wi
       },
     )!;
     expect(details.events).toBe(3);
-    expect(details.selection_events).toBe(23);
-    expect(details.months?.[0]?.rank).toBe(2);
-    // Only Alpha's 3 rows are touched, never Beta's 20 rows.
+    expect(details.selection_events).toBe(38);
+    expect(details.months).toEqual([
+      { month: '2025-01', events: 3, measured_ms: 180000, rank: 2 },
+      { month: '2025-02', events: 0, measured_ms: 0, rank: null },
+    ]);
+    // Only Alpha's 3 rows are aggregated for tracks/albums, never Beta's 35 rows.
     expect(trackKeyCalls).toBe(3);
     expect(albumKeyCalls).toBe(3);
+    // Pass 1 checks all 38 rows (+1 normalization, +1 display name) and Pass 2
+    // only scans Alpha's active month (23 rows in Jan), skipping Feb's 15 rows.
+    expect(resolveArtistCalls).toBe(1 + 38 + 1 + 23);
+
+    // Missing entities return null immediately after Pass 1 without formatting dates.
+    let missLocalCalls = 0;
+    let missOnThisDayCalls = 0;
+    const missing = buildEntityDetails(
+      f,
+      'artist',
+      'nonexistent',
+      data.rows,
+      new Map(),
+      data.keyForTrack,
+      data.resolveArtist,
+      (ts) => {
+        missLocalCalls++;
+        return data.local(ts);
+      },
+      albumKey,
+      () => {
+        missOnThisDayCalls++;
+        throw new Error('onThisDay should not be computed on a miss');
+      },
+    );
+    expect(missing).toBeNull();
+    expect(missLocalCalls).toBe(0);
+    expect(missOnThisDayCalls).toBe(0);
+
+    // Per-entity cache hits return the cached response across artist, track,
+    // and album clicks without evicting sibling kinds, and null misses do not
+    // evict valid cached entries.
+    const artistFirst = analytics.details(f, 'artist', 'alpha')!;
+    const trackFirst = analytics.details(
+      f,
+      'track',
+      'spotify:track:' + 'AlphaOne'.padEnd(22, 'x'),
+    )!;
+    const albumFirst = analytics.details(f, 'album', 'alpha:alpha album')!;
+    for (let i = 0; i < 80; i++) {
+      expect(analytics.details(f, 'artist', `missing-${i}`)).toBeNull();
+    }
+    expect(analytics.details(f, 'artist', 'alpha')).toBe(artistFirst);
+    expect(
+      analytics.details(
+        f,
+        'track',
+        'spotify:track:' + 'AlphaOne'.padEnd(22, 'x'),
+      ),
+    ).toBe(trackFirst);
+    expect(analytics.details(f, 'album', 'alpha:alpha album')).toBe(albumFirst);
   } finally {
     db.close();
   }

@@ -592,3 +592,75 @@ test('GET /api/search produces identical responses with and without cache across
     'https://i.scdn.co/image/ab67616d0000b2734444444444444444',
   );
 });
+
+test('GET /api/search preserves content filter in scope=all and handles whitespace-only queries in scope=period', async () => {
+  const db = memory();
+  importHistory(db, 'history.json', [
+    {
+      ts: '2024-02-10T12:00:00.000Z',
+      ms_played: 180000,
+      master_metadata_track_name: 'Signal Song',
+      master_metadata_album_artist_name: 'Signal Band',
+      master_metadata_album_album_name: 'Signal Album',
+      spotify_track_uri: uri(501),
+      skipped: false,
+    },
+    {
+      ts: '2024-02-11T12:00:00.000Z',
+      ms_played: 300000,
+      episode_name: 'Signal Episode',
+      episode_show_name: 'Signal Show',
+      spotify_episode_uri: 'spotify:episode:' + '5'.repeat(22),
+      skipped: false,
+    },
+  ]);
+
+  const cache = createAnalyticsService(db);
+  const app = createApp(db, { publicUrl: base, analyticsService: cache });
+  onBeforeDatabaseClose(() => {
+    app.close();
+    cache.close();
+  });
+
+  // Whitespace-only query in scope=period returns empty grouped results with scope preserved.
+  const blankRes = await app.handle(
+    new Request(`${base}/api/search?q=%20%20%20&scope=period&timezone=UTC`),
+  );
+  expect(blankRes.status).toBe(200);
+  expect(await blankRes.json()).toEqual({
+    query: '',
+    scope: 'period',
+    artists: [],
+    tracks: [],
+    albums: [],
+    totals: { artists: 0, tracks: 0, albums: 0 },
+  });
+
+  // scope=all preserves content=music vs content=podcast and keeps their cache entries distinct.
+  const musicRes = await app.handle(
+    new Request(
+      `${base}/api/search?q=Signal&scope=all&content=music&range=28d&timezone=UTC`,
+    ),
+  );
+  expect(musicRes.status).toBe(200);
+  expect(musicRes.headers.get('X-Analytics-Cache')).toBe('miss');
+  const musicBody = (await musicRes.json()) as GlobalSearchResponse;
+  expect(musicBody.tracks.map((t) => t.name)).toEqual(['Signal Song']);
+
+  const podcastRes = await app.handle(
+    new Request(
+      `${base}/api/search?q=Signal&scope=all&content=podcast&range=28d&timezone=UTC`,
+    ),
+  );
+  expect(podcastRes.status).toBe(200);
+  expect(podcastRes.headers.get('X-Analytics-Cache')).toBe('miss');
+  const podcastBody = (await podcastRes.json()) as GlobalSearchResponse;
+  expect(podcastBody.tracks.map((t) => t.name)).toEqual(['Signal Episode']);
+
+  // Repeating content=music with omitted scope hits the cached music entry.
+  const musicHit = await app.handle(
+    new Request(`${base}/api/search?q=Signal&content=music&timezone=UTC`),
+  );
+  expect(musicHit.status).toBe(200);
+  expect(musicHit.headers.get('X-Analytics-Cache')).toBe('hit');
+});

@@ -1,6 +1,6 @@
 import type { Database } from 'bun:sqlite';
 import type { Filters, Observation } from '../shared/types';
-import type { MetadataRankingKind } from '../shared/rankings';
+import type { MetadataRankingKind, RankingSort } from '../shared/rankings';
 import {
   metadataLeaderLimit,
   type DecadeRankedItem,
@@ -11,7 +11,12 @@ import {
 } from '../shared/metadata-rankings';
 import type { Analytics } from './explore/shared';
 import { formatLocalDay } from './analytics/calendar';
-import { pageRanking, type RankingRequest } from './analytics/rankings';
+import {
+  byEvents,
+  byMeasuredTime,
+  pageRanking,
+  type RankingRequest,
+} from './analytics/rankings';
 import { createCatalog } from './catalog';
 import { exportArtistSettings } from './artists';
 import { readArchiveCatalogStamp } from './database';
@@ -60,22 +65,19 @@ const rounded = (value: Tally): Tally => ({
   estimated_ms: Math.round(value.estimated_ms),
   estimated_events: round(value.estimated_events),
 });
-/** The ranked-selection order: listens, then measured time, then key. */
-const byEvents = (
-  a: { count: number; measured_ms: number; key: string },
-  b: { count: number; measured_ms: number; key: string },
-) =>
-  b.count - a.count ||
-  b.measured_ms - a.measured_ms ||
-  a.key.localeCompare(b.key);
-function leaders(map: Map<string, LeaderTally>): MetadataLeader[] {
+const comparatorFor = (sort: RankingSort) =>
+  sort === 'measured_time' ? byMeasuredTime : byEvents;
+function leaders(
+  map: Map<string, LeaderTally>,
+  sort: RankingSort,
+): MetadataLeader[] {
   return [...map.values()]
     .map((item) => ({
       ...item,
       count: round(item.count),
       measured_ms: Math.round(item.measured_ms),
     }))
-    .sort(byEvents)
+    .sort(comparatorFor(sort))
     .slice(0, metadataLeaderLimit);
 }
 function lead(
@@ -121,7 +123,11 @@ export function createMetadataRankings(
 ) {
   const built = new Map<string, Built>();
   let stamp = '';
-  function genres(rows: Observation[], data: Selection): Built {
+  function genres(
+    rows: Observation[],
+    data: Selection,
+    sort: RankingSort,
+  ): Built {
     const profiles = new Map(
       exportArtistSettings(db).artist_profiles.map((profile) => [
         profile.artist_key,
@@ -169,17 +175,17 @@ export function createMetadataRankings(
           ...totals,
           share: round(totals.count / all.count),
           artist_count: genre.artists.size,
-          artists: leaders(genre.artists),
+          artists: leaders(genre.artists, sort),
         };
       })
-      .sort(byEvents);
+      .sort(comparatorFor(sort));
     return {
       coverage: coverage(all, unknown),
       items,
       searchText: items.map((item) => normalize(item.name)),
     };
   }
-  function decades(rows: Observation[]): Built {
+  function decades(rows: Observation[], sort: RankingSort): Built {
     const all = tally(),
       unknown = tally();
     const source =
@@ -307,13 +313,13 @@ export function createMetadataRankings(
           share: round(totals.count / all.count),
           album_count: decade.albums.size,
           album_events: decade.album_events,
-          albums: leaders(decade.albums),
+          albums: leaders(decade.albums, sort),
           years: [...decade.years]
             .map(([year, value]) => ({ year, ...value }))
             .sort((a, b) => a.year - b.year),
         };
       })
-      .sort(byEvents);
+      .sort(comparatorFor(sort));
     return {
       coverage: coverage(all, unknown),
       items,
@@ -353,6 +359,7 @@ export function createMetadataRankings(
         : { ...filters, content: 'music' };
     const key = JSON.stringify([
       request.kind,
+      request.sort,
       selection,
       formatLocalDay(filters.timezone, now()),
     ]);
@@ -360,9 +367,12 @@ export function createMetadataRankings(
     if (!list) {
       const data = analytics.exploreData(selection);
       const rows = data.rows.filter((row) => row.content_type === 'music');
-      list = request.kind === 'genres' ? genres(rows, data) : decades(rows);
+      list =
+        request.kind === 'genres'
+          ? genres(rows, data, request.sort)
+          : decades(rows, request.sort);
       // A handful of selections at most: both lists are small aggregates.
-      if (built.size >= 8) built.delete(built.keys().next().value!);
+      if (built.size >= 16) built.delete(built.keys().next().value!);
       built.set(key, list);
     }
     const { searchText, coverage: covered } = list;

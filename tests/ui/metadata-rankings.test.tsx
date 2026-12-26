@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, screen, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { Rankings } from '../../src/components/Rankings';
@@ -830,4 +830,66 @@ it('keeps genre and decade deep links, and Back, in the address', () => {
   expect(
     screen.getByRole('heading', { name: 'Your most recorded decades' }),
   ).toBeInTheDocument();
+});
+
+it('switches Genres to Measured time, highlights Time listened, and updates expanded leader notes', async () => {
+  window.history.replaceState(
+    null,
+    '',
+    '/?tab=favorites&section=top&kind=genres',
+  );
+  const user = userEvent.setup();
+  const mock = serve();
+  try {
+    mount({ initialKind: 'genres' });
+    await screen.findByRole('button', { name: 'rock' });
+    expect(
+      screen.getByRole('columnheader', { name: 'Listens' }),
+    ).toHaveAttribute('aria-sort', 'descending');
+
+    const rankBy = screen.getByRole('group', { name: 'Rank by' });
+    await user.click(
+      within(rankBy).getByRole('button', { name: 'Measured time' }),
+    );
+
+    expect(
+      screen.getByRole('heading', { name: 'Your most listened genres' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('columnheader', { name: 'Time listened' }),
+    ).toHaveAttribute('aria-sort', 'descending');
+    expect(
+      screen.getByRole('columnheader', { name: 'Listens' }),
+    ).not.toHaveAttribute('aria-sort');
+
+    await waitFor(() => {
+      expect(
+        mock.mock.calls.some(([input]) =>
+          String(input).includes('sort=measured_time'),
+        ),
+      ).toBe(true);
+    });
+
+    await user.click(screen.getByRole('button', { name: 'rock' }));
+    expect(
+      screen.getByText(/by measured time credited to this genre/i),
+    ).toBeInTheDocument();
+
+    // Location helpers preserve sort=measured_time for Top lists.
+    const search = locationSearch({
+      tab: 'favorites',
+      section: 'top',
+      rankingKind: 'genres',
+      rankingSort: 'measured_time',
+    });
+    expect(search).toBe(
+      '?tab=favorites&section=top&kind=genres&sort=measured_time',
+    );
+    expect(parseLocation(search)).toMatchObject({
+      rankingKind: 'genres',
+      rankingSort: 'measured_time',
+    });
+  } finally {
+    window.history.replaceState(null, '', '/');
+  }
 });

@@ -712,3 +712,158 @@ it('degrades safely when ResizeObserver is unavailable for the category switcher
   expect(frame).not.toHaveAttribute('data-more-start');
   expect(frame).not.toHaveAttribute('data-more-end');
 });
+
+it('switches between Listens and Measured time across heading, spotlight, countdown, table, and URL', async () => {
+  window.history.replaceState(
+    null,
+    '',
+    '/?tab=favorites&section=top&kind=tracks',
+  );
+  const user = userEvent.setup();
+  const shortTrack: Ranking = {
+    ...track,
+    key: 'track-short',
+    name: 'Short Hit',
+    artist: 'Artist Short',
+    count: 298,
+    measured_ms: 18.6 * 3600000,
+    measured_events: 298,
+  };
+  const longTrack: Ranking = {
+    ...track,
+    key: 'track-long',
+    name: 'Jóga',
+    artist: 'Björk',
+    count: 280,
+    measured_ms: 23.7 * 3600000,
+    measured_events: 280,
+  };
+  const lists: Record<RankingKind, Ranking[]> = {
+    tracks: [shortTrack, longTrack],
+    artists: [
+      { ...shortTrack, key: 'artist-short', name: 'Artist Short' },
+      { ...longTrack, key: 'artist-long', name: 'Björk' },
+    ],
+    albums: [],
+    genres: [],
+    decades: [],
+  };
+  const mock = serve(lists, (url) => {
+    const kind = url.searchParams.get('kind') as RankingKind;
+    const sort = url.searchParams.get('sort') || 'events';
+    const base = [...(lists[kind] ?? [])];
+    if (sort === 'measured_time') {
+      base.sort((a, b) => b.measured_ms - a.measured_ms || b.count - a.count);
+    }
+    return Response.json({
+      kind,
+      total: base.length,
+      offset: 0,
+      limit: 50,
+      items: base.map((item, index) => ({ ...item, rank: index + 1 })),
+    });
+  });
+
+  try {
+    mount(lists);
+    expect(
+      screen.getByRole('heading', { name: 'Your most recorded tracks' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('columnheader', { name: 'Events' }),
+    ).toHaveAttribute('aria-sort', 'descending');
+    expect(
+      screen.getByRole('columnheader', { name: 'Time listened' }),
+    ).not.toHaveAttribute('aria-sort');
+
+    const spotlight = screen.getByRole('region', {
+      name: 'Number one spotlight',
+    });
+    expect(within(spotlight).getByText('Short Hit')).toBeInTheDocument();
+
+    const rankBy = screen.getByRole('group', { name: 'Rank by' });
+    await user.click(
+      within(rankBy).getByRole('button', { name: 'Measured time' }),
+    );
+
+    expect(
+      screen.getByRole('heading', { name: 'Your most listened tracks' }),
+    ).toBeInTheDocument();
+    expect(window.location.search).toContain('sort=measured_time');
+    expect(
+      screen.getByRole('columnheader', { name: 'Time listened' }),
+    ).toHaveAttribute('aria-sort', 'descending');
+    expect(
+      screen.getByRole('columnheader', { name: 'Events' }),
+    ).not.toHaveAttribute('aria-sort');
+
+    await waitFor(() => {
+      expect(
+        within(
+          screen.getByRole('region', { name: 'Number one spotlight' }),
+        ).getByText('Jóga'),
+      ).toBeInTheDocument();
+    });
+    const measuredSpotlight = screen.getByRole('region', {
+      name: 'Number one spotlight',
+    });
+    expect(measuredSpotlight).toHaveTextContent('Measured time');
+    expect(measuredSpotlight).toHaveTextContent(
+      '23.7 h measured · 280 listens',
+    );
+
+    // Table row 01 matches spotlight.
+    const rows = screen.getAllByRole('row');
+    expect(rows[1]).toHaveTextContent('Jóga');
+    expect(rows[2]).toHaveTextContent('Short Hit');
+
+    // API was requested with sort=measured_time.
+    expect(
+      requests(mock).some(
+        (params) =>
+          params.get('kind') === 'tracks' &&
+          params.get('sort') === 'measured_time',
+      ),
+    ).toBe(true);
+
+    // Countdown modal uses measured-time leaders and copy.
+    await user.click(
+      within(measuredSpotlight).getByRole('button', { name: 'Play countdown' }),
+    );
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('most-listened tracks by measured time');
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Close countdown' }),
+    );
+
+    // Switching category preserves Measured time.
+    await user.click(
+      screen.getByRole('button', { name: 'artists', exact: true }),
+    );
+    expect(
+      screen.getByRole('heading', { name: 'Your most listened artists' }),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(
+        within(
+          screen.getByRole('region', { name: 'Number one spotlight' }),
+        ).getByText('Björk'),
+      ).toBeInTheDocument();
+    });
+
+    // Browser back/popstate restores Listens mode.
+    window.history.replaceState(
+      null,
+      '',
+      '/?tab=favorites&section=top&kind=artists',
+    );
+    fireEvent(window, new PopStateEvent('popstate'));
+    await waitFor(() => {
+      expect(
+        screen.getByRole('heading', { name: 'Your most recorded artists' }),
+      ).toBeInTheDocument();
+    });
+  } finally {
+    window.history.replaceState(null, '', '/');
+  }
+});

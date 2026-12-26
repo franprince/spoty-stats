@@ -218,6 +218,7 @@ export function buildEntityDetails(
       )
       .slice(0, 50);
   const first = rows[0];
+  const resolvedArtist = resolveArtist(first);
   const onThisDayIndex =
     kind !== 'album'
       ? typeof onThisDay === 'function'
@@ -236,11 +237,12 @@ export function buildEntityDetails(
     ...(kind === 'artist' ? { music_artist: allMusic } : {}),
     name:
       kind === 'artist'
-        ? resolveArtist(first).name
+        ? resolvedArtist.name
         : kind === 'album'
           ? first.album!
           : first.title,
     artist: first.artist,
+    artist_key: resolvedArtist.key,
     catalog: null,
     events: rows.length,
     measured_ms,

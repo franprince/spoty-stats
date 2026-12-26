@@ -131,9 +131,16 @@ export function useRankingQuery<T extends RankingQueryPage>(
     queryFn: ({ signal }) =>
       fetchRankingPage<T>(query, kind, sort, offset, term, signal),
     enabled: shouldFetch({ offset, term, sort }),
-    // Keep the previous page of the same ranking visible while the next loads.
-    placeholderData: (previous) =>
-      previous?.kind === kind ? previous : undefined,
+    // Keep the previous page of the same ranking and sort order visible while the next loads.
+    placeholderData: (previous, previousQuery) => {
+      if (!previous || !previousQuery) return undefined;
+      const [, , previousKind, previousSort] = previousQuery.queryKey;
+      return previous.kind === kind &&
+        previousKind === kind &&
+        previousSort === sort
+        ? previous
+        : undefined;
+    },
   });
 
   const loaded = rankings.isPlaceholderData ? undefined : rankings.data;

@@ -867,3 +867,98 @@ it('switches between Listens and Measured time across heading, spotlight, countd
     window.history.replaceState(null, '', '/');
   }
 });
+
+it('does not display rows from the previous measure under the new heading while a measure switch is loading', async () => {
+  window.history.replaceState(
+    null,
+    '',
+    '/?tab=favorites&section=top&kind=tracks',
+  );
+  const user = userEvent.setup();
+  const shortTrack: Ranking = {
+    ...track,
+    key: 'track-short',
+    name: 'Short Hit',
+    artist: 'Artist Short',
+    count: 298,
+    measured_ms: 18.6 * 3600000,
+    measured_events: 298,
+  };
+  const longTrack: Ranking = {
+    ...track,
+    key: 'track-long',
+    name: 'Jóga',
+    artist: 'Artist Long',
+    count: 280,
+    measured_ms: 23.7 * 3600000,
+    measured_events: 280,
+  };
+  const lists: Record<RankingKind, Ranking[]> = {
+    tracks: [shortTrack, longTrack],
+    artists: [],
+    albums: [],
+    genres: [],
+    decades: [],
+  };
+  let releaseMeasured = () => {};
+  const holdMeasured = new Promise<void>((resolve) => {
+    releaseMeasured = resolve;
+  });
+  const fetcher = serve(lists, async (url) => {
+    const kind = url.searchParams.get('kind') as RankingKind;
+    const sort = url.searchParams.get('sort') || 'events';
+    const querySearch = (url.searchParams.get('search') || '')
+      .trim()
+      .toLowerCase();
+    const base = [...(lists[kind] ?? [])];
+    if (sort === 'measured_time') {
+      await holdMeasured;
+      base.sort((a, b) => b.measured_ms - a.measured_ms || b.count - a.count);
+    }
+    const ranked = base
+      .map((item, index) => ({ ...item, rank: index + 1 }))
+      .filter((item) =>
+        `${item.name} ${item.artist}`.toLowerCase().includes(querySearch),
+      );
+    return Response.json({
+      kind,
+      total: ranked.length,
+      offset: 0,
+      limit: 50,
+      items: ranked,
+    });
+  });
+
+  try {
+    mount(lists);
+    // Search forces an /api/rankings fetch under the default events measure so the query has cached previous data.
+    await user.type(search(), 'Artist');
+    expect(
+      await screen.findByText('2 results for “Artist”'),
+    ).toBeInTheDocument();
+    expect(requests(fetcher).length).toBeGreaterThan(0);
+
+    const rankBy = screen.getByRole('group', { name: 'Rank by' });
+    await user.click(
+      within(rankBy).getByRole('button', { name: 'Measured time' }),
+    );
+
+    // Heading immediately announces the new measure, so rows from the previous measure must not remain visible.
+    expect(
+      screen.getByRole('heading', { name: 'Your most listened tracks' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(screen.queryByText('Short Hit')).not.toBeInTheDocument();
+    expect(screen.getByText('Loading rankings…')).toBeInTheDocument();
+
+    releaseMeasured();
+    const table = await screen.findByRole('table');
+    expect(
+      within(table).getByRole('columnheader', { name: 'Time listened' }),
+    ).toHaveAttribute('aria-sort', 'descending');
+    expect(within(table).getAllByRole('row')[1]).toHaveTextContent('Jóga');
+  } finally {
+    releaseMeasured();
+    window.history.replaceState(null, '', '/');
+  }
+});

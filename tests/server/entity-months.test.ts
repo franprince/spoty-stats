@@ -440,24 +440,36 @@ test('buildEntityDetails computes a single entity directly and analytics.details
     // Per-entity cache hits return the cached response across artist, track,
     // and album clicks without evicting sibling kinds, and null misses do not
     // evict valid cached entries.
-    const artistFirst = analytics.details(f, 'artist', 'alpha')!;
-    const trackFirst = analytics.details(
-      f,
-      'track',
-      'spotify:track:' + 'AlphaOne'.padEnd(22, 'x'),
-    )!;
-    const albumFirst = analytics.details(f, 'album', 'alpha:alpha album')!;
+    const trackUri = 'spotify:track:' + 'AlphaOne'.padEnd(22, 'x');
+    const artistFirst = analytics.details(f, 'artist', 'alpha');
+    const trackFirst = analytics.details(f, 'track', trackUri);
+    const albumFirst = analytics.details(f, 'album', 'alpha:alpha album');
+    expect(artistFirst).not.toBeNull();
+    expect(artistFirst).toMatchObject({
+      kind: 'artist',
+      key: 'alpha',
+      name: 'Alpha',
+      events: 3,
+    });
+    expect(trackFirst).not.toBeNull();
+    expect(trackFirst).toMatchObject({
+      kind: 'track',
+      key: trackUri,
+      name: 'One',
+      events: 3,
+    });
+    expect(albumFirst).not.toBeNull();
+    expect(albumFirst).toMatchObject({
+      kind: 'album',
+      key: 'alpha:alpha album',
+      name: 'Alpha album',
+      events: 3,
+    });
     for (let i = 0; i < 80; i++) {
       expect(analytics.details(f, 'artist', `missing-${i}`)).toBeNull();
     }
     expect(analytics.details(f, 'artist', 'alpha')).toBe(artistFirst);
-    expect(
-      analytics.details(
-        f,
-        'track',
-        'spotify:track:' + 'AlphaOne'.padEnd(22, 'x'),
-      ),
-    ).toBe(trackFirst);
+    expect(analytics.details(f, 'track', trackUri)).toBe(trackFirst);
     expect(analytics.details(f, 'album', 'alpha:alpha album')).toBe(albumFirst);
   } finally {
     db.close();

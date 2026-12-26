@@ -51,6 +51,7 @@ import {
   type Metric,
   compareStoryValues,
   formatStoryMetric,
+  oneDecimal,
   percent,
   valueOf,
 } from './listening-stories/story-values';
@@ -64,10 +65,6 @@ const Origins = lazyWithRetry(
 );
 
 const EMPTY_VALUES: StoryValue[] = [];
-
-const oneDecimal = new Intl.NumberFormat(undefined, {
-  maximumFractionDigits: 1,
-});
 
 const storiesCapabilities = navigation
   .find((item) => item.id === 'explore')!
@@ -714,9 +711,7 @@ const PeriodRanking = memo(function PeriodRanking({
           <li key={item.key}>
             <button onClick={() => onSelect(item.key)}>{item.name}</button>
             <strong>
-              {valueOf(item, metric).toLocaleString(undefined, {
-                maximumFractionDigits: 1,
-              })}
+              {oneDecimal.format(valueOf(item, metric))}
               {metric === 'share' ? '%' : metric === 'hours' ? ' h' : ''}
             </strong>
           </li>

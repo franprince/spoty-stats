@@ -1,7 +1,7 @@
 import { counted } from '../../shared/labels';
 import type { StoryValue } from '../../shared/listening-stories';
 export type Metric = 'events' | 'share' | 'hours';
-const oneDecimal = new Intl.NumberFormat(undefined, {
+export const oneDecimal = new Intl.NumberFormat(undefined, {
   maximumFractionDigits: 1,
 });
 export const percent = (value: number) => `${(value * 100).toFixed(1)}%`;

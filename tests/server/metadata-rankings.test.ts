@@ -937,3 +937,68 @@ test('genres ranking matches Stories for null-uri and multi-credit listens', () 
     });
   }
 });
+
+test('sort=measured_time reorders genres, decades, and expanded leaders by measured_ms', () => {
+  current = memory();
+  const shortPlay = () =>
+    play(1, 'Artist Short', {
+      ms_played: 50000,
+      master_metadata_album_album_name: 'Short EP',
+    });
+  importHistory(current, 'history.json', [
+    shortPlay(),
+    shortPlay(),
+    play(2, 'Artist Deep', {
+      ms_played: 200000,
+      master_metadata_album_album_name: 'Deep LP',
+    }),
+    play(3, 'Artist Ambient', {
+      ms_played: 900000,
+      master_metadata_album_album_name: 'Long Suite',
+    }),
+  ]);
+  artist(1, 'Artist Short', ['pop']);
+  artist(2, 'Artist Deep', ['pop']);
+  artist(3, 'Artist Ambient', ['ambient']);
+  savedTrack(1, '2021-01-01', 'day', [
+    { id: id(1, 'a'), name: 'Artist Short' },
+  ]);
+  savedTrack(2, '2022-01-01', 'day', [{ id: id(2, 'a'), name: 'Artist Deep' }]);
+  savedTrack(3, '1997-01-01', 'day', [
+    { id: id(3, 'a'), name: 'Artist Ambient' },
+  ]);
+
+  const rankings = createMetadataRankings(current, createAnalytics(current));
+  const query = (kind: MetadataRankingKind, sort: 'events' | 'measured_time') =>
+    rankings(filters(), {
+      ...parseRankingRequest(new URLSearchParams({ kind, sort })),
+      kind,
+    });
+  const names = (items: Array<{ name: string }>) => items.map((i) => i.name);
+
+  const gEv = query('genres', 'events') as GenreRankingPage;
+  const gMs = query('genres', 'measured_time') as GenreRankingPage;
+  expect(names(gEv.items)).toEqual(['pop', 'ambient']);
+  expect(names(gEv.items[0].artists)).toEqual(['Artist Short', 'Artist Deep']);
+  expect(gMs.items.map((i) => [i.rank, i.name])).toEqual([
+    [1, 'ambient'],
+    [2, 'pop'],
+  ]);
+  expect(names(gMs.items[1].artists)).toEqual(['Artist Deep', 'Artist Short']);
+
+  const dEv = query('decades', 'events') as DecadeRankingPage;
+  const dMs = query('decades', 'measured_time') as DecadeRankingPage;
+  expect(names(dEv.items)).toEqual(['2020s', '1990s']);
+  expect(names(dEv.items[0].albums)).toEqual(['Short EP', 'Deep LP']);
+  expect(dMs.items.map((i) => [i.rank, i.name])).toEqual([
+    [1, '1990s'],
+    [2, '2020s'],
+  ]);
+  expect(names(dMs.items[1].albums)).toEqual(['Deep LP', 'Short EP']);
+
+  expect(
+    calculationFor(
+      new URL('/api/rankings?kind=genres&sort=measured_time', base),
+    )?.query,
+  ).not.toBe(calculationFor(new URL('/api/rankings?kind=genres', base))?.query);
+});

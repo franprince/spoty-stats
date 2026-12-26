@@ -13,6 +13,7 @@ import type {
 } from '../../shared/types';
 import {
   isMetadataRankingKind,
+  type EntityRankingKind,
   type RankingKind,
   type RankingPage,
 } from '../../shared/rankings';
@@ -55,6 +56,7 @@ import {
 } from './details';
 import {
   byEvents,
+  byMeasuredTime,
   pageRanking,
   rankingSearchText,
   rankSelection,
@@ -74,6 +76,11 @@ export function createAnalytics(db: Database, clock = Date.now) {
     lists: RankedSelection;
     /** Normalized search text per entry, built on the first search of a kind. */
     searchText: Partial<Record<RankingKind, string[]>>;
+    /** Measured-time orderings and search text, built lazily when requested. */
+    measuredLists: Partial<
+      Record<EntityRankingKind, RankedSelection[EntityRankingKind]>
+    >;
+    measuredSearchText: Partial<Record<EntityRankingKind, string[]>>;
   };
   // Full rankings are counted once per selection, then shared by the report
   // and by every page and search of /api/rankings.
@@ -332,7 +339,12 @@ export function createAnalytics(db: Database, clock = Date.now) {
         firstArtistTimestamps: firstArtistForContent(filters.content),
         albumKey,
       });
-      entry = { lists, searchText: {} };
+      entry = {
+        lists,
+        searchText: {},
+        measuredLists: {},
+        measuredSearchText: {},
+      };
       // Entries mostly reference strings held by the observation snapshot; the
       // weight covers the objects, album keys and the lazily built search text.
       const entries = Object.values(lists).reduce(
@@ -491,12 +503,25 @@ export function createAnalytics(db: Database, clock = Date.now) {
     chapterSummary,
     /** One page of a selection's full ranking, searched across every entry. */
     rankings: (filters: Filters, request: RankingRequest): RankingPage => {
-      const { kind } = request;
+      const { kind, sort } = request;
       // Genres and decades follow the catalog revision as well; they are
       // never held in the ranked selection (see ../metadata-rankings).
       if (isMetadataRankingKind(kind))
         throw new Error('This ranking is counted from the saved catalog.');
       const { entry } = ranked(filters);
+      if (sort === 'measured_time') {
+        const items = (entry.measuredLists[kind] ??= [
+          ...entry.lists[kind],
+        ].sort(byMeasuredTime));
+        return pageRanking(
+          items,
+          () =>
+            (entry.measuredSearchText[kind] ??= items.map((item) =>
+              rankingSearchText(kind, item, artistGroupMembers),
+            )),
+          { ...request, kind },
+        );
+      }
       const items = entry.lists[kind];
       return pageRanking(
         items,

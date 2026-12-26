@@ -700,12 +700,34 @@ test('createListeningStories skips unknown and non-top-3 genre artist attributio
     expect(stories.months[0].genre_artists).toEqual({});
     expect(stories.months[1].genre_artists).toEqual({});
 
-    // Verify every month's genre_artists matches the full-pass top-3 visible genres & top-3 artists.
+    // Verify every month's genre_artists matches the deduplicated union of
+    // top-3 visible genres by share and top-3 visible genres by measured_ms.
     for (const month of stories.months) {
-      const topVisible = month.genres
-        .filter((g) => g.key !== 'unknown' && g.key !== 'other')
-        .sort((a, b) => b.share - a.share)
+      const visible = month.genres.filter(
+        (g) => g.key !== 'unknown' && g.key !== 'other',
+      );
+      const byShare = visible
+        .toSorted(
+          (a, b) =>
+            b.share - a.share ||
+            b.events - a.events ||
+            a.name.localeCompare(b.name),
+        )
         .slice(0, 3);
+      const byMeasuredMs = visible
+        .toSorted(
+          (a, b) =>
+            b.measured_ms - a.measured_ms ||
+            b.events - a.events ||
+            a.name.localeCompare(b.name),
+        )
+        .slice(0, 3);
+      const seen = new Set<string>();
+      const topVisible = [...byShare, ...byMeasuredMs].filter((g) => {
+        if (seen.has(g.key)) return false;
+        seen.add(g.key);
+        return true;
+      });
       const expected: Record<
         string,
         { key: string; name: string; events: number }[]
@@ -722,7 +744,7 @@ test('createListeningStories skips unknown and non-top-3 genre artist attributio
       expect(JSON.stringify(month.genre_artists)).toBe(
         JSON.stringify(expected),
       );
-      expect(Object.keys(month.genre_artists).length).toBeLessThanOrEqual(3);
+      expect(Object.keys(month.genre_artists).length).toBeLessThanOrEqual(6);
       expect(month.genre_artists.unknown).toBeUndefined();
       expect(month.genre_artists.other).toBeUndefined();
     }
@@ -733,6 +755,112 @@ test('createListeningStories skips unknown and non-top-3 genre artist attributio
     expect(tp!.distance).toBe(1);
     expect(tp!.persistence).toBe('sustained shift');
     expect(tp!.sustained_through).toBe('2024-10');
+  } finally {
+    db.close();
+  }
+});
+
+test('createListeningStories precomputes genre_artists and media for hours-promoted top genres', () => {
+  const db = openDatabase(':memory:');
+  try {
+    const rows = [];
+    // 3 short-track genres dominate by share/events; 3 long-track genres dominate by measured_ms.
+    const shortArtists = ['Short A', 'Short B', 'Short C'];
+    const longArtists = ['Long X', 'Long Y', 'Long Z'];
+    for (let day = 1; day <= 10; day++) {
+      const dd = String(day).padStart(2, '0');
+      for (let i = 0; i < shortArtists.length; i++) {
+        for (let play = 0; play < 5; play++) {
+          rows.push({
+            ts: `2024-05-${dd}T10:${String(i * 10 + play).padStart(2, '0')}:00Z`,
+            ms_played: 30_000,
+            master_metadata_track_name: `${shortArtists[i]} Track`,
+            master_metadata_album_artist_name: shortArtists[i],
+            master_metadata_album_album_name: `${shortArtists[i]} Album`,
+            spotify_track_uri: `spotify:track:short${i}${day}${play}`,
+            skipped: false,
+          });
+        }
+      }
+      for (let i = 0; i < longArtists.length; i++) {
+        rows.push({
+          ts: `2024-05-${dd}T14:${String(i).padStart(2, '0')}:00Z`,
+          ms_played: 1_800_000,
+          master_metadata_track_name: `${longArtists[i]} Suite`,
+          master_metadata_album_artist_name: longArtists[i],
+          master_metadata_album_album_name: `${longArtists[i]} Album`,
+          spotify_track_uri: `spotify:track:long${i}${day}`,
+          skipped: false,
+        });
+      }
+      rows.push({
+        ts: `2024-05-${dd}T16:00:00Z`,
+        ms_played: 3_600_000,
+        master_metadata_track_name: 'Unmapped Epic',
+        master_metadata_album_artist_name: 'Unmapped Artist',
+        master_metadata_album_album_name: 'Unmapped Album',
+        spotify_track_uri: `spotify:track:unmapped${day}`,
+        skipped: false,
+      });
+    }
+    importHistory(db, 'hours-collage.json', rows);
+
+    const catalog: [string, string[], string][] = [
+      ['Short A', ['punk'], 'https://i.scdn.co/image/shorta000000000000000001'],
+      ['Short B', ['pop'], 'https://i.scdn.co/image/shortb000000000000000002'],
+      [
+        'Short C',
+        ['indie'],
+        'https://i.scdn.co/image/shortc000000000000000003',
+      ],
+      [
+        'Long X',
+        ['post-rock'],
+        'https://i.scdn.co/image/longx0000000000000000004',
+      ],
+      ['Long Y', ['jazz'], 'https://i.scdn.co/image/longy0000000000000000005'],
+      [
+        'Long Z',
+        ['ambient'],
+        'https://i.scdn.co/image/longz0000000000000000006',
+      ],
+    ];
+    catalog.forEach(([name, genres, image], idx) => {
+      mergeCatalog(
+        db,
+        'artist',
+        String(idx + 1).padStart(22, 'H'),
+        { name, artist: name, genres, image },
+        'spotify-api',
+      );
+    });
+
+    const filters = parseFilters(new URLSearchParams('range=all&timezone=UTC'));
+    const analytics = createAnalytics(db);
+    const stories = createListeningStories(
+      db,
+      analytics,
+      () => Date.UTC(2024, 6, 1),
+      false,
+    )(filters);
+
+    expect(stories.months).toHaveLength(1);
+    const [may] = stories.months;
+    expect(Object.keys(may.genre_artists).sort()).toEqual([
+      'genre:ambient',
+      'genre:indie',
+      'genre:jazz',
+      'genre:pop',
+      'genre:post-rock',
+      'genre:punk',
+    ]);
+    expect(may.genre_artists.unknown).toBeUndefined();
+    expect(may.genre_artists.other).toBeUndefined();
+    expect(may.genre_artists['genre:post-rock']?.[0]?.name).toBe('Long X');
+    const longXKey = may.genre_artists['genre:post-rock']![0]!.key;
+    expect(stories.media?.[`artist:${longXKey}`]?.image).toBe(
+      'https://i.scdn.co/image/longx0000000000000000004',
+    );
   } finally {
     db.close();
   }

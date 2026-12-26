@@ -16,6 +16,7 @@ import {
   type LandscapePoint,
   type LandscapeSeries,
 } from '../../src/components/listening-stories/Landscape';
+import { oneDecimal } from '../../src/components/listening-stories/story-values';
 import type {
   ListeningStories as StoryData,
   ListeningStoriesOrigins,
@@ -525,45 +526,57 @@ it('isolates Landscape cursor updates from memoized bands, legend, and monthly t
   );
 
   identityColorSpy.mockClear();
+  const originalFormat = oneDecimal.format;
+  const formatSpy = vi.fn((value: number) => originalFormat(value));
+  Object.defineProperty(oneDecimal, 'format', {
+    configurable: true,
+    value: formatSpy,
+  });
   const toLocaleSpy = vi.spyOn(Number.prototype, 'toLocaleString');
 
-  // Advancing only index updates the cursor line without re-rendering bands, legend, or table.
-  rerender(
-    <Landscape
-      series={series}
-      points={points}
-      index={2}
-      selected=""
-      onSelect={onSelect}
-      onSeek={onSeek}
-      unit="% of recorded events"
-    />,
-  );
-  expect(container.querySelector('.story-cursor')?.getAttribute('x1')).toBe(
-    '720',
-  );
-  expect(identityColorSpy).not.toHaveBeenCalled();
-  expect(toLocaleSpy).not.toHaveBeenCalled();
+  try {
+    // Advancing only index updates the cursor line without re-rendering bands, legend, or table.
+    rerender(
+      <Landscape
+        series={series}
+        points={points}
+        index={2}
+        selected=""
+        onSelect={onSelect}
+        onSeek={onSeek}
+        unit="% of recorded events"
+      />,
+    );
+    expect(container.querySelector('.story-cursor')?.getAttribute('x1')).toBe(
+      '720',
+    );
+    expect(identityColorSpy).not.toHaveBeenCalled();
+    expect(formatSpy).not.toHaveBeenCalled();
+    expect(toLocaleSpy).not.toHaveBeenCalled();
 
-  // Changing selected updates bands and legend opacity/aria-pressed without re-rendering the table.
-  rerender(
-    <Landscape
-      series={series}
-      points={points}
-      index={2}
-      selected="Rock"
-      onSelect={onSelect}
-      onSeek={onSeek}
-      unit="% of recorded events"
-    />,
-  );
-  expect(identityColorSpy).toHaveBeenCalled();
-  // Only the 3 Y-axis ticks format numbers inside LandscapeBands; the 6 table cells stay memoized.
-  expect(toLocaleSpy).toHaveBeenCalledTimes(3);
-  expect(screen.getByRole('button', { name: 'Rock' })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
+    // Changing selected updates bands and legend opacity/aria-pressed without re-rendering the table.
+    rerender(
+      <Landscape
+        series={series}
+        points={points}
+        index={2}
+        selected="Rock"
+        onSelect={onSelect}
+        onSeek={onSeek}
+        unit="% of recorded events"
+      />,
+    );
+    expect(identityColorSpy).toHaveBeenCalled();
+    // Only the 3 Y-axis ticks format numbers inside LandscapeBands; the 6 table cells stay memoized.
+    expect(formatSpy).toHaveBeenCalledTimes(3);
+    expect(toLocaleSpy).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Rock' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+  } finally {
+    delete (oneDecimal as Partial<Intl.NumberFormat>).format;
+  }
 });
 
 it('updates Landscape charts, monthly tables, and MonthStage scale when date range, measure, or selections change', async () => {
@@ -1616,6 +1629,250 @@ it('centers the Favorites cursor on a single-window timeline and handles windows
   expect(analysisDetails).toHaveTextContent(
     '1,500 events over 10 recorded days.',
   );
+
+  view.unmount();
+});
+
+it('formats Landscape ticks and table cells identically via shared oneDecimal without calling toLocaleString', async () => {
+  const user = userEvent.setup();
+  const expectedOneDecimal = (n: number) =>
+    n.toLocaleString(undefined, { maximumFractionDigits: 1 });
+  const series: LandscapeSeries[] = [
+    { key: 'Rock', name: 'Rock' },
+    { key: 'Jazz', name: 'Jazz' },
+  ];
+  const sharePoints: LandscapePoint[] = [
+    { month: '2025-01', values: { Rock: 66.66, Jazz: 33.34 } },
+    { month: '2025-02', values: {}, missing: true },
+    { month: '2025-03', values: { Rock: 0 } },
+  ];
+  const eventsPoints: LandscapePoint[] = [
+    { month: '2025-01', values: { Rock: 1234.56, Jazz: 500 } },
+    { month: '2025-02', values: {}, missing: true },
+    { month: '2025-03', values: { Rock: 12.04 } },
+  ];
+  const hoursPoints: LandscapePoint[] = [
+    { month: '2025-01', values: { Rock: 12.34, Jazz: 0.06 } },
+    { month: '2025-02', values: {}, missing: true },
+    { month: '2025-03', values: { Jazz: 2.55 } },
+  ];
+  // Compute expected strings before spying on Number.prototype.toLocaleString.
+  const expectedShareTicks = [0, 50, 100].map(expectedOneDecimal);
+  const expectedShareRow1 = [66.66, 33.34].map(expectedOneDecimal);
+  const expectedZero = expectedOneDecimal(0);
+  const expectedEventRow1 = [1234.56, 500].map(expectedOneDecimal);
+  const expectedEventRow3 = [12.04, 0].map(expectedOneDecimal);
+  const expectedHoursRow1 = [12.34, 0.06].map(expectedOneDecimal);
+  const expectedHoursRow3 = [0, 2.55].map(expectedOneDecimal);
+
+  const toLocaleSpy = vi.spyOn(Number.prototype, 'toLocaleString');
+  const onSelect = vi.fn();
+  const onSeek = vi.fn();
+
+  const { rerender, container } = render(
+    <Landscape
+      series={series}
+      points={sharePoints}
+      index={0}
+      selected=""
+      onSelect={onSelect}
+      onSeek={onSeek}
+      unit="% of recorded events"
+    />,
+  );
+
+  // Verify Y-axis ticks match one-decimal formatting.
+  const axisTicks = Array.from(
+    container.querySelectorAll('svg text.story-axis'),
+  )
+    .slice(0, 3)
+    .map((el) => el.textContent);
+  expect(axisTicks).toEqual(expectedShareTicks);
+
+  // Expand Monthly values table and verify formatted cells + missing/zero fallbacks.
+  await user.click(screen.getByText('Monthly values (% of recorded events)'));
+  const getCellTexts = () =>
+    Array.from(container.querySelectorAll('tbody tr')).map((row) =>
+      Array.from(row.querySelectorAll('td')).map((td) => td.textContent),
+    );
+  expect(getCellTexts()).toEqual([
+    expectedShareRow1,
+    ['No records', 'No records'],
+    [expectedZero, expectedZero],
+  ]);
+
+  // Switch to events while table is open.
+  rerender(
+    <Landscape
+      series={series}
+      points={eventsPoints}
+      index={0}
+      selected=""
+      onSelect={onSelect}
+      onSeek={onSeek}
+      unit="recorded events"
+    />,
+  );
+  expect(getCellTexts()).toEqual([
+    expectedEventRow1,
+    ['No records', 'No records'],
+    expectedEventRow3,
+  ]);
+
+  // Switch to hours while table is open.
+  rerender(
+    <Landscape
+      series={series}
+      points={hoursPoints}
+      index={0}
+      selected=""
+      onSelect={onSelect}
+      onSeek={onSeek}
+      unit="measured hours"
+    />,
+  );
+  expect(getCellTexts()).toEqual([
+    expectedHoursRow1,
+    ['No records', 'No records'],
+    expectedHoursRow3,
+  ]);
+
+  expect(toLocaleSpy).not.toHaveBeenCalled();
+});
+
+it('formats PeriodRanking, LandscapeTable, and OriginsCountryList identically across metrics without uncached toLocaleString option calls', async () => {
+  const user = userEvent.setup();
+  const expectedOneDecimal = (n: number) =>
+    n.toLocaleString(undefined, { maximumFractionDigits: 1 });
+
+  const richStory: StoryData = {
+    ...fixture,
+    months: [
+      makeMonth(
+        '2025-01',
+        1500,
+        [
+          value('ArtistA', 0.6666, 1234, 12.34),
+          value('ArtistB', 0.3334, 266, 2.55),
+        ],
+        [value('Rock', 0.6666, 1234, 12.34), value('Jazz', 0.3334, 266, 2.55)],
+      ),
+    ],
+  };
+  const richOrigins: ListeningStoriesOrigins = {
+    months: [
+      {
+        month: '2025-01',
+        countries: [value('AR', 0.6666, 1000, 10), value('UY', 0.3334, 500, 5)],
+        origin_coverage: 1,
+      },
+    ],
+    origins: {
+      entries: [],
+      artists: [
+        { key: 'ArtistA', name: 'ArtistA', events: 1234, countries: ['AR'] },
+        { key: 'ArtistB', name: 'ArtistB', events: 266, countries: ['UY'] },
+      ],
+      countries: [
+        { ...value('AR', 0.6666), artist_count: 1234 },
+        { ...value('UY', 0.3334), artist_count: 266 },
+      ],
+      unknown_events: 0,
+    },
+  };
+
+  // Precompute expected strings before installing the toLocaleString spy.
+  const expectedShare = [
+    `Rock${expectedOneDecimal(66.66)}%`,
+    `Jazz${expectedOneDecimal(33.34)}%`,
+  ];
+  const expectedEvents = [
+    `Rock${expectedOneDecimal(1234)}`,
+    `Jazz${expectedOneDecimal(266)}`,
+  ];
+  const expectedHours = [
+    `Rock${expectedOneDecimal(12.34)} h`,
+    `Jazz${expectedOneDecimal(2.55)} h`,
+  ];
+  const expectedCountryShare = [
+    `Argentina${expectedOneDecimal(66.66)}%`,
+    `Uruguay${expectedOneDecimal(33.34)}%`,
+  ];
+  const expectedCountryArtists = [
+    `Argentina${expectedOneDecimal(1234)} artists`,
+    `Uruguay${expectedOneDecimal(266)} artists`,
+  ];
+
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) =>
+      url.startsWith('/api/listening-stories/favorites?')
+        ? new Response(JSON.stringify(favoritesPart))
+        : url.startsWith('/api/listening-stories/origins?')
+          ? new Response(JSON.stringify(richOrigins))
+          : new Response(JSON.stringify(richStory)),
+    ),
+  );
+
+  const view = renderWithQuery(
+    <ListeningStories active query="timezone=UTC&content=music" />,
+    { defaultOptions: { queries: { retry: false, gcTime: 0 } } },
+  );
+
+  await screen.findByRole('heading', { name: /Your soundtrack/ });
+  const genreSection = screen
+    .getByRole('heading', { name: 'Genre landscape' })
+    .closest('section')!;
+
+  const toLocaleSpy = vi.spyOn(Number.prototype, 'toLocaleString');
+
+  // Expand LandscapeTable and PeriodRanking (share metric).
+  await user.click(within(genreSection).getByText(/^Monthly values/));
+  await user.click(within(genreSection).getByText('Genre ranks & attribution'));
+  const genreRanksDetails = within(genreSection)
+    .getByText('Genre ranks & attribution')
+    .closest('details')!;
+
+  const getRankItems = () =>
+    within(genreRanksDetails)
+      .getAllByRole('listitem')
+      .map((li) => li.textContent);
+
+  expect(getRankItems()).toEqual(expectedShare);
+
+  // Switch Landscape measure: share -> events -> hours.
+  const measureSelect =
+    within(genreSection).getByLabelText('Landscape measure');
+  await user.selectOptions(measureSelect, 'events');
+  expect(getRankItems()).toEqual(expectedEvents);
+
+  await user.selectOptions(measureSelect, 'hours');
+  expect(getRankItems()).toEqual(expectedHours);
+
+  // Open Origins and verify OriginsCountryList across share and artists metrics.
+  await user.click(screen.getByText('Your music around the world'));
+  const originSection = (
+    await screen.findByRole('heading', {
+      name: 'Where your soundtrack came from',
+    })
+  ).closest('section')!;
+
+  const getCountryItems = () =>
+    Array.from(
+      originSection.querySelectorAll('.story-country-list button'),
+    ).map((btn) => btn.textContent);
+
+  expect(getCountryItems()).toEqual(expectedCountryShare);
+
+  await user.selectOptions(
+    within(originSection).getByLabelText('Country measure'),
+    'artists',
+  );
+  expect(getCountryItems()).toEqual(expectedCountryArtists);
+
+  // Zero uncached toLocaleString(..., options) calls occurred during table expansion, metric switches, or Origins renders.
+  const optionCalls = toLocaleSpy.mock.calls.filter((args) => args.length > 0);
+  expect(optionCalls).toEqual([]);
 
   view.unmount();
 });

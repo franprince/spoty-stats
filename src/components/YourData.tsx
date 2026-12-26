@@ -113,7 +113,6 @@ export function YourData({
                 <p role="status">Loading archive coverage…</p>
               ) : !report && archiveQuery.error ? (
                 <InlineError
-                  className="archive-wide"
                   title="Couldn't load archive coverage."
                   message={archiveQuery.error.message}
                   onRetry={() => void archiveQuery.refetch()}

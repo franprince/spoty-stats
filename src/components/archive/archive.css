@@ -2,28 +2,15 @@
   /* Your data: Import & backup, Library, Connections and Access. */
   .archive-layout {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-24);
     margin-bottom: var(--space-24);
     align-items: start;
-  }
-  .archive-layout > .ui-panel {
-    margin-bottom: 0;
-  }
-  .archive-wide,
-  .archive-layout > [role='status'],
-  .archive-layout > [role='alert'] {
-    grid-column: 1 / -1;
   }
   .archive-group {
     scroll-margin-top: 20px;
     display: grid;
     gap: var(--space-20);
-  }
-  .archive-group > h2 {
-    font-size: var(--fs-title);
-    letter-spacing: -0.5px;
-    margin: var(--space-12) 0 0;
   }
   .archive-group > .ui-panel {
     border: 0;
@@ -37,9 +24,6 @@
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: var(--space-16);
     margin: var(--space-24) 0;
-  }
-  .archive-layout > .ui-panel:not(.archive-wide) .coverage-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .coverage-grid > div {
     min-width: 0;
@@ -303,17 +287,11 @@
     }
   }
   @media (max-width: 1000px) {
-    .archive-layout {
-      grid-template-columns: 1fr;
-    }
     .coverage-grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
   @media (max-width: 750px) {
-    .archive-group > h2 {
-      font-size: var(--fs-h2);
-    }
     .export-filters {
       gap: var(--space-12);
       padding: var(--space-16);

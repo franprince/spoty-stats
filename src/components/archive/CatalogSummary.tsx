@@ -7,7 +7,7 @@ export function CatalogSummary({
   catalog?: ArchiveData['catalog'];
 }) {
   return (
-    <section className="ui-panel archive-wide">
+    <section className="ui-panel">
       <h2>Saved artist and album data</h2>
       <p>
         Catalog information is independent of your listening records. Saved

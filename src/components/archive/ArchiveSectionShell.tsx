@@ -18,7 +18,6 @@ export function ArchiveSectionShell({
           data it already has on screen without a banner. */}
       {archive.queryError && !archive.data && (
         <InlineError
-          className="archive-wide"
           title="Couldn't load archive details."
           message={archive.queryError.message}
           onRetry={() => void archive.refetch()}

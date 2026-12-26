@@ -65,6 +65,7 @@ const policies = {
   'on-repeat': { paths: ['/api/on-repeat'], catalog: true },
   'weekly-favorites': { paths: ['/api/weekly-favorites'], catalog: true },
   rankings: { paths: ['/api/rankings'], catalog: true },
+  search: { paths: ['/api/search'], catalog: true },
   'on-this-day': { paths: ['/api/on-this-day'], catalog: true, clock: 'today' },
   milestones: {
     paths: ['/api/milestones'],

@@ -1,7 +1,7 @@
 import { parseEntityRequest, parseHistoryRequest } from '../analytics/filters';
 import type { Database } from 'bun:sqlite';
 import { parseFilters } from '../analytics';
-import { parseRankingRequest } from '../analytics/rankings';
+import { parseRankingRequest, parseSearchRequest } from '../analytics/rankings';
 import { parseWeeklyFavoritesRequest } from '../analytics/weekly';
 import { parseComparePeriods } from '../explore/compare';
 import {
@@ -191,6 +191,19 @@ export function calculationFor(url: URL): Calculation | null {
       parseRankingRequest(url.searchParams),
     ))
       params.set(key, String(value));
+  if (kind === '/api/search') {
+    const search = parseSearchRequest(url.searchParams);
+    if (search.scope === 'all') {
+      params.set('range', 'all');
+      params.set('anchor', 'latest');
+      params.set('from', '');
+      params.set('to', '');
+      params.set('minimum_ms', '0');
+    }
+    params.set('q', search.q);
+    params.set('scope', search.scope);
+    params.set('limit', String(search.limit));
+  }
   if (kind === '/api/explore/compare')
     for (const [key, value] of Object.entries(
       parseComparePeriods(url.searchParams),

@@ -10,9 +10,11 @@ import type {
   CatalogKind,
   DashboardReport,
   EntityDetails,
+  Ranking,
 } from '../../shared/types';
 import {
   isMetadataRankingKind,
+  type EntityRankingKind,
   type RankingKind,
   type RankingPage,
 } from '../../shared/rankings';
@@ -506,6 +508,50 @@ export function createAnalytics(db: Database, clock = Date.now) {
           )),
         { ...request, kind },
       );
+    },
+    /** Grouped top matches across artists, tracks, and albums from rankedCache. */
+    search: (
+      filters: Filters,
+      request: { q: string; limit: number },
+    ): {
+      artists: Ranking[];
+      tracks: Ranking[];
+      albums: Ranking[];
+      totals: { artists: number; tracks: number; albums: number };
+    } => {
+      if (!request.q) {
+        return {
+          artists: [],
+          tracks: [],
+          albums: [],
+          totals: { artists: 0, tracks: 0, albums: 0 },
+        };
+      }
+      const { entry } = ranked(filters);
+      const matchKind = (kind: EntityRankingKind) => {
+        const items = entry.lists[kind];
+        return pageRanking(
+          items,
+          () =>
+            (entry.searchText[kind] ??= items.map((item) =>
+              rankingSearchText(kind, item, artistGroupMembers),
+            )),
+          { kind, offset: 0, limit: request.limit, search: request.q },
+        );
+      };
+      const artists = matchKind('artists');
+      const tracks = matchKind('tracks');
+      const albums = matchKind('albums');
+      return {
+        artists: artists.items,
+        tracks: tracks.items,
+        albums: albums.items,
+        totals: {
+          artists: artists.total,
+          tracks: tracks.total,
+          albums: albums.total,
+        },
+      };
     },
     exploreData: (filters: Filters) => {
       const selected = select(filters);

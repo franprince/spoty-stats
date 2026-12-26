@@ -26,6 +26,12 @@ export const isMetadataRankingKind = (
 /** Kinds ranked from the records themselves: tracks, artists and albums. */
 export type EntityRankingKind = Exclude<RankingKind, MetadataRankingKind>;
 
+/** Ranking orders served by /api/rankings. */
+export const rankingSorts = ['events', 'measured_time'] as const;
+export type RankingSort = (typeof rankingSorts)[number];
+export const isRankingSort = (value: unknown): value is RankingSort =>
+  (rankingSorts as readonly unknown[]).includes(value);
+
 /** /api/report lists this many leaders per kind; /api/rankings pages the rest. */
 export const reportRankingLimit = 100;
 export const rankingPageLimit = 100;

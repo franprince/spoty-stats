@@ -1,11 +1,13 @@
 import type { Observation, Ranking } from '../../shared/types';
 import {
   isRankingKind,
+  isRankingSort,
   rankingPageLimit,
   rankingSearchLimit,
   type EntityRankingKind,
   type RankingKind,
   type RankingPage,
+  type RankingSort,
 } from '../../shared/rankings';
 import { createAlbumKeyMemoizer, normalize } from '../importer';
 import type { artistResolver } from '../artists';
@@ -25,6 +27,7 @@ export interface RankingRequest {
   limit: number;
   /** Normalized like the history search; empty means no search. */
   search: string;
+  sort: RankingSort;
 }
 
 /** Validate and canonicalize the ranking parameters of a request. */
@@ -35,7 +38,9 @@ export function parseRankingRequest(params: URLSearchParams): RankingRequest {
   const search = params.get('search') || '';
   if (search.length > rankingSearchLimit)
     throw new Error('Ranking search is too long.');
-  return { kind, offset, limit, search: normalize(search) };
+  const sort = params.get('sort') || 'events';
+  if (!isRankingSort(sort)) throw new Error('Invalid ranking sort.');
+  return { kind, offset, limit, search: normalize(search), sort };
 }
 
 /**
@@ -48,6 +53,18 @@ export const byEvents = (
 ) =>
   b.count - a.count ||
   b.measured_ms - a.measured_ms ||
+  a.key.localeCompare(b.key);
+
+/**
+ * Measured time first, then events, then key: a total order, so ties never
+ * move. Track-length estimates and unknown durations never affect the order.
+ */
+export const byMeasuredTime = (
+  a: Pick<Ranking, 'count' | 'measured_ms' | 'key'>,
+  b: Pick<Ranking, 'count' | 'measured_ms' | 'key'>,
+) =>
+  b.measured_ms - a.measured_ms ||
+  b.count - a.count ||
   a.key.localeCompare(b.key);
 
 /** Count every track, artist and album of a selection once, in ranking order. */

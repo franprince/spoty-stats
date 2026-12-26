@@ -32,15 +32,22 @@ test('createTempDir creates unique directories with the requested prefix and rem
   expect(() => removeTempDirs()).not.toThrow();
 });
 
-test('removeTempDirs restores permissions on read-only directories before removing them', () => {
+test('removeTempDirs does not change permissions on read-only directories', () => {
+  if (process.getuid?.() === 0) return;
   const dir = createTempDir('spoty-temp-dir-readonly-');
   const filePath = join(dir, 'locked.txt');
   writeFileSync(filePath, 'synthetic-data');
   chmodSync(dir, 0o500);
 
-  removeTempDirs();
-
-  expect(existsSync(dir)).toBe(false);
+  try {
+    expect(() => removeTempDirs()).toThrow();
+    expect(existsSync(dir)).toBe(true);
+  } finally {
+    if (existsSync(dir)) {
+      chmodSync(dir, 0o700);
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
 });
 
 test('removeTempDirs succeeds when a tracked directory was already removed', () => {

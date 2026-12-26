@@ -80,10 +80,14 @@ test('writeSetting rejects when the directory is read-only', async () => {
   if (process.getuid?.() === 0) return;
   const directory = freshDirectory();
   chmodSync(directory, 0o500);
-  const store = createPublicStore(directory);
-  await expect(
-    store.writeSetting({ enabled: true, token: 'abcdefghijklmnopqrstuv' }),
-  ).rejects.toThrow();
+  try {
+    const store = createPublicStore(directory);
+    await expect(
+      store.writeSetting({ enabled: true, token: 'abcdefghijklmnopqrstuv' }),
+    ).rejects.toThrow();
+  } finally {
+    chmodSync(directory, 0o700);
+  }
 });
 
 test('a card round-trips with its name; a copy without one reads as no card', async () => {

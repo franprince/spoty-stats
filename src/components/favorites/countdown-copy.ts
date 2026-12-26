@@ -1,6 +1,5 @@
 import type { Ranking, SlimCatalogItem } from '../../shared/types';
-import type { RankingSort } from '../../shared/rankings';
-import { formatMeasuredDuration, hours, listens } from '../../api';
+import { listens } from '../../api';
 export { listens };
 
 export type ChartKind = 'artists' | 'tracks' | 'albums';
@@ -12,23 +11,17 @@ export type ChartRow = {
   index: number;
   /** Its place: ties share the better one. */
   rank: number;
-  /** Another entry with the same ranking measure, the one listed first. */
+  /** Another entry with the same listens, the one listed first. */
   level?: Ranking;
-  /** The nearest entry with a higher ranking measure. */
+  /** The nearest entry with more listens. */
   above?: Ranking;
-  /** The nearest entry with a lower ranking measure. */
+  /** The nearest entry with fewer listens. */
   next?: Ranking;
   /** The key that gives its artist one colour everywhere. */
   artistKey: string;
 };
 
 export const CHART_LIMIT = 20;
-
-const measureOf = (item: Ranking, sort: RankingSort) =>
-  sort === 'measured_time' ? item.measured_ms : item.count;
-
-const measuredGap = (diffMs: number) =>
-  diffMs >= 180000 ? `${hours(diffMs)} h` : formatMeasuredDuration(diffMs);
 
 /**
  * The first `limit` entries of a ranking as chart rows. Places and gaps are
@@ -41,43 +34,26 @@ export function chartRows(
   artists: readonly Ranking[],
   kind: ChartKind,
   limit = CHART_LIMIT,
-  sort: RankingSort = 'events',
 ): ChartRow[] {
   const keys = new Map(artists.map((artist) => [artist.name, artist.key]));
-  return items.slice(0, limit).map((item, index) => {
-    const value = measureOf(item, sort);
-    return {
-      item,
-      index,
-      rank: 1 + items.filter((other) => measureOf(other, sort) > value).length,
-      level: items.find(
-        (other) => other !== item && measureOf(other, sort) === value,
-      ),
-      above: items
-        .slice(0, index)
-        .reverse()
-        .find((other) => measureOf(other, sort) > value),
-      next: items
-        .slice(index + 1)
-        .find((other) => measureOf(other, sort) < value),
-      artistKey:
-        kind === 'artists' ? item.key : (keys.get(item.artist) ?? item.artist),
-    };
-  });
+  return items.slice(0, limit).map((item, index) => ({
+    item,
+    index,
+    rank: 1 + items.filter((other) => other.count > item.count).length,
+    level: items.find((other) => other !== item && other.count === item.count),
+    above: items
+      .slice(0, index)
+      .reverse()
+      .find((other) => other.count > item.count),
+    next: items.slice(index + 1).find((other) => other.count < item.count),
+    artistKey:
+      kind === 'artists' ? item.key : (keys.get(item.artist) ?? item.artist),
+  }));
 }
 
 /** How far the entry is from its neighbour: level, ahead, or behind. */
-export function gapText(row: ChartRow, sort: RankingSort = 'events'): string {
+export function gapText(row: ChartRow): string {
   if (row.level) return `Level with ${row.level.name}`;
-  if (sort === 'measured_time') {
-    if (row.rank === 1)
-      return row.next
-        ? `${measuredGap(row.item.measured_ms - row.next.measured_ms)} ahead of ${row.next.name}`
-        : '';
-    return row.above
-      ? `${measuredGap(row.above.measured_ms - row.item.measured_ms)} behind ${row.above.name}`
-      : '';
-  }
   if (row.rank === 1)
     return row.next
       ? `${listens(row.item.count - row.next.count)} ahead of ${row.next.name}`

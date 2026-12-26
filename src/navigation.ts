@@ -28,19 +28,14 @@ import {
 } from 'lucide-react';
 import { isValidIsoDate, isValidMonthDay } from './shared/calendar';
 import type { ComparePeriods } from './shared/explore';
-import {
-  isRankingKind,
-  isRankingSort,
-  type RankingKind,
-  type RankingSort,
-} from './shared/rankings';
+import { isRankingKind, type RankingKind } from './shared/rankings';
 import type { SpokenKind } from './shared/spoken';
 import { homeMonthParam } from './shared/home-timeline';
 import { rollingRanges, type Filters } from './shared/types';
 import { defaultFilters } from './home-bootstrap';
 
 export type Destination = 'home' | 'moments' | 'favorites' | 'explore' | 'data';
-export type { ComparePeriods, RankingKind, RankingSort, SpokenKind };
+export type { ComparePeriods, RankingKind, SpokenKind };
 export const contextViews = ['details', 'starts', 'places'] as const;
 export type ContextView = (typeof contextViews)[number];
 const allowedContextViews = new Set<string>(contextViews);
@@ -90,7 +85,6 @@ export interface Location {
   tab: Destination;
   section: string;
   rankingKind: RankingKind;
-  rankingSort: RankingSort;
   spokenKind: SpokenKind;
   month: string;
   search: string;
@@ -788,18 +782,10 @@ export function parseLocation(search: string): Location {
         ? rawMonth
         : ''
       : homeMonthParam(rawMonth);
-  const rawRankingSort =
-    tab === 'favorites' && section === 'top'
-      ? (params.get('sort') ?? '').trim()
-      : '';
-  const rankingSort: RankingSort = isRankingSort(rawRankingSort)
-    ? rawRankingSort
-    : 'events';
   return {
     tab,
     section,
     rankingKind: isRankingKind(kind) ? kind : 'tracks',
-    rankingSort,
     spokenKind,
     month,
     search: searchParam,
@@ -826,15 +812,6 @@ export function locationSearch(
   if (next.section) params.set('section', next.section);
   if (next.tab === 'favorites' && next.section === 'top' && next.rankingKind)
     params.set('kind', next.rankingKind);
-  if (
-    next.tab === 'favorites' &&
-    next.section === 'top' &&
-    next.rankingSort &&
-    next.rankingSort !== 'events' &&
-    isRankingSort(next.rankingSort)
-  ) {
-    params.set('sort', next.rankingSort);
-  }
   if (
     next.tab === 'favorites' &&
     next.section === 'spoken' &&

@@ -971,27 +971,21 @@ test('GET /api/search handles no-match queries, scope=period content filters, in
   expect(periodCustom!.clock).toBe(false);
 });
 
+const play = (ts: string, ms: number, title: string, id: number) => ({
+  ts,
+  ms_played: ms,
+  master_metadata_track_name: title,
+  master_metadata_album_artist_name: `Artist ${title}`,
+  master_metadata_album_album_name: `Album ${title}`,
+  spotify_track_uri: uri(id),
+  skipped: false,
+});
+
 test('GET /api/search shares cache across ignored period params in scope=all while isolating scope=period and rejecting malformed period filters', async () => {
   const db = memory();
   importHistory(db, 'history.json', [
-    {
-      ts: '2025-02-10T12:00:00.000Z',
-      ms_played: 20000,
-      master_metadata_track_name: 'Pulse Early',
-      master_metadata_album_artist_name: 'Pulse Artist',
-      master_metadata_album_album_name: 'Pulse Album',
-      spotify_track_uri: uri(901),
-      skipped: false,
-    },
-    {
-      ts: '2025-09-10T12:00:00.000Z',
-      ms_played: 180000,
-      master_metadata_track_name: 'Pulse Late',
-      master_metadata_album_artist_name: 'Pulse Artist',
-      master_metadata_album_album_name: 'Pulse Album',
-      spotify_track_uri: uri(902),
-      skipped: false,
-    },
+    play('2025-02-10T12:00:00Z', 20000, 'Pulse Early', 901),
+    play('2025-09-10T12:00:00Z', 180000, 'Pulse Late', 902),
   ]);
 
   const cache = createAnalyticsService(db);
@@ -1047,4 +1041,30 @@ test('GET /api/search shares cache across ignored period params in scope=all whi
     ),
   );
   expect(badMinMs.status).toBe(400);
+});
+
+test('GET /api/search preserves byEvents tie-break order and unsearched rank positions', async () => {
+  const db = memory();
+  importHistory(db, 'history.json', [
+    play('2025-01-01T10:00:00Z', 100000, 'Top', 950),
+    play('2025-01-01T11:00:00Z', 100000, 'Top', 950),
+    play('2025-01-02T10:00:00Z', 300000, 'Tie Long', 952),
+    play('2025-01-02T11:00:00Z', 150000, 'Tie Alpha', 951),
+    play('2025-01-02T12:00:00Z', 150000, 'Tie Beta', 953),
+  ]);
+  const app = createApp(db, { publicUrl: base });
+  onBeforeDatabaseClose(() => app.close());
+  const res = await app.handle(
+    new Request(`${base}/api/search?q=Tie&timezone=UTC`),
+  );
+  expect(res.status).toBe(200);
+  const body = (await res.json()) as GlobalSearchResponse;
+  expect(body.tracks.map((t) => t.name)).toEqual([
+    'Tie Long',
+    'Tie Alpha',
+    'Tie Beta',
+  ]);
+  expect(body.tracks.map((t) => (t as { rank?: number }).rank)).toEqual([
+    2, 3, 4,
+  ]);
 });

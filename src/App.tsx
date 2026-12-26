@@ -7,7 +7,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArchivePoster } from './components/ArchivePoster';
 import { Brand } from './components/Brand';
 import { SectionRail } from './components/SectionRail';
-import { LogOut, Search } from 'lucide-react';
+import { LogOut } from 'lucide-react';
 import { api, type SessionEndReason } from './api';
 import {
   GATEWAY_RETRY_DELAY,
@@ -21,7 +21,6 @@ import type { ArchiveData } from './components/archive/types';
 import { ThemeToggle } from './components/ThemeToggle';
 import {
   Button,
-  dialogOpen,
   EmptyArchiveState,
   EmptySelectionState,
   ErrorBoundary,
@@ -35,7 +34,6 @@ import { PeriodControl } from './components/filters/PeriodControl';
 import type { CustomDateDraftSeed } from './components/filters/PeriodPicker';
 import { selectionLabel } from './components/filters/selection-label';
 import { EntityDetailsProvider } from './components/entity-details-context';
-import { GlobalSearchDialog } from './components/GlobalSearchDialog';
 import { useReduceMotionAttribute } from './components/motion/motion-preference';
 import { FILTERS_KEY, syncStoredPreference } from './preference-storage';
 import {
@@ -348,8 +346,6 @@ function Workspace({
   } | null>(null);
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState(false);
-  const [searchOpen, setSearchOpen] = useState(false);
-  const searchTriggerRef = useRef<HTMLButtonElement>(null);
   const [sessionEndReason, setSessionEndReason] =
     useState<SessionEndReason | null>(null);
   // Browsers also spell America/Argentina/Buenos_Aires as America/Buenos_Aires.
@@ -410,37 +406,6 @@ function Workspace({
     enabled: !!session.data?.authenticated && customValid && onHabits,
   });
   const authenticated = !!session.data?.authenticated;
-  const openGlobalSearch = useCallback(() => {
-    setOpenHeaderPanel(null);
-    setSearchOpen(true);
-  }, []);
-  useEffect(() => {
-    if (!authenticated) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing) return;
-      if (dialogOpen()) return;
-      const target = event.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable)
-      )
-        return;
-      const isCmdK =
-        (event.metaKey || event.ctrlKey) &&
-        !event.altKey &&
-        event.key.toLowerCase() === 'k';
-      const isSlash =
-        !event.metaKey && !event.ctrlKey && !event.altKey && event.key === '/';
-      if (!isCmdK && !isSlash) return;
-      event.preventDefault();
-      openGlobalSearch();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [authenticated, openGlobalSearch]);
   const archiveEmpty =
     freshness.data?.first_day === null && freshness.data?.last_day === null
       ? true
@@ -1189,19 +1154,6 @@ function Workspace({
             />
           )}
           <div className="app-bar-actions">
-            <button
-              ref={searchTriggerRef}
-              type="button"
-              className="app-search-trigger"
-              aria-label="Search artists, songs, or albums"
-              onClick={openGlobalSearch}
-            >
-              <Search size={16} aria-hidden="true" />
-              <span className="app-search-label">Search</span>
-              <kbd className="app-search-key" aria-hidden="true">
-                /
-              </kbd>
-            </button>
             <ThemeToggle {...appearance} />
             {session.data.password_required && (
               <Button
@@ -1586,15 +1538,6 @@ function Workspace({
             </footer>
           </main>
         </div>
-        {searchOpen && (
-          <GlobalSearchDialog
-            filters={filters}
-            query={query}
-            customValid={customValid}
-            returnFocusTo={searchTriggerRef}
-            onClose={() => setSearchOpen(false)}
-          />
-        )}
       </div>
     </EntityDetailsProvider>
   );

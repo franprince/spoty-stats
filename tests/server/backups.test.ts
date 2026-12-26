@@ -4,7 +4,6 @@ import {
   closeSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   openSync,
   readFileSync,
   readdirSync,
@@ -13,7 +12,6 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import {
@@ -32,18 +30,15 @@ import {
   onBeforeDatabaseClose,
   trackDatabase,
 } from './fixtures/database';
+import { createTempDir, removeTempDirs } from './fixtures/temp-dir';
 import { addExclusion, listExclusions } from '../../src/server/exclusions';
 import { createApp } from '../../src/server/http';
 import type { ImportJobs } from '../../src/server/import-jobs';
 import { exportBackup, importHistory } from '../../src/server/importer';
 import type { BackupStatus } from '../../src/shared/backups';
 
-const directories: string[] = [];
 afterEach(closeDatabases);
-afterEach(() => {
-  for (const directory of directories.splice(0))
-    rmSync(directory, { recursive: true, force: true });
-});
+afterEach(removeTempDirs);
 
 const id = (letter: string) => letter.repeat(22);
 const extended = (ts: string, letter = 'a', title = 'Café 🎧') => ({
@@ -62,8 +57,7 @@ function fixture(
   env: Record<string, string> = {},
   options: Parameters<typeof createBackups>[3] = {},
 ) {
-  const root = mkdtempSync(join(tmpdir(), 'spotystats-backup-test-'));
-  directories.push(root);
+  const root = createTempDir('spotystats-backup-test-');
   const path = join(root, 'archive.db');
   const db = trackDatabase(openDatabase(path));
   importHistory(db, 'history.json', [
@@ -181,8 +175,7 @@ test('a scheduled backup is the complete download, gzip-compressed, private, and
 }, 30000);
 
 test('compressed text survives slices that fall inside a surrogate pair', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'spotystats-backup-test-'));
-  directories.push(root);
+  const root = createTempDir('spotystats-backup-test-');
   const text = JSON.stringify({ title: 'a🎧🎧b🎧c'.repeat(50) });
   for (const slice of [1, 2, 3, 7]) {
     const path = join(root, `slice-${slice}.gz`);
@@ -719,8 +712,7 @@ test('without BACKUP_DIR the feature is off, says so, and refuses to run', async
 });
 
 test('invalid or unsafe backup settings are rejected at startup with a clear reason', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'spotystats-backup-test-'));
-  directories.push(root);
+  const root = createTempDir('spotystats-backup-test-');
   const application = join(root, 'app');
   const data = join(application, 'data');
   mkdirSync(join(application, 'dist', 'assets'), { recursive: true });

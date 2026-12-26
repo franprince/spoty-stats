@@ -305,6 +305,42 @@ it('resets offset to 0 on sort switch and never retains placeholder data from th
   );
 });
 
+it('stays on page 1 when switching sort away and back after advancing pages', async () => {
+  const user = userEvent.setup();
+  const fetcher = vi.fn(async (input: string) => {
+    const url = new URL(input, 'http://local');
+    const kind = url.searchParams.get('kind') as RankingKind;
+    const sort = url.searchParams.get('sort') ?? 'events';
+    const offset = Number(url.searchParams.get('offset'));
+    return Response.json({
+      kind,
+      total: 130,
+      offset,
+      label: `${kind}:${sort}:${offset}`,
+    });
+  });
+  vi.stubGlobal('fetch', fetcher);
+
+  const { rerender } = renderWithQuery(<Harness kind="tracks" sort="events" />);
+
+  await waitFor(() => expect(readState().loadedLabel).toBe('tracks:events:0'));
+  await user.click(screen.getByRole('button', { name: 'Next' }));
+  await waitFor(() => expect(readState().loadedLabel).toBe('tracks:events:50'));
+  expect(readState().offset).toBe(50);
+
+  // Switch measure to measured_time -> resets to page 1.
+  rerender(<Harness kind="tracks" sort="measured_time" />);
+  expect(readState().offset).toBe(0);
+  await waitFor(() =>
+    expect(readState().loadedLabel).toBe('tracks:measured_time:0'),
+  );
+
+  // Switch measure back to events -> must stay on page 1, not restore page 2.
+  rerender(<Harness kind="tracks" sort="events" />);
+  expect(readState().offset).toBe(0);
+  await waitFor(() => expect(readState().loadedLabel).toBe('tracks:events:0'));
+});
+
 it('resets pagination while preserving search when query changes without unmounting', async () => {
   const user = userEvent.setup();
   const fetcher = vi.fn(async (input: string) => {

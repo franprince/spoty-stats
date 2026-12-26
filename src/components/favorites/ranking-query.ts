@@ -90,8 +90,8 @@ export function useRankingQuery<T extends RankingQueryPage>(
   // A page belongs to the ranking it was opened in; another kind, sort or filter starts over.
   const [page, setPage] = useState({ kind, sort, offset: 0 });
   const [lastQuery, setLastQuery] = useState(query);
-  if (query !== lastQuery) {
-    setLastQuery(query);
+  if (query !== lastQuery || page.kind !== kind || page.sort !== sort) {
+    if (query !== lastQuery) setLastQuery(query);
     setPage({ kind, sort, offset: 0 });
   }
   const offset = page.kind === kind && page.sort === sort ? page.offset : 0;

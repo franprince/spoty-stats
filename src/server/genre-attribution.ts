@@ -4,6 +4,37 @@ import type { CatalogSnapshot, createCatalog } from './catalog';
 /** The allocation name of the part of an event that has no known genre. */
 export const unknownGenre = 'Unknown';
 
+export type GenreAllocationEntry = {
+  readonly key: string;
+  readonly tag: string;
+  readonly weight: number;
+};
+
+export type GenreAllocation = readonly GenreAllocationEntry[];
+
+const unknownAllocation: GenreAllocation = [
+  { key: 'unknown', tag: unknownGenre, weight: 1 },
+];
+
+export function isUnknownOnly(alloc: GenreAllocation): boolean {
+  return alloc.length === 1 && alloc[0].tag === unknownGenre;
+}
+
+export function allocationWeight(alloc: GenreAllocation, tag: string): number {
+  for (let i = 0; i < alloc.length; i++) {
+    if (alloc[i].tag === tag) return alloc[i].weight;
+  }
+  return 0;
+}
+
+const genreKey = (tag: string): string =>
+  tag === unknownGenre ? 'unknown' : 'genre:' + tag;
+
+type UriCacheEntry = {
+  artistKey: string | null;
+  allocations: GenreAllocation;
+};
+
 type GenreCatalog = Pick<
   ReturnType<typeof createCatalog>,
   'find' | 'artistById'
@@ -27,19 +58,20 @@ export function genreAllocator(
   profiles: Map<string, string>,
 ) {
   const source = catalog.snapshot ? catalog.snapshot() : catalog;
-  const unknownAllocation = new Map<string, number>([[unknownGenre, 1]]);
   // Only an empty catalog may skip the walk: it gives every event a single
   // Unknown identity, so the exact weight of one is what the walk would add.
   // A catalog with artists but no genres still splits each event by credit,
   // and those shares must add up exactly as they always have.
   if ('isEmpty' in source && source.isEmpty) return () => unknownAllocation;
-  const cache = new Map<string, Map<string, Map<string, number>>>();
-  const artistIdAllocations = new Map<string, Map<string, number>>();
-  const fallbackAllocations = new Map<string, Map<string, number>>();
-  const creditSetAllocations = new Map<string, Map<string, number>>();
+  const hasProfiles = profiles.size > 0;
+  const uriCache = new Map<string, UriCacheEntry>();
+  const cache = new Map<string, Map<string, GenreAllocation>>();
+  const artistIdAllocations = new Map<string, GenreAllocation>();
+  const fallbackAllocations = new Map<string, GenreAllocation>();
+  const creditSetAllocations = new Map<string, GenreAllocation>();
   const singleIdentityAllocation = (
     item: CatalogItem | null,
-  ): Map<string, number> => {
+  ): GenreAllocation => {
     const tags = [
       ...new Set(
         item?.genres.map((g) => g.trim().toLocaleLowerCase()).filter(Boolean) ??
@@ -47,15 +79,18 @@ export function genreAllocator(
       ),
     ];
     if (!tags.length) return unknownAllocation;
-    const allocations = new Map<string, number>();
     const weight = 1 / tags.length;
-    for (const tag of tags) allocations.set(tag, weight);
+    const allocations: GenreAllocationEntry[] = new Array(tags.length);
+    for (let i = 0; i < tags.length; i++) {
+      const tag = tags[i];
+      allocations[i] = { key: genreKey(tag), tag, weight };
+    }
     return allocations;
   };
   const computeAllocation = (
     identities: (CatalogItem | null)[],
-  ): Map<string, number> => {
-    const allocations = new Map<string, number>();
+  ): GenreAllocation => {
+    const weights = new Map<string, number>();
     for (const item of identities) {
       const tags = [
         ...new Set(
@@ -65,15 +100,18 @@ export function genreAllocator(
         ),
       ];
       for (const tag of tags.length ? tags : [unknownGenre])
-        allocations.set(
+        weights.set(
           tag,
-          (allocations.get(tag) ?? 0) +
-            1 / identities.length / (tags.length || 1),
+          (weights.get(tag) ?? 0) + 1 / identities.length / (tags.length || 1),
         );
+    }
+    const allocations: GenreAllocationEntry[] = [];
+    for (const [tag, weight] of weights) {
+      allocations.push({ key: genreKey(tag), tag, weight });
     }
     return allocations;
   };
-  const allocationForArtistId = (id: string): Map<string, number> => {
+  const allocationForArtistId = (id: string): GenreAllocation => {
     let allocations = artistIdAllocations.get(id);
     if (!allocations) {
       allocations = singleIdentityAllocation(source.artistById(id));
@@ -81,17 +119,10 @@ export function genreAllocator(
     }
     return allocations;
   };
-  return (
-    row: Pick<Observation, 'content_type' | 'title' | 'artist' | 'uri'>,
+  const resolveAllocation = (
+    row: Pick<Observation, 'title' | 'artist' | 'uri'>,
     artist: { key: string; name: string },
-  ): Map<string, number> => {
-    if (row.content_type !== 'music') return unknownAllocation;
-    const id = profiles.get(artist.key);
-    if (id) return allocationForArtistId(id);
-    const trackKey = row.uri ?? row.title;
-    let byTrack = cache.get(artist.key);
-    let allocations = byTrack?.get(trackKey);
-    if (allocations) return allocations;
+  ): { allocations: GenreAllocation; fromTrack: boolean } => {
     const track = source.find('track', row.title, row.artist, row.uri);
     if (track?.artists?.length) {
       const seen = new Set<string>();
@@ -104,28 +135,64 @@ export function genreAllocator(
         }
       }
       if (creditIds.length === 1) {
-        allocations = allocationForArtistId(creditIds[0]);
-      } else {
-        const creditKey = creditIds.join('\0');
-        allocations = creditSetAllocations.get(creditKey);
-        if (!allocations) {
-          allocations = computeAllocation(
-            creditIds.map((creditId) => source.artistById(creditId)),
-          );
-          creditSetAllocations.set(creditKey, allocations);
-        }
+        return {
+          allocations: allocationForArtistId(creditIds[0]),
+          fromTrack: true,
+        };
       }
-    } else {
-      allocations = fallbackAllocations.get(artist.key);
+      const creditKey = creditIds.join('\0');
+      let allocations = creditSetAllocations.get(creditKey);
       if (!allocations) {
-        const fallback =
-          source.find('artist', artist.name, artist.name, null) ?? null;
-        allocations = singleIdentityAllocation(fallback);
-        fallbackAllocations.set(artist.key, allocations);
+        allocations = computeAllocation(
+          creditIds.map((creditId) => source.artistById(creditId)),
+        );
+        creditSetAllocations.set(creditKey, allocations);
+      }
+      return { allocations, fromTrack: true };
+    }
+    let allocations = fallbackAllocations.get(artist.key);
+    if (!allocations) {
+      const fallback =
+        source.find('artist', artist.name, artist.name, null) ?? null;
+      allocations = singleIdentityAllocation(fallback);
+      fallbackAllocations.set(artist.key, allocations);
+    }
+    return { allocations, fromTrack: false };
+  };
+  return (
+    row: Pick<Observation, 'content_type' | 'title' | 'artist' | 'uri'>,
+    artist: { key: string; name: string },
+  ): GenreAllocation => {
+    if (row.content_type !== 'music') return unknownAllocation;
+    if (hasProfiles) {
+      const id = profiles.get(artist.key);
+      if (id) return allocationForArtistId(id);
+    }
+    const uri = row.uri;
+    if (uri && !uri.startsWith('local:music:')) {
+      const cached = uriCache.get(uri);
+      if (
+        cached !== undefined &&
+        (cached.artistKey === null || cached.artistKey === artist.key)
+      ) {
+        return cached.allocations;
+      }
+      if (cached === undefined) {
+        const resolved = resolveAllocation(row, artist);
+        uriCache.set(uri, {
+          artistKey: resolved.fromTrack ? null : artist.key,
+          allocations: resolved.allocations,
+        });
+        return resolved.allocations;
       }
     }
+    const trackKey = uri ?? row.title;
+    let byTrack = cache.get(artist.key);
+    let allocations = byTrack?.get(trackKey);
+    if (allocations) return allocations;
+    allocations = resolveAllocation(row, artist).allocations;
     if (!byTrack) {
-      byTrack = new Map<string, Map<string, number>>();
+      byTrack = new Map<string, GenreAllocation>();
       cache.set(artist.key, byTrack);
     }
     byTrack.set(trackKey, allocations);

@@ -664,3 +664,96 @@ test('GET /api/search preserves content filter in scope=all and handles whitespa
   expect(musicHit.status).toBe(200);
   expect(musicHit.headers.get('X-Analytics-Cache')).toBe('hit');
 });
+
+test('GET /api/search canonicalizes empty defaults and invalidates cache on artist group and history updates', async () => {
+  const db = memory();
+  importHistory(db, 'history-1.json', [
+    {
+      ts: '2025-05-01T12:00:00.000Z',
+      ms_played: 180000,
+      master_metadata_track_name: 'Orbit One',
+      master_metadata_album_artist_name: 'Orbit Primary',
+      master_metadata_album_album_name: 'Orbit LP',
+      spotify_track_uri: uri(601),
+      skipped: false,
+    },
+    {
+      ts: '2025-05-02T12:00:00.000Z',
+      ms_played: 180000,
+      master_metadata_track_name: 'Orbit Two',
+      master_metadata_album_artist_name: 'Orbit Side',
+      master_metadata_album_album_name: 'Orbit EP',
+      spotify_track_uri: uri(602),
+      skipped: false,
+    },
+  ]);
+
+  const cache = createAnalyticsService(db);
+  const calculate = createCalculator(db);
+  const app = createApp(db, { publicUrl: base, analyticsService: cache });
+  onBeforeDatabaseClose(() => {
+    app.close();
+    cache.close();
+  });
+
+  const decoder = new TextDecoder();
+  const basePath = '/api/search?q=Orbit&timezone=UTC';
+  const cold = await app.handle(new Request(base + basePath));
+  expect(cold.status).toBe(200);
+  expect(cold.headers.get('X-Analytics-Cache')).toBe('miss');
+
+  // Empty scope= and limit= canonicalize to defaults (scope=all, limit=globalSearchLimit) and hit cache.
+  const computationsBefore = cache.stats.computations;
+  const emptyDefaultsHit = await app.handle(
+    new Request(`${base}/api/search?q=Orbit&scope=&limit=&timezone=UTC`),
+  );
+  expect(emptyDefaultsHit.status).toBe(200);
+  expect(emptyDefaultsHit.headers.get('X-Analytics-Cache')).toBe('hit');
+  expect(cache.stats.computations).toBe(computationsBefore);
+
+  // Grouping artists invalidates cached search entries and matches uncached output.
+  const artists = createArtists(db);
+  artists.group({
+    key: 'orbit primary',
+    revision: artists.configuration('orbit primary').revision,
+    name: 'Orbit Primary',
+    members: ['orbit primary', 'orbit side'],
+  });
+  const afterGroup = await app.handle(new Request(base + basePath));
+  const uncachedAfterGroup = await calculate(
+    calculationFor(new URL(basePath, base))!,
+    Date.now(),
+  );
+  expect(afterGroup.status).toBe(200);
+  expect(afterGroup.headers.get('X-Analytics-Cache')).toBe('miss');
+  const afterGroupText = await afterGroup.text();
+  expect(afterGroupText).toBe(decoder.decode(uncachedAfterGroup.bytes));
+  const afterGroupBody = JSON.parse(afterGroupText) as GlobalSearchResponse;
+  expect(afterGroupBody.artists.map((a) => a.name)).toEqual(['Orbit Primary']);
+  expect(afterGroupBody.artists[0].count).toBe(2);
+
+  // Importing new listening history invalidates cached search entries and includes the new play.
+  importHistory(db, 'history-2.json', [
+    {
+      ts: '2025-05-03T12:00:00.000Z',
+      ms_played: 200000,
+      master_metadata_track_name: 'Orbit Three',
+      master_metadata_album_artist_name: 'Orbit Primary',
+      master_metadata_album_album_name: 'Orbit LP',
+      spotify_track_uri: uri(603),
+      skipped: false,
+    },
+  ]);
+  const afterImport = await app.handle(new Request(base + basePath));
+  const uncachedAfterImport = await calculate(
+    calculationFor(new URL(basePath, base))!,
+    Date.now(),
+  );
+  expect(afterImport.status).toBe(200);
+  expect(afterImport.headers.get('X-Analytics-Cache')).toBe('miss');
+  const afterImportText = await afterImport.text();
+  expect(afterImportText).toBe(decoder.decode(uncachedAfterImport.bytes));
+  const afterImportBody = JSON.parse(afterImportText) as GlobalSearchResponse;
+  expect(afterImportBody.totals.tracks).toBe(3);
+  expect(afterImportBody.artists[0].count).toBe(3);
+});

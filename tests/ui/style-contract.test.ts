@@ -693,11 +693,6 @@ const MIGRATED: { path: string; layer: string; prefixes: string[] }[] = [
     layer: 'sections',
     prefixes: ['artist-', 'ui-'],
   },
-  {
-    path: 'src/components/global-search.css',
-    layer: 'sections',
-    prefixes: ['global-search', 'ui-', 'artwork'],
-  },
   { path: 'src/styles/base.css', layer: 'base', prefixes: [] },
   {
     path: 'src/shell.css',

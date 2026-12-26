@@ -16,8 +16,6 @@ const EntityDetails = lazyWithRetry(
 export type EntityDetailTarget = {
   kind: CatalogKind;
   item: EntityDetailItem;
-  /** Optional filter query string overriding the active header filters (e.g. All-history search). */
-  query?: string;
 };
 
 /**
@@ -92,7 +90,7 @@ function EntityDetailsDialogImpl({
         <EntityDetails
           kind={detail.kind}
           item={detail.item}
-          query={detail.query ?? query}
+          query={query}
           timezone={timezone}
           close={onClose}
           returnFocusTo={openerRef}

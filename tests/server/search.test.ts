@@ -840,3 +840,133 @@ test('GET /api/search requires local authentication when enabled and rejects non
     expect(res.status).toBe(404);
   }
 });
+
+test('GET /api/search handles no-match queries, scope=period content filters, invalid filters, and cache clock metadata', async () => {
+  const db = memory();
+  importHistory(db, 'history.json', [
+    {
+      ts: '2025-08-10T12:00:00.000Z',
+      ms_played: 180000,
+      master_metadata_track_name: 'Prism Song',
+      master_metadata_album_artist_name: 'Prism Band',
+      master_metadata_album_album_name: 'Prism Album',
+      spotify_track_uri: uri(801),
+      skipped: false,
+    },
+    {
+      ts: '2025-08-11T12:00:00.000Z',
+      ms_played: 300000,
+      episode_name: 'Prism Episode',
+      episode_show_name: 'Prism Show',
+      spotify_episode_uri: 'spotify:episode:' + '8'.repeat(22),
+      skipped: false,
+    },
+    {
+      ts: '2025-01-05T12:00:00.000Z',
+      ms_played: 180000,
+      master_metadata_track_name: 'Prism Winter Song',
+      master_metadata_album_artist_name: 'Prism Winter Band',
+      master_metadata_album_album_name: 'Prism Winter Album',
+      spotify_track_uri: uri(802),
+      skipped: false,
+    },
+  ]);
+
+  const cache = createAnalyticsService(db);
+  const app = createApp(db, { publicUrl: base, analyticsService: cache });
+  onBeforeDatabaseClose(() => {
+    app.close();
+    cache.close();
+  });
+
+  // Non-matching query returns empty grouped arrays and caches cleanly.
+  const noMatchPath = '/api/search?q=NonexistentEntity&timezone=UTC';
+  const noMatchCold = await app.handle(new Request(base + noMatchPath));
+  expect(noMatchCold.status).toBe(200);
+  expect(noMatchCold.headers.get('X-Analytics-Cache')).toBe('miss');
+  expect(await noMatchCold.json()).toEqual({
+    query: 'nonexistententity',
+    scope: 'all',
+    artists: [],
+    tracks: [],
+    albums: [],
+    totals: { artists: 0, tracks: 0, albums: 0 },
+  });
+  const noMatchWarm = await app.handle(new Request(base + noMatchPath));
+  expect(noMatchWarm.status).toBe(200);
+  expect(noMatchWarm.headers.get('X-Analytics-Cache')).toBe('hit');
+
+  // scope=period combines date window with content filter (music vs podcast vs all).
+  const periodMusic = await app.handle(
+    new Request(
+      `${base}/api/search?q=Prism&scope=period&range=custom&from=2025-08-01&to=2025-08-31&content=music&timezone=UTC`,
+    ),
+  );
+  expect(periodMusic.status).toBe(200);
+  const periodMusicBody = (await periodMusic.json()) as GlobalSearchResponse;
+  expect(periodMusicBody.tracks.map((t) => t.name)).toEqual(['Prism Song']);
+
+  const periodPodcast = await app.handle(
+    new Request(
+      `${base}/api/search?q=Prism&scope=period&range=custom&from=2025-08-01&to=2025-08-31&content=podcast&timezone=UTC`,
+    ),
+  );
+  expect(periodPodcast.status).toBe(200);
+  const periodPodcastBody =
+    (await periodPodcast.json()) as GlobalSearchResponse;
+  expect(periodPodcastBody.tracks.map((t) => t.name)).toEqual([
+    'Prism Episode',
+  ]);
+
+  const periodAll = await app.handle(
+    new Request(
+      `${base}/api/search?q=Prism&scope=period&range=custom&from=2025-08-01&to=2025-08-31&content=all&timezone=UTC`,
+    ),
+  );
+  expect(periodAll.status).toBe(200);
+  const periodAllBody = (await periodAll.json()) as GlobalSearchResponse;
+  expect(periodAllBody.tracks.map((t) => t.name).sort()).toEqual([
+    'Prism Episode',
+    'Prism Song',
+  ]);
+
+  // Invalid filter values are rejected with HTTP 400.
+  const badContent = await app.handle(
+    new Request(`${base}/api/search?q=Prism&content=video&timezone=UTC`),
+  );
+  expect(badContent.status).toBe(400);
+
+  const badTimezone = await app.handle(
+    new Request(`${base}/api/search?q=Prism&timezone=Mars/Olympus`),
+  );
+  expect(badTimezone.status).toBe(400);
+
+  // Cache clock metadata: scope=all strips rolling range (clock=false), while scope=period rolling range depends on day (clock=true).
+  const allRolling = calculationFor(
+    new URL(
+      '/api/search?q=Prism&scope=all&range=28d&anchor=today&timezone=UTC',
+      base,
+    ),
+  );
+  expect(allRolling).not.toBeNull();
+  expect(allRolling!.clock).toBe(false);
+  expect(allRolling!.catalog).toBe(true);
+
+  const periodRolling = calculationFor(
+    new URL(
+      '/api/search?q=Prism&scope=period&range=28d&anchor=today&timezone=UTC',
+      base,
+    ),
+  );
+  expect(periodRolling).not.toBeNull();
+  expect(periodRolling!.clock).toBe(true);
+
+  const periodCustom = calculationFor(
+    new URL(
+      '/api/search?q=Prism&scope=period&range=custom&from=2025-08-01&to=2025-08-31&timezone=UTC',
+      base,
+    ),
+  );
+  expect(periodCustom).not.toBeNull();
+  expect(periodCustom!.clock).toBe(false);
+});

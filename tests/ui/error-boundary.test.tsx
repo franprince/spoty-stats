@@ -688,6 +688,106 @@ describe('lazyWithRetry and vite:preloadError chunk recovery', () => {
     }
   });
 
+  it('renders a named export with typed props via the named-export overload', async () => {
+    function NamedCard({ label, count }: { label: string; count: number }) {
+      return (
+        <p>
+          {label}: {count}
+        </p>
+      );
+    }
+
+    const LazyNamedCard = lazyWithRetry(
+      async () => ({ NamedCard, helperValue: 42 }),
+      'NamedCard',
+      { key: 'named-props-chunk' },
+    );
+
+    render(
+      <ErrorBoundary tier="section" name="Named card">
+        <Suspense fallback={<p>Loading…</p>}>
+          <LazyNamedCard label="Tracks" count={12} />
+        </Suspense>
+      </ErrorBoundary>,
+    );
+
+    expect(await screen.findByText('Tracks: 12')).toBeInTheDocument();
+  });
+
+  it('triggers a session reload on stale-chunk error for a named-export loader', async () => {
+    const reload = vi.fn();
+    const LazyNamed = lazyWithRetry(
+      async (): Promise<{ StaleWidget: () => ReactElement }> => {
+        throw new TypeError(
+          'Failed to fetch dynamically imported module: /assets/stale-named.js',
+        );
+      },
+      'StaleWidget',
+      { key: 'named-stale-chunk', reload },
+    );
+
+    render(
+      <ErrorBoundary tier="section" name="Named widget">
+        <Suspense fallback={<p>Loading…</p>}>
+          <LazyNamed />
+        </Suspense>
+      </ErrorBoundary>,
+    );
+
+    await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+    expect(screen.getByText('Loading…')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('retries a named-export loader cleanly after ErrorBoundary reset without caching a failed promise', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const user = userEvent.setup();
+    const reload = vi.fn();
+    expect(trySessionReload('named-retry-chunk', reload)).toBe(true);
+
+    let calls = 0;
+    let shouldFail = true;
+
+    function RecoveredPanel({ heading }: { heading: string }) {
+      return <p>{heading}</p>;
+    }
+
+    const LazyPanel = lazyWithRetry(
+      async () => {
+        calls += 1;
+        if (shouldFail) {
+          throw new TypeError(
+            'Failed to fetch dynamically imported module: /assets/named-panel.js',
+          );
+        }
+        return { RecoveredPanel };
+      },
+      'RecoveredPanel',
+      { key: 'named-retry-chunk', reload },
+    );
+
+    render(
+      <ErrorBoundary tier="section" name="Named panel">
+        <Suspense fallback={<p>Loading…</p>}>
+          <LazyPanel heading="Named chunk recovered" />
+        </Suspense>
+      </ErrorBoundary>,
+    );
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Named panel couldn’t load');
+    expect(reload).toHaveBeenCalledTimes(1);
+    const callsBeforeRetry = calls;
+    expect(callsBeforeRetry).toBeGreaterThanOrEqual(1);
+
+    shouldFail = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(
+      await screen.findByText('Named chunk recovered'),
+    ).toBeInTheDocument();
+    expect(calls).toBeGreaterThan(callsBeforeRetry);
+  });
+
   it('can recover from a later stale deploy once the page has settled', () => {
     vi.useFakeTimers();
     const reload = vi.fn();

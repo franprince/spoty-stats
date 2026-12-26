@@ -13,18 +13,14 @@ import { ExtendedExportEmptyState } from './context/ExtendedExportEmptyState';
 import './context/context.css';
 
 const PlayStarts = lazyWithRetry(
-  () =>
-    import('./context/PlayStarts').then((module) => ({
-      default: module.PlayStarts,
-    })),
+  () => import('./context/PlayStarts'),
+  'PlayStarts',
   { key: 'context-play-starts' },
 );
 
 const PlacesDevices = lazyWithRetry(
-  () =>
-    import('./context/PlacesDevices').then((module) => ({
-      default: module.PlacesDevices,
-    })),
+  () => import('./context/PlacesDevices'),
+  'PlacesDevices',
   { key: 'context-places-devices' },
 );
 

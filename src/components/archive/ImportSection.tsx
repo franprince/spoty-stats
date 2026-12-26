@@ -7,8 +7,8 @@ import { ImportHistory } from './ImportHistory';
 import { ScheduledBackups } from './ScheduledBackups';
 
 const ExportControls = lazyWithRetry(
-  () =>
-    import('../ExportControls').then((m) => ({ default: m.ExportControls })),
+  () => import('../ExportControls'),
+  'ExportControls',
   { key: 'data-import-export' },
 );
 

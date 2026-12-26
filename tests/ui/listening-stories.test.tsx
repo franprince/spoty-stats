@@ -2155,13 +2155,20 @@ it('synchronizes uncontrolled inline Landscape measure between Genre landscape, 
 
   const genreMeasure = within(genreSection).getByLabelText('Landscape measure');
   const erasMeasure = within(erasDetails).getByLabelText('Landscape measure');
+  const genreCards = genreSection.querySelector(
+    '.genre-art-cards',
+  )! as HTMLElement;
   expect(genreMeasure).toHaveValue('share');
   expect(erasMeasure).toHaveValue('share');
+  expect(within(genreCards).getByRole('button')).toHaveTextContent(
+    'Rock100.0%',
+  );
 
-  // Switch in Genre landscape -> updates Genre landscape, PeriodRanking, and Musical eras.
+  // Switch in Genre landscape -> updates Genre landscape, genre cards, PeriodRanking, and Musical eras.
   await user.selectOptions(genreMeasure, 'hours');
   expect(genreMeasure).toHaveValue('hours');
   expect(erasMeasure).toHaveValue('hours');
+  expect(within(genreCards).getByRole('button')).toHaveTextContent('Rock1.0 h');
   expect(
     within(genreSection).getByText('Monthly values (measured hours)'),
   ).toBeInTheDocument();
@@ -2178,12 +2185,202 @@ it('synchronizes uncontrolled inline Landscape measure between Genre landscape, 
   await user.selectOptions(erasMeasure, 'events');
   expect(genreMeasure).toHaveValue('events');
   expect(erasMeasure).toHaveValue('events');
+  expect(within(genreCards).getByRole('button')).toHaveTextContent(
+    'Rock100 events',
+  );
   expect(
     within(genreSection).getByText('Monthly values (recorded events)'),
   ).toBeInTheDocument();
   expect(
     within(erasDetails).getByText('Monthly values (recorded events)'),
   ).toBeInTheDocument();
+});
+
+it('reorders and formats genre summary cards and collage artists by selected Landscape measure', async () => {
+  const user = userEvent.setup();
+  const metricStories: StoryData = {
+    ...data,
+    media: {
+      'artist:pr1': {
+        image: 'https://i.scdn.co/image/postrock1',
+        kind: 'artist',
+        name: 'Explosions',
+        artwork_kind: 'artist',
+      },
+      'artist:ir1': {
+        image: 'https://i.scdn.co/image/indierock1',
+        kind: 'artist',
+        name: 'Alvvays',
+        artwork_kind: 'artist',
+      },
+    },
+    months: [
+      {
+        ...month('2025-01', 100, [
+          {
+            key: 'genre:indie rock',
+            name: 'Indie rock',
+            events: 40,
+            share: 0.4,
+            measured_ms: 9.6 * 3600000,
+            time_share: 0.22,
+          },
+          {
+            key: 'genre:pop',
+            name: 'Pop',
+            events: 30,
+            share: 0.3,
+            measured_ms: 1.5 * 3600000,
+            time_share: 0.03,
+          },
+          {
+            key: 'genre:jazz',
+            name: 'Jazz',
+            events: 20,
+            share: 0.2,
+            measured_ms: 14.2 * 3600000,
+            time_share: 0.33,
+          },
+          {
+            key: 'genre:post-rock',
+            name: 'Post-rock',
+            events: 10,
+            share: 0.1,
+            measured_ms: 18.4 * 3600000,
+            time_share: 0.42,
+          },
+          {
+            key: 'other',
+            name: 'Other',
+            events: 50,
+            share: 0.5,
+            measured_ms: 30 * 3600000,
+            time_share: 0.5,
+          },
+          {
+            key: 'unknown',
+            name: 'Unknown',
+            events: 50,
+            share: 0.5,
+            measured_ms: 30 * 3600000,
+            time_share: 0.5,
+          },
+        ]),
+        genre_artists: {
+          'genre:indie rock': [{ key: 'ir1', name: 'Alvvays', events: 40 }],
+          'genre:post-rock': [{ key: 'pr1', name: 'Explosions', events: 10 }],
+        },
+      },
+      {
+        ...month('2025-02', 30, [
+          {
+            key: 'genre:beta',
+            name: 'Beta',
+            events: 10,
+            share: 1 / 3,
+            measured_ms: 0,
+            time_share: 0,
+          },
+          {
+            key: 'genre:alpha',
+            name: 'Alpha',
+            events: 10,
+            share: 1 / 3,
+            measured_ms: 0,
+            time_share: 0,
+          },
+          {
+            key: 'genre:gamma',
+            name: 'Gamma',
+            events: 15,
+            share: 0.5,
+            measured_ms: 0,
+            time_share: 0,
+          },
+          {
+            key: 'genre:delta',
+            name: 'Delta',
+            events: 1,
+            share: 1 / 30,
+            measured_ms: 0,
+            time_share: 0,
+          },
+        ]),
+      },
+    ],
+    genre_categories: [
+      value('genre:indie rock', 0.4),
+      value('genre:pop', 0.3),
+      value('genre:jazz', 0.2),
+      value('genre:post-rock', 0.1),
+    ],
+  };
+
+  mount(async () => new Response(JSON.stringify(metricStories)));
+  await screen.findByRole('heading', { name: /Your soundtrack/ });
+
+  const genreSection = screen
+    .getByRole('heading', { name: 'Genre landscape' })
+    .closest('section')!;
+  const genreMeasure = within(genreSection).getByLabelText('Landscape measure');
+  const readCards = () =>
+    within(genreSection.querySelector('.genre-art-cards')! as HTMLElement)
+      .getAllByRole('button')
+      .map((button) => ({
+        name: button.querySelector('.genre-art-caption > strong')?.textContent,
+        caption: button.querySelector('.genre-art-caption > span')?.textContent,
+        images: Array.from(button.querySelectorAll('img')).map((img) =>
+          img.getAttribute('src'),
+        ),
+      }));
+
+  // Default: Recorded event share ranks Indie rock, Pop, Jazz.
+  expect(readCards()).toEqual([
+    {
+      name: 'Indie rock',
+      caption: '40.0%',
+      images: ['https://i.scdn.co/image/indierock1'],
+    },
+    { name: 'Pop', caption: '30.0%', images: [] },
+    { name: 'Jazz', caption: '20.0%', images: [] },
+  ]);
+
+  // Measured listening hours promotes Post-rock with its precomputed collage artist.
+  await user.selectOptions(genreMeasure, 'hours');
+  expect(readCards()).toEqual([
+    {
+      name: 'Post-rock',
+      caption: '18.4 h',
+      images: ['https://i.scdn.co/image/postrock1'],
+    },
+    { name: 'Jazz', caption: '14.2 h', images: [] },
+    {
+      name: 'Indie rock',
+      caption: '9.6 h',
+      images: ['https://i.scdn.co/image/indierock1'],
+    },
+  ]);
+
+  // Recorded events formats counted event labels.
+  await user.selectOptions(genreMeasure, 'events');
+  expect(readCards()).toEqual([
+    {
+      name: 'Indie rock',
+      caption: '40 events',
+      images: ['https://i.scdn.co/image/indierock1'],
+    },
+    { name: 'Pop', caption: '30 events', images: [] },
+    { name: 'Jazz', caption: '20 events', images: [] },
+  ]);
+
+  // Unmeasured month (measured_ms === 0) falls back deterministically to events then name.
+  await user.selectOptions(genreMeasure, 'hours');
+  await user.click(timeline().getByRole('button', { name: 'Next step' }));
+  expect(readCards()).toEqual([
+    { name: 'Gamma', caption: '0.0 h', images: [] },
+    { name: 'Alpha', caption: '0.0 h', images: [] },
+    { name: 'Beta', caption: '0.0 h', images: [] },
+  ]);
 });
 
 it('uses SearchField with focus-returning inline clear for Public artist search in Origins', async () => {

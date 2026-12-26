@@ -1,10 +1,11 @@
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 import { openDatabase } from '../../src/server/database';
 import { importHistory } from '../../src/server/importer';
 import { statisticalEvents } from '../../src/server/activity-estimates';
 import { createArtists } from '../../src/server/artists';
 import { createCatalog, mergeCatalog } from '../../src/server/catalog';
 import { createCalculator } from '../../src/server/analytics-cache/calculator';
+import * as genreAttribution from '../../src/server/genre-attribution';
 import {
   allocationWeight,
   genreAllocator,
@@ -559,12 +560,40 @@ test('cold soundtrackSetup loads artist settings once and skips re-iterating alr
         artistProfiles: (sql) => sql.includes('FROM artist_profiles'),
       },
     });
-    const origSetAdd = Set.prototype.add;
-    let setAddCalls = 0;
-    Set.prototype.add = function (...args) {
-      setAddCalls++;
-      return origSetAdd.apply(this, args);
-    };
+    const origGenreAllocator = genreAttribution.genreAllocator;
+    let allocationTraversals = 0;
+    let allocationEntryReads = 0;
+    const allocatorSpy = spyOn(
+      genreAttribution,
+      'genreAllocator',
+    ).mockImplementation((...args) => {
+      const allocate = origGenreAllocator(...args);
+      const proxied = new WeakMap<
+        genreAttribution.GenreAllocation,
+        genreAttribution.GenreAllocation
+      >();
+      return (row, artist) => {
+        const allocation = allocate(row, artist);
+        let proxy = proxied.get(allocation);
+        if (!proxy) {
+          proxy = new Proxy(allocation, {
+            get(target, prop, receiver) {
+              if (prop === '0') allocationTraversals++;
+              if (
+                typeof prop === 'string' &&
+                /^\d+$/.test(prop) &&
+                Number(prop) < target.length
+              ) {
+                allocationEntryReads++;
+              }
+              return Reflect.get(target, prop, receiver);
+            },
+          });
+          proxied.set(allocation, proxy);
+        }
+        return proxy;
+      };
+    });
     try {
       const setup = soundtrackSetup(db, 'UTC', {
         statisticalEvents: () => events,
@@ -581,13 +610,15 @@ test('cold soundtrackSetup loads artist settings once and skips re-iterating alr
       expect(queries.counts.artistGroups).toBe(1);
       expect(queries.counts.artistGroupMembers).toBe(1);
       expect(queries.counts.artistProfiles).toBe(1);
-      // 400 plays resolve to 4 distinct allocation arrays; each array is scanned once
-      // instead of on every play (4 seenAllocations.add + 6 genre tag adds + 2 credit-dedup adds).
-      expect(setAddCalls).toBeLessThan(20);
+      // 400 plays resolve to 4 distinct allocation arrays (2 + 1 + 2 + 1 = 6 entries);
+      // each distinct allocation is traversed exactly once instead of on every play.
+      expect(allocationTraversals).toBe(4);
+      expect(allocationEntryReads).toBe(6);
 
       // Warm cache hit does not reload artist settings or iterate genre allocations.
       queries.reset();
-      setAddCalls = 0;
+      allocationTraversals = 0;
+      allocationEntryReads = 0;
       const warm = soundtrackSetup(db, 'UTC', {
         statisticalEvents: () => events,
         catalog,
@@ -596,9 +627,10 @@ test('cold soundtrackSetup loads artist settings once and skips re-iterating alr
       expect(queries.counts.artistGroups).toBe(0);
       expect(queries.counts.artistGroupMembers).toBe(0);
       expect(queries.counts.artistProfiles).toBe(0);
-      expect(setAddCalls).toBe(0);
+      expect(allocationTraversals).toBe(0);
+      expect(allocationEntryReads).toBe(0);
     } finally {
-      Set.prototype.add = origSetAdd;
+      allocatorSpy.mockRestore();
       queries.restore();
     }
   } finally {

@@ -534,6 +534,9 @@
     font-size: var(--fs-meta);
     color: var(--muted);
   }
+  .weekly-export-error {
+    margin: var(--space-8) 0 0;
+  }
   .weekly-saving {
     animation: weekly-spin 1s linear infinite;
   }

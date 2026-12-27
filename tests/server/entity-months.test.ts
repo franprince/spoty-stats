@@ -1,6 +1,7 @@
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 import { openDatabase, readState } from '../../src/server/database';
 import { createAnalytics, parseFilters } from '../../src/server/analytics';
+import * as detailsModule from '../../src/server/analytics/details';
 import {
   buildEntityDetails,
   buildMonthlyRankIndex,
@@ -715,6 +716,98 @@ test('MonthlyRankIndex matches fallback scan for skewed counts and invalidates o
     expect(analytics.details(f, 'artist', 'alpha')?.months?.[0]?.rank).toBe(2);
     expect(analytics.details(f, 'artist', 'beta')?.months?.[0]?.rank).toBe(1);
   } finally {
+    db.close();
+  }
+});
+
+test('analytics.details builds MonthlyRankIndex once per selection and kind across distinct entities', () => {
+  const db = openDatabase(':memory:');
+  const buildSpy = spyOn(detailsModule, 'buildMonthlyRankIndex');
+  try {
+    const epUri = 'spotify:episode:' + 'Q'.repeat(22);
+    importHistory(db, 'engine-reuse.json', [
+      ...times(3, '2025-01-01', 'Alpha', 'One'),
+      ...times(5, '2025-01-05', 'Beta', 'Two'),
+      ...times(2, '2025-01-12', 'Gamma', 'Three'),
+      ...times(4, '2025-02-01', 'Alpha', 'One'),
+      ...times(1, '2025-02-10', 'Beta', 'Two'),
+      {
+        ts: '2025-01-20T12:00:00Z',
+        ms_played: 180000,
+        episode_name: 'Ep',
+        episode_show_name: 'Pod',
+        spotify_episode_uri: epUri,
+      },
+    ]);
+    const analytics = createAnalytics(db);
+    const all = parseFilters(
+      new URLSearchParams('range=all&timezone=UTC&content=all'),
+    );
+
+    // Missing entities and non-charting episodes never construct an index.
+    expect(analytics.details(all, 'artist', 'nonexistent')).toBeNull();
+    expect(analytics.details(all, 'track', epUri)?.months).toEqual([
+      { month: '2025-01', events: 1, measured_ms: 180000, rank: null },
+      { month: '2025-02', events: 0, measured_ms: 0, rank: null },
+    ]);
+    expect(buildSpy).toHaveBeenCalledTimes(0);
+
+    // Two distinct artists on the same selection build the artist index once.
+    const alpha = analytics.details(all, 'artist', 'alpha')!;
+    const beta = analytics.details(all, 'artist', 'beta')!;
+    const gamma = analytics.details(all, 'artist', 'gamma')!;
+    expect(buildSpy).toHaveBeenCalledTimes(1);
+    expect(alpha.months).toEqual([
+      { month: '2025-01', events: 3, measured_ms: 180000, rank: 2 },
+      { month: '2025-02', events: 4, measured_ms: 240000, rank: 1 },
+    ]);
+    expect(beta.months).toEqual([
+      { month: '2025-01', events: 5, measured_ms: 300000, rank: 1 },
+      { month: '2025-02', events: 1, measured_ms: 60000, rank: 2 },
+    ]);
+    expect(gamma.months).toEqual([
+      { month: '2025-01', events: 2, measured_ms: 120000, rank: 3 },
+      { month: '2025-02', events: 0, measured_ms: 0, rank: null },
+    ]);
+
+    // A different kind on the same selection builds once and reuses across distinct tracks.
+    const trackOne = analytics.details(
+      all,
+      'track',
+      'spotify:track:' + 'AlphaOne'.padEnd(22, 'x'),
+    )!;
+    const trackTwo = analytics.details(
+      all,
+      'track',
+      'spotify:track:' + 'BetaTwo'.padEnd(22, 'x'),
+    )!;
+    expect(buildSpy).toHaveBeenCalledTimes(2);
+    expect(trackOne.months?.[0]?.rank).toBe(2);
+    expect(trackTwo.months?.[0]?.rank).toBe(1);
+
+    // A different selection builds once for that selection and reuses across distinct artists.
+    const janOnly = filters(
+      'range=custom&from=2025-01-01&to=2025-01-31&content=all',
+    );
+    expect(analytics.details(janOnly, 'artist', 'alpha')?.months).toEqual([
+      { month: '2025-01', events: 3, measured_ms: 180000, rank: 2 },
+    ]);
+    expect(analytics.details(janOnly, 'artist', 'beta')?.months).toEqual([
+      { month: '2025-01', events: 5, measured_ms: 300000, rank: 1 },
+    ]);
+    expect(buildSpy).toHaveBeenCalledTimes(3);
+
+    // Snapshot reload invalidates the cache, then rebuilds once for the new revision.
+    importHistory(db, 'engine-reuse-2.json', [
+      ...times(4, '2025-01-22', 'Gamma', 'Three'),
+    ]);
+    expect(analytics.details(all, 'artist', 'gamma')?.months?.[0]?.rank).toBe(
+      1,
+    );
+    expect(analytics.details(all, 'artist', 'beta')?.months?.[0]?.rank).toBe(2);
+    expect(buildSpy).toHaveBeenCalledTimes(4);
+  } finally {
+    buildSpy.mockRestore();
     db.close();
   }
 });

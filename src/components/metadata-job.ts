@@ -9,6 +9,7 @@ export type MetadataResolveOptions = {
   id: string;
   provider: MetadataResolveProvider;
   force?: boolean;
+  signal?: AbortSignal;
   queryClient: Pick<QueryClient, 'invalidateQueries'>;
   doneMessage: string;
   statusPrefix: string;
@@ -20,6 +21,15 @@ export type MetadataResolveOutcome =
   | { kind: 'done'; message: string }
   | { kind: 'status'; message: string }
   | { kind: 'error'; message: string };
+
+function isAbortError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'name' in error &&
+    (error as { name?: unknown }).name === 'AbortError'
+  );
+}
 
 /**
  * Whether a metadata job's answer is a failure worth an error alert: it gave
@@ -36,12 +46,14 @@ export async function resolveMetadataJob({
   id,
   provider,
   force,
+  signal,
   queryClient,
   doneMessage,
   statusPrefix,
   fallbackError,
   onOutcome,
-}: MetadataResolveOptions): Promise<MetadataResolveOutcome> {
+}: MetadataResolveOptions): Promise<MetadataResolveOutcome | null> {
+  if (signal?.aborted) return null;
   const payload =
     typeof force === 'boolean'
       ? { kind, id, provider, force }
@@ -52,7 +64,9 @@ export async function resolveMetadataJob({
     }>('/api/metadata/resolve', {
       method: 'POST',
       body: JSON.stringify(payload),
+      signal,
     });
+    if (signal?.aborted) return null;
     const outcome: MetadataResolveOutcome =
       result.job.status === 'done'
         ? { kind: 'done', message: doneMessage }
@@ -73,6 +87,7 @@ export async function resolveMetadataJob({
     await queryClient.invalidateQueries();
     return outcome;
   } catch (caught) {
+    if (signal?.aborted || isAbortError(caught)) return null;
     const outcome: MetadataResolveOutcome = {
       kind: 'error',
       message: caught instanceof Error ? caught.message : fallbackError,

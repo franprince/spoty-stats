@@ -1,8 +1,11 @@
 import { afterEach, expect, test } from 'bun:test';
+import type { Observation } from '../../src/shared/types';
 import type { openDatabase } from '../../src/server/database';
 import { createAnalytics } from '../../src/server/analytics';
 import { createExplore } from '../../src/server/explore';
-import { importHistory } from '../../src/server/importer';
+import { summarizeAlbumRuns } from '../../src/server/explore/album-runs';
+import { estimatedSessions } from '../../src/server/explore/sessions';
+import { importHistory, normalize } from '../../src/server/importer';
 import { addExclusion } from '../../src/server/exclusions';
 import { createArtists } from '../../src/server/artists';
 import { mergeCatalog } from '../../src/server/catalog';
@@ -492,4 +495,222 @@ test('artist and album names containing colons or quotes do not collide', () => 
     ['A', 'B:C', 'a:b:c'],
     ['A:B', 'C', 'a:b:c'],
   ]);
+});
+
+test('multi-album timestamp ties with three or more plays count every named album without short-circuiting', () => {
+  const db = database();
+  const song = (ts: string, name: string | null, title: string) => ({
+    ts,
+    ms_played: 3 * MIN,
+    master_metadata_track_name: title,
+    master_metadata_album_artist_name: 'Alpha',
+    spotify_track_uri: `spotify:track:${title}`,
+    ...(name === null ? {} : { master_metadata_album_album_name: name }),
+  });
+  importHistory(db, 'history', [
+    // Three different albums sharing one timestamp: all three count.
+    song('2026-01-01T12:03:00Z', 'LP', 'a1'),
+    song('2026-01-01T12:06:00Z', 'LP', 'a2'),
+    song('2026-01-01T12:09:00Z', 'LP', 't1'),
+    song('2026-01-01T12:09:00Z', 'Other', 't2'),
+    song('2026-01-01T12:09:00Z', 'Third', 't3'),
+    // Four tied plays starting with an album-less play followed by three named albums.
+    song('2026-01-01T12:12:00Z', null, 'u1'),
+    song('2026-01-01T12:12:00Z', 'LP', 't4'),
+    song('2026-01-01T12:12:00Z', 'Other', 't5'),
+    song('2026-01-01T12:12:00Z', 'Third', 't6'),
+    // Four tied plays where the mismatch happens at index 1, followed by album-less and named plays.
+    song('2026-01-01T12:15:00Z', 'LP', 't7'),
+    song('2026-01-01T12:15:00Z', 'Other', 't8'),
+    song('2026-01-01T12:15:00Z', null, 'u2'),
+    song('2026-01-01T12:15:00Z', 'Third', 't9'),
+    // Clean five-track run afterward still qualifies.
+    ...album('2026-01-01T12:15:00Z', 'LP', ['r1', 'r2', 'r3', 'r4', 'r5']),
+  ]);
+  const result = albumRuns(db);
+  expect(result).toMatchObject({
+    music_events: 18,
+    album_events: 16,
+    runs: 1,
+    albums: 1,
+    years: [{ year: '2026', runs: 1, album_events: 16 }],
+  });
+  expect(result.top[0]).toMatchObject({
+    name: 'LP',
+    runs: 1,
+    longest_run_tracks: 5,
+    last_day: '2026-01-01',
+  });
+});
+
+test('sessions crossing a local year boundary split album_events and keep album-less years visible', () => {
+  const db = database();
+  const song = (
+    ts: string,
+    ms: number,
+    name: string | null,
+    title: string,
+  ) => ({
+    ts,
+    ms_played: ms,
+    master_metadata_track_name: title,
+    master_metadata_album_artist_name: 'Alpha',
+    spotify_track_uri: `spotify:track:${title}`,
+    ...(name === null ? {} : { master_metadata_album_album_name: name }),
+  });
+  importHistory(db, 'history', [
+    // Session 1 crosses 2024-12-31 -> 2025-01-01 in America/New_York (UTC-5):
+    // two album-less plays in 2024, two named plays in 2025.
+    song('2025-01-01T04:50:00Z', 3 * MIN, null, 'ny24-a'),
+    song('2025-01-01T04:55:00Z', 3 * MIN, null, 'ny24-b'),
+    song('2025-01-01T05:03:00Z', 3 * MIN, 'LP', 'ny25-a'),
+    song('2025-01-01T05:06:00Z', 3 * MIN, 'LP', 'ny25-b'),
+    // Session 2 crosses 2025-12-31 -> 2026-01-01 in America/New_York:
+    // one named play and one album-less play in 2025, then a 5-track run in 2026
+    // whose tied opening group has an earliest derived start on 2025-12-31.
+    song('2026-01-01T04:55:00Z', 3 * MIN, 'Other', 'ny25-c'),
+    song('2026-01-01T04:58:00Z', 3 * MIN, null, 'ny25-d'),
+    song('2026-01-01T05:02:00Z', 1 * MIN, 'Midnight LP', 'm1'),
+    song('2026-01-01T05:02:00Z', 5 * MIN, 'Midnight LP', 'm2'),
+    song('2026-01-01T05:05:00Z', 3 * MIN, 'Midnight LP', 'm3'),
+    song('2026-01-01T05:08:00Z', 3 * MIN, 'Midnight LP', 'm4'),
+    song('2026-01-01T05:11:00Z', 3 * MIN, 'Midnight LP', 'm5'),
+    // Session 3 crosses 2026-12-31 -> 2027-01-01 in America/New_York:
+    // named play in 2026 followed by an album-less play in 2027.
+    song('2027-01-01T04:57:00Z', 3 * MIN, 'LP', 'ny26-z'),
+    song('2027-01-01T05:02:00Z', 3 * MIN, null, 'ny27-a'),
+  ]);
+  const result = albumRuns(db, 'timezone=America/New_York');
+  expect(result).toMatchObject({
+    music_events: 13,
+    album_events: 9,
+    runs: 1,
+    albums: 1,
+    years: [
+      { year: '2024', runs: 0, album_events: 0 },
+      { year: '2025', runs: 1, album_events: 3 },
+      { year: '2026', runs: 0, album_events: 6 },
+      { year: '2027', runs: 0, album_events: 0 },
+    ],
+  });
+  expect(result.top[0]).toMatchObject({
+    name: 'Midnight LP',
+    runs: 1,
+    longest_run_tracks: 5,
+    last_day: '2025-12-31',
+  });
+});
+
+test('single-pass summarizeAlbumRuns matches two-pass output and avoids per-row local scans', () => {
+  const db = database();
+  const baseData = createAnalytics(db).exploreData(
+    filters('timezone=America/New_York'),
+  );
+  const rows: Observation[] = [];
+  const totalSessions = 3000;
+  const sessionSize = 10;
+  let ts = Date.parse('2022-12-31T04:50:00Z');
+  for (let s = 0; s < totalSessions; s++) {
+    const isPodcast = s % 25 === 0;
+    const isBoundary = s % 500 === 0;
+    if (isBoundary) {
+      const year = 2023 + Math.floor(s / 500);
+      ts = Date.parse(`${year}-01-01T04:50:00Z`);
+    } else {
+      ts += 45 * MIN;
+    }
+    for (let i = 0; i < sessionSize; i++) {
+      // Create a 3-way multi-album tie in some sessions.
+      const tied = !isPodcast && s % 10 === 1 && (i === 4 || i === 5);
+      if (!tied) ts += 3 * MIN;
+      const albumIndex = tied ? i : s % 15;
+      const hasAlbum = !isPodcast && !(s % 7 === 0 && i < 3);
+      const trackId = `s${s}-t${i}`;
+      rows.push({
+        id: `row-${rows.length + 1}`,
+        source: 'extended',
+        content_type: isPodcast ? 'podcast' : 'music',
+        occurred_at: ts,
+        timestamp_kind: 'end',
+        precision: 'second',
+        title: `Track ${trackId}`,
+        artist: isPodcast ? 'Podcast Host' : `Artist ${s % 5}`,
+        album: hasAlbum ? `Album ${albumIndex}` : null,
+        uri: isPodcast ? null : `spotify:track:${trackId}`,
+        ms_played: 3 * MIN,
+        track_duration_ms: null,
+        skipped: null,
+        reason_end: null,
+        match_key: trackId,
+        identity_key: isPodcast ? trackId : `spotify:track:${trackId}`,
+        occurrence: 0,
+        raw_json: '{}',
+      });
+    }
+  }
+  const groups = estimatedSessions(rows);
+
+  let localCalls = 0;
+  const trackedData = {
+    ...baseData,
+    rows,
+    local: (ms: number) => {
+      localCalls++;
+      return baseData.local(ms);
+    },
+  };
+  const singlePass = summarizeAlbumRuns(trackedData, groups);
+
+  // Compute reference counts with the legacy first pass over data.rows.
+  const refYears = new Map<string, number>();
+  const refNames = new Map<string, string>();
+  const legacyFirstPass = () => {
+    refYears.clear();
+    refNames.clear();
+    let musicEvents = 0;
+    let albumEvents = 0;
+    for (const row of rows) {
+      if (row.content_type !== 'music') continue;
+      musicEvents++;
+      const y = baseData.local(row.occurred_at).day.slice(0, 4);
+      if (!refYears.has(y)) refYears.set(y, 0);
+      if (!row.album) continue;
+      let normalized = refNames.get(row.album);
+      if (normalized === undefined) {
+        normalized = normalize(row.album);
+        refNames.set(row.album, normalized);
+      }
+      if (!normalized) continue;
+      albumEvents++;
+      refYears.set(y, (refYears.get(y) ?? 0) + 1);
+    }
+    return { musicEvents, albumEvents };
+  };
+  const refCounts = legacyFirstPass();
+  expect(singlePass.music_events).toBe(refCounts.musicEvents);
+  expect(singlePass.album_events).toBe(refCounts.albumEvents);
+  expect(
+    singlePass.years.map(({ year, album_events }) => ({ year, album_events })),
+  ).toEqual(
+    [...refYears]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([year, album_events]) => ({ year, album_events })),
+  );
+  // Session-year fast path avoids calling local() per music event.
+  expect(localCalls).toBeLessThan(singlePass.music_events / 3);
+
+  // Verify single-pass is faster than doing the redundant rows scan + session pass.
+  const data = { ...baseData, rows };
+  summarizeAlbumRuns(data, groups);
+  const startSingle = performance.now();
+  for (let i = 0; i < 3; i++) summarizeAlbumRuns(data, groups);
+  const singleMs = performance.now() - startSingle;
+
+  const startTwoPass = performance.now();
+  for (let i = 0; i < 3; i++) {
+    legacyFirstPass();
+    summarizeAlbumRuns(data, groups);
+  }
+  const twoPassMs = performance.now() - startTwoPass;
+  expect(singleMs).toBeLessThan(twoPassMs);
 });

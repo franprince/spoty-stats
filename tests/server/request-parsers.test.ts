@@ -237,6 +237,15 @@ test('calculationFor delegates validation and canonicalizes all five endpoints i
   expect(
     calculationFor(new URL('/api/explore/coverage?compact=1&year=2025', base))
       ?.query,
+  ).toBe('compact=1&timezone=UTC&year=2025');
+  expect(
+    calculationFor(
+      new URL('/api/explore/coverage?compact=true&year=2025', base),
+    )?.query,
+  ).toBe('compact=1&timezone=UTC&year=2025');
+  expect(
+    calculationFor(new URL('/api/explore/coverage?compact=0&year=2025', base))
+      ?.query,
   ).toBe('timezone=UTC&year=2025');
   expect(
     calculationFor(

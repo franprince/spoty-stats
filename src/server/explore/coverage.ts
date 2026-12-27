@@ -66,7 +66,9 @@ export function parseCoverageCompact(params: URLSearchParams): boolean {
 export function coverageCompact(
   analytics: Analytics,
   timezone: string,
+  year?: number,
 ): CompactArchiveCoverage {
+  if (year !== undefined) validateCoverageYear(year);
   const data = analytics.exploreData(
     parseFilters(new URLSearchParams({ timezone, content: 'all' })),
   );
@@ -81,7 +83,8 @@ export function coverageCompact(
   const lastCode = parseDayCode(last);
   const startYear = Math.floor(firstCode / 10000);
   const endYear = Math.floor(lastCode / 10000);
-  const activeYear = endYear;
+  const activeYear =
+    year !== undefined && year >= startYear && year <= endYear ? year : endYear;
   const yearCount = endYear - startYear + 1;
 
   const recordedBits: Uint8Array[] = Array.from(

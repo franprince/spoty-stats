@@ -15,7 +15,10 @@ import {
   genreAllocator,
   unknownGenre,
 } from '../../src/server/genre-attribution';
-import type { StoryAlbum } from '../../src/shared/listening-stories';
+import type {
+  StoryAlbum,
+  StoryGenreArtist,
+} from '../../src/shared/listening-stories';
 import {
   add,
   isPartialMonth,
@@ -588,6 +591,93 @@ test('turning-point peak consolidation, multi-peak separation, and zero localeCo
   );
 });
 
+const expectGenreArtistsParity = (
+  actual: Record<string, StoryGenreArtist[]>,
+  expected: Record<string, StoryGenreArtist[]>,
+) => {
+  expect(Object.keys(actual)).toEqual(Object.keys(expected));
+  const normalizedActual: Record<string, StoryGenreArtist[]> = {};
+  for (const [gKey, expectedArtists] of Object.entries(expected)) {
+    const actualArtists = actual[gKey] ?? [];
+    expect(actualArtists).toHaveLength(expectedArtists.length);
+    normalizedActual[gKey] = actualArtists.map((artist, i) => {
+      expect(Object.hasOwn(artist, 'measured_ms')).toBe(true);
+      expect(artist.measured_ms).toBeCloseTo(expectedArtists[i].measured_ms, 6);
+      return {
+        ...artist,
+        measured_ms: expectedArtists[i].measured_ms,
+      };
+    });
+  }
+  expect(normalizedActual).toStrictEqual(expected);
+  expect(JSON.stringify(normalizedActual)).toBe(JSON.stringify(expected));
+};
+
+test('expectGenreArtistsParity tolerates measured_ms float drift and rejects unexpected artist properties', () => {
+  const expected: Record<string, StoryGenreArtist[]> = {
+    rock: [
+      {
+        key: 'eraa one',
+        name: 'EraA One',
+        events: 10,
+        measured_ms: 400000,
+        share: 0.25,
+      },
+    ],
+  };
+
+  // Floating-point summation drift in measured_ms is tolerated.
+  expectGenreArtistsParity(
+    {
+      rock: [
+        {
+          ...expected.rock[0],
+          measured_ms: 400000 + 1e-10,
+        },
+      ],
+    },
+    expected,
+  );
+
+  // Any unexpected extra property on an artist must fail the structural check.
+  const withUnexpectedProp = {
+    rock: [
+      {
+        ...expected.rock[0],
+        unexpected: 'extra',
+      } as StoryGenreArtist,
+    ],
+  };
+  expect(() =>
+    expectGenreArtistsParity(withUnexpectedProp, expected),
+  ).toThrow();
+
+  const withUndefinedProp = {
+    rock: [
+      {
+        ...expected.rock[0],
+        unexpected: undefined,
+      } as StoryGenreArtist,
+    ],
+  };
+  expect(() => expectGenreArtistsParity(withUndefinedProp, expected)).toThrow();
+
+  // Out-of-tolerance measured_ms must also fail.
+  expect(() =>
+    expectGenreArtistsParity(
+      {
+        rock: [
+          {
+            ...expected.rock[0],
+            measured_ms: 400001,
+          },
+        ],
+      },
+      expected,
+    ),
+  ).toThrow();
+});
+
 test('createListeningStories skips unknown and non-top-3 genre artist attribution while matching full-pass output', () => {
   const db = openDatabase(':memory:');
   try {
@@ -728,16 +818,7 @@ test('createListeningStories skips unknown and non-top-3 genre artist attributio
         seen.add(g.key);
         return true;
       });
-      const expected: Record<
-        string,
-        {
-          key: string;
-          name: string;
-          events: number;
-          measured_ms: number;
-          share: number;
-        }[]
-      > = {};
+      const expected: Record<string, StoryGenreArtist[]> = {};
       for (const g of topVisible) {
         const contrib = fullGenreArtists.get(month.month)?.get(g.key);
         if (!contrib) continue;
@@ -749,18 +830,7 @@ test('createListeningStories skips unknown and non-top-3 genre artist attributio
           share: month.events ? a.events / month.events : 0,
         }));
       }
-      expect(Object.keys(month.genre_artists)).toEqual(Object.keys(expected));
-      for (const [gKey, artists] of Object.entries(expected)) {
-        const actual = month.genre_artists[gKey] ?? [];
-        expect(actual).toHaveLength(artists.length);
-        for (let i = 0; i < artists.length; i++) {
-          expect(actual[i].key).toBe(artists[i].key);
-          expect(actual[i].name).toBe(artists[i].name);
-          expect(actual[i].events).toBe(artists[i].events);
-          expect(actual[i].share).toBe(artists[i].share);
-          expect(actual[i].measured_ms).toBeCloseTo(artists[i].measured_ms, 6);
-        }
-      }
+      expectGenreArtistsParity(month.genre_artists, expected);
       expect(Object.keys(month.genre_artists).length).toBeLessThanOrEqual(6);
       expect(month.genre_artists.unknown).toBeUndefined();
       expect(month.genre_artists.other).toBeUndefined();

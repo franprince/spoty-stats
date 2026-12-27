@@ -219,6 +219,7 @@ export function calculationFor(url: URL): Calculation | null {
   if (kind === '/api/listening-stories/genre-artists') {
     const selection = genreArtistsSelection(url.searchParams);
     params.set('genre', selection.genre);
+    params.set('metric', selection.metric);
   }
   if (kind === '/api/artist-origins/artists') {
     // Artist search always reads music; other Content values share one entry.

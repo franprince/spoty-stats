@@ -180,8 +180,8 @@ export function createCalculator(db: Database) {
         );
         break;
       case '/api/listening-stories/genre-artists': {
-        const { genre } = genreArtistsSelection(url.searchParams);
-        body = current.storiesGenreArtists(filters, genre);
+        const { genre, metric } = genreArtistsSelection(url.searchParams);
+        body = current.storiesGenreArtists(filters, genre, metric);
         break;
       }
       case '/api/listening-stories/favorites': {

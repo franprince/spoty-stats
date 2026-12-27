@@ -1430,15 +1430,27 @@ it('keeps the favorites timeline and its position through a failed refresh and a
   view.unmount();
 });
 
-it('agrees month counts with one and keeps allocated shares to one decimal', async () => {
+it('agrees month counts with one and formats genre contributor chips by active measure', async () => {
   const user = userEvent.setup();
   const single = {
     ...month('2025-01', 1, [value('Rock', 1)]),
     active_days: 1,
     genre_artists: {
       Rock: [
-        { key: 'A', name: 'A', events: 12.5 },
-        { key: 'B', name: 'B', events: 1 },
+        {
+          key: 'A',
+          name: 'A',
+          events: 12.5,
+          measured_ms: 2.5 * 3600000,
+          share: 0.625,
+        },
+        {
+          key: 'B',
+          name: 'B',
+          events: 1,
+          measured_ms: 0.5 * 3600000,
+          share: 0.05,
+        },
       ],
     },
   };
@@ -1472,10 +1484,37 @@ it('agrees month counts with one and keeps allocated shares to one decimal', asy
     ),
   );
   const chips = document.querySelector('.genre-contributor-chips')!;
-  expect(chips).toHaveTextContent(
-    `${(12.5).toLocaleString()} allocated events`,
+  expect(chips).toHaveTextContent('62.5%');
+  expect(chips).toHaveTextContent('5.0%');
+  expect(chips).not.toHaveTextContent('allocated event');
+
+  const genreMeasure = within(genre).getByLabelText('Landscape measure');
+  await user.selectOptions(genreMeasure, 'events');
+  await waitFor(() =>
+    expect(
+      calls.some(
+        (call) =>
+          call.url.startsWith(genreArtistsUrl) &&
+          call.url.includes('metric=events'),
+      ),
+    ).toBe(true),
   );
-  expect(chips).toHaveTextContent(/B1 allocated event$/);
+  expect(chips).toHaveTextContent(`${(12.5).toLocaleString()} events`);
+  expect(chips).toHaveTextContent(/B1 event$/);
+  expect(chips).not.toHaveTextContent('allocated event');
+
+  await user.selectOptions(genreMeasure, 'hours');
+  await waitFor(() =>
+    expect(
+      calls.some(
+        (call) =>
+          call.url.startsWith(genreArtistsUrl) &&
+          call.url.includes('metric=hours'),
+      ),
+    ).toBe(true),
+  );
+  expect(chips).toHaveTextContent('2.5 h');
+  expect(chips).toHaveTextContent('0.5 h');
 });
 
 it('keeps Musical eras and Origins unmounted until their details panels are opened', async () => {
@@ -2267,8 +2306,24 @@ it('reorders and formats genre summary cards and collage artists by selected Lan
           },
         ]),
         genre_artists: {
-          'genre:indie rock': [{ key: 'ir1', name: 'Alvvays', events: 40 }],
-          'genre:post-rock': [{ key: 'pr1', name: 'Explosions', events: 10 }],
+          'genre:indie rock': [
+            {
+              key: 'ir1',
+              name: 'Alvvays',
+              events: 40,
+              measured_ms: 9.6 * 3600000,
+              share: 0.4,
+            },
+          ],
+          'genre:post-rock': [
+            {
+              key: 'pr1',
+              name: 'Explosions',
+              events: 10,
+              measured_ms: 18.4 * 3600000,
+              share: 0.1,
+            },
+          ],
         },
       },
       {

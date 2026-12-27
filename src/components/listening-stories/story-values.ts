@@ -1,10 +1,11 @@
 import { oneDecimalFormat as oneDecimal } from '../../api';
 import { counted } from '../../shared/labels';
-import type { StoryValue } from '../../shared/listening-stories';
-export type Metric = 'events' | 'share' | 'hours';
+import type { StoryMetric, StoryValue } from '../../shared/listening-stories';
+export type Metric = StoryMetric;
+type StoryMetricValue = Pick<StoryValue, 'events' | 'measured_ms' | 'share'>;
 export { oneDecimal };
 export const percent = (value: number) => `${(value * 100).toFixed(1)}%`;
-export const valueOf = (item: StoryValue, metric: Metric) =>
+export const valueOf = (item: StoryMetricValue, metric: Metric) =>
   metric === 'events'
     ? item.events
     : metric === 'share'
@@ -18,7 +19,7 @@ export const compareStoryValues = (
   valueOf(b, metric) - valueOf(a, metric) ||
   b.events - a.events ||
   a.name.localeCompare(b.name);
-export const formatStoryMetric = (item: StoryValue, metric: Metric) =>
+export const formatStoryMetric = (item: StoryMetricValue, metric: Metric) =>
   metric === 'share'
     ? percent(item.share)
     : metric === 'events'

@@ -2051,3 +2051,97 @@ test('createCalculator resets catalog and services cleanly after a failed transa
     ).catalog.image,
   ).toBe('https://i.scdn.co/image/aftertxreset0');
 });
+
+test('/api/listening-stories/genre-artists separates cache entries by metric and canonicalizes default share', async () => {
+  const { db } = database();
+  importHistory(db, 'genre-cache.json', [
+    {
+      ts: '2026-01-01T10:00:00Z',
+      ms_played: 60_000,
+      master_metadata_track_name: 'Fast 1',
+      master_metadata_album_artist_name: 'Fast Band',
+      master_metadata_album_album_name: 'Album',
+      spotify_track_uri: 'spotify:track:1000000000000000000001',
+    },
+    {
+      ts: '2026-01-01T10:05:00Z',
+      ms_played: 60_000,
+      master_metadata_track_name: 'Fast 2',
+      master_metadata_album_artist_name: 'Fast Band',
+      master_metadata_album_album_name: 'Album',
+      spotify_track_uri: 'spotify:track:1000000000000000000002',
+    },
+    {
+      ts: '2026-01-02T10:00:00Z',
+      ms_played: 3_600_000,
+      master_metadata_track_name: 'Long 1',
+      master_metadata_album_artist_name: 'Long Band',
+      master_metadata_album_album_name: 'Album',
+      spotify_track_uri: 'spotify:track:1000000000000000000003',
+    },
+  ]);
+
+  const defaultCalc = calculationFor(
+    new URL('/api/listening-stories/genre-artists?genre=unknown', base),
+  )!;
+  const shareCalc = calculationFor(
+    new URL(
+      '/api/listening-stories/genre-artists?genre=unknown&metric=share',
+      base,
+    ),
+  )!;
+  const eventsCalc = calculationFor(
+    new URL(
+      '/api/listening-stories/genre-artists?genre=unknown&metric=events',
+      base,
+    ),
+  )!;
+  const hoursCalc = calculationFor(
+    new URL(
+      '/api/listening-stories/genre-artists?genre=unknown&metric=hours',
+      base,
+    ),
+  )!;
+
+  expect(defaultCalc.query).toBe(shareCalc.query);
+  expect(hoursCalc.query).not.toBe(shareCalc.query);
+  expect(eventsCalc.query).not.toBe(shareCalc.query);
+  expect(hoursCalc.query).not.toBe(eventsCalc.query);
+
+  const cache = service(db, { useWorker: false });
+  const app = createApp(db, { publicUrl: base, analyticsService: cache });
+
+  const defaultRes = await app.handle(
+    new Request(base + '/api/listening-stories/genre-artists?genre=unknown'),
+  );
+  expect(defaultRes.headers.get('X-Analytics-Cache')).toBe('miss');
+  const defaultBody = await defaultRes.json();
+  expect(
+    defaultBody.months['2026-01'].map((a: { name: string }) => a.name),
+  ).toEqual(['Fast Band', 'Long Band']);
+
+  const explicitShareRes = await app.handle(
+    new Request(
+      base + '/api/listening-stories/genre-artists?genre=unknown&metric=share',
+    ),
+  );
+  expect(explicitShareRes.headers.get('X-Analytics-Cache')).toBe('hit');
+
+  const hoursRes = await app.handle(
+    new Request(
+      base + '/api/listening-stories/genre-artists?genre=unknown&metric=hours',
+    ),
+  );
+  expect(hoursRes.headers.get('X-Analytics-Cache')).toBe('miss');
+  const hoursBody = await hoursRes.json();
+  expect(
+    hoursBody.months['2026-01'].map((a: { name: string }) => a.name),
+  ).toEqual(['Long Band', 'Fast Band']);
+
+  const hoursHit = await app.handle(
+    new Request(
+      base + '/api/listening-stories/genre-artists?genre=unknown&metric=hours',
+    ),
+  );
+  expect(hoursHit.headers.get('X-Analytics-Cache')).toBe('hit');
+});

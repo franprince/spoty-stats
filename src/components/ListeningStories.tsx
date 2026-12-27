@@ -302,10 +302,17 @@ function StoryWorkspace({
   const details = useEntityDetails();
   const openEntity = details?.openEntityDetails;
   const genreArtistsQuery = useQuery({
-    queryKey: ['listening-stories', query, 'genre-artists', selectedGenre],
+    queryKey: [
+      'listening-stories',
+      query,
+      'genre-artists',
+      selectedGenre,
+      metric,
+    ],
     queryFn: ({ signal }) => {
       const params = new URLSearchParams(query);
       params.set('genre', selectedGenre);
+      params.set('metric', metric);
       return api<ListeningStoriesGenreArtists>(
         '/api/listening-stories/genre-artists?' + params,
         { signal },
@@ -477,14 +484,7 @@ function StoryWorkspace({
                 />
                 <span>
                   <strong>{item.name}</strong>
-                  <small>
-                    {counted(
-                      item.events,
-                      'allocated event',
-                      undefined,
-                      oneDecimal,
-                    )}
-                  </small>
+                  <small>{formatStoryMetric(item, metric)}</small>
                 </span>
               </button>
             ))}

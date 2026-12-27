@@ -6,6 +6,7 @@ import {
   createListeningStoriesEras,
   createListeningStoriesGenreArtists,
   createListeningStoriesOrigins,
+  genreArtistsSelection,
 } from '../../src/server/listening-stories';
 import { importHistory } from '../../src/server/importer';
 import {
@@ -228,6 +229,8 @@ test('core stories strips origins, countries, and non-collage genre_artists whil
         '/api/listening-stories/genre-artists',
         '/api/listening-stories/genre-artists?genre=',
         '/api/listening-stories/genre-artists?genre=invalid',
+        '/api/listening-stories/genre-artists?genre=unknown&metric=',
+        '/api/listening-stories/genre-artists?genre=unknown&metric=bogus',
       ]) {
         const res = await app.handle(
           new Request('http://localhost:3001' + bad),
@@ -431,10 +434,21 @@ test('createListeningStoriesGenreArtists("other") matches core stories including
     const allocate = genreAllocator(createCatalog(db), new Map());
     const refByMonth = new Map<
       string,
-      Map<string, { key: string; name: string; events: number }>
+      Map<
+        string,
+        {
+          key: string;
+          name: string;
+          events: number;
+          measured_ms: number;
+          share: number;
+        }
+      >
     >();
+    const refMonthEvents = new Map<string, number>();
     for (const row of data.rows) {
       const month = data.local(row.occurred_at).day.slice(0, 7);
+      refMonthEvents.set(month, (refMonthEvents.get(month) ?? 0) + 1);
       const artist = data.resolveArtist(row);
       const alloc = allocate(row, artist);
       let otherWeight = 0;
@@ -452,21 +466,42 @@ test('createListeningStoriesGenreArtists("other") matches core stories including
           key: artist.key,
           name: artist.name,
           events: 0,
+          measured_ms: 0,
+          share: 0,
         };
         prev.events += otherWeight;
+        prev.measured_ms += (row.ms_played ?? 0) * otherWeight;
         monthMap.set(artist.key, prev);
       }
     }
     const sortTop12 = (
-      m: Map<string, { key: string; name: string; events: number }> | undefined,
-    ) =>
-      [...(m?.values() ?? [])]
+      month: string,
+      m:
+        | Map<
+            string,
+            {
+              key: string;
+              name: string;
+              events: number;
+              measured_ms: number;
+              share: number;
+            }
+          >
+        | undefined,
+    ) => {
+      const monthTotal = refMonthEvents.get(month) ?? 0;
+      return [...(m?.values() ?? [])]
+        .map((entry) => ({
+          ...entry,
+          share: monthTotal ? entry.events / monthTotal : 0,
+        }))
         .sort((a, b) => b.events - a.events || a.key.localeCompare(b.key))
         .slice(0, 12);
+    };
 
     expect(allOther.months).toEqual({
-      '2025-01': sortTop12(refByMonth.get('2025-01')),
-      '2025-02': sortTop12(refByMonth.get('2025-02')),
+      '2025-01': sortTop12('2025-01', refByMonth.get('2025-01')),
+      '2025-02': sortTop12('2025-02', refByMonth.get('2025-02')),
     });
     // Art08 contributed 2 * 0.5 = 1.0 to 'i-tie' (folded into Other) in Jan.
     expect(
@@ -1005,6 +1040,94 @@ test('createListeningStoriesOrigins caches active month bounds so data.local run
       0,
     );
     expect(totalCountryEvents).toBe(totalPlays);
+  } finally {
+    db.close();
+  }
+});
+
+test('genreArtistsSelection validates metric and /api/listening-stories/genre-artists ranks by hours when requested', async () => {
+  expect(
+    genreArtistsSelection(new URLSearchParams('genre=genre:rock')),
+  ).toEqual({ genre: 'genre:rock', metric: 'share' });
+  expect(
+    genreArtistsSelection(
+      new URLSearchParams('genre=genre:rock&metric=events'),
+    ),
+  ).toEqual({ genre: 'genre:rock', metric: 'events' });
+  expect(
+    genreArtistsSelection(new URLSearchParams('genre=other&metric=hours')),
+  ).toEqual({ genre: 'other', metric: 'hours' });
+  expect(() =>
+    genreArtistsSelection(new URLSearchParams('genre=genre:rock&metric=plays')),
+  ).toThrow('Invalid genre artists measure.');
+
+  const db = openDatabase(':memory:');
+  try {
+    importHistory(db, 'hours-rank.json', [
+      event('2025-03-01T10:00:00Z', 'Short 1', 'Short Band', {
+        ms_played: 60_000,
+      }),
+      event('2025-03-01T10:05:00Z', 'Short 2', 'Short Band', {
+        ms_played: 60_000,
+      }),
+      event('2025-03-01T10:10:00Z', 'Short 3', 'Short Band', {
+        ms_played: 60_000,
+      }),
+      event('2025-03-02T10:00:00Z', 'Long Epic', 'Long Band', {
+        ms_played: 3_600_000,
+      }),
+    ]);
+    mergeCatalog(
+      db,
+      'artist',
+      'S'.repeat(22),
+      { name: 'Short Band', artist: 'Short Band', genres: ['indie rock'] },
+      'spotify-api',
+    );
+    mergeCatalog(
+      db,
+      'artist',
+      'L'.repeat(22),
+      { name: 'Long Band', artist: 'Long Band', genres: ['indie rock'] },
+      'spotify-api',
+    );
+
+    const cache = createAnalyticsService(db, { useWorker: false });
+    const app = createApp(db, {
+      publicUrl: 'http://localhost:3001',
+      analyticsService: cache,
+    });
+    try {
+      const shareRes = await app.handle(
+        new Request(
+          'http://localhost:3001/api/listening-stories/genre-artists?genre=genre:indie%20rock&metric=share',
+        ),
+      );
+      expect(shareRes.status).toBe(200);
+      const shareBody = await shareRes.json();
+      expect(
+        shareBody.months['2025-03'].map((a: { name: string }) => a.name),
+      ).toEqual(['Short Band', 'Long Band']);
+
+      const hoursRes = await app.handle(
+        new Request(
+          'http://localhost:3001/api/listening-stories/genre-artists?genre=genre:indie%20rock&metric=hours',
+        ),
+      );
+      expect(hoursRes.status).toBe(200);
+      const hoursBody = await hoursRes.json();
+      expect(
+        hoursBody.months['2025-03'].map((a: { name: string }) => a.name),
+      ).toEqual(['Long Band', 'Short Band']);
+      expect(hoursBody.months['2025-03'][0]).toMatchObject({
+        name: 'Long Band',
+        events: 1,
+        measured_ms: 3_600_000,
+        share: 0.25,
+      });
+    } finally {
+      cache.close();
+    }
   } finally {
     db.close();
   }

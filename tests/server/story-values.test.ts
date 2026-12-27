@@ -730,7 +730,13 @@ test('createListeningStories skips unknown and non-top-3 genre artist attributio
       });
       const expected: Record<
         string,
-        { key: string; name: string; events: number }[]
+        {
+          key: string;
+          name: string;
+          events: number;
+          measured_ms: number;
+          share: number;
+        }[]
       > = {};
       for (const g of topVisible) {
         const contrib = fullGenreArtists.get(month.month)?.get(g.key);
@@ -739,11 +745,22 @@ test('createListeningStories skips unknown and non-top-3 genre artist attributio
           key: a.key,
           name: a.name,
           events: a.events,
+          measured_ms: a.measured_ms,
+          share: month.events ? a.events / month.events : 0,
         }));
       }
-      expect(JSON.stringify(month.genre_artists)).toBe(
-        JSON.stringify(expected),
-      );
+      expect(Object.keys(month.genre_artists)).toEqual(Object.keys(expected));
+      for (const [gKey, artists] of Object.entries(expected)) {
+        const actual = month.genre_artists[gKey] ?? [];
+        expect(actual).toHaveLength(artists.length);
+        for (let i = 0; i < artists.length; i++) {
+          expect(actual[i].key).toBe(artists[i].key);
+          expect(actual[i].name).toBe(artists[i].name);
+          expect(actual[i].events).toBe(artists[i].events);
+          expect(actual[i].share).toBe(artists[i].share);
+          expect(actual[i].measured_ms).toBeCloseTo(artists[i].measured_ms, 6);
+        }
+      }
       expect(Object.keys(month.genre_artists).length).toBeLessThanOrEqual(6);
       expect(month.genre_artists.unknown).toBeUndefined();
       expect(month.genre_artists.other).toBeUndefined();
@@ -1656,6 +1673,196 @@ test('artists below top 6 and non-selected turning-point windows incur zero loca
     }
     expect(steadyStories.turning_points).toEqual([]);
     expect(storiesSteadyLocaleCalls).toBe(0);
+  } finally {
+    db.close();
+  }
+});
+
+test('createListeningStoriesGenreArtists computes measured_ms and share, ranks by hours, and breaks zero-duration ties deterministically', () => {
+  const db = openDatabase(':memory:');
+  try {
+    const rows = [
+      // Month 2025-01:
+      // - Fast Artist: 4 short plays (30s each = 120_000ms) -> leads by share/events
+      // - Slow Artist: 1 long play (1_800_000ms = 0.5h) -> leads by hours
+      // - Dual Tag Artist: 2 plays (600_000ms each) with 2 genres ('indie rock', 'pop')
+      //   -> 1.0 allocated event and 600_000ms for 'indie rock'
+      // - Other Genre Artist: 3 plays in 'jazz' so total month events = 10
+      ...Array.from({ length: 4 }, (_, i) => ({
+        ts: `2025-01-0${i + 1}T10:00:00Z`,
+        ms_played: 30_000,
+        master_metadata_track_name: `Fast Track ${i}`,
+        master_metadata_album_artist_name: 'Fast Artist',
+        master_metadata_album_album_name: 'Fast Album',
+        spotify_track_uri: `spotify:track:fast${String(i).padStart(18, '0')}`,
+        skipped: false,
+      })),
+      {
+        ts: '2025-01-05T10:00:00Z',
+        ms_played: 1_800_000,
+        master_metadata_track_name: 'Slow Epic',
+        master_metadata_album_artist_name: 'Slow Artist',
+        master_metadata_album_album_name: 'Slow Album',
+        spotify_track_uri: 'spotify:track:slow000000000000000000',
+        skipped: false,
+      },
+      ...Array.from({ length: 2 }, (_, i) => ({
+        ts: `2025-01-0${i + 6}T10:00:00Z`,
+        ms_played: 600_000,
+        master_metadata_track_name: `Dual Track ${i}`,
+        master_metadata_album_artist_name: 'Dual Tag Artist',
+        master_metadata_album_album_name: 'Dual Album',
+        spotify_track_uri: `spotify:track:dual${String(i).padStart(18, '0')}`,
+        skipped: false,
+      })),
+      ...Array.from({ length: 3 }, (_, i) => ({
+        ts: `2025-01-${String(i + 8).padStart(2, '0')}T10:00:00Z`,
+        ms_played: 100_000,
+        master_metadata_track_name: `Jazz Track ${i}`,
+        master_metadata_album_artist_name: 'Jazz Artist',
+        master_metadata_album_album_name: 'Jazz Album',
+        spotify_track_uri: `spotify:track:jazz${String(i).padStart(18, '0')}`,
+        skipped: false,
+      })),
+      // Month 2025-02: durations set to NULL (unknown) after import -> hours must fall back to events desc, then key asc.
+      {
+        ts: '2025-02-01T10:00:00Z',
+        ms_played: 0,
+        master_metadata_track_name: 'Zeta 1',
+        master_metadata_album_artist_name: 'Zeta Null',
+        master_metadata_album_album_name: 'Null Album',
+        spotify_track_uri: 'spotify:track:nullz10000000000000000',
+        skipped: false,
+      },
+      {
+        ts: '2025-02-02T10:00:00Z',
+        ms_played: 0,
+        master_metadata_track_name: 'Zeta 2',
+        master_metadata_album_artist_name: 'Zeta Null',
+        master_metadata_album_album_name: 'Null Album',
+        spotify_track_uri: 'spotify:track:nullz20000000000000000',
+        skipped: false,
+      },
+      {
+        ts: '2025-02-03T10:00:00Z',
+        ms_played: 0,
+        master_metadata_track_name: 'Beta 1',
+        master_metadata_album_artist_name: 'Beta Null',
+        master_metadata_album_album_name: 'Null Album',
+        spotify_track_uri: 'spotify:track:nullb10000000000000000',
+        skipped: false,
+      },
+      {
+        ts: '2025-02-04T10:00:00Z',
+        ms_played: 0,
+        master_metadata_track_name: 'Alpha 1',
+        master_metadata_album_artist_name: 'Alpha Null',
+        master_metadata_album_album_name: 'Null Album',
+        spotify_track_uri: 'spotify:track:nulla10000000000000000',
+        skipped: false,
+      },
+    ];
+    importHistory(db, 'genre-metrics.json', rows);
+    db.query(
+      'UPDATE observations SET ms_played = NULL WHERE occurred_at >= ?',
+    ).run(Date.parse('2025-02-01T00:00:00Z'));
+    const catalogArtists: [string, string[]][] = [
+      ['Fast Artist', ['indie rock']],
+      ['Slow Artist', ['indie rock']],
+      ['Dual Tag Artist', ['indie rock', 'pop']],
+      ['Jazz Artist', ['jazz']],
+      ['Zeta Null', ['indie rock']],
+      ['Beta Null', ['indie rock']],
+      ['Alpha Null', ['indie rock']],
+    ];
+    catalogArtists.forEach(([name, genres], idx) => {
+      mergeCatalog(
+        db,
+        'artist',
+        String(idx + 1).padStart(22, 'M'),
+        { name, artist: name, genres },
+        'spotify-api',
+      );
+    });
+
+    const filters = parseFilters(new URLSearchParams('range=all&timezone=UTC'));
+    const analytics = createAnalytics(db);
+    const genreArtists = createListeningStoriesGenreArtists(db, analytics);
+
+    const byShare = genreArtists(filters, 'genre:indie rock', 'share');
+    expect(byShare.months['2025-01']).toEqual([
+      {
+        key: 'fast artist',
+        name: 'Fast Artist',
+        events: 4,
+        measured_ms: 120_000,
+        share: 0.4,
+      },
+      {
+        key: 'dual tag artist',
+        name: 'Dual Tag Artist',
+        events: 1,
+        measured_ms: 600_000,
+        share: 0.1,
+      },
+      {
+        key: 'slow artist',
+        name: 'Slow Artist',
+        events: 1,
+        measured_ms: 1_800_000,
+        share: 0.1,
+      },
+    ]);
+
+    const byHours = genreArtists(filters, 'genre:indie rock', 'hours');
+    expect(byHours.months['2025-01']).toEqual([
+      {
+        key: 'slow artist',
+        name: 'Slow Artist',
+        events: 1,
+        measured_ms: 1_800_000,
+        share: 0.1,
+      },
+      {
+        key: 'dual tag artist',
+        name: 'Dual Tag Artist',
+        events: 1,
+        measured_ms: 600_000,
+        share: 0.1,
+      },
+      {
+        key: 'fast artist',
+        name: 'Fast Artist',
+        events: 4,
+        measured_ms: 120_000,
+        share: 0.4,
+      },
+    ]);
+
+    // Zero-duration month falls back to events desc, then key asc.
+    expect(byHours.months['2025-02']).toEqual([
+      {
+        key: 'zeta null',
+        name: 'Zeta Null',
+        events: 2,
+        measured_ms: 0,
+        share: 0.5,
+      },
+      {
+        key: 'alpha null',
+        name: 'Alpha Null',
+        events: 1,
+        measured_ms: 0,
+        share: 0.25,
+      },
+      {
+        key: 'beta null',
+        name: 'Beta Null',
+        events: 1,
+        measured_ms: 0,
+        share: 0.25,
+      },
+    ]);
   } finally {
     db.close();
   }

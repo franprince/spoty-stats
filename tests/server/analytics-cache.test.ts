@@ -108,6 +108,7 @@ test('all analytical routes have identical cold/warm bodies and canonical defaul
     '/api/soundtrack',
     '/api/track-groups',
     '/api/artists',
+    '/api/archive/coverage',
     '/api/history?search=Track&offset=1&limit=3',
     '/api/entity?kind=track&key=spotify:track:0000000000000000000000',
     '/api/listening-stories',
@@ -2050,4 +2051,233 @@ test('createCalculator resets catalog and services cleanly after a failed transa
       (t: { uri?: string }) => t.uri === 'spotify:track:0000000000000000000000',
     ).catalog.image,
   ).toBe('https://i.scdn.co/image/aftertxreset0');
+});
+
+test('GET /api/archive offloads coverage to the analytics worker, caches hits, and invalidates on revision bumps', async () => {
+  const { db, path } = database(true);
+  importHistory(
+    db,
+    'initial.json',
+    Array.from({ length: 10 }, (_, i) => row(i)),
+  );
+  const store = sharedStore();
+  const cache = service(db, { databasePath: path, store });
+  const app = createApp(db, { publicUrl: base, analyticsService: cache });
+
+  const first = await app.handle(new Request(base + '/api/archive'));
+  expect(first.status).toBe(200);
+  // /api/archive remains non-analytical at the HTTP header level because
+  // spotify_attempts, spotify, and catalog are live main-thread reads.
+  expect(first.headers.get('X-Analytics-Cache')).toBeNull();
+  expect(first.headers.get('X-Analytics-Revision')).toBeNull();
+  const firstBody = (await first.json()) as {
+    coverage: { observations: number; effective: number; revision: number };
+    spotify_attempts: unknown[];
+    spotify: { connected: boolean };
+    catalog: { entities: unknown[] };
+  };
+  expect(firstBody.coverage.observations).toBe(10);
+  expect(firstBody.coverage.effective).toBe(10);
+  expect(firstBody.spotify_attempts).toEqual([]);
+  expect(firstBody.spotify.connected).toBe(false);
+  expect(
+    cache.diagnostics().calculations['/api/archive/coverage'].computations,
+  ).toBe(1);
+  expect(cache.diagnostics().calculations['/api/archive/coverage'].hits).toBe(
+    0,
+  );
+
+  // Subsequent GET /api/archive on the same revision hits ResultStore without dispatching to the worker.
+  const second = await app.handle(new Request(base + '/api/archive'));
+  expect(second.status).toBe(200);
+  expect(await second.json()).toEqual(firstBody);
+  expect(
+    cache.diagnostics().calculations['/api/archive/coverage'].computations,
+  ).toBe(1);
+  expect(cache.diagnostics().calculations['/api/archive/coverage'].hits).toBe(
+    1,
+  );
+
+  // Cached gzipped entries survive a service restart until the revision changes.
+  cache.close();
+  const restarted = service(db, { databasePath: path, store });
+  const restartedApp = createApp(db, {
+    publicUrl: base,
+    analyticsService: restarted,
+  });
+  const afterRestart = await restartedApp.handle(
+    new Request(base + '/api/archive'),
+  );
+  expect(afterRestart.status).toBe(200);
+  expect(await afterRestart.json()).toEqual(firstBody);
+  expect(
+    restarted.diagnostics().calculations['/api/archive/coverage'].computations,
+  ).toBe(0);
+  expect(
+    restarted.diagnostics().calculations['/api/archive/coverage'].hits,
+  ).toBe(1);
+
+  // Revision bump invalidates the cached coverage and recomputes on the worker.
+  const writer = openDatabase(path);
+  cleanups.push(() => writer.close());
+  importHistory(writer, 'more.json', [row(10), row(11)]);
+  const updated = await restartedApp.handle(new Request(base + '/api/archive'));
+  expect(updated.status).toBe(200);
+  const updatedBody = (await updated.json()) as {
+    coverage: { observations: number; effective: number; revision: number };
+  };
+  expect(updatedBody.coverage.observations).toBe(12);
+  expect(updatedBody.coverage.effective).toBe(12);
+  expect(updatedBody.coverage.revision).toBeGreaterThan(
+    firstBody.coverage.revision,
+  );
+  expect(
+    restarted.diagnostics().calculations['/api/archive/coverage'].computations,
+  ).toBe(1);
+});
+
+test('concurrent cold GET /api/archive requests coalesce into one single-flight worker execution', async () => {
+  const { db } = database();
+  importHistory(
+    db,
+    'coalesce.json',
+    Array.from({ length: 6 }, (_, i) => row(i)),
+  );
+  const calculate = createCalculator(db);
+  const gate = deferred<void>();
+  let executions = 0;
+  const cache = service(db, {
+    async execute(request, now) {
+      executions++;
+      await gate.promise;
+      return calculate(request, now);
+    },
+  });
+  const app = createApp(db, { publicUrl: base, analyticsService: cache });
+
+  const req1 = app.handle(new Request(base + '/api/archive'));
+  const req2 = app.handle(new Request(base + '/api/archive'));
+  const req3 = app.handle(new Request(base + '/api/archive'));
+
+  // Let all three requests enter single-flight join before releasing the executor.
+  await Bun.sleep(10);
+  expect(executions).toBe(1);
+  gate.resolve();
+
+  const [res1, res2, res3] = await Promise.all([req1, req2, req3]);
+  expect(res1.status).toBe(200);
+  expect(res2.status).toBe(200);
+  expect(res3.status).toBe(200);
+  const [body1, body2, body3] = await Promise.all([
+    res1.json(),
+    res2.json(),
+    res3.json(),
+  ]);
+  expect(body1).toEqual(body2);
+  expect(body2).toEqual(body3);
+  expect(executions).toBe(1);
+  expect(cache.stats.computations).toBe(1);
+  expect(cache.stats.joined).toBe(2);
+});
+
+test('calculator /api/archive/coverage avoids loading full observations when cold and reuses warm snapshot archiveCoverage', async () => {
+  const { db } = database();
+  importHistory(
+    db,
+    'snapshot-reuse.json',
+    Array.from({ length: 8 }, (_, i) => row(i)),
+  );
+  let effectiveEventsFullReads = 0;
+  let coverageGroupByScans = 0;
+  const originalQuery = db.query.bind(db);
+  (db as unknown as { query: typeof db.query }).query = ((sql: string) => {
+    if (
+      sql.includes('FROM effective_events') &&
+      sql.includes('GROUP BY source')
+    )
+      coverageGroupByScans++;
+    else if (
+      sql.includes('FROM effective_events') ||
+      (sql.includes('FROM observations') && sql.includes('ORDER BY'))
+    )
+      effectiveEventsFullReads++;
+    return originalQuery(sql);
+  }) as typeof db.query;
+
+  try {
+    const calculate = createCalculator(db);
+    const coverageReq = calculationFor(new URL('/api/archive/coverage', base))!;
+    const reportReq = calculationFor(new URL('/api/report', base))!;
+    const now = Date.UTC(2026, 2, 1, 12, 0, 0);
+
+    // Cold calculator: computes coverage via SQLite GROUP BY without loading all Observation rows.
+    const coldCoverage = await calculate(coverageReq, now);
+    expect(coldCoverage.status).toBe(200);
+    expect(effectiveEventsFullReads).toBe(0);
+    expect(coverageGroupByScans).toBe(1);
+    const coldPayload = JSON.parse(
+      new TextDecoder().decode(coldCoverage.bytes),
+    );
+    expect(coldPayload.effective).toBe(8);
+
+    // Bump revision and warm the analytics snapshot via /api/report.
+    bumpRevision(db);
+    effectiveEventsFullReads = 0;
+    coverageGroupByScans = 0;
+    await calculate(reportReq, now);
+    expect(effectiveEventsFullReads).toBeGreaterThan(0);
+    expect(coverageGroupByScans).toBe(0);
+
+    // Warm calculator: /api/archive/coverage reuses precomputed archiveCoverage without re-scanning SQLite.
+    effectiveEventsFullReads = 0;
+    coverageGroupByScans = 0;
+    const warmCoverage = await calculate(coverageReq, now);
+    expect(warmCoverage.status).toBe(200);
+    expect(effectiveEventsFullReads).toBe(0);
+    expect(coverageGroupByScans).toBe(0);
+    const warmPayload = JSON.parse(
+      new TextDecoder().decode(warmCoverage.bytes),
+    );
+    expect(warmPayload.effective).toBe(8);
+    expect(warmPayload.revision).toBe(coldPayload.revision + 1);
+  } finally {
+    (db as unknown as { query: typeof db.query }).query = originalQuery;
+  }
+});
+
+test('GET /api/archive propagates aborted requests and falls back to local getCoverage when the worker fails or is busy', async () => {
+  const { db } = database();
+  importHistory(
+    db,
+    'fallback.json',
+    Array.from({ length: 5 }, (_, i) => row(i)),
+  );
+
+  // Non-abort worker failure (e.g. busy worker pool) falls back to local getCoverage(db).
+  const busyService = service(db, {
+    execute: () =>
+      Promise.reject(new AnalyticsError('Analytics is busy. Retry shortly.')),
+  });
+  const busyApp = createApp(db, {
+    publicUrl: base,
+    analyticsService: busyService,
+  });
+  const fallbackRes = await busyApp.handle(new Request(base + '/api/archive'));
+  expect(fallbackRes.status).toBe(200);
+  const fallbackBody = (await fallbackRes.json()) as {
+    coverage: { observations: number; effective: number };
+  };
+  expect(fallbackBody.coverage.observations).toBe(5);
+  expect(fallbackBody.coverage.effective).toBe(5);
+
+  // Client abort does not fall back to a synchronous main-thread scan.
+  const controller = new AbortController();
+  controller.abort();
+  const abortedRes = await busyApp.handle(
+    new Request(base + '/api/archive', { signal: controller.signal }),
+  );
+  expect(abortedRes.status).toBe(503);
+  expect((await abortedRes.json()) as { error: string }).toEqual({
+    error: 'Analytics request cancelled.',
+  });
 });

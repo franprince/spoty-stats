@@ -167,6 +167,9 @@ export function calculationFor(url: URL): Calculation | null {
     if (search) params.set('search', search);
     return buildCalculation(kind, params);
   }
+  if (kind === '/api/archive/coverage') {
+    return buildCalculation(kind, new URLSearchParams());
+  }
   const filters = parseFilters(url.searchParams);
   const params = new URLSearchParams(
     Object.entries(filters).map(([k, v]) => [k, String(v)]),

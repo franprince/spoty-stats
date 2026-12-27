@@ -2,7 +2,7 @@ import type { Database } from 'bun:sqlite';
 import { pathPolicy } from '../../shared/analytics-cache';
 import type { TrackGroupReview, TrackGroupSet } from '../../shared/types';
 import { createLibrary } from '../routes/library';
-import { createAnalytics, parseFilters } from '../analytics';
+import { createAnalytics, getCoverage, parseFilters } from '../analytics';
 import { createCatalog } from '../catalog';
 import { createExplore } from '../explore';
 import {
@@ -270,6 +270,9 @@ export function createCalculator(db: Database) {
           url.searchParams.get('all') === '1'
             ? current.artists.snapshot()
             : current.artists.list(url.searchParams.get('search') || '');
+        break;
+      case '/api/archive/coverage':
+        body = current.analytics.cachedCoverage() ?? getCoverage(db);
         break;
       default:
         throw new Error('Unknown analytical calculation.');

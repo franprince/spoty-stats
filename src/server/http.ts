@@ -277,6 +277,7 @@ export function createApp(db: Database, options: Options) {
         db,
         spotify,
         archiveExport,
+        analyticsService.coverage,
       );
       if (archiveResponse) return archiveResponse;
       const metadataResponse = await routeMetadata(

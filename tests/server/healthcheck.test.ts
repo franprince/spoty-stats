@@ -1,6 +1,12 @@
-import { expect, test } from 'bun:test';
-import { openDatabase } from '../../src/server/database';
+import { afterEach, expect, test } from 'bun:test';
 import { createApp } from '../../src/server/http';
+import {
+  closeDatabases,
+  memory,
+  onBeforeDatabaseClose,
+} from './fixtures/database';
+
+afterEach(closeDatabases);
 
 async function probe(port: number, publicUrl = '') {
   const child = Bun.spawn([process.execPath, 'src/server/healthcheck.ts'], {
@@ -23,51 +29,43 @@ test.each([
 ])(
   'container probe works behind HTTPS at %s without bypassing auth',
   async (publicUrl) => {
-    const db = openDatabase(':memory:');
+    const db = memory();
     const app = createApp(db, { publicUrl, password: 'test-only-password' });
     const server = Bun.serve({
       hostname: '127.0.0.1',
       port: 0,
       fetch: app.handle,
     });
-    try {
-      const local = `http://127.0.0.1:${server.port}`;
-      // Reproduce the old health check's failure with the loopback Host header.
-      expect((await fetch(`${local}/api/health`)).status).toBe(403);
-      expect(await probe(server.port!)).toBe(1);
-      expect(await probe(server.port!, publicUrl)).toBe(0);
-      expect(
-        (
-          await fetch(`${local}/api/archive`, {
-            headers: { Host: new URL(publicUrl).host },
-          })
-        ).status,
-      ).toBe(401);
-    } finally {
-      await server.stop(true);
-      db.close();
-    }
+    onBeforeDatabaseClose(() => server.stop(true));
+    const local = `http://127.0.0.1:${server.port}`;
+    // Reproduce the old health check's failure with the loopback Host header.
+    expect((await fetch(`${local}/api/health`)).status).toBe(403);
+    expect(await probe(server.port!)).toBe(1);
+    expect(await probe(server.port!, publicUrl)).toBe(0);
+    expect(
+      (
+        await fetch(`${local}/api/archive`, {
+          headers: { Host: new URL(publicUrl).host },
+        })
+      ).status,
+    ).toBe(401);
   },
 );
 
 test('probe uses the configured container port and default local origin', async () => {
-  const db = openDatabase(':memory:');
+  const db = memory();
   const server = Bun.serve({
     hostname: '127.0.0.1',
     port: 0,
     fetch: () => new Response(null, { status: 503 }),
   });
+  onBeforeDatabaseClose(() => server.stop(true));
   const app = createApp(db, {
     publicUrl: `http://127.0.0.1:${server.port}`,
     password: 'test-only-password',
   });
   server.reload({ fetch: app.handle });
-  try {
-    expect(await probe(server.port!)).toBe(0);
-  } finally {
-    await server.stop(true);
-    db.close();
-  }
+  expect(await probe(server.port!)).toBe(0);
 });
 
 test.each([

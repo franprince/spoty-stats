@@ -1,20 +1,22 @@
 import { afterEach, expect, test } from 'bun:test';
 import { gunzipSync } from 'node:zlib';
-import { openDatabase, bumpRevision } from '../../src/server/database';
+import { bumpRevision } from '../../src/server/database';
 import { importHistory } from '../../src/server/importer';
 import { createApp } from '../../src/server/http';
 import { createAnalyticsService } from '../../src/server/analytics-cache/service';
 import { createCalculator } from '../../src/server/analytics-cache/calculator';
 import { createHomePage, homeTemplate } from '../../src/server/home-page';
+import {
+  closeDatabases,
+  memory,
+  onBeforeDatabaseClose,
+} from './fixtures/database';
 
 const origin = 'http://127.0.0.1:3005';
-const cleanups: (() => void)[] = [];
-afterEach(() => {
-  for (const close of cleanups.splice(0)) close();
-});
+afterEach(closeDatabases);
 
 async function fixture(wait?: Promise<void>) {
-  const db = openDatabase(':memory:');
+  const db = memory();
   const title = 'Track </script><script>oops()</script> $&';
   importHistory(db, 'home.json', [
     {
@@ -38,10 +40,7 @@ async function fixture(wait?: Promise<void>) {
     password,
     publicUrl: origin,
   });
-  cleanups.push(() => {
-    app.close();
-    db.close();
-  });
+  onBeforeDatabaseClose(() => app.close());
   const template = homeTemplate(
     '<head></head><div id="root"></div>',
     {

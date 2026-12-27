@@ -1,5 +1,4 @@
-import { expect, test } from 'bun:test';
-import { openDatabase } from '../../src/server/database';
+import { afterEach, expect, test } from 'bun:test';
 import { createAnalytics } from '../../src/server/analytics';
 import { createExplore } from '../../src/server/explore';
 import {
@@ -19,7 +18,14 @@ import { exportBackup, importHistory } from '../../src/server/importer';
 import { createApp } from '../../src/server/http';
 import { createArtists } from '../../src/server/artists';
 import { mergeCatalog } from '../../src/server/catalog';
-import { filters } from './fixtures/database';
+import {
+  filters,
+  closeDatabases,
+  memory,
+  onBeforeDatabaseClose,
+} from './fixtures/database';
+
+afterEach(closeDatabases);
 
 const ext = (
   ts: string,
@@ -38,797 +44,734 @@ const ext = (
 });
 
 test('era comparisons, rediscovery, journeys and coverage follow effective events and source measurements', () => {
-  const db = openDatabase(':memory:');
-  try {
-    importHistory(db, 'music.json', [
-      ext('2025-01-01T10:00:00Z', 'Old', 'Alpha'),
-      ext('2025-01-02T10:00:00Z', 'Old', 'Alpha'),
-      ext('2025-01-03T10:00:00Z', 'Old', 'Alpha'),
-      ext('2025-01-04T10:00:00Z', 'Skip', 'Alpha', { skipped: true }),
-      ext('2025-05-01T10:00:00Z', 'New', 'Beta', { ms_played: 0 }),
-      ext('2025-06-01T10:00:00Z', 'New', 'Beta', { ms_played: 100000 }),
-    ]);
-    const explore = createExplore(db, createAnalytics(db));
-    const comparison = explore.compare(
-      filters(),
-      '2025-01-01',
-      '2025-01-31',
-      '2025-05-01',
-      '2025-06-30',
-    );
-    expect(comparison.earlier.events).toBe(3);
-    expect(comparison.later.events).toBe(2);
-    expect(comparison.earlier.measured_ms).toBe(360000);
-    expect(comparison.later.measured_ms).toBe(100000);
-    expect(comparison.relationship).toEqual({
-      shared_artists: 0,
-      new_artists: 1,
-      past_artists: 1,
-      overlap_percent: 0,
-    });
-    expect(
-      comparison.leaders.find((item) => item.name === 'Alpha')?.change,
-    ).toBe(-3);
-    expect(explore.rediscovery(filters()).items[0]).toMatchObject({
-      title: 'Old',
-      plays: 3,
-    });
-    const journey = explore.journeys(filters(), 'alpha').journey;
-    expect(journey?.first_day).toBe('2025-01-01');
-    expect(journey?.events).toBe(3);
-    const coverage = explore.coverage('UTC', 2025);
-    expect(coverage.days.find((item) => item.day === '2025-01-04')?.total).toBe(
-      1,
-    );
-    expect(
-      coverage.days.find((item) => item.day === '2025-01-04')?.sources.extended,
-    ).toBe(1);
-    const allYears = explore.coverage('UTC');
-    expect(allYears).toEqual({
-      first: coverage.first,
-      last: coverage.last,
-      years: { '2025': coverage.days },
-    });
-  } finally {
-    db.close();
-  }
+  const db = memory();
+  importHistory(db, 'music.json', [
+    ext('2025-01-01T10:00:00Z', 'Old', 'Alpha'),
+    ext('2025-01-02T10:00:00Z', 'Old', 'Alpha'),
+    ext('2025-01-03T10:00:00Z', 'Old', 'Alpha'),
+    ext('2025-01-04T10:00:00Z', 'Skip', 'Alpha', { skipped: true }),
+    ext('2025-05-01T10:00:00Z', 'New', 'Beta', { ms_played: 0 }),
+    ext('2025-06-01T10:00:00Z', 'New', 'Beta', { ms_played: 100000 }),
+  ]);
+  const explore = createExplore(db, createAnalytics(db));
+  const comparison = explore.compare(
+    filters(),
+    '2025-01-01',
+    '2025-01-31',
+    '2025-05-01',
+    '2025-06-30',
+  );
+  expect(comparison.earlier.events).toBe(3);
+  expect(comparison.later.events).toBe(2);
+  expect(comparison.earlier.measured_ms).toBe(360000);
+  expect(comparison.later.measured_ms).toBe(100000);
+  expect(comparison.relationship).toEqual({
+    shared_artists: 0,
+    new_artists: 1,
+    past_artists: 1,
+    overlap_percent: 0,
+  });
+  expect(comparison.leaders.find((item) => item.name === 'Alpha')?.change).toBe(
+    -3,
+  );
+  expect(explore.rediscovery(filters()).items[0]).toMatchObject({
+    title: 'Old',
+    plays: 3,
+  });
+  const journey = explore.journeys(filters(), 'alpha').journey;
+  expect(journey?.first_day).toBe('2025-01-01');
+  expect(journey?.events).toBe(3);
+  const coverage = explore.coverage('UTC', 2025);
+  expect(coverage.days.find((item) => item.day === '2025-01-04')?.total).toBe(
+    1,
+  );
+  expect(
+    coverage.days.find((item) => item.day === '2025-01-04')?.sources.extended,
+  ).toBe(1);
+  const allYears = explore.coverage('UTC');
+  expect(allYears).toEqual({
+    first: coverage.first,
+    last: coverage.last,
+    years: { '2025': coverage.days },
+  });
 });
 
 test('all-years coverage matches per-year coverage across timezones, gap years, and empty archives', async () => {
-  const db = openDatabase(':memory:');
-  try {
-    const emptyExplore = createExplore(db, createAnalytics(db));
-    expect(emptyExplore.coverage('UTC')).toEqual({
-      first: null,
-      last: null,
-      years: {},
-    });
-    expect(emptyExplore.coverage('UTC', 2025)).toEqual({
-      year: 2025,
-      days: [],
-      first: null,
-      last: null,
-    });
+  const db = memory();
+  const emptyExplore = createExplore(db, createAnalytics(db));
+  expect(emptyExplore.coverage('UTC')).toEqual({
+    first: null,
+    last: null,
+    years: {},
+  });
+  expect(emptyExplore.coverage('UTC', 2025)).toEqual({
+    year: 2025,
+    days: [],
+    first: null,
+    last: null,
+  });
 
-    importHistory(db, 'multi-year.json', [
-      ext('2023-12-31T23:30:00Z', 'Boundary1', 'Alpha'),
-      ext('2024-01-01T02:00:00Z', 'Boundary2', 'Alpha'),
-      ext('2024-06-15T12:00:00Z', 'Mid2024', 'Beta'),
-      ext('2026-01-01T01:00:00Z', 'Boundary3', 'Gamma'),
-      ext('2026-01-01T01:30:00Z', 'Boundary4', 'Gamma'),
-    ]);
-    const explore = createExplore(db, createAnalytics(db));
-    for (const tz of ['UTC', 'America/New_York', 'Asia/Tokyo']) {
-      const archive = explore.coverage(tz);
-      expect(archive.first).not.toBeNull();
-      expect(archive.last).not.toBeNull();
-      const start = Number(archive.first!.slice(0, 4));
-      const end = Number(archive.last!.slice(0, 4));
-      expect(Object.keys(archive.years).map(Number)).toEqual(
-        Array.from({ length: end - start + 1 }, (_, i) => start + i),
-      );
-      for (let year = start; year <= end; year++) {
-        const single = explore.coverage(tz, year);
-        expect(archive.years[String(year)]).toEqual(single.days);
-        expect(archive.first).toBe(single.first);
-        expect(archive.last).toBe(single.last);
-      }
+  importHistory(db, 'multi-year.json', [
+    ext('2023-12-31T23:30:00Z', 'Boundary1', 'Alpha'),
+    ext('2024-01-01T02:00:00Z', 'Boundary2', 'Alpha'),
+    ext('2024-06-15T12:00:00Z', 'Mid2024', 'Beta'),
+    ext('2026-01-01T01:00:00Z', 'Boundary3', 'Gamma'),
+    ext('2026-01-01T01:30:00Z', 'Boundary4', 'Gamma'),
+  ]);
+  const explore = createExplore(db, createAnalytics(db));
+  for (const tz of ['UTC', 'America/New_York', 'Asia/Tokyo']) {
+    const archive = explore.coverage(tz);
+    expect(archive.first).not.toBeNull();
+    expect(archive.last).not.toBeNull();
+    const start = Number(archive.first!.slice(0, 4));
+    const end = Number(archive.last!.slice(0, 4));
+    expect(Object.keys(archive.years).map(Number)).toEqual(
+      Array.from({ length: end - start + 1 }, (_, i) => start + i),
+    );
+    for (let year = start; year <= end; year++) {
+      const single = explore.coverage(tz, year);
+      expect(archive.years[String(year)]).toEqual(single.days);
+      expect(archive.first).toBe(single.first);
+      expect(archive.last).toBe(single.last);
     }
+  }
 
-    const app = createApp(db, { publicUrl: 'http://127.0.0.1:3005' });
-    try {
-      const allRes = await app.handle(
-        new Request(
-          'http://127.0.0.1:3005/api/explore/coverage?timezone=America/New_York',
-        ),
-      );
-      expect(allRes.status).toBe(200);
-      expect(await allRes.json()).toEqual(explore.coverage('America/New_York'));
+  const app = createApp(db, { publicUrl: 'http://127.0.0.1:3005' });
+  onBeforeDatabaseClose(() => app.close());
+  const allRes = await app.handle(
+    new Request(
+      'http://127.0.0.1:3005/api/explore/coverage?timezone=America/New_York',
+    ),
+  );
+  expect(allRes.status).toBe(200);
+  expect(await allRes.json()).toEqual(explore.coverage('America/New_York'));
 
-      const oneRes = await app.handle(
-        new Request(
-          'http://127.0.0.1:3005/api/explore/coverage?timezone=America/New_York&year=2024',
-        ),
-      );
-      expect(oneRes.status).toBe(200);
-      expect(await oneRes.json()).toEqual(
-        explore.coverage('America/New_York', 2024),
-      );
+  const oneRes = await app.handle(
+    new Request(
+      'http://127.0.0.1:3005/api/explore/coverage?timezone=America/New_York&year=2024',
+    ),
+  );
+  expect(oneRes.status).toBe(200);
+  expect(await oneRes.json()).toEqual(
+    explore.coverage('America/New_York', 2024),
+  );
 
-      for (const bad of ['?year=1800', '?year=']) {
-        const res = await app.handle(
-          new Request('http://127.0.0.1:3005/api/explore/coverage' + bad),
-        );
-        expect(res.status).toBe(400);
-      }
-    } finally {
-      app.close();
-    }
-  } finally {
-    db.close();
+  for (const bad of ['?year=1800', '?year=']) {
+    const res = await app.handle(
+      new Request('http://127.0.0.1:3005/api/explore/coverage' + bad),
+    );
+    expect(res.status).toBe(400);
   }
 });
 
 test('compact coverage omits non-active year days and matches yearTape parity across timezones, leap years, gap years, and empty archives', async () => {
-  const db = openDatabase(':memory:');
-  try {
-    const emptyExplore = createExplore(db, createAnalytics(db));
-    expect(emptyExplore.coverageCompact('UTC')).toEqual({
-      first: null,
-      last: null,
-      year: null,
-      days: [],
-      yearSummaries: [],
-    });
-    expect(emptyExplore.coverageCompact('UTC', 2024)).toEqual({
-      first: null,
-      last: null,
-      year: null,
-      days: [],
-      yearSummaries: [],
-    });
-    expect(() => emptyExplore.coverageCompact('UTC', 1800)).toThrow(
-      'Invalid coverage year.',
+  const db = memory();
+  const emptyExplore = createExplore(db, createAnalytics(db));
+  expect(emptyExplore.coverageCompact('UTC')).toEqual({
+    first: null,
+    last: null,
+    year: null,
+    days: [],
+    yearSummaries: [],
+  });
+  expect(emptyExplore.coverageCompact('UTC', 2024)).toEqual({
+    first: null,
+    last: null,
+    year: null,
+    days: [],
+    yearSummaries: [],
+  });
+  expect(() => emptyExplore.coverageCompact('UTC', 1800)).toThrow(
+    'Invalid coverage year.',
+  );
+
+  importHistory(db, 'compact-multi-year.json', [
+    ext('2023-12-31T23:30:00Z', 'Boundary1', 'Alpha'),
+    ext('2024-01-01T02:00:00Z', 'Boundary2', 'Alpha'),
+    ext('2024-02-29T12:00:00Z', 'LeapDay', 'Beta'),
+    ext('2024-06-15T12:00:00Z', 'Mid2024', 'Beta'),
+    ext('2024-06-15T14:00:00Z', 'Mid2024Second', 'Beta'),
+    // 2025 is a full gap year with zero records.
+    ext('2026-01-01T01:00:00Z', 'Boundary3', 'Gamma'),
+    ext('2026-01-01T01:30:00Z', 'Boundary4', 'Gamma'),
+    ext('2026-01-05T12:00:00Z', 'TieGap1', 'Gamma'),
+    ext('2026-01-09T12:00:00Z', 'TieGap2', 'Gamma'),
+  ]);
+
+  const explore = createExplore(db, createAnalytics(db));
+  for (const tz of ['UTC', 'America/New_York', 'Asia/Tokyo']) {
+    const compact = explore.coverageCompact(tz);
+    const full = explore.coverage(tz);
+    expect(compact.first).toBe(full.first);
+    expect(compact.last).toBe(full.last);
+    expect('years' in compact).toBe(false);
+
+    const startYear = Number(compact.first!.slice(0, 4));
+    const endYear = Number(compact.last!.slice(0, 4));
+    expect(compact.year).toBe(endYear);
+    expect(compact.days).toEqual(explore.coverage(tz, endYear).days);
+    expect(compact.days).toEqual(full.years[String(endYear)]);
+    expect(compact.yearSummaries.map((item) => item.year)).toEqual(
+      Array.from(
+        { length: endYear - startYear + 1 },
+        (_, index) => startYear + index,
+      ),
     );
 
-    importHistory(db, 'compact-multi-year.json', [
-      ext('2023-12-31T23:30:00Z', 'Boundary1', 'Alpha'),
-      ext('2024-01-01T02:00:00Z', 'Boundary2', 'Alpha'),
-      ext('2024-02-29T12:00:00Z', 'LeapDay', 'Beta'),
-      ext('2024-06-15T12:00:00Z', 'Mid2024', 'Beta'),
-      ext('2024-06-15T14:00:00Z', 'Mid2024Second', 'Beta'),
-      // 2025 is a full gap year with zero records.
-      ext('2026-01-01T01:00:00Z', 'Boundary3', 'Gamma'),
-      ext('2026-01-01T01:30:00Z', 'Boundary4', 'Gamma'),
-      ext('2026-01-05T12:00:00Z', 'TieGap1', 'Gamma'),
-      ext('2026-01-09T12:00:00Z', 'TieGap2', 'Gamma'),
-    ]);
-
-    const explore = createExplore(db, createAnalytics(db));
-    for (const tz of ['UTC', 'America/New_York', 'Asia/Tokyo']) {
-      const compact = explore.coverageCompact(tz);
-      const full = explore.coverage(tz);
-      expect(compact.first).toBe(full.first);
-      expect(compact.last).toBe(full.last);
-      expect('years' in compact).toBe(false);
-
-      const startYear = Number(compact.first!.slice(0, 4));
-      const endYear = Number(compact.last!.slice(0, 4));
-      expect(compact.year).toBe(endYear);
-      expect(compact.days).toEqual(explore.coverage(tz, endYear).days);
-      expect(compact.days).toEqual(full.years[String(endYear)]);
-      expect(compact.yearSummaries.map((item) => item.year)).toEqual(
-        Array.from(
-          { length: endYear - startYear + 1 },
-          (_, index) => startYear + index,
-        ),
+    for (const summary of compact.yearSummaries) {
+      const single = explore.coverage(tz, summary.year);
+      expect(single.days).toEqual(full.years[String(summary.year)]);
+      const tape = yearTape(
+        summary.year,
+        single.days,
+        compact.first,
+        compact.last,
       );
-
-      for (const summary of compact.yearSummaries) {
-        const single = explore.coverage(tz, summary.year);
-        expect(single.days).toEqual(full.years[String(summary.year)]);
-        const tape = yearTape(
-          summary.year,
-          single.days,
-          compact.first,
-          compact.last,
-        );
-        expect(summary.onTape).toBe(tape.onTape);
-        expect(summary.recorded).toBe(tape.recorded);
-        expect(summary.records).toBe(tape.records);
-        expect(summary.monthOnTape).toEqual(tape.months.map((m) => m.onTape));
-        expect(summary.monthRecorded).toEqual(
-          tape.months.map((m) => m.recorded),
-        );
-        expect(
-          summary.monthOnTape.map((onTape, month) =>
-            monthShare({ onTape, recorded: summary.monthRecorded[month] }),
-          ),
-        ).toEqual(tape.months.map((m) => monthShare(m)));
-        expect(summary.gapCount).toBe(tape.gaps.length);
-        const expectedLongest = tape.gaps.length
-          ? tape.gaps.reduce((a, b) => (b.days > a.days ? b : a))
-          : null;
-        expect(summary.longestGap).toEqual(expectedLongest);
-        expect(gapWords(summary)).toBe(gapWords(tape));
-      }
+      expect(summary.onTape).toBe(tape.onTape);
+      expect(summary.recorded).toBe(tape.recorded);
+      expect(summary.records).toBe(tape.records);
+      expect(summary.monthOnTape).toEqual(tape.months.map((m) => m.onTape));
+      expect(summary.monthRecorded).toEqual(tape.months.map((m) => m.recorded));
+      expect(
+        summary.monthOnTape.map((onTape, month) =>
+          monthShare({ onTape, recorded: summary.monthRecorded[month] }),
+        ),
+      ).toEqual(tape.months.map((m) => monthShare(m)));
+      expect(summary.gapCount).toBe(tape.gaps.length);
+      const expectedLongest = tape.gaps.length
+        ? tape.gaps.reduce((a, b) => (b.days > a.days ? b : a))
+        : null;
+      expect(summary.longestGap).toEqual(expectedLongest);
+      expect(gapWords(summary)).toBe(gapWords(tape));
     }
+  }
 
-    const app = createApp(db, { publicUrl: 'http://127.0.0.1:3005' });
-    try {
-      const compactRes = await app.handle(
-        new Request(
-          'http://127.0.0.1:3005/api/explore/coverage?timezone=America/New_York&compact=1',
-        ),
-      );
-      expect(compactRes.status).toBe(200);
-      const body = await compactRes.json();
-      expect(body).toEqual(explore.coverageCompact('America/New_York'));
-      expect(body.years).toBeUndefined();
+  const app = createApp(db, { publicUrl: 'http://127.0.0.1:3005' });
+  onBeforeDatabaseClose(() => app.close());
+  const compactRes = await app.handle(
+    new Request(
+      'http://127.0.0.1:3005/api/explore/coverage?timezone=America/New_York&compact=1',
+    ),
+  );
+  expect(compactRes.status).toBe(200);
+  const body = await compactRes.json();
+  expect(body).toEqual(explore.coverageCompact('America/New_York'));
+  expect(body.years).toBeUndefined();
 
-      const compactYear = explore.coverageCompact('America/New_York', 2024);
-      expect(compactYear.year).toBe(2024);
-      expect(compactYear.days).toEqual(
-        explore.coverage('America/New_York', 2024).days,
-      );
-      expect(compactYear.yearSummaries).toEqual(body.yearSummaries);
+  const compactYear = explore.coverageCompact('America/New_York', 2024);
+  expect(compactYear.year).toBe(2024);
+  expect(compactYear.days).toEqual(
+    explore.coverage('America/New_York', 2024).days,
+  );
+  expect(compactYear.yearSummaries).toEqual(body.yearSummaries);
 
-      const compactGapYear = explore.coverageCompact('UTC', 2025);
-      expect(compactGapYear.year).toBe(2025);
-      expect(compactGapYear.days).toEqual([]);
-      expect(compactGapYear.yearSummaries).toEqual(
-        explore.coverageCompact('UTC').yearSummaries,
-      );
+  const compactGapYear = explore.coverageCompact('UTC', 2025);
+  expect(compactGapYear.year).toBe(2025);
+  expect(compactGapYear.days).toEqual([]);
+  expect(compactGapYear.yearSummaries).toEqual(
+    explore.coverageCompact('UTC').yearSummaries,
+  );
 
-      // Out-of-range valid years fall back to endYear.
-      expect(explore.coverageCompact('UTC', 2020)).toEqual(
-        explore.coverageCompact('UTC'),
-      );
-      expect(explore.coverageCompact('UTC', 2030)).toEqual(
-        explore.coverageCompact('UTC'),
-      );
-      expect(() => explore.coverageCompact('UTC', 1800)).toThrow(
-        'Invalid coverage year.',
-      );
-      expect(() => explore.coverageCompact('UTC', 2101)).toThrow(
-        'Invalid coverage year.',
-      );
+  // Out-of-range valid years fall back to endYear.
+  expect(explore.coverageCompact('UTC', 2020)).toEqual(
+    explore.coverageCompact('UTC'),
+  );
+  expect(explore.coverageCompact('UTC', 2030)).toEqual(
+    explore.coverageCompact('UTC'),
+  );
+  expect(() => explore.coverageCompact('UTC', 1800)).toThrow(
+    'Invalid coverage year.',
+  );
+  expect(() => explore.coverageCompact('UTC', 2101)).toThrow(
+    'Invalid coverage year.',
+  );
 
-      const compactYearRes = await app.handle(
-        new Request(
-          'http://127.0.0.1:3005/api/explore/coverage?timezone=America/New_York&compact=1&year=2024',
-        ),
-      );
-      expect(compactYearRes.status).toBe(200);
-      expect(await compactYearRes.json()).toEqual(compactYear);
+  const compactYearRes = await app.handle(
+    new Request(
+      'http://127.0.0.1:3005/api/explore/coverage?timezone=America/New_York&compact=1&year=2024',
+    ),
+  );
+  expect(compactYearRes.status).toBe(200);
+  expect(await compactYearRes.json()).toEqual(compactYear);
 
-      const compactOutOfRangeRes = await app.handle(
-        new Request(
-          'http://127.0.0.1:3005/api/explore/coverage?timezone=UTC&compact=1&year=2020',
-        ),
-      );
-      expect(compactOutOfRangeRes.status).toBe(200);
-      expect(await compactOutOfRangeRes.json()).toEqual(
-        explore.coverageCompact('UTC'),
-      );
+  const compactOutOfRangeRes = await app.handle(
+    new Request(
+      'http://127.0.0.1:3005/api/explore/coverage?timezone=UTC&compact=1&year=2020',
+    ),
+  );
+  expect(compactOutOfRangeRes.status).toBe(200);
+  expect(await compactOutOfRangeRes.json()).toEqual(
+    explore.coverageCompact('UTC'),
+  );
 
-      const badRes = await app.handle(
-        new Request(
-          'http://127.0.0.1:3005/api/explore/coverage?timezone=UTC&compact=bad',
-        ),
-      );
-      expect(badRes.status).toBe(400);
+  const badRes = await app.handle(
+    new Request(
+      'http://127.0.0.1:3005/api/explore/coverage?timezone=UTC&compact=bad',
+    ),
+  );
+  expect(badRes.status).toBe(400);
 
-      for (const bad of ['?compact=1&year=1800', '?compact=1&year=abc']) {
-        const res = await app.handle(
-          new Request('http://127.0.0.1:3005/api/explore/coverage' + bad),
-        );
-        expect(res.status).toBe(400);
-      }
-    } finally {
-      app.close();
-    }
-  } finally {
-    db.close();
+  for (const bad of ['?compact=1&year=1800', '?compact=1&year=abc']) {
+    const res = await app.handle(
+      new Request('http://127.0.0.1:3005/api/explore/coverage' + bad),
+    );
+    expect(res.status).toBe(400);
   }
 });
 
 test('Explore responses use saved artwork and link an artist across sections', async () => {
-  const db = openDatabase(':memory:');
+  const db = memory();
   const trackId = 'A'.repeat(22);
   const artistId = 'B'.repeat(22);
-  try {
-    importHistory(db, 'history.json', [
-      ext('2025-01-01T10:00:00Z', 'Old song', 'Alpha', {
-        spotify_track_uri: `spotify:track:${trackId}`,
-      }),
-      ext('2025-01-02T10:00:00Z', 'Old song', 'Alpha', {
-        spotify_track_uri: `spotify:track:${trackId}`,
-      }),
-      ext('2025-01-03T10:00:00Z', 'Old song', 'Alpha', {
-        spotify_track_uri: `spotify:track:${trackId}`,
-      }),
-      ext('2025-06-01T10:00:00Z', 'New song', 'Beta'),
-    ]);
-    mergeCatalog(
-      db,
-      'track',
-      trackId,
-      {
-        name: 'Old song',
-        artist: 'Alpha',
-        image: 'https://i.scdn.co/image/cover',
-      },
-      'spotify-api',
-    );
-    mergeCatalog(
-      db,
-      'artist',
-      artistId,
-      {
-        name: 'Alpha',
-        artist: 'Alpha',
-        image: 'https://i.scdn.co/image/portrait',
-      },
-      'spotify-api',
-    );
-    const app = createApp(db, { publicUrl: 'http://127.0.0.1:3005' });
-    const base = 'http://127.0.0.1:3005/api/explore/';
-    const comparison = await (
-      await app.handle(
-        new Request(
-          base +
-            'compare?earlier_from=2025-01-01&earlier_to=2025-01-31&later_from=2025-06-01&later_to=2025-06-30',
-        ),
-      )
-    ).json();
-    expect(
-      comparison.leaders.find((item: { key: string }) => item.key === 'alpha')
-        .catalog.image,
-    ).toBe('https://i.scdn.co/image/portrait');
-    const rediscovery = await (
-      await app.handle(new Request(base + 'rediscovery'))
-    ).json();
-    expect(rediscovery.items[0]).toMatchObject({
-      artist_key: 'alpha',
-      catalog: { image: 'https://i.scdn.co/image/cover' },
-    });
-    const journeys = await (
-      await app.handle(new Request(base + 'journeys?key=alpha'))
-    ).json();
-    expect(journeys.journey.catalog.image).toBe(
-      'https://i.scdn.co/image/portrait',
-    );
-  } finally {
-    db.close();
-  }
+  importHistory(db, 'history.json', [
+    ext('2025-01-01T10:00:00Z', 'Old song', 'Alpha', {
+      spotify_track_uri: `spotify:track:${trackId}`,
+    }),
+    ext('2025-01-02T10:00:00Z', 'Old song', 'Alpha', {
+      spotify_track_uri: `spotify:track:${trackId}`,
+    }),
+    ext('2025-01-03T10:00:00Z', 'Old song', 'Alpha', {
+      spotify_track_uri: `spotify:track:${trackId}`,
+    }),
+    ext('2025-06-01T10:00:00Z', 'New song', 'Beta'),
+  ]);
+  mergeCatalog(
+    db,
+    'track',
+    trackId,
+    {
+      name: 'Old song',
+      artist: 'Alpha',
+      image: 'https://i.scdn.co/image/cover',
+    },
+    'spotify-api',
+  );
+  mergeCatalog(
+    db,
+    'artist',
+    artistId,
+    {
+      name: 'Alpha',
+      artist: 'Alpha',
+      image: 'https://i.scdn.co/image/portrait',
+    },
+    'spotify-api',
+  );
+  const app = createApp(db, { publicUrl: 'http://127.0.0.1:3005' });
+  const base = 'http://127.0.0.1:3005/api/explore/';
+  const comparison = await (
+    await app.handle(
+      new Request(
+        base +
+          'compare?earlier_from=2025-01-01&earlier_to=2025-01-31&later_from=2025-06-01&later_to=2025-06-30',
+      ),
+    )
+  ).json();
+  expect(
+    comparison.leaders.find((item: { key: string }) => item.key === 'alpha')
+      .catalog.image,
+  ).toBe('https://i.scdn.co/image/portrait');
+  const rediscovery = await (
+    await app.handle(new Request(base + 'rediscovery'))
+  ).json();
+  expect(rediscovery.items[0]).toMatchObject({
+    artist_key: 'alpha',
+    catalog: { image: 'https://i.scdn.co/image/cover' },
+  });
+  const journeys = await (
+    await app.handle(new Request(base + 'journeys?key=alpha'))
+  ).json();
+  expect(journeys.journey.catalog.image).toBe(
+    'https://i.scdn.co/image/portrait',
+  );
 });
 
 test('context uses only selected extended export fields and does not expose private raw values', () => {
-  const db = openDatabase(':memory:');
-  try {
-    importHistory(db, 'history.json', [
-      ext('2026-01-01T10:00:00Z', 'One', 'Artist', {
-        platform: 'Linux',
-        shuffle: true,
-        offline: false,
-        reason_start: 'clickrow',
-        reason_end: 'trackdone',
-        conn_country: 'AR',
-        ip_addr: 'secret-private-address',
-      }),
-      ext('2026-01-02T10:00:00Z', 'Two', 'Artist'),
-    ]);
-    const context = createExplore(db, createAnalytics(db)).context(filters());
-    expect(context.eligible).toBe(2);
-    expect(context.fields.platform).toEqual({
-      supplied: 1,
-      values: [{ name: 'Linux', count: 1 }],
-      raw: [{ name: 'Linux', label: 'Linux', count: 1 }],
-      raw_more: { values: 0, events: 0 },
-    });
-    expect(context.fields.shuffle.values[0].name).toBe('Yes');
-    expect(context.fields.shuffle.raw).toBeUndefined();
-    expect(context.fields.offline.raw).toBeUndefined();
-    expect(context.fields.reason_start.values).toEqual([
-      { name: 'Selected track', count: 1 },
-    ]);
-    expect(context.fields.reason_end.values).toEqual([
-      { name: 'Track finished', count: 1 },
-    ]);
-    expect(context.fields.country.values).toEqual([
-      { name: 'Argentina', count: 1 },
-    ]);
-    expect(JSON.stringify(context)).not.toContain('secret-private-address');
-  } finally {
-    db.close();
-  }
+  const db = memory();
+  importHistory(db, 'history.json', [
+    ext('2026-01-01T10:00:00Z', 'One', 'Artist', {
+      platform: 'Linux',
+      shuffle: true,
+      offline: false,
+      reason_start: 'clickrow',
+      reason_end: 'trackdone',
+      conn_country: 'AR',
+      ip_addr: 'secret-private-address',
+    }),
+    ext('2026-01-02T10:00:00Z', 'Two', 'Artist'),
+  ]);
+  const context = createExplore(db, createAnalytics(db)).context(filters());
+  expect(context.eligible).toBe(2);
+  expect(context.fields.platform).toEqual({
+    supplied: 1,
+    values: [{ name: 'Linux', count: 1 }],
+    raw: [{ name: 'Linux', label: 'Linux', count: 1 }],
+    raw_more: { values: 0, events: 0 },
+  });
+  expect(context.fields.shuffle.values[0].name).toBe('Yes');
+  expect(context.fields.shuffle.raw).toBeUndefined();
+  expect(context.fields.offline.raw).toBeUndefined();
+  expect(context.fields.reason_start.values).toEqual([
+    { name: 'Selected track', count: 1 },
+  ]);
+  expect(context.fields.reason_end.values).toEqual([
+    { name: 'Track finished', count: 1 },
+  ]);
+  expect(context.fields.country.values).toEqual([
+    { name: 'Argentina', count: 1 },
+  ]);
+  expect(JSON.stringify(context)).not.toContain('secret-private-address');
 });
 
 test('chapters edit, delete and round trip in full backups without changing listening rows', () => {
-  const db = openDatabase(':memory:');
-  const target = openDatabase(':memory:');
-  try {
-    importHistory(db, 'history.json', [
-      ext('2026-01-01T10:00:00Z', 'Song', 'Artist'),
-    ]);
-    const chapter = saveChapter(db, {
-      title: ' A chapter ',
-      note: 'Private memory',
-      from_day: '2026-01-01',
-      to_day: '2026-02-01',
-    });
-    expect(chapter.title).toBe('A chapter');
-    expect(saveChapter(db, { ...chapter, title: 'Changed' }).created_at).toBe(
-      chapter.created_at,
-    );
-    const backup = exportBackup(db);
-    expect(backup.version).toBe(9);
-    expect(backup.chapters).toHaveLength(1);
-    importHistory(target, 'backup.json', backup);
-    expect(listChapters(target)[0].title).toBe('Changed');
-    expect(exportBackup(target).observations).toEqual(backup.observations);
-    expect(importHistory(target, 'again.json', backup).already_imported).toBe(
-      true,
-    );
-    expect(deleteChapter(target, chapter.id)).toBe(true);
-    expect(listChapters(target)).toHaveLength(0);
-    expect(() =>
-      saveChapter(db, {
-        title: 'Bad',
-        note: '',
-        from_day: '2026-02-01',
-        to_day: '2026-01-01',
-      }),
-    ).toThrow();
-    const invalid = {
-      ...backup,
-      chapters: [{ ...backup.chapters[0], from_day: 'invalid' }],
-    };
-    const blank = openDatabase(':memory:');
-    try {
-      expect(() => importHistory(blank, 'invalid.json', invalid)).toThrow();
-      expect(exportBackup(blank).observations).toHaveLength(0);
-    } finally {
-      blank.close();
-    }
-  } finally {
-    db.close();
-    target.close();
-  }
+  const db = memory();
+  const target = memory();
+  importHistory(db, 'history.json', [
+    ext('2026-01-01T10:00:00Z', 'Song', 'Artist'),
+  ]);
+  const chapter = saveChapter(db, {
+    title: ' A chapter ',
+    note: 'Private memory',
+    from_day: '2026-01-01',
+    to_day: '2026-02-01',
+  });
+  expect(chapter.title).toBe('A chapter');
+  expect(saveChapter(db, { ...chapter, title: 'Changed' }).created_at).toBe(
+    chapter.created_at,
+  );
+  const backup = exportBackup(db);
+  expect(backup.version).toBe(9);
+  expect(backup.chapters).toHaveLength(1);
+  importHistory(target, 'backup.json', backup);
+  expect(listChapters(target)[0].title).toBe('Changed');
+  expect(exportBackup(target).observations).toEqual(backup.observations);
+  expect(importHistory(target, 'again.json', backup).already_imported).toBe(
+    true,
+  );
+  expect(deleteChapter(target, chapter.id)).toBe(true);
+  expect(listChapters(target)).toHaveLength(0);
+  expect(() =>
+    saveChapter(db, {
+      title: 'Bad',
+      note: '',
+      from_day: '2026-02-01',
+      to_day: '2026-01-01',
+    }),
+  ).toThrow();
+  const invalid = {
+    ...backup,
+    chapters: [{ ...backup.chapters[0], from_day: 'invalid' }],
+  };
+  const blank = memory();
+  expect(() => importHistory(blank, 'invalid.json', invalid)).toThrow();
+  expect(exportBackup(blank).observations).toHaveLength(0);
 });
 
 test('explore and chapter routes use the existing archive authentication and mutation-origin rules', async () => {
-  const db = openDatabase(':memory:');
-  try {
-    const app = createApp(db, {
-      publicUrl: 'http://127.0.0.1:3005',
-      password: 'secret',
-    });
-    expect(
-      (
-        await app.handle(
-          new Request('http://127.0.0.1:3005/api/explore/coverage?year=2026'),
-        )
-      ).status,
-    ).toBe(401);
-    expect(
-      (
-        await app.handle(
-          new Request('http://127.0.0.1:3005/api/chapters', {
-            method: 'POST',
-            headers: { Origin: 'https://elsewhere.invalid' },
-            body: JSON.stringify({
-              title: 'No',
-              note: '',
-              from_day: '2026-01-01',
-              to_day: '2026-01-02',
-            }),
+  const db = memory();
+  const app = createApp(db, {
+    publicUrl: 'http://127.0.0.1:3005',
+    password: 'secret',
+  });
+  expect(
+    (
+      await app.handle(
+        new Request('http://127.0.0.1:3005/api/explore/coverage?year=2026'),
+      )
+    ).status,
+  ).toBe(401);
+  expect(
+    (
+      await app.handle(
+        new Request('http://127.0.0.1:3005/api/chapters', {
+          method: 'POST',
+          headers: { Origin: 'https://elsewhere.invalid' },
+          body: JSON.stringify({
+            title: 'No',
+            note: '',
+            from_day: '2026-01-01',
+            to_day: '2026-01-02',
           }),
-        )
-      ).status,
-    ).toBe(403);
-  } finally {
-    db.close();
-  }
+        }),
+      )
+    ).status,
+  ).toBe(403);
 });
 
 test('journey links select artists beyond the first 100 choices and overlap uses the full population', () => {
-  const db = openDatabase(':memory:');
-  try {
-    importHistory(
-      db,
-      'many-artists.json',
-      Array.from({ length: 105 }, (_, i) =>
-        ext(
-          '2025-01-01T10:00:00Z',
-          `Song ${i}`,
-          `Artist ${String(i).padStart(3, '0')}`,
-        ),
+  const db = memory();
+  importHistory(
+    db,
+    'many-artists.json',
+    Array.from({ length: 105 }, (_, i) =>
+      ext(
+        '2025-01-01T10:00:00Z',
+        `Song ${i}`,
+        `Artist ${String(i).padStart(3, '0')}`,
       ),
-    );
-    const explore = createExplore(db, createAnalytics(db));
-    const result = explore.journeys(filters(), 'artist 104');
-    expect(result.choices).toHaveLength(100);
-    expect(result.choices.some((item) => item.key === 'artist 104')).toBe(true);
-    expect(result.journey?.key).toBe('artist 104');
-    expect(
-      explore.journeys(filters(), 'artist 104', 'Artist 000').journey?.key,
-    ).toBe('artist 104');
-    const comparison = explore.compare(
+    ),
+  );
+  const explore = createExplore(db, createAnalytics(db));
+  const result = explore.journeys(filters(), 'artist 104');
+  expect(result.choices).toHaveLength(100);
+  expect(result.choices.some((item) => item.key === 'artist 104')).toBe(true);
+  expect(result.journey?.key).toBe('artist 104');
+  expect(
+    explore.journeys(filters(), 'artist 104', 'Artist 000').journey?.key,
+  ).toBe('artist 104');
+  const comparison = explore.compare(
+    filters(),
+    '2025-01-01',
+    '2025-01-31',
+    '2025-01-01',
+    '2025-01-31',
+  );
+  expect(comparison.leaders).toHaveLength(30);
+  expect(comparison.relationship.shared_artists).toBe(105);
+  expect(comparison.relationship.overlap_percent).toBe(100);
+  expect(
+    explore.compare(
       filters(),
-      '2025-01-01',
-      '2025-01-31',
-      '2025-01-01',
-      '2025-01-31',
-    );
-    expect(comparison.leaders).toHaveLength(30);
-    expect(comparison.relationship.shared_artists).toBe(105);
-    expect(comparison.relationship.overlap_percent).toBe(100);
-    expect(
-      explore.compare(
-        filters(),
-        '2024-01-01',
-        '2024-01-31',
-        '2024-02-01',
-        '2024-02-28',
-      ).relationship.overlap_percent,
-    ).toBe(0);
-  } finally {
-    db.close();
-  }
+      '2024-01-01',
+      '2024-01-31',
+      '2024-02-01',
+      '2024-02-28',
+    ).relationship.overlap_percent,
+  ).toBe(0);
 });
 
 test('Explore artwork follows chosen artist groups and never decorates a podcast with a music portrait', async () => {
-  const db = openDatabase(':memory:');
+  const db = memory();
   const app = createApp(db, { publicUrl: 'http://127.0.0.1:3005' });
-  try {
-    importHistory(db, 'identities.json', [
-      ext('2025-01-01T10:00:00Z', 'Song', 'Alpha'),
-      ext('2025-01-02T10:00:00Z', 'Other', 'Alias'),
-      {
-        ts: '2025-01-03T10:00:00Z',
-        ms_played: 120000,
-        episode_name: 'Episode',
-        episode_show_name: 'Alpha',
-        spotify_episode_uri: 'spotify:episode:' + 'P'.repeat(22),
-      },
-    ]);
-    const artists = createArtists(db);
-    const grouped = artists.group({
-      key: 'alpha',
-      revision: artists.configuration('alpha').revision,
-      name: 'Combined',
-      members: ['alpha', 'alias'],
-    });
-    const id = 'A'.repeat(22);
-    artists.profile({
-      key: grouped.key,
-      revision: artists.configuration(grouped.key).revision,
-      id,
-    });
-    mergeCatalog(
-      db,
-      'artist',
-      id,
-      {
-        name: 'Alpha',
-        artist: 'Alpha',
-        image: 'https://i.scdn.co/image/portrait',
-      },
-      'spotify-api',
-    );
-    const get = async (path: string) =>
-      (
-        await app.handle(
-          new Request('http://127.0.0.1:3005/api/explore/' + path),
-        )
-      ).json();
-    const music = await get('journeys?key=' + grouped.key);
-    expect(music.journey).toMatchObject({
-      key: grouped.key,
-      name: 'Combined',
-      events: 2,
-      catalog: { id },
-    });
-    const podcast = await get('journeys?content=podcast&key=alpha');
-    expect(podcast.journey).toMatchObject({
-      music_artist: false,
-      catalog: null,
-    });
-    const comparison = await get(
-      'compare?content=podcast&earlier_from=2025-01-01&earlier_to=2025-01-31&later_from=2025-02-01&later_to=2025-02-28',
-    );
-    expect(comparison.leaders[0]).toMatchObject({
-      music_artist: false,
-      catalog: null,
-    });
-  } finally {
-    app.close();
-    db.close();
-  }
+  onBeforeDatabaseClose(() => app.close());
+  importHistory(db, 'identities.json', [
+    ext('2025-01-01T10:00:00Z', 'Song', 'Alpha'),
+    ext('2025-01-02T10:00:00Z', 'Other', 'Alias'),
+    {
+      ts: '2025-01-03T10:00:00Z',
+      ms_played: 120000,
+      episode_name: 'Episode',
+      episode_show_name: 'Alpha',
+      spotify_episode_uri: 'spotify:episode:' + 'P'.repeat(22),
+    },
+  ]);
+  const artists = createArtists(db);
+  const grouped = artists.group({
+    key: 'alpha',
+    revision: artists.configuration('alpha').revision,
+    name: 'Combined',
+    members: ['alpha', 'alias'],
+  });
+  const id = 'A'.repeat(22);
+  artists.profile({
+    key: grouped.key,
+    revision: artists.configuration(grouped.key).revision,
+    id,
+  });
+  mergeCatalog(
+    db,
+    'artist',
+    id,
+    {
+      name: 'Alpha',
+      artist: 'Alpha',
+      image: 'https://i.scdn.co/image/portrait',
+    },
+    'spotify-api',
+  );
+  const get = async (path: string) =>
+    (
+      await app.handle(new Request('http://127.0.0.1:3005/api/explore/' + path))
+    ).json();
+  const music = await get('journeys?key=' + grouped.key);
+  expect(music.journey).toMatchObject({
+    key: grouped.key,
+    name: 'Combined',
+    events: 2,
+    catalog: { id },
+  });
+  const podcast = await get('journeys?content=podcast&key=alpha');
+  expect(podcast.journey).toMatchObject({
+    music_artist: false,
+    catalog: null,
+  });
+  const comparison = await get(
+    'compare?content=podcast&earlier_from=2025-01-01&earlier_to=2025-01-31&later_from=2025-02-01&later_to=2025-02-28',
+  );
+  expect(comparison.leaders[0]).toMatchObject({
+    music_artist: false,
+    catalog: null,
+  });
 });
 
 test('journeys caches sorted choices, skips archive scans on warm hits, and preserves tie-break and search semantics', () => {
-  const db = openDatabase(':memory:');
-  try {
-    importHistory(db, 'journeys-cache.json', [
-      ext('2025-01-01T10:00:00Z', 'S1', 'Éclair'),
-      ext('2025-01-02T10:00:00Z', 'S2', 'Éclair'),
-      ext('2025-01-03T10:00:00Z', 'S3', 'delta'),
-      ext('2025-01-04T10:00:00Z', 'S4', 'Alpha'),
-      ext('2025-01-05T10:00:00Z', 'S5', 'Beta'),
-      ext('2025-01-06T10:00:00Z', 'S6', 'Gamma'),
-      {
-        ts: '2025-01-07T10:00:00Z',
-        ms_played: 60000,
-        episode_name: 'Ep 1',
-        episode_show_name: 'Pod Show',
-        spotify_episode_uri: 'spotify:episode:' + 'Q'.repeat(22),
-      },
-    ]);
-    const analytics = createAnalytics(db);
-    let resolveCalls = 0;
-    let iterCalls = 0;
-    const wrappedArrays = new WeakMap<object, unknown>();
-    const wrappedAnalytics = {
-      ...analytics,
-      exploreData(f: ReturnType<typeof filters>) {
-        const data = analytics.exploreData(f);
-        let proxied = wrappedArrays.get(data.statisticalAll) as
-          typeof data.statisticalAll | undefined;
-        if (!proxied) {
-          proxied = new Proxy(data.statisticalAll, {
-            get(target, prop, receiver) {
-              if (prop === Symbol.iterator) {
-                return () => {
-                  iterCalls++;
-                  return target[Symbol.iterator]();
-                };
-              }
-              if (prop === 'filter') {
-                return (...args: Parameters<typeof target.filter>) => {
-                  iterCalls++;
-                  return target.filter(...args);
-                };
-              }
-              return Reflect.get(target, prop, receiver);
-            },
-          });
-          wrappedArrays.set(data.statisticalAll, proxied);
-        }
-        return {
-          ...data,
-          statisticalAll: proxied,
-          resolveArtist(row: (typeof data.statisticalAll)[number]) {
-            resolveCalls++;
-            return data.resolveArtist(row);
+  const db = memory();
+  importHistory(db, 'journeys-cache.json', [
+    ext('2025-01-01T10:00:00Z', 'S1', 'Éclair'),
+    ext('2025-01-02T10:00:00Z', 'S2', 'Éclair'),
+    ext('2025-01-03T10:00:00Z', 'S3', 'delta'),
+    ext('2025-01-04T10:00:00Z', 'S4', 'Alpha'),
+    ext('2025-01-05T10:00:00Z', 'S5', 'Beta'),
+    ext('2025-01-06T10:00:00Z', 'S6', 'Gamma'),
+    {
+      ts: '2025-01-07T10:00:00Z',
+      ms_played: 60000,
+      episode_name: 'Ep 1',
+      episode_show_name: 'Pod Show',
+      spotify_episode_uri: 'spotify:episode:' + 'Q'.repeat(22),
+    },
+  ]);
+  const analytics = createAnalytics(db);
+  let resolveCalls = 0;
+  let iterCalls = 0;
+  const wrappedArrays = new WeakMap<object, unknown>();
+  const wrappedAnalytics = {
+    ...analytics,
+    exploreData(f: ReturnType<typeof filters>) {
+      const data = analytics.exploreData(f);
+      let proxied = wrappedArrays.get(data.statisticalAll) as
+        typeof data.statisticalAll | undefined;
+      if (!proxied) {
+        proxied = new Proxy(data.statisticalAll, {
+          get(target, prop, receiver) {
+            if (prop === Symbol.iterator) {
+              return () => {
+                iterCalls++;
+                return target[Symbol.iterator]();
+              };
+            }
+            if (prop === 'filter') {
+              return (...args: Parameters<typeof target.filter>) => {
+                iterCalls++;
+                return target.filter(...args);
+              };
+            }
+            return Reflect.get(target, prop, receiver);
           },
-        };
-      },
-    } as typeof analytics;
+        });
+        wrappedArrays.set(data.statisticalAll, proxied);
+      }
+      return {
+        ...data,
+        statisticalAll: proxied,
+        resolveArtist(row: (typeof data.statisticalAll)[number]) {
+          resolveCalls++;
+          return data.resolveArtist(row);
+        },
+      };
+    },
+  } as typeof analytics;
 
-    const journeys = createJourneys(wrappedAnalytics);
+  const journeys = createJourneys(wrappedAnalytics);
 
-    // Cold call populates cache.
-    const initial = journeys(filters('content=all'));
-    expect(iterCalls).toBe(1);
-    expect(resolveCalls).toBe(7);
-    expect(initial.choices.map((c) => c.key)).toEqual([
-      'éclair',
-      'alpha',
-      'beta',
-      'delta',
-      'gamma',
-      'pod show',
-    ]);
+  // Cold call populates cache.
+  const initial = journeys(filters('content=all'));
+  expect(iterCalls).toBe(1);
+  expect(resolveCalls).toBe(7);
+  expect(initial.choices.map((c) => c.key)).toEqual([
+    'éclair',
+    'alpha',
+    'beta',
+    'delta',
+    'gamma',
+    'pod show',
+  ]);
 
-    // Warm search hits reuse cache without scanning statisticalAll or resolving artists.
-    const upperSearch = journeys(
-      filters('content=all'),
-      undefined,
-      '  ÉCLAIR  ',
-    );
-    expect(iterCalls).toBe(1);
-    expect(resolveCalls).toBe(7);
-    expect(upperSearch.choices.map((c) => c.key)).toEqual(['éclair']);
-    expect(upperSearch.journey?.key).toBe('éclair');
+  // Warm search hits reuse cache without scanning statisticalAll or resolving artists.
+  const upperSearch = journeys(filters('content=all'), undefined, '  ÉCLAIR  ');
+  expect(iterCalls).toBe(1);
+  expect(resolveCalls).toBe(7);
+  expect(upperSearch.choices.map((c) => c.key)).toEqual(['éclair']);
+  expect(upperSearch.journey?.key).toBe('éclair');
 
-    const partialSearch = journeys(filters('content=all'), undefined, 'A');
-    expect(iterCalls).toBe(1);
-    expect(resolveCalls).toBe(7);
-    expect(partialSearch.choices.map((c) => c.key)).toEqual([
-      'éclair',
-      'alpha',
-      'beta',
-      'delta',
-      'gamma',
-    ]);
+  const partialSearch = journeys(filters('content=all'), undefined, 'A');
+  expect(iterCalls).toBe(1);
+  expect(resolveCalls).toBe(7);
+  expect(partialSearch.choices.map((c) => c.key)).toEqual([
+    'éclair',
+    'alpha',
+    'beta',
+    'delta',
+    'gamma',
+  ]);
 
-    // Warm artist switch also avoids scanning.
-    const switched = journeys(filters('content=all'), 'beta', '');
-    expect(iterCalls).toBe(1);
-    expect(resolveCalls).toBe(7);
-    expect(switched.journey?.key).toBe('beta');
-    expect(switched.choices.map((c) => c.key)).toEqual(
-      initial.choices.map((c) => c.key),
-    );
+  // Warm artist switch also avoids scanning.
+  const switched = journeys(filters('content=all'), 'beta', '');
+  expect(iterCalls).toBe(1);
+  expect(resolveCalls).toBe(7);
+  expect(switched.journey?.key).toBe('beta');
+  expect(switched.choices.map((c) => c.key)).toEqual(
+    initial.choices.map((c) => c.key),
+  );
 
-    // Content-type change invalidates cache.
-    const podcastOnly = journeys(filters('content=podcast'));
-    expect(iterCalls).toBe(2);
-    expect(podcastOnly.choices.map((c) => c.key)).toEqual(['pod show']);
-    expect(podcastOnly.journey?.music_artist).toBe(false);
+  // Content-type change invalidates cache.
+  const podcastOnly = journeys(filters('content=podcast'));
+  expect(iterCalls).toBe(2);
+  expect(podcastOnly.choices.map((c) => c.key)).toEqual(['pod show']);
+  expect(podcastOnly.journey?.music_artist).toBe(false);
 
-    // Warm hit on podcast content.
-    const podcastWarm = journeys(filters('content=podcast'), undefined, 'pod');
-    expect(iterCalls).toBe(2);
-    expect(podcastWarm.choices.map((c) => c.key)).toEqual(['pod show']);
+  // Warm hit on podcast content.
+  const podcastWarm = journeys(filters('content=podcast'), undefined, 'pod');
+  expect(iterCalls).toBe(2);
+  expect(podcastWarm.choices.map((c) => c.key)).toEqual(['pod show']);
 
-    // Switching back to music rebuilds cache for music only.
-    const musicOnly = journeys(filters('content=music'));
-    expect(iterCalls).toBe(3);
-    expect(musicOnly.choices.some((c) => c.key === 'pod show')).toBe(false);
+  // Switching back to music rebuilds cache for music only.
+  const musicOnly = journeys(filters('content=music'));
+  expect(iterCalls).toBe(3);
+  expect(musicOnly.choices.some((c) => c.key === 'pod show')).toBe(false);
 
-    // Importing new history creates a new statisticalAll snapshot and invalidates cache.
-    importHistory(db, 'journeys-more.json', [
-      ext('2025-01-08T10:00:00Z', 'S7', 'Zeta'),
-    ]);
-    const afterImport = journeys(filters('content=music'));
-    expect(iterCalls).toBe(4);
-    expect(afterImport.choices.some((c) => c.key === 'zeta')).toBe(true);
-  } finally {
-    db.close();
-  }
+  // Importing new history creates a new statisticalAll snapshot and invalidates cache.
+  importHistory(db, 'journeys-more.json', [
+    ext('2025-01-08T10:00:00Z', 'S7', 'Zeta'),
+  ]);
+  const afterImport = journeys(filters('content=music'));
+  expect(iterCalls).toBe(4);
+  expect(afterImport.choices.some((c) => c.key === 'zeta')).toBe(true);
 });
 
 test('journeys never mutates cached choices when unshifting out-of-window or search-excluded keys', () => {
-  const db = openDatabase(':memory:');
-  try {
-    importHistory(
-      db,
-      'many-artists-immutability.json',
-      Array.from({ length: 105 }, (_, i) =>
-        ext(
-          '2025-01-01T10:00:00Z',
-          `Song ${i}`,
-          `Artist ${String(i).padStart(3, '0')}`,
-        ),
+  const db = memory();
+  importHistory(
+    db,
+    'many-artists-immutability.json',
+    Array.from({ length: 105 }, (_, i) =>
+      ext(
+        '2025-01-01T10:00:00Z',
+        `Song ${i}`,
+        `Artist ${String(i).padStart(3, '0')}`,
       ),
-    );
-    const explore = createExplore(db, createAnalytics(db));
+    ),
+  );
+  const explore = createExplore(db, createAnalytics(db));
 
-    const baseline = explore.journeys(filters());
-    expect(baseline.choices).toHaveLength(100);
-    expect(baseline.choices[0].key).toBe('artist 000');
-    expect(baseline.choices[99].key).toBe('artist 099');
+  const baseline = explore.journeys(filters());
+  expect(baseline.choices).toHaveLength(100);
+  expect(baseline.choices[0].key).toBe('artist 000');
+  expect(baseline.choices[99].key).toBe('artist 099');
 
-    // Out-of-window key is prepended and choices remain capped at 100.
-    const outOfWindow = explore.journeys(filters(), 'artist 104');
-    expect(outOfWindow.choices).toHaveLength(100);
-    expect(outOfWindow.choices[0].key).toBe('artist 104');
-    expect(outOfWindow.choices[1].key).toBe('artist 000');
-    expect(outOfWindow.choices[99].key).toBe('artist 098');
+  // Out-of-window key is prepended and choices remain capped at 100.
+  const outOfWindow = explore.journeys(filters(), 'artist 104');
+  expect(outOfWindow.choices).toHaveLength(100);
+  expect(outOfWindow.choices[0].key).toBe('artist 104');
+  expect(outOfWindow.choices[1].key).toBe('artist 000');
+  expect(outOfWindow.choices[99].key).toBe('artist 098');
 
-    // Search-excluded key is prepended without polluting cached choices.
-    const excludedBySearch = explore.journeys(
-      filters(),
-      'artist 103',
-      'artist 000',
-    );
-    expect(excludedBySearch.choices.map((c) => c.key)).toEqual([
-      'artist 103',
-      'artist 000',
-    ]);
-    expect(excludedBySearch.journey?.key).toBe('artist 103');
+  // Search-excluded key is prepended without polluting cached choices.
+  const excludedBySearch = explore.journeys(
+    filters(),
+    'artist 103',
+    'artist 000',
+  );
+  expect(excludedBySearch.choices.map((c) => c.key)).toEqual([
+    'artist 103',
+    'artist 000',
+  ]);
+  expect(excludedBySearch.journey?.key).toBe('artist 103');
 
-    // Subsequent default call must still match baseline exactly.
-    const afterMutations = explore.journeys(filters());
-    expect(afterMutations.choices).toEqual(baseline.choices);
-    expect(afterMutations.journey?.key).toBe('artist 000');
-  } finally {
-    db.close();
-  }
+  // Subsequent default call must still match baseline exactly.
+  const afterMutations = explore.journeys(filters());
+  expect(afterMutations.choices).toEqual(baseline.choices);
+  expect(afterMutations.journey?.key).toBe('artist 000');
 });
 
 test('journeys still returns results when archive exceeds the 8 MiB cache budget', () => {
@@ -860,275 +803,265 @@ test('journeys still returns results when archive exceeds the 8 MiB cache budget
 });
 
 test('rediscovery enforces play/gap thresholds, preserves track-alias first-row metadata, handles DST dates, ignores caller minimum_ms, and respects empty archives', () => {
-  const db = openDatabase(':memory:');
-  try {
-    const emptyExplore = createExplore(db, createAnalytics(db));
-    expect(emptyExplore.rediscovery(filters())).toEqual({
+  const db = memory();
+  const emptyExplore = createExplore(db, createAnalytics(db));
+  expect(emptyExplore.rediscovery(filters())).toEqual({
+    anchor: null,
+    items: [],
+  });
+
+  // Podcast-only archive still yields empty rediscovery.
+  importHistory(db, 'podcast-only.json', [
+    {
+      ts: '2025-06-01T10:00:00Z',
+      ms_played: 600000,
+      episode_name: 'Ep 1',
+      episode_show_name: 'Pod',
+      spotify_episode_uri: 'spotify:episode:' + 'Z'.repeat(22),
+    },
+  ]);
+  expect(createExplore(db, createAnalytics(db)).rediscovery(filters())).toEqual(
+    {
       anchor: null,
       items: [],
-    });
+    },
+  );
 
-    // Podcast-only archive still yields empty rediscovery.
-    importHistory(db, 'podcast-only.json', [
-      {
-        ts: '2025-06-01T10:00:00Z',
-        ms_played: 600000,
-        episode_name: 'Ep 1',
-        episode_show_name: 'Pod',
-        spotify_episode_uri: 'spotify:episode:' + 'Z'.repeat(22),
-      },
-    ]);
-    expect(
-      createExplore(db, createAnalytics(db)).rediscovery(filters()),
-    ).toEqual({
-      anchor: null,
-      items: [],
-    });
+  const uriA = 'spotify:track:' + 'A'.repeat(22);
+  const uriB = 'spotify:track:' + 'B'.repeat(22);
+  const uriTwoPlays = 'spotify:track:' + 'C'.repeat(22);
+  const uri89Days = 'spotify:track:' + 'D'.repeat(22);
+  const uri90Days = 'spotify:track:' + 'E'.repeat(22);
+  const uriDst = 'spotify:track:' + 'F'.repeat(22);
 
-    const uriA = 'spotify:track:' + 'A'.repeat(22);
-    const uriB = 'spotify:track:' + 'B'.repeat(22);
-    const uriTwoPlays = 'spotify:track:' + 'C'.repeat(22);
-    const uri89Days = 'spotify:track:' + 'D'.repeat(22);
-    const uri90Days = 'spotify:track:' + 'E'.repeat(22);
-    const uriDst = 'spotify:track:' + 'F'.repeat(22);
+  importHistory(db, 'rediscovery-cases.json', [
+    // Track alias group: 2 plays under uriA (first row) + 1 play under uriB => 3 plays total.
+    // Also uses short/0ms plays to verify non-zero caller minimum_ms is ignored.
+    ext('2025-01-01T12:00:00Z', 'Original Title', 'First Artist', {
+      spotify_track_uri: uriA,
+      ms_played: 0,
+    }),
+    ext('2025-01-02T12:00:00Z', 'Original Title', 'First Artist', {
+      spotify_track_uri: uriA,
+      ms_played: 1000,
+    }),
+    ext('2025-01-03T12:00:00Z', 'Remastered Title', 'Second Artist', {
+      spotify_track_uri: uriB,
+      ms_played: 500,
+    }),
 
-    importHistory(db, 'rediscovery-cases.json', [
-      // Track alias group: 2 plays under uriA (first row) + 1 play under uriB => 3 plays total.
-      // Also uses short/0ms plays to verify non-zero caller minimum_ms is ignored.
-      ext('2025-01-01T12:00:00Z', 'Original Title', 'First Artist', {
-        spotify_track_uri: uriA,
-        ms_played: 0,
-      }),
-      ext('2025-01-02T12:00:00Z', 'Original Title', 'First Artist', {
-        spotify_track_uri: uriA,
-        ms_played: 1000,
-      }),
-      ext('2025-01-03T12:00:00Z', 'Remastered Title', 'Second Artist', {
-        spotify_track_uri: uriB,
-        ms_played: 500,
-      }),
+    // Only 2 plays => excluded by plays >= 3 threshold.
+    ext('2025-01-01T12:00:00Z', 'Two Plays', 'Alpha', {
+      spotify_track_uri: uriTwoPlays,
+    }),
+    ext('2025-01-02T12:00:00Z', 'Two Plays', 'Alpha', {
+      spotify_track_uri: uriTwoPlays,
+    }),
 
-      // Only 2 plays => excluded by plays >= 3 threshold.
-      ext('2025-01-01T12:00:00Z', 'Two Plays', 'Alpha', {
-        spotify_track_uri: uriTwoPlays,
-      }),
-      ext('2025-01-02T12:00:00Z', 'Two Plays', 'Alpha', {
-        spotify_track_uri: uriTwoPlays,
-      }),
+    // 3 plays, last played 2025-03-09 (89 days before 2025-06-06 in UTC) => excluded.
+    ext('2025-03-07T12:00:00Z', 'Eighty Nine Days', 'Beta', {
+      spotify_track_uri: uri89Days,
+    }),
+    ext('2025-03-08T12:00:00Z', 'Eighty Nine Days', 'Beta', {
+      spotify_track_uri: uri89Days,
+    }),
+    ext('2025-03-09T12:00:00Z', 'Eighty Nine Days', 'Beta', {
+      spotify_track_uri: uri89Days,
+    }),
 
-      // 3 plays, last played 2025-03-09 (89 days before 2025-06-06 in UTC) => excluded.
-      ext('2025-03-07T12:00:00Z', 'Eighty Nine Days', 'Beta', {
-        spotify_track_uri: uri89Days,
-      }),
-      ext('2025-03-08T12:00:00Z', 'Eighty Nine Days', 'Beta', {
-        spotify_track_uri: uri89Days,
-      }),
-      ext('2025-03-09T12:00:00Z', 'Eighty Nine Days', 'Beta', {
-        spotify_track_uri: uri89Days,
-      }),
+    // 3 plays, last played 2025-03-08 (90 days before 2025-06-06 in UTC) => included.
+    ext('2025-03-06T12:00:00Z', 'Ninety Days', 'Gamma', {
+      spotify_track_uri: uri90Days,
+    }),
+    ext('2025-03-07T12:00:00Z', 'Ninety Days', 'Gamma', {
+      spotify_track_uri: uri90Days,
+    }),
+    ext('2025-03-08T12:00:00Z', 'Ninety Days', 'Gamma', {
+      spotify_track_uri: uri90Days,
+    }),
 
-      // 3 plays, last played 2025-03-08 (90 days before 2025-06-06 in UTC) => included.
-      ext('2025-03-06T12:00:00Z', 'Ninety Days', 'Gamma', {
-        spotify_track_uri: uri90Days,
-      }),
-      ext('2025-03-07T12:00:00Z', 'Ninety Days', 'Gamma', {
-        spotify_track_uri: uri90Days,
-      }),
-      ext('2025-03-08T12:00:00Z', 'Ninety Days', 'Gamma', {
-        spotify_track_uri: uri90Days,
-      }),
+    // Non-UTC DST boundary test:
+    // Last play 2025-03-09T04:30:00Z is 2025-03-08 23:30 EST in America/New_York
+    // (before spring-forward) and 2025-03-09 in UTC.
+    // With anchor 2025-06-06T15:00:00Z (2025-06-06 in both UTC and America/New_York):
+    // NY days_away = 90 (included), UTC days_away = 89 (excluded).
+    ext('2025-03-08T12:00:00Z', 'DST Track', 'Delta', {
+      spotify_track_uri: uriDst,
+    }),
+    ext('2025-03-08T18:00:00Z', 'DST Track', 'Delta', {
+      spotify_track_uri: uriDst,
+    }),
+    ext('2025-03-09T04:30:00Z', 'DST Track', 'Delta', {
+      spotify_track_uri: uriDst,
+    }),
 
-      // Non-UTC DST boundary test:
-      // Last play 2025-03-09T04:30:00Z is 2025-03-08 23:30 EST in America/New_York
-      // (before spring-forward) and 2025-03-09 in UTC.
-      // With anchor 2025-06-06T15:00:00Z (2025-06-06 in both UTC and America/New_York):
-      // NY days_away = 90 (included), UTC days_away = 89 (excluded).
-      ext('2025-03-08T12:00:00Z', 'DST Track', 'Delta', {
-        spotify_track_uri: uriDst,
-      }),
-      ext('2025-03-08T18:00:00Z', 'DST Track', 'Delta', {
-        spotify_track_uri: uriDst,
-      }),
-      ext('2025-03-09T04:30:00Z', 'DST Track', 'Delta', {
-        spotify_track_uri: uriDst,
-      }),
+    // Anchor play on 2025-06-06 (same calendar day in both UTC and America/New_York).
+    ext('2025-06-06T15:00:00Z', 'Anchor Song', 'Epsilon'),
+  ]);
 
-      // Anchor play on 2025-06-06 (same calendar day in both UTC and America/New_York).
-      ext('2025-06-06T15:00:00Z', 'Anchor Song', 'Epsilon'),
-    ]);
+  restoreTrackGroups(db, [
+    {
+      key: uriA,
+      members: [uriA, uriB],
+      joined_at: '2025-06-01T00:00:00Z',
+    },
+  ]);
 
-    restoreTrackGroups(db, [
-      {
-        key: uriA,
-        members: [uriA, uriB],
-        joined_at: '2025-06-01T00:00:00Z',
-      },
-    ]);
+  const explore = createExplore(db, createAnalytics(db));
 
-    const explore = createExplore(db, createAnalytics(db));
-
-    // Caller passes non-zero minimum_ms, narrow range, and podcast content — all must be ignored.
-    const utcResult = explore.rediscovery(
-      filters('timezone=UTC&range=28d&content=podcast&minimum_ms=30000'),
-    );
-    expect(utcResult.anchor).toBe('2025-06-06');
-    expect(utcResult.items).toEqual([
-      {
-        key: uriA,
-        title: 'Original Title',
-        artist: 'First Artist',
-        artist_key: 'first artist',
-        uri: uriA,
-        plays: 3,
-        last_day: '2025-01-03',
-        days_away: 154,
-      },
-      {
-        key: uri90Days,
-        title: 'Ninety Days',
-        artist: 'Gamma',
-        artist_key: 'gamma',
-        uri: uri90Days,
-        plays: 3,
-        last_day: '2025-03-08',
-        days_away: 90,
-      },
-    ]);
-    // Eighty Nine Days (89 days away) and DST Track (89 days away in UTC) are excluded.
-    expect(utcResult.items.some((item) => item.key === uri89Days)).toBe(false);
-    expect(utcResult.items.some((item) => item.key === uriDst)).toBe(false);
-    // Two Plays is excluded.
-    expect(utcResult.items.some((item) => item.key === uriTwoPlays)).toBe(
-      false,
-    );
-
-    // In America/New_York, 2025-03-09T04:30:00Z is 2025-03-08 (EST, before spring-forward),
-    // which is 90 days before 2025-06-06 (EDT), so DST Track is included.
-    const nyResult = explore.rediscovery(
-      filters('timezone=America/New_York&minimum_ms=30000'),
-    );
-    expect(nyResult.anchor).toBe('2025-06-06');
-    expect(nyResult.items.find((item) => item.key === uriDst)).toEqual({
-      key: uriDst,
-      title: 'DST Track',
-      artist: 'Delta',
-      artist_key: 'delta',
-      uri: uriDst,
+  // Caller passes non-zero minimum_ms, narrow range, and podcast content — all must be ignored.
+  const utcResult = explore.rediscovery(
+    filters('timezone=UTC&range=28d&content=podcast&minimum_ms=30000'),
+  );
+  expect(utcResult.anchor).toBe('2025-06-06');
+  expect(utcResult.items).toEqual([
+    {
+      key: uriA,
+      title: 'Original Title',
+      artist: 'First Artist',
+      artist_key: 'first artist',
+      uri: uriA,
+      plays: 3,
+      last_day: '2025-01-03',
+      days_away: 154,
+    },
+    {
+      key: uri90Days,
+      title: 'Ninety Days',
+      artist: 'Gamma',
+      artist_key: 'gamma',
+      uri: uri90Days,
       plays: 3,
       last_day: '2025-03-08',
       days_away: 90,
-    });
-  } finally {
-    db.close();
-  }
+    },
+  ]);
+  // Eighty Nine Days (89 days away) and DST Track (89 days away in UTC) are excluded.
+  expect(utcResult.items.some((item) => item.key === uri89Days)).toBe(false);
+  expect(utcResult.items.some((item) => item.key === uriDst)).toBe(false);
+  // Two Plays is excluded.
+  expect(utcResult.items.some((item) => item.key === uriTwoPlays)).toBe(false);
+
+  // In America/New_York, 2025-03-09T04:30:00Z is 2025-03-08 (EST, before spring-forward),
+  // which is 90 days before 2025-06-06 (EDT), so DST Track is included.
+  const nyResult = explore.rediscovery(
+    filters('timezone=America/New_York&minimum_ms=30000'),
+  );
+  expect(nyResult.anchor).toBe('2025-06-06');
+  expect(nyResult.items.find((item) => item.key === uriDst)).toEqual({
+    key: uriDst,
+    title: 'DST Track',
+    artist: 'Delta',
+    artist_key: 'delta',
+    uri: uriDst,
+    plays: 3,
+    last_day: '2025-03-08',
+    days_away: 90,
+  });
 });
 
 test('rediscovery enforces exact tie-breaking, 40-item cap, and defers local/resolveArtist calls', () => {
-  const db = openDatabase(':memory:');
-  try {
-    const events: Record<string, unknown>[] = [];
-    // Create 45 qualifying tracks with controlled plays, days_away, and keys:
-    // - Track 00: 5 plays, last 2025-01-10 (rank 1 by plays)
-    // - Track 01: 4 plays, last 2025-01-05 (rank 2 by plays + days_away)
-    // - Track 02: 4 plays, last 2025-01-10 (rank 3 by plays + days_away)
-    // - Tracks 03..44 (42 tracks): 3 plays each, last 2025-01-10 (tie-broken by key.localeCompare)
-    // - Plus 10 low-play tracks (1 play each) that must not trigger local() or resolveArtist().
-    const addPlays = (
-      id: string,
-      title: string,
-      artist: string,
-      count: number,
-      lastDay: string,
-    ) => {
-      for (let i = 0; i < count; i++) {
-        const ts =
-          i === count - 1
-            ? `${lastDay}T12:00:00Z`
-            : `2025-01-01T10:${String(i).padStart(2, '0')}:00Z`;
-        events.push(
-          ext(ts, title, artist, {
-            spotify_track_uri: `spotify:track:${id}`,
-          }),
-        );
-      }
-    };
-
-    addPlays('00'.padEnd(22, '0'), 'Top Plays', 'A0', 5, '2025-01-10');
-    addPlays('01'.padEnd(22, '0'), 'Older Four', 'A1', 4, '2025-01-05');
-    addPlays('02'.padEnd(22, '0'), 'Newer Four', 'A2', 4, '2025-01-10');
-    for (let i = 3; i < 45; i++) {
-      const code = String(i).padStart(2, '0');
-      addPlays(
-        `t${code}`.padEnd(22, '0'),
-        `Tie ${code}`,
-        `Artist ${code}`,
-        3,
-        '2025-01-10',
+  const db = memory();
+  const events: Record<string, unknown>[] = [];
+  // Create 45 qualifying tracks with controlled plays, days_away, and keys:
+  // - Track 00: 5 plays, last 2025-01-10 (rank 1 by plays)
+  // - Track 01: 4 plays, last 2025-01-05 (rank 2 by plays + days_away)
+  // - Track 02: 4 plays, last 2025-01-10 (rank 3 by plays + days_away)
+  // - Tracks 03..44 (42 tracks): 3 plays each, last 2025-01-10 (tie-broken by key.localeCompare)
+  // - Plus 10 low-play tracks (1 play each) that must not trigger local() or resolveArtist().
+  const addPlays = (
+    id: string,
+    title: string,
+    artist: string,
+    count: number,
+    lastDay: string,
+  ) => {
+    for (let i = 0; i < count; i++) {
+      const ts =
+        i === count - 1
+          ? `${lastDay}T12:00:00Z`
+          : `2025-01-01T10:${String(i).padStart(2, '0')}:00Z`;
+      events.push(
+        ext(ts, title, artist, {
+          spotify_track_uri: `spotify:track:${id}`,
+        }),
       );
     }
-    for (let i = 0; i < 10; i++) {
-      const code = String(i).padStart(2, '0');
-      addPlays(
-        `low${code}`.padEnd(22, '0'),
-        `Low ${code}`,
-        `LowArtist ${code}`,
-        1,
-        '2025-01-10',
-      );
-    }
-    // Anchor play 2025-06-01 (>90 days after Jan 2025).
-    events.push(ext('2025-06-01T12:00:00Z', 'Anchor', 'AnchorArtist'));
+  };
 
-    importHistory(db, 'rediscovery-cap.json', events);
-    const analytics = createAnalytics(db);
-    let localCalls = 0;
-    let resolveArtistCalls = 0;
-    let statisticalFilterCalls = 0;
-    const wrappedAnalytics = {
-      ...analytics,
-      exploreData(f: ReturnType<typeof filters>) {
-        const data = analytics.exploreData(f);
-        const proxiedStatisticalAll = new Proxy(data.statisticalAll, {
-          get(target, prop, receiver) {
-            if (prop === 'filter') {
-              return (...args: Parameters<typeof target.filter>) => {
-                statisticalFilterCalls++;
-                return target.filter(...args);
-              };
-            }
-            return Reflect.get(target, prop, receiver);
-          },
-        });
-        return {
-          ...data,
-          statisticalAll: proxiedStatisticalAll,
-          local(ts: number) {
-            localCalls++;
-            return data.local(ts);
-          },
-          resolveArtist(row: (typeof data.rows)[number]) {
-            resolveArtistCalls++;
-            return data.resolveArtist(row);
-          },
-        };
-      },
-    } as typeof analytics;
-
-    const result = rediscovery(wrappedAnalytics, filters('minimum_ms=30000'));
-    expect(result.anchor).toBe('2025-06-01');
-    expect(result.items).toHaveLength(40);
-    expect(result.items[0].title).toBe('Top Plays');
-    expect(result.items[1].title).toBe('Older Four');
-    expect(result.items[2].title).toBe('Newer Four');
-    expect(result.items[3].title).toBe('Tie 03');
-    expect(result.items[39].title).toBe('Tie 39');
-
-    // Never filters statisticalAll; calls local() only for anchor + 45 tracks with plays >= 3;
-    // calls resolveArtist() only for the 40 winners.
-    expect(statisticalFilterCalls).toBe(0);
-    expect(localCalls).toBe(1 + 45);
-    expect(resolveArtistCalls).toBe(40);
-  } finally {
-    db.close();
+  addPlays('00'.padEnd(22, '0'), 'Top Plays', 'A0', 5, '2025-01-10');
+  addPlays('01'.padEnd(22, '0'), 'Older Four', 'A1', 4, '2025-01-05');
+  addPlays('02'.padEnd(22, '0'), 'Newer Four', 'A2', 4, '2025-01-10');
+  for (let i = 3; i < 45; i++) {
+    const code = String(i).padStart(2, '0');
+    addPlays(
+      `t${code}`.padEnd(22, '0'),
+      `Tie ${code}`,
+      `Artist ${code}`,
+      3,
+      '2025-01-10',
+    );
   }
+  for (let i = 0; i < 10; i++) {
+    const code = String(i).padStart(2, '0');
+    addPlays(
+      `low${code}`.padEnd(22, '0'),
+      `Low ${code}`,
+      `LowArtist ${code}`,
+      1,
+      '2025-01-10',
+    );
+  }
+  // Anchor play 2025-06-01 (>90 days after Jan 2025).
+  events.push(ext('2025-06-01T12:00:00Z', 'Anchor', 'AnchorArtist'));
+
+  importHistory(db, 'rediscovery-cap.json', events);
+  const analytics = createAnalytics(db);
+  let localCalls = 0;
+  let resolveArtistCalls = 0;
+  let statisticalFilterCalls = 0;
+  const wrappedAnalytics = {
+    ...analytics,
+    exploreData(f: ReturnType<typeof filters>) {
+      const data = analytics.exploreData(f);
+      const proxiedStatisticalAll = new Proxy(data.statisticalAll, {
+        get(target, prop, receiver) {
+          if (prop === 'filter') {
+            return (...args: Parameters<typeof target.filter>) => {
+              statisticalFilterCalls++;
+              return target.filter(...args);
+            };
+          }
+          return Reflect.get(target, prop, receiver);
+        },
+      });
+      return {
+        ...data,
+        statisticalAll: proxiedStatisticalAll,
+        local(ts: number) {
+          localCalls++;
+          return data.local(ts);
+        },
+        resolveArtist(row: (typeof data.rows)[number]) {
+          resolveArtistCalls++;
+          return data.resolveArtist(row);
+        },
+      };
+    },
+  } as typeof analytics;
+
+  const result = rediscovery(wrappedAnalytics, filters('minimum_ms=30000'));
+  expect(result.anchor).toBe('2025-06-01');
+  expect(result.items).toHaveLength(40);
+  expect(result.items[0].title).toBe('Top Plays');
+  expect(result.items[1].title).toBe('Older Four');
+  expect(result.items[2].title).toBe('Newer Four');
+  expect(result.items[3].title).toBe('Tie 03');
+  expect(result.items[39].title).toBe('Tie 39');
+
+  // Never filters statisticalAll; calls local() only for anchor + 45 tracks with plays >= 3;
+  // calls resolveArtist() only for the 40 winners.
+  expect(statisticalFilterCalls).toBe(0);
+  expect(localCalls).toBe(1 + 45);
+  expect(resolveArtistCalls).toBe(40);
 });

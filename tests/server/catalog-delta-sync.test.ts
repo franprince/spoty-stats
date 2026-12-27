@@ -10,13 +10,11 @@ import {
   restoreCatalog,
   setImageOverride,
 } from '../../src/server/catalog';
+import { closeDatabases, memory } from './fixtures/database';
 import { createTempDir, removeTempDirs } from './fixtures/temp-dir';
 
+afterEach(closeDatabases);
 afterEach(removeTempDirs);
-
-function memory() {
-  return openDatabase(':memory:');
-}
 
 function idOf(prefix: string, n: number): string {
   return (prefix + String(n).padStart(22 - prefix.length, '0')).slice(0, 22);
@@ -885,7 +883,6 @@ test('benchmark: single mergeCatalog + catalog.snapshot() completes in under 5 m
       `[catalog-delta-sync bench] ${trackCount} tracks: median mergeCatalog+snapshot = ${medianMs.toFixed(3)} ms (runs: ${timings.map((t) => t.toFixed(2)).join(', ')} ms)`,
     );
     expect(medianMs).toBeLessThan(5);
-    db.close();
   }
 });
 
@@ -1139,20 +1136,16 @@ test('cold fullLoad scales linearly for prolific unstored artists and album-firs
   };
 
   const { db, unstoredId, storedId } = buildProlificDb(4_000);
-  try {
-    const t0 = performance.now();
-    const snap = createCatalog(db).snapshot();
-    const elapsedMs = performance.now() - t0;
+  const t0 = performance.now();
+  const snap = createCatalog(db).snapshot();
+  const elapsedMs = performance.now() - t0;
 
-    expect(snap.artistById(unstoredId)?.name).toBe('Unstored Prolific');
-    expect(snap.find('artist', 'Unstored Prolific', '')?.id).toBe(unstoredId);
-    expect(snap.artistById(storedId)?.image).toBe(
-      'https://i.scdn.co/image/storedprolific',
-    );
-    expect(snap.find('artist', 'Stored Prolific', '')?.id).toBe(storedId);
-    // Previously quadratic O(K^2) took ~800-1000+ ms at 4k tracks; deferred flush is linear (~100 ms).
-    expect(elapsedMs).toBeLessThan(500);
-  } finally {
-    db.close();
-  }
+  expect(snap.artistById(unstoredId)?.name).toBe('Unstored Prolific');
+  expect(snap.find('artist', 'Unstored Prolific', '')?.id).toBe(unstoredId);
+  expect(snap.artistById(storedId)?.image).toBe(
+    'https://i.scdn.co/image/storedprolific',
+  );
+  expect(snap.find('artist', 'Stored Prolific', '')?.id).toBe(storedId);
+  // Previously quadratic O(K^2) took ~800-1000+ ms at 4k tracks; deferred flush is linear (~100 ms).
+  expect(elapsedMs).toBeLessThan(500);
 });

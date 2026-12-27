@@ -30,11 +30,6 @@ const rank = (rows: { events: number }[], events: number) =>
   1 + rows.filter((row) => row.events > events).length;
 const one = (text: string, units: number) => posterLines(text, units, 1)[0];
 
-const failure = (error: unknown) =>
-  error instanceof Error && error.name === 'Error'
-    ? error.message
-    : 'This browser could not export the card. Try another browser.';
-
 export function MonthCard({
   month,
   media,
@@ -52,12 +47,6 @@ export function MonthCard({
     `music-stats-month-${month.month}.png`,
     'Card saved. Ready to share.',
     { width: 1080, height: 1350 },
-    {
-      fallbackOnImageError: true,
-      fallbackMessage:
-        'Card saved with the record sleeve: the artwork could not be downloaded.',
-      formatError: failure,
-    },
   );
   const accent = CARD_PALETTES[color];
   const name = monthName(month.month);

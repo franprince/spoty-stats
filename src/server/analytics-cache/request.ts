@@ -199,8 +199,8 @@ export function calculationFor(url: URL): Calculation | null {
   if (kind === '/api/explore/coverage') {
     const year = parseOptionalCoverageYear(url.searchParams);
     const compact = parseCoverageCompact(url.searchParams);
+    if (compact) params.set('compact', '1');
     if (year !== undefined) params.set('year', String(year));
-    else if (compact) params.set('compact', '1');
   }
   if (kind === '/api/explore/journeys')
     for (const [key, value] of Object.entries(

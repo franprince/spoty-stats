@@ -1209,14 +1209,24 @@ export function createListeningStoriesGenreArtists(
   analytics: Analytics,
   catalog = createCatalog(db),
 ) {
+  let cachedStamp: string | null = null;
+  let cachedProfiles: Map<string, string> | null = null;
+  let cachedAllocate: ReturnType<typeof genreAllocator> | null = null;
   return (
     filters: Filters,
     genre: string,
     metric: StoryMetric = 'share',
   ): ListeningStoriesGenreArtists => {
     const { data, rows, last, start } = loadStoryWindow(analytics, filters);
-    const profiles = artistProfileMap(db);
-    const allocate = genreAllocator(catalog, profiles);
+    const stamp = readArchiveCatalogStamp(db);
+    if (!cachedProfiles || !cachedAllocate || cachedStamp !== stamp) {
+      cachedProfiles = artistProfileMap(db);
+      cachedAllocate = genreAllocator(catalog, cachedProfiles);
+      cachedStamp = stamp;
+    }
+    const profiles = cachedProfiles;
+    const allocate = cachedAllocate;
+    const art = createStoryArtwork(catalog, profiles);
     const musicArtists = new Map<string, string>();
     const totalGenres: Values = new Map();
     const monthlyArtistAllocs = new Map<
@@ -1225,8 +1235,7 @@ export function createListeningStoriesGenreArtists(
     >();
     const monthEvents = new Map<string, number>();
     let total = 0,
-      totalMs = 0,
-      firstEligible = -1;
+      totalMs = 0;
     const isOther = genre === 'other';
     const byAlloc = isOther
       ? new Map<GenreAllocation, { events: number; ms: number }>()
@@ -1236,17 +1245,47 @@ export function createListeningStoriesGenreArtists(
       : genre === 'unknown'
         ? unknownGenre
         : genre.slice(6);
+    let cachedMonth = '';
+    let cachedMonthAllocs: Map<string, ArtistAllocationEntry> | undefined;
+    let skipMonth = false;
+    let safeStartMs = Number.POSITIVE_INFINITY;
+    let safeEndMs = Number.NEGATIVE_INFINITY;
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i];
-      const day = data.local(row.occurred_at).day,
-        rowMonth = day.slice(0, 7);
-      if (start && rowMonth < start) continue;
-      if (firstEligible === -1) firstEligible = i;
+      const ts = row.occurred_at;
+      let rowMonth: string;
+      if (ts >= safeStartMs && ts < safeEndMs) {
+        if (skipMonth) continue;
+        rowMonth = cachedMonth;
+      } else {
+        rowMonth = data.local(ts).day.slice(0, 7);
+        if (rowMonth !== cachedMonth) {
+          cachedMonth = rowMonth;
+          const year = Number(rowMonth.slice(0, 4));
+          const monthIndex = Number(rowMonth.slice(5, 7)) - 1;
+          safeStartMs = Date.UTC(year, monthIndex, 1) + SAFE_MONTH_MARGIN_MS;
+          safeEndMs = Date.UTC(year, monthIndex + 1, 1) - SAFE_MONTH_MARGIN_MS;
+          skipMonth = Boolean(start && rowMonth < start);
+          cachedMonthAllocs = skipMonth
+            ? undefined
+            : monthlyArtistAllocs.get(rowMonth);
+          if (skipMonth) continue;
+        } else if (skipMonth) {
+          continue;
+        }
+      }
       monthEvents.set(rowMonth, (monthEvents.get(rowMonth) ?? 0) + 1);
       const artist = data.resolveArtist(row),
         ms = row.ms_played ?? 0;
-      if (row.content_type === 'music' && !musicArtists.has(artist.key))
-        musicArtists.set(artist.key, artist.name);
+      if (row.content_type === 'music') {
+        if (!musicArtists.has(artist.key))
+          musicArtists.set(artist.key, artist.name);
+        if (art.canFallback)
+          art.captureCandidate(row, {
+            artistKey: artist.key,
+            albumKey: null,
+          });
+      }
       const allocations = allocate(row, artist);
       if (isOther) {
         total++;
@@ -1264,10 +1303,11 @@ export function createListeningStoriesGenreArtists(
           ? !isUnknownOnly(allocations)
           : allocationWeight(allocations, targetTag) > 0
       ) {
-        let monthAllocs = monthlyArtistAllocs.get(rowMonth);
+        let monthAllocs = cachedMonthAllocs;
         if (!monthAllocs) {
           monthAllocs = new Map();
           monthlyArtistAllocs.set(rowMonth, monthAllocs);
+          cachedMonthAllocs = monthAllocs;
         }
         recordArtistAllocation(
           monthAllocs,
@@ -1363,14 +1403,12 @@ export function createListeningStoriesGenreArtists(
       months[m] = monthArtists;
       for (const artist of monthArtists) mediaArtistKeys.add(artist.key);
     }
-    const media = resolveArtistMedia(
-      mediaArtistKeys,
-      musicArtists,
-      data,
-      firstEligible,
-      catalog,
-      profiles,
-    );
+    const boundedKeys = [...mediaArtistKeys]
+      .map((key) => 'artist:' + key)
+      .slice(0, 4096);
+    const media = boundedKeys.length
+      ? art.resolveKeys(boundedKeys, { artists: musicArtists }, true)
+      : {};
     return { genre, months, media };
   };
 }

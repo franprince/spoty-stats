@@ -651,9 +651,13 @@ test('single-pass summarizeAlbumRuns matches two-pass output and avoids per-row 
   const groups = estimatedSessions(rows);
 
   let localCalls = 0;
+  let rowsReads = 0;
   const trackedData = {
     ...baseData,
-    rows,
+    get rows() {
+      rowsReads++;
+      return rows;
+    },
     local: (ms: number) => {
       localCalls++;
       return baseData.local(ms);
@@ -664,31 +668,25 @@ test('single-pass summarizeAlbumRuns matches two-pass output and avoids per-row 
   // Compute reference counts with the legacy first pass over data.rows.
   const refYears = new Map<string, number>();
   const refNames = new Map<string, string>();
-  const legacyFirstPass = () => {
-    refYears.clear();
-    refNames.clear();
-    let musicEvents = 0;
-    let albumEvents = 0;
-    for (const row of rows) {
-      if (row.content_type !== 'music') continue;
-      musicEvents++;
-      const y = baseData.local(row.occurred_at).day.slice(0, 4);
-      if (!refYears.has(y)) refYears.set(y, 0);
-      if (!row.album) continue;
-      let normalized = refNames.get(row.album);
-      if (normalized === undefined) {
-        normalized = normalize(row.album);
-        refNames.set(row.album, normalized);
-      }
-      if (!normalized) continue;
-      albumEvents++;
-      refYears.set(y, (refYears.get(y) ?? 0) + 1);
+  let refMusicEvents = 0;
+  let refAlbumEvents = 0;
+  for (const row of rows) {
+    if (row.content_type !== 'music') continue;
+    refMusicEvents++;
+    const y = baseData.local(row.occurred_at).day.slice(0, 4);
+    if (!refYears.has(y)) refYears.set(y, 0);
+    if (!row.album) continue;
+    let normalized = refNames.get(row.album);
+    if (normalized === undefined) {
+      normalized = normalize(row.album);
+      refNames.set(row.album, normalized);
     }
-    return { musicEvents, albumEvents };
-  };
-  const refCounts = legacyFirstPass();
-  expect(singlePass.music_events).toBe(refCounts.musicEvents);
-  expect(singlePass.album_events).toBe(refCounts.albumEvents);
+    if (!normalized) continue;
+    refAlbumEvents++;
+    refYears.set(y, (refYears.get(y) ?? 0) + 1);
+  }
+  expect(singlePass.music_events).toBe(refMusicEvents);
+  expect(singlePass.album_events).toBe(refAlbumEvents);
   expect(
     singlePass.years.map(({ year, album_events }) => ({ year, album_events })),
   ).toEqual(
@@ -696,21 +694,7 @@ test('single-pass summarizeAlbumRuns matches two-pass output and avoids per-row 
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([year, album_events]) => ({ year, album_events })),
   );
-  // Session-year fast path avoids calling local() per music event.
+  // Single-pass never rescans data.rows and avoids calling local() per music event.
+  expect(rowsReads).toBe(0);
   expect(localCalls).toBeLessThan(singlePass.music_events / 3);
-
-  // Verify single-pass is faster than doing the redundant rows scan + session pass.
-  const data = { ...baseData, rows };
-  summarizeAlbumRuns(data, groups);
-  const startSingle = performance.now();
-  for (let i = 0; i < 3; i++) summarizeAlbumRuns(data, groups);
-  const singleMs = performance.now() - startSingle;
-
-  const startTwoPass = performance.now();
-  for (let i = 0; i < 3; i++) {
-    legacyFirstPass();
-    summarizeAlbumRuns(data, groups);
-  }
-  const twoPassMs = performance.now() - startTwoPass;
-  expect(singleMs).toBeLessThan(twoPassMs);
 });

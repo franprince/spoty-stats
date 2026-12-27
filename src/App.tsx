@@ -423,17 +423,23 @@ function Workspace({
       ((view.coverageBanner && !needsReport) ||
         (tab === 'home' && !!archiveEmpty)),
   });
-  const archiveRevision = freshness.data?.revision;
-  const lastArchiveRevision = useRef<number | undefined>(undefined);
+  const archiveStamp =
+    freshness.data &&
+    (freshness.data.revision !== undefined ||
+      freshness.data.catalog_revision !== undefined ||
+      freshness.data.instance !== undefined)
+      ? `${freshness.data.instance ?? ''}:${freshness.data.revision ?? ''}:${freshness.data.catalog_revision ?? ''}`
+      : undefined;
+  const lastArchiveStamp = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (archiveRevision === undefined) return;
+    if (archiveStamp === undefined) return;
     if (
-      lastArchiveRevision.current !== undefined &&
-      lastArchiveRevision.current !== archiveRevision
+      lastArchiveStamp.current !== undefined &&
+      lastArchiveStamp.current !== archiveStamp
     )
       void client.invalidateQueries({ queryKey: ['archive'] });
-    lastArchiveRevision.current = archiveRevision;
-  }, [client, archiveRevision]);
+    lastArchiveStamp.current = archiveStamp;
+  }, [client, archiveStamp]);
   useEffect(() => {
     if (!authenticated || !customValid) return;
     // Start the page's data alongside its lazy chunks instead of after them.

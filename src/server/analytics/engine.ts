@@ -495,6 +495,15 @@ export function createAnalytics(db: Database, clock = Date.now) {
     };
   }
   return {
+    cachedCoverage: (): Coverage | null => {
+      const revision = Number(readState(db, 'revision'));
+      return lastRevision === revision && archiveCoverage
+        ? {
+            ...archiveCoverage,
+            sources: archiveCoverage.sources.map((s) => ({ ...s })),
+          }
+        : null;
+    },
     statisticalEvents: (): readonly Observation[] => {
       loadSnapshot();
       return statisticalAll;

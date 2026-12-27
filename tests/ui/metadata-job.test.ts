@@ -296,4 +296,99 @@ describe('resolveMetadataJob', () => {
       message: 'Cache refresh failed.',
     });
   });
+
+  it('forwards signal and skips onOutcome and query invalidation when aborted', async () => {
+    const preAborted = new AbortController();
+    preAborted.abort();
+    const fetcher = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ job: { status: 'done', error: null } })),
+    );
+    vi.stubGlobal('fetch', fetcher);
+    const onOutcome = vi.fn();
+    const queryClient = { invalidateQueries: vi.fn(async () => {}) };
+
+    const skipped = await resolveMetadataJob({
+      kind: 'track',
+      id,
+      provider: 'spotify-oembed',
+      signal: preAborted.signal,
+      queryClient,
+      doneMessage: 'Artwork updated.',
+      statusPrefix: 'Artwork',
+      fallbackError: 'Artwork lookup failed.',
+      onOutcome,
+    });
+    expect(skipped).toBeNull();
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(onOutcome).not.toHaveBeenCalled();
+    expect(queryClient.invalidateQueries).not.toHaveBeenCalled();
+
+    let capturedSignal: AbortSignal | undefined;
+    let resolveFetch!: (res: Response) => void;
+    const pendingFetcher = vi.fn(
+      (_input: string, init?: RequestInit) =>
+        new Promise<Response>((resolve) => {
+          capturedSignal = init?.signal ?? undefined;
+          resolveFetch = resolve;
+        }),
+    );
+    vi.stubGlobal('fetch', pendingFetcher);
+
+    const controller = new AbortController();
+    const pending = resolveMetadataJob({
+      kind: 'track',
+      id,
+      provider: 'spotify-oembed',
+      signal: controller.signal,
+      queryClient,
+      doneMessage: 'Artwork updated.',
+      statusPrefix: 'Artwork',
+      fallbackError: 'Artwork lookup failed.',
+      onOutcome,
+    });
+
+    await vi.waitFor(() => expect(pendingFetcher).toHaveBeenCalledTimes(1));
+    expect(capturedSignal).toBeDefined();
+    expect(capturedSignal?.aborted).toBe(false);
+
+    controller.abort();
+    expect(capturedSignal?.aborted).toBe(true);
+
+    resolveFetch(
+      new Response(JSON.stringify({ job: { status: 'done', error: null } })),
+    );
+    await expect(pending).resolves.toBeNull();
+    expect(onOutcome).not.toHaveBeenCalled();
+    expect(queryClient.invalidateQueries).not.toHaveBeenCalled();
+
+    const abortRejectFetcher = vi.fn(
+      (_input: string, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            reject(new DOMException('Aborted', 'AbortError'));
+          });
+        }),
+    );
+    vi.stubGlobal('fetch', abortRejectFetcher);
+
+    const rejectController = new AbortController();
+    const rejected = resolveMetadataJob({
+      kind: 'artist',
+      id,
+      provider: 'spotify-oembed',
+      signal: rejectController.signal,
+      queryClient,
+      doneMessage: 'Artwork updated.',
+      statusPrefix: 'Artwork',
+      fallbackError: 'Artwork lookup failed.',
+      onOutcome,
+    });
+    await vi.waitFor(() => expect(abortRejectFetcher).toHaveBeenCalledTimes(1));
+    rejectController.abort();
+
+    await expect(rejected).resolves.toBeNull();
+    expect(onOutcome).not.toHaveBeenCalled();
+    expect(queryClient.invalidateQueries).not.toHaveBeenCalled();
+  });
 });

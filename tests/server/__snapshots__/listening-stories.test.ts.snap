@@ -1405,12 +1405,16 @@ exports[`stories output is stable across the shared-module extraction 1`] = `
           {
             "events": 1,
             "key": "alpha",
+            "measured_ms": 120000,
             "name": "Alpha",
+            "share": 0.5,
           },
           {
             "events": 1,
             "key": "beta",
+            "measured_ms": 120000,
             "name": "Beta",
+            "share": 0.5,
           },
         ],
       },
@@ -1496,7 +1500,9 @@ exports[`stories output is stable across the shared-module extraction 1`] = `
           {
             "events": 1,
             "key": "beta",
+            "measured_ms": 120000,
             "name": "Beta",
+            "share": 1,
           },
         ],
       },
@@ -1583,7 +1589,9 @@ exports[`stories output is stable across the shared-module extraction 1`] = `
           {
             "events": 1,
             "key": "alpha",
+            "measured_ms": 120000,
             "name": "Alpha",
+            "share": 1,
           },
         ],
       },

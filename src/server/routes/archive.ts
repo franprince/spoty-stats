@@ -1,4 +1,5 @@
 import type { Database } from 'bun:sqlite';
+import type { Coverage } from '../../shared/types';
 import { getCoverage, parsePagination } from '../analytics';
 import type { ArchiveExport } from '../archive-export';
 import { catalogStats } from '../catalog';
@@ -12,17 +13,32 @@ export async function routeArchive(
   db: Database,
   spotify: ReturnType<typeof createSpotify>,
   archiveExport?: ArchiveExport,
+  loadCoverage?: (signal: AbortSignal) => Promise<Coverage>,
 ): Promise<Response | null> {
   const path = url.pathname;
-  if (path === '/api/archive' && req.method === 'GET')
+  if (path === '/api/archive' && req.method === 'GET') {
+    let coverage: Coverage;
+    if (loadCoverage) {
+      try {
+        coverage = await loadCoverage(req.signal);
+      } catch (error) {
+        // A busy or failed worker must not fail /api/archive: fall back to
+        // local getCoverage(db) unless the client cancelled the request.
+        if (req.signal.aborted) throw error;
+        coverage = getCoverage(db);
+      }
+    } else {
+      coverage = getCoverage(db);
+    }
     return json({
-      coverage: getCoverage(db),
+      coverage,
       spotify_attempts: db
         .query('SELECT * FROM spotify_sync_attempts ORDER BY id DESC LIMIT 20')
         .all(),
       spotify: spotify.status(),
       catalog: catalogStats(db),
     });
+  }
   if (path === '/api/imports' && req.method === 'GET') {
     const { offset, limit } = parsePagination(url.searchParams, 20, 100);
     return json({

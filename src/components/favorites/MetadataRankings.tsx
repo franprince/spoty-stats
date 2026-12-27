@@ -10,7 +10,7 @@ import {
   type MetadataLeader,
   type MetadataRankingPage,
 } from '../../shared/metadata-rankings';
-import { hours, number } from '../../api';
+import { decimal, hours, number } from '../../api';
 import { locationSearch, type FilterCapabilities } from '../../navigation';
 import { QueryFeedback } from '../QueryFeedback';
 import {
@@ -75,9 +75,6 @@ const contentNames: Record<Filters['content'], string> = {
   unknown: 'Unidentified',
 };
 
-const listensFormat = new Intl.NumberFormat(undefined, {
-  maximumFractionDigits: 1,
-});
 const percentFormat = new Intl.NumberFormat(undefined, {
   style: 'percent',
   maximumFractionDigits: 1,
@@ -85,7 +82,7 @@ const percentFormat = new Intl.NumberFormat(undefined, {
 
 /** Listens can be fractions here; one decimal keeps them readable. */
 const listens = (value: number) =>
-  value > 0 && value < 0.05 ? '<0.1' : listensFormat.format(value);
+  value > 0 && value < 0.05 ? '<0.1' : decimal(value);
 const plural = (value: number, one: string, many: string) =>
   `${listens(value)} ${value === 1 ? one : many}`;
 const percent = (value: number) => percentFormat.format(value);

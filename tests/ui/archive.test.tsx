@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import userEvent from '@testing-library/user-event';
 import App from '../../src/App';
@@ -1055,5 +1055,213 @@ describe('offline app', () => {
     expect(client.getQueryState(['report', 'range=all'])?.isInvalidated).toBe(
       false,
     );
+  });
+
+  it('does not poll /api/archive, /api/imports, or /api/backups while idle and refreshes on archive invalidation', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const fetcher = vi.fn(async (input: string) => {
+      const value =
+        input === '/api/import-jobs'
+          ? { jobs: [] }
+          : input.startsWith('/api/imports')
+            ? { total: 0, imports: [] }
+            : input.startsWith('/api/backups')
+              ? { enabled: false }
+              : input.startsWith('/api/exclusions')
+                ? { exclusions: [] }
+                : input.startsWith('/api/track-groups')
+                  ? { groups: [] }
+                  : input === '/api/metadata'
+                    ? {
+                        enabled: false,
+                        connected: false,
+                        running: false,
+                        pause_reason: null,
+                        cooldown_until: 0,
+                        budget: { used: 0, limit: 50 },
+                        jobs: [],
+                        recent: [],
+                        coverage: {
+                          tracks: 0,
+                          events: 0,
+                          tracks_with_artwork: 0,
+                          events_with_artwork: 0,
+                        },
+                      }
+                    : archive;
+      return new Response(JSON.stringify(value), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    vi.stubGlobal('fetch', fetcher);
+
+    const client = mount(<ImportSection />);
+    await screen.findByRole('heading', { name: 'Import history' });
+    await waitFor(() => {
+      expect(
+        fetcher.mock.calls.filter(([url]) => url === '/api/archive'),
+      ).toHaveLength(1);
+      expect(
+        fetcher.mock.calls.filter(([url]) => url.startsWith('/api/imports')),
+      ).toHaveLength(1);
+      expect(
+        fetcher.mock.calls.filter(([url]) => url === '/api/backups'),
+      ).toHaveLength(1);
+    });
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(90_000);
+    });
+    expect(
+      fetcher.mock.calls.filter(([url]) => url === '/api/archive'),
+    ).toHaveLength(1);
+    expect(
+      fetcher.mock.calls.filter(([url]) => url.startsWith('/api/imports')),
+    ).toHaveLength(1);
+    expect(
+      fetcher.mock.calls.filter(([url]) => url === '/api/backups'),
+    ).toHaveLength(1);
+
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ['archive'] });
+    });
+    await waitFor(() => {
+      expect(
+        fetcher.mock.calls.filter(([url]) => url === '/api/archive'),
+      ).toHaveLength(2);
+      expect(
+        fetcher.mock.calls.filter(([url]) => url.startsWith('/api/imports')),
+      ).toHaveLength(2);
+      expect(
+        fetcher.mock.calls.filter(([url]) => url === '/api/backups'),
+      ).toHaveLength(2);
+    });
+  });
+
+  it('polls /api/archive while spotify.syncing is true and stops once syncing finishes', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let calls = 0;
+    const fetcher = vi.fn(async (input: string) => {
+      if (input === '/api/archive') {
+        calls += 1;
+        return new Response(
+          JSON.stringify({
+            ...archive,
+            spotify: {
+              ...archive.spotify,
+              configured: true,
+              connected: true,
+              enabled: true,
+              syncing: calls === 1,
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          enabled: false,
+          connected: true,
+          running: false,
+          pause_reason: null,
+          cooldown_until: 0,
+          budget: { used: 0, limit: 50 },
+          jobs: [],
+          recent: [],
+          coverage: {
+            tracks: 0,
+            events: 0,
+            tracks_with_artwork: 0,
+            events_with_artwork: 0,
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+    vi.stubGlobal('fetch', fetcher);
+
+    mount(<ConnectionsSection />);
+    await waitFor(() => expect(calls).toBe(1));
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_100);
+    });
+    await waitFor(() => expect(calls).toBe(2));
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(calls).toBe(2);
+  });
+
+  it('invalidates archive queries when revision, catalog_revision, or instance changes', async () => {
+    history.replaceState(null, '', '/?tab=data&section=library');
+    let stamp = {
+      revision: 1,
+      catalog_revision: 0,
+      version: 'v1',
+      instance: 'server-a',
+      day: '2026-09-28',
+    };
+    const fetcher = mockApi((url) => {
+      if (url.startsWith('/api/analytics/revision')) return stamp;
+      if (url.startsWith('/api/exclusions')) return { exclusions: [] };
+      if (url.startsWith('/api/track-groups')) return { groups: [] };
+      return undefined;
+    });
+
+    try {
+      const client = mount(<App />);
+      await screen.findByRole('heading', { name: 'Library management' });
+      await waitFor(() =>
+        expect(
+          fetcher.mock.calls.filter(([url]) => url === '/api/archive'),
+        ).toHaveLength(1),
+      );
+      await waitFor(() =>
+        expect(
+          fetcher.mock.calls.some(([url]) =>
+            url.startsWith('/api/analytics/revision'),
+          ),
+        ).toBe(true),
+      );
+
+      // Day-only change does not invalidate archive.
+      stamp = { ...stamp, day: '2026-09-29' };
+      await client.refetchQueries({ queryKey: ['analytics-revision'] });
+      expect(
+        fetcher.mock.calls.filter(([url]) => url === '/api/archive'),
+      ).toHaveLength(1);
+
+      // catalog_revision change invalidates archive (keeps CatalogSummary fresh).
+      stamp = { ...stamp, catalog_revision: 1 };
+      await client.refetchQueries({ queryKey: ['analytics-revision'] });
+      await waitFor(() =>
+        expect(
+          fetcher.mock.calls.filter(([url]) => url === '/api/archive'),
+        ).toHaveLength(2),
+      );
+
+      // archive revision change invalidates archive.
+      stamp = { ...stamp, revision: 2 };
+      await client.refetchQueries({ queryKey: ['analytics-revision'] });
+      await waitFor(() =>
+        expect(
+          fetcher.mock.calls.filter(([url]) => url === '/api/archive'),
+        ).toHaveLength(3),
+      );
+
+      // instance change invalidates archive.
+      stamp = { ...stamp, instance: 'server-b' };
+      await client.refetchQueries({ queryKey: ['analytics-revision'] });
+      await waitFor(() =>
+        expect(
+          fetcher.mock.calls.filter(([url]) => url === '/api/archive'),
+        ).toHaveLength(4),
+      );
+    } finally {
+      history.replaceState(null, '', '/');
+    }
   });
 });

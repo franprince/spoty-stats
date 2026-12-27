@@ -12,6 +12,7 @@ import {
 import { json, renderWithQuery } from './fixtures/query-harness';
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -284,4 +285,44 @@ it('propagates session expiration when Back up now returns 401', async () => {
   expect(events).toContain('session-lost');
   expect(events).not.toContain('mutation');
   stop();
+});
+
+it('stays idle without polling /api/backups when disabled or not running', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const disabledFetcher = mount(() => json(disabledBackupStatus));
+  expect(
+    await screen.findByText(/Scheduled backups are off\./),
+  ).toBeInTheDocument();
+  expect(disabledFetcher).toHaveBeenCalledTimes(1);
+
+  await vi.advanceTimersByTimeAsync(90_000);
+  expect(disabledFetcher).toHaveBeenCalledTimes(1);
+  cleanup();
+
+  const idleFetcher = mount(() => json(enabled));
+  expect(
+    await screen.findByRole('button', { name: 'Back up now' }),
+  ).toBeEnabled();
+  expect(idleFetcher).toHaveBeenCalledTimes(1);
+
+  await vi.advanceTimersByTimeAsync(90_000);
+  expect(idleFetcher).toHaveBeenCalledTimes(1);
+});
+
+it('polls /api/backups every 2 seconds while running and stops when idle', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  let calls = 0;
+  const fetcher = mount(() => {
+    calls += 1;
+    return json({ ...enabled, running: calls === 1 });
+  });
+  expect(await screen.findByText('Backing up…')).toBeInTheDocument();
+  expect(fetcher).toHaveBeenCalledTimes(1);
+
+  await vi.advanceTimersByTimeAsync(2_100);
+  await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
+  expect(screen.getByRole('button', { name: 'Back up now' })).toBeEnabled();
+
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(fetcher).toHaveBeenCalledTimes(2);
 });

@@ -35,7 +35,8 @@ export function createExplore(db: Database, analytics: Analytics) {
       (timezone: string, year?: undefined): ArchiveCoverage;
       (timezone: string, year?: number): YearCoverage | ArchiveCoverage;
     },
-    coverageCompact: (timezone: string) => coverageCompact(analytics, timezone),
+    coverageCompact: (timezone: string, year?: number) =>
+      coverageCompact(analytics, timezone, year),
     sessions: (filters: Filters) => sessions(analytics, filters),
   };
 }

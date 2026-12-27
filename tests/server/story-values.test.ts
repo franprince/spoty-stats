@@ -14,7 +14,10 @@ import {
   genreAllocator,
   unknownGenre,
 } from '../../src/server/genre-attribution';
-import type { StoryAlbum } from '../../src/shared/listening-stories';
+import type {
+  StoryAlbum,
+  StoryGenreArtist,
+} from '../../src/shared/listening-stories';
 import {
   add,
   isPartialMonth,
@@ -572,6 +575,93 @@ test('turning-point peak consolidation, multi-peak separation, and zero localeCo
   );
 });
 
+const expectGenreArtistsParity = (
+  actual: Record<string, StoryGenreArtist[]>,
+  expected: Record<string, StoryGenreArtist[]>,
+) => {
+  expect(Object.keys(actual)).toEqual(Object.keys(expected));
+  const normalizedActual: Record<string, StoryGenreArtist[]> = {};
+  for (const [gKey, expectedArtists] of Object.entries(expected)) {
+    const actualArtists = actual[gKey] ?? [];
+    expect(actualArtists).toHaveLength(expectedArtists.length);
+    normalizedActual[gKey] = actualArtists.map((artist, i) => {
+      expect(Object.hasOwn(artist, 'measured_ms')).toBe(true);
+      expect(artist.measured_ms).toBeCloseTo(expectedArtists[i].measured_ms, 6);
+      return {
+        ...artist,
+        measured_ms: expectedArtists[i].measured_ms,
+      };
+    });
+  }
+  expect(normalizedActual).toStrictEqual(expected);
+  expect(JSON.stringify(normalizedActual)).toBe(JSON.stringify(expected));
+};
+
+test('expectGenreArtistsParity tolerates measured_ms float drift and rejects unexpected artist properties', () => {
+  const expected: Record<string, StoryGenreArtist[]> = {
+    rock: [
+      {
+        key: 'eraa one',
+        name: 'EraA One',
+        events: 10,
+        measured_ms: 400000,
+        share: 0.25,
+      },
+    ],
+  };
+
+  // Floating-point summation drift in measured_ms is tolerated.
+  expectGenreArtistsParity(
+    {
+      rock: [
+        {
+          ...expected.rock[0],
+          measured_ms: 400000 + 1e-10,
+        },
+      ],
+    },
+    expected,
+  );
+
+  // Any unexpected extra property on an artist must fail the structural check.
+  const withUnexpectedProp = {
+    rock: [
+      {
+        ...expected.rock[0],
+        unexpected: 'extra',
+      } as StoryGenreArtist,
+    ],
+  };
+  expect(() =>
+    expectGenreArtistsParity(withUnexpectedProp, expected),
+  ).toThrow();
+
+  const withUndefinedProp = {
+    rock: [
+      {
+        ...expected.rock[0],
+        unexpected: undefined,
+      } as StoryGenreArtist,
+    ],
+  };
+  expect(() => expectGenreArtistsParity(withUndefinedProp, expected)).toThrow();
+
+  // Out-of-tolerance measured_ms must also fail.
+  expect(() =>
+    expectGenreArtistsParity(
+      {
+        rock: [
+          {
+            ...expected.rock[0],
+            measured_ms: 400001,
+          },
+        ],
+      },
+      expected,
+    ),
+  ).toThrow();
+});
+
 test('createListeningStories skips unknown and non-top-3 genre artist attribution while matching full-pass output', () => {
   const db = memory();
   const rows = [];
@@ -711,10 +801,7 @@ test('createListeningStories skips unknown and non-top-3 genre artist attributio
       seen.add(g.key);
       return true;
     });
-    const expected: Record<
-      string,
-      { key: string; name: string; events: number }[]
-    > = {};
+    const expected: Record<string, StoryGenreArtist[]> = {};
     for (const g of topVisible) {
       const contrib = fullGenreArtists.get(month.month)?.get(g.key);
       if (!contrib) continue;
@@ -722,9 +809,11 @@ test('createListeningStories skips unknown and non-top-3 genre artist attributio
         key: a.key,
         name: a.name,
         events: a.events,
+        measured_ms: a.measured_ms,
+        share: month.events ? a.events / month.events : 0,
       }));
     }
-    expect(JSON.stringify(month.genre_artists)).toBe(JSON.stringify(expected));
+    expectGenreArtistsParity(month.genre_artists, expected);
     expect(Object.keys(month.genre_artists).length).toBeLessThanOrEqual(6);
     expect(month.genre_artists.unknown).toBeUndefined();
     expect(month.genre_artists.other).toBeUndefined();
@@ -1594,4 +1683,190 @@ test('artists below top 6 and non-selected turning-point windows incur zero loca
   }
   expect(steadyStories.turning_points).toEqual([]);
   expect(storiesSteadyLocaleCalls).toBe(0);
+});
+
+test('createListeningStoriesGenreArtists computes measured_ms and share, ranks by hours, and breaks zero-duration ties deterministically', () => {
+  const db = memory();
+  const rows = [
+    // Month 2025-01:
+    // - Fast Artist: 4 short plays (30s each = 120_000ms) -> leads by share/events
+    // - Slow Artist: 1 long play (1_800_000ms = 0.5h) -> leads by hours
+    // - Dual Tag Artist: 2 plays (600_000ms each) with 2 genres ('indie rock', 'pop')
+    //   -> 1.0 allocated event and 600_000ms for 'indie rock'
+    // - Other Genre Artist: 3 plays in 'jazz' so total month events = 10
+    ...Array.from({ length: 4 }, (_, i) => ({
+      ts: `2025-01-0${i + 1}T10:00:00Z`,
+      ms_played: 30_000,
+      master_metadata_track_name: `Fast Track ${i}`,
+      master_metadata_album_artist_name: 'Fast Artist',
+      master_metadata_album_album_name: 'Fast Album',
+      spotify_track_uri: `spotify:track:fast${String(i).padStart(18, '0')}`,
+      skipped: false,
+    })),
+    {
+      ts: '2025-01-05T10:00:00Z',
+      ms_played: 1_800_000,
+      master_metadata_track_name: 'Slow Epic',
+      master_metadata_album_artist_name: 'Slow Artist',
+      master_metadata_album_album_name: 'Slow Album',
+      spotify_track_uri: 'spotify:track:slow000000000000000000',
+      skipped: false,
+    },
+    ...Array.from({ length: 2 }, (_, i) => ({
+      ts: `2025-01-0${i + 6}T10:00:00Z`,
+      ms_played: 600_000,
+      master_metadata_track_name: `Dual Track ${i}`,
+      master_metadata_album_artist_name: 'Dual Tag Artist',
+      master_metadata_album_album_name: 'Dual Album',
+      spotify_track_uri: `spotify:track:dual${String(i).padStart(18, '0')}`,
+      skipped: false,
+    })),
+    ...Array.from({ length: 3 }, (_, i) => ({
+      ts: `2025-01-${String(i + 8).padStart(2, '0')}T10:00:00Z`,
+      ms_played: 100_000,
+      master_metadata_track_name: `Jazz Track ${i}`,
+      master_metadata_album_artist_name: 'Jazz Artist',
+      master_metadata_album_album_name: 'Jazz Album',
+      spotify_track_uri: `spotify:track:jazz${String(i).padStart(18, '0')}`,
+      skipped: false,
+    })),
+    // Month 2025-02: durations set to NULL (unknown) after import -> hours must fall back to events desc, then key asc.
+    {
+      ts: '2025-02-01T10:00:00Z',
+      ms_played: 0,
+      master_metadata_track_name: 'Zeta 1',
+      master_metadata_album_artist_name: 'Zeta Null',
+      master_metadata_album_album_name: 'Null Album',
+      spotify_track_uri: 'spotify:track:nullz10000000000000000',
+      skipped: false,
+    },
+    {
+      ts: '2025-02-02T10:00:00Z',
+      ms_played: 0,
+      master_metadata_track_name: 'Zeta 2',
+      master_metadata_album_artist_name: 'Zeta Null',
+      master_metadata_album_album_name: 'Null Album',
+      spotify_track_uri: 'spotify:track:nullz20000000000000000',
+      skipped: false,
+    },
+    {
+      ts: '2025-02-03T10:00:00Z',
+      ms_played: 0,
+      master_metadata_track_name: 'Beta 1',
+      master_metadata_album_artist_name: 'Beta Null',
+      master_metadata_album_album_name: 'Null Album',
+      spotify_track_uri: 'spotify:track:nullb10000000000000000',
+      skipped: false,
+    },
+    {
+      ts: '2025-02-04T10:00:00Z',
+      ms_played: 0,
+      master_metadata_track_name: 'Alpha 1',
+      master_metadata_album_artist_name: 'Alpha Null',
+      master_metadata_album_album_name: 'Null Album',
+      spotify_track_uri: 'spotify:track:nulla10000000000000000',
+      skipped: false,
+    },
+  ];
+  importHistory(db, 'genre-metrics.json', rows);
+  db.query(
+    'UPDATE observations SET ms_played = NULL WHERE occurred_at >= ?',
+  ).run(Date.parse('2025-02-01T00:00:00Z'));
+  const catalogArtists: [string, string[]][] = [
+    ['Fast Artist', ['indie rock']],
+    ['Slow Artist', ['indie rock']],
+    ['Dual Tag Artist', ['indie rock', 'pop']],
+    ['Jazz Artist', ['jazz']],
+    ['Zeta Null', ['indie rock']],
+    ['Beta Null', ['indie rock']],
+    ['Alpha Null', ['indie rock']],
+  ];
+  catalogArtists.forEach(([name, genres], idx) => {
+    mergeCatalog(
+      db,
+      'artist',
+      String(idx + 1).padStart(22, 'M'),
+      { name, artist: name, genres },
+      'spotify-api',
+    );
+  });
+
+  const filters = parseFilters(new URLSearchParams('range=all&timezone=UTC'));
+  const analytics = createAnalytics(db);
+  const genreArtists = createListeningStoriesGenreArtists(db, analytics);
+
+  const byShare = genreArtists(filters, 'genre:indie rock', 'share');
+  expect(byShare.months['2025-01']).toEqual([
+    {
+      key: 'fast artist',
+      name: 'Fast Artist',
+      events: 4,
+      measured_ms: 120_000,
+      share: 0.4,
+    },
+    {
+      key: 'dual tag artist',
+      name: 'Dual Tag Artist',
+      events: 1,
+      measured_ms: 600_000,
+      share: 0.1,
+    },
+    {
+      key: 'slow artist',
+      name: 'Slow Artist',
+      events: 1,
+      measured_ms: 1_800_000,
+      share: 0.1,
+    },
+  ]);
+
+  const byHours = genreArtists(filters, 'genre:indie rock', 'hours');
+  expect(byHours.months['2025-01']).toEqual([
+    {
+      key: 'slow artist',
+      name: 'Slow Artist',
+      events: 1,
+      measured_ms: 1_800_000,
+      share: 0.1,
+    },
+    {
+      key: 'dual tag artist',
+      name: 'Dual Tag Artist',
+      events: 1,
+      measured_ms: 600_000,
+      share: 0.1,
+    },
+    {
+      key: 'fast artist',
+      name: 'Fast Artist',
+      events: 4,
+      measured_ms: 120_000,
+      share: 0.4,
+    },
+  ]);
+
+  // Zero-duration month falls back to events desc, then key asc.
+  expect(byHours.months['2025-02']).toEqual([
+    {
+      key: 'zeta null',
+      name: 'Zeta Null',
+      events: 2,
+      measured_ms: 0,
+      share: 0.5,
+    },
+    {
+      key: 'alpha null',
+      name: 'Alpha Null',
+      events: 1,
+      measured_ms: 0,
+      share: 0.25,
+    },
+    {
+      key: 'beta null',
+      name: 'Beta Null',
+      events: 1,
+      measured_ms: 0,
+      share: 0.25,
+    },
+  ]);
 });

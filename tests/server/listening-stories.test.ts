@@ -233,7 +233,13 @@ test('multi-credit genres retain unresolved fractions and expose contributing ar
   expect(month.genres.find((g) => g.key === 'unknown')?.events).toBe(0.5);
   expect(month.genres.find((g) => g.key === 'genre:rock')?.events).toBe(0.25);
   expect(month.genre_artists['genre:rock']).toEqual([
-    { key: 'alpha', name: 'Alpha', events: 0.25 },
+    {
+      key: 'alpha',
+      name: 'Alpha',
+      events: 0.25,
+      measured_ms: 30000,
+      share: 0.25,
+    },
   ]);
 });
 
@@ -780,13 +786,25 @@ test('mixed solo and multi-credit tracks keep genre_artists and genre=other cons
   // Top 8 genres are top-genre-0..7; rock, dream pop, jazz, shoegaze all fold into Other.
   const otherAll = genreArtists(filter(), 'other');
   expect(otherAll.months['2025-01']).toEqual([
-    { key: 'lead artist', name: 'Lead Artist', events: 6 },
+    {
+      key: 'lead artist',
+      name: 'Lead Artist',
+      events: 6,
+      measured_ms: 720000,
+      share: 6 / 86,
+    },
   ]);
 
   // Named genre lookup for rock reflects 4 * 0.5 + 2 * 0.25 = 2.5.
   const rockAll = genreArtists(filter(), 'genre:rock');
   expect(rockAll.months['2025-01']).toEqual([
-    { key: 'lead artist', name: 'Lead Artist', events: 2.5 },
+    {
+      key: 'lead artist',
+      name: 'Lead Artist',
+      events: 2.5,
+      measured_ms: 300000,
+      share: 2.5 / 86,
+    },
   ]);
 
   // Collage genre_artists matches createListeningStoriesGenreArtists for every top visible genre.

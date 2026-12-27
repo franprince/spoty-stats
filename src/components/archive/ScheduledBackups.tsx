@@ -39,8 +39,8 @@ export function ScheduledBackups() {
   const query = useQuery({
     queryKey,
     queryFn: () => api<BackupStatus>('/api/backups'),
-    // Follow a running backup closely; otherwise match the other archive panels.
-    refetchInterval: (current) => (current.state.data?.running ? 2000 : 30000),
+    // Follow a running backup closely; stay idle otherwise.
+    refetchInterval: (current) => (current.state.data?.running ? 2000 : false),
   });
   const status = query.data;
 

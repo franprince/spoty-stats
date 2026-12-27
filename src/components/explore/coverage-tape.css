@@ -3,7 +3,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
-    gap: var(--space-6);
+    gap: var(--space-6) var(--space-12);
     padding: var(--space-16);
     border-radius: var(--radius-card);
     background: var(--accent-soft);
@@ -12,6 +12,17 @@
   }
   .coverage-selection .ui-kicker {
     width: 100%;
+  }
+  .coverage-selection .cov-selection-copy {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .coverage-selection .cov-selection-link {
+    flex: 0 0 auto;
+    margin-inline-start: auto;
+    gap: var(--space-4);
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
   }
   /* Your data › Coverage: the archive as a tape. A deck holds the loaded year,
    a tower holds one tape per year, and the loaded year's months are tapes

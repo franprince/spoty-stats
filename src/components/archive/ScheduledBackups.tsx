@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, number } from '../../api';
+import { api, decimal, number } from '../../api';
 import type { BackupStatus } from '../../shared/backups';
 import { counted } from '../../shared/labels';
 import { Button } from '../ui';
@@ -8,9 +8,6 @@ import '../query-feedback.css';
 
 const queryKey = ['archive', 'backups'];
 const when = (iso: string) => new Date(iso).toLocaleString();
-const sizeFormat = new Intl.NumberFormat(undefined, {
-  maximumFractionDigits: 1,
-});
 function size(bytes: number) {
   const units = ['KiB', 'MiB', 'GiB'];
   if (bytes < 1024) return `${number(bytes)} bytes`;
@@ -20,7 +17,7 @@ function size(bytes: number) {
     value /= 1024;
     unit++;
   }
-  return `${sizeFormat.format(value)} ${units[unit]}`;
+  return `${decimal(value)} ${units[unit]}`;
 }
 
 function nextBackup(status: BackupStatus) {

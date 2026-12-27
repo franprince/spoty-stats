@@ -1166,16 +1166,45 @@ test('sort=measured_time reorders genres, decades, and expanded leaders by measu
     { id: id(3, 'a'), name: 'Artist Ambient' },
   ]);
 
-  const rankings = createMetadataRankings(current, createAnalytics(current));
-  const query = (kind: MetadataRankingKind, sort: 'events' | 'measured_time') =>
+  const analytics = createAnalytics(current);
+  let exploreCalls = 0;
+  const originalExplore = analytics.exploreData;
+  analytics.exploreData = (selection) => {
+    exploreCalls++;
+    return originalExplore(selection);
+  };
+  const { catalog, counts, reset } = createCountingCatalog(current);
+  const rankings = createMetadataRankings(
+    current,
+    analytics,
+    Date.now,
+    catalog,
+  );
+  const query = (
+    kind: MetadataRankingKind,
+    sort: 'events' | 'measured_time',
+    search = '',
+  ) =>
     rankings(filters(), {
-      ...parseRankingRequest(new URLSearchParams({ kind, sort })),
+      ...parseRankingRequest(new URLSearchParams({ kind, sort, search })),
       kind,
     });
   const names = (items: Array<{ name: string }>) => items.map((i) => i.name);
 
   const gEv = query('genres', 'events') as GenreRankingPage;
+  expect(exploreCalls).toBe(1);
+  expect(counts.snapshot).toBe(1);
+  expect(counts.snapshotFind).toBeGreaterThan(0);
+  reset();
+
   const gMs = query('genres', 'measured_time') as GenreRankingPage;
+  expect(exploreCalls).toBe(1);
+  expect(counts.directFind).toBe(0);
+  expect(counts.snapshot).toBe(0);
+  expect(counts.snapshotFind).toBe(0);
+  expect(query('genres', 'events')).toEqual(gEv);
+  expect(exploreCalls).toBe(1);
+
   expect(names(gEv.items)).toEqual(['pop', 'ambient']);
   expect(names(gEv.items[0].artists)).toEqual(['Artist Short', 'Artist Deep']);
   expect(gMs.items.map((i) => [i.rank, i.name])).toEqual([
@@ -1185,7 +1214,19 @@ test('sort=measured_time reorders genres, decades, and expanded leaders by measu
   expect(names(gMs.items[1].artists)).toEqual(['Artist Deep', 'Artist Short']);
 
   const dEv = query('decades', 'events') as DecadeRankingPage;
+  expect(exploreCalls).toBe(2);
+  expect(counts.snapshot).toBe(1);
+  expect(counts.snapshotFind).toBeGreaterThan(0);
+  reset();
+
   const dMs = query('decades', 'measured_time') as DecadeRankingPage;
+  expect(exploreCalls).toBe(2);
+  expect(counts.snapshot).toBe(0);
+  expect(counts.snapshotFind).toBe(0);
+  expect(counts.directFind).toBe(0);
+  expect(query('decades', 'events')).toEqual(dEv);
+  expect(exploreCalls).toBe(2);
+
   expect(names(dEv.items)).toEqual(['2020s', '1990s']);
   expect(names(dEv.items[0].albums)).toEqual(['Short EP', 'Deep LP']);
   expect(dMs.items.map((i) => [i.rank, i.name])).toEqual([
@@ -1199,4 +1240,163 @@ test('sort=measured_time reorders genres, decades, and expanded leaders by measu
       new URL('/api/rankings?kind=genres&sort=measured_time', base),
     )?.query,
   ).not.toBe(calculationFor(new URL('/api/rankings?kind=genres', base))?.query);
+});
+
+test('sort toggles keep distinct top-10 leaders, aligned search results, and empty-catalog parity', () => {
+  current = memory();
+  const plays: ReturnType<typeof play>[] = [];
+  // 10 artists/albums with high event counts (2..11 short plays) and low total ms_played.
+  for (let i = 1; i <= 10; i++) {
+    for (let repeat = 0; repeat < i + 1; repeat++) {
+      plays.push(play(i, `Artist ${i}`, { ms_played: 30_000 }));
+    }
+  }
+  // 2 artists/albums with 1 long play each: outside top-10 by events, #1 and #2 by measured_time.
+  plays.push(play(11, 'Artist 11', { ms_played: 1_000_000 }));
+  plays.push(play(12, 'Artist 12', { ms_played: 900_000 }));
+  // A second genre & decade with 1 very long play: #2 by events, #1 by measured_time.
+  plays.push(play(13, 'Artist 13', { ms_played: 5_000_000 }));
+  importHistory(current, 'history.json', plays);
+
+  for (let i = 1; i <= 12; i++) {
+    artist(i, `Artist ${i}`, ['indie']);
+    savedTrack(i, `201${(i % 9) + 1}-06-15`, 'day', [
+      { id: id(i, 'a'), name: `Artist ${i}` },
+    ]);
+  }
+  artist(13, 'Artist 13', ['ambient']);
+  savedTrack(13, '1984-03-20', 'day', [{ id: id(13, 'a'), name: 'Artist 13' }]);
+
+  const rankings = createMetadataRankings(current, createAnalytics(current));
+  const query = (
+    kind: MetadataRankingKind,
+    sort: 'events' | 'measured_time',
+    search = '',
+  ) =>
+    rankings(filters(), {
+      ...parseRankingRequest(new URLSearchParams({ kind, sort, search })),
+      kind,
+    });
+  const names = (items: Array<{ name: string }>) => items.map((i) => i.name);
+
+  const gEv = query('genres', 'events') as GenreRankingPage;
+  const gMs = query('genres', 'measured_time') as GenreRankingPage;
+  expect(gEv.items.map((i) => [i.rank, i.name])).toEqual([
+    [1, 'indie'],
+    [2, 'ambient'],
+  ]);
+  expect(gMs.items.map((i) => [i.rank, i.name])).toEqual([
+    [1, 'ambient'],
+    [2, 'indie'],
+  ]);
+  expect(names(gEv.items[0].artists)).toEqual([
+    'Artist 10',
+    'Artist 9',
+    'Artist 8',
+    'Artist 7',
+    'Artist 6',
+    'Artist 5',
+    'Artist 4',
+    'Artist 3',
+    'Artist 2',
+    'Artist 1',
+  ]);
+  expect(names(gMs.items[1].artists)).toEqual([
+    'Artist 11',
+    'Artist 12',
+    'Artist 10',
+    'Artist 9',
+    'Artist 8',
+    'Artist 7',
+    'Artist 6',
+    'Artist 5',
+    'Artist 4',
+    'Artist 3',
+  ]);
+  expect(gEv.coverage).toEqual(gMs.coverage);
+
+  const gSearchEv = query('genres', 'events', 'indie') as GenreRankingPage;
+  const gSearchMs = query(
+    'genres',
+    'measured_time',
+    'indie',
+  ) as GenreRankingPage;
+  expect(gSearchEv.items.map((i) => [i.rank, i.name])).toEqual([[1, 'indie']]);
+  expect(gSearchMs.items.map((i) => [i.rank, i.name])).toEqual([[2, 'indie']]);
+  expect(names(gSearchEv.items[0].artists)).toEqual(
+    names(gEv.items[0].artists),
+  );
+  expect(names(gSearchMs.items[0].artists)).toEqual(
+    names(gMs.items[1].artists),
+  );
+
+  const dEv = query('decades', 'events') as DecadeRankingPage;
+  const dMs = query('decades', 'measured_time') as DecadeRankingPage;
+  expect(dEv.items.map((i) => [i.rank, i.name])).toEqual([
+    [1, '2010s'],
+    [2, '1980s'],
+  ]);
+  expect(dMs.items.map((i) => [i.rank, i.name])).toEqual([
+    [1, '1980s'],
+    [2, '2010s'],
+  ]);
+  expect(names(dEv.items[0].albums)).toEqual([
+    'Album 10',
+    'Album 9',
+    'Album 8',
+    'Album 7',
+    'Album 6',
+    'Album 5',
+    'Album 4',
+    'Album 3',
+    'Album 2',
+    'Album 1',
+  ]);
+  expect(names(dMs.items[1].albums)).toEqual([
+    'Album 11',
+    'Album 12',
+    'Album 10',
+    'Album 9',
+    'Album 8',
+    'Album 7',
+    'Album 6',
+    'Album 5',
+    'Album 4',
+    'Album 3',
+  ]);
+  expect(dEv.coverage).toEqual(dMs.coverage);
+
+  const dSearch1984Ev = query('decades', 'events', '1984') as DecadeRankingPage;
+  const dSearch1984Ms = query(
+    'decades',
+    'measured_time',
+    '1984',
+  ) as DecadeRankingPage;
+  expect(dSearch1984Ev.items.map((i) => [i.rank, i.name])).toEqual([
+    [2, '1980s'],
+  ]);
+  expect(dSearch1984Ms.items.map((i) => [i.rank, i.name])).toEqual([
+    [1, '1980s'],
+  ]);
+
+  // Empty catalog snapshots return empty items and search results under both sorts.
+  const emptyDb = memory();
+  importHistory(emptyDb, 'empty-catalog.json', [play(1, 'Unmatched')]);
+  const emptyRankings = createMetadataRankings(
+    emptyDb,
+    createAnalytics(emptyDb),
+  );
+  const emptyQuery = (sort: 'events' | 'measured_time', search = '') =>
+    emptyRankings(filters(), {
+      ...parseRankingRequest(
+        new URLSearchParams({ kind: 'decades', sort, search }),
+      ),
+      kind: 'decades',
+    }) as DecadeRankingPage;
+  const emptyEv = emptyQuery('events');
+  const emptyMs = emptyQuery('measured_time');
+  expect(emptyEv.items).toEqual([]);
+  expect(emptyMs.items).toEqual([]);
+  expect(emptyEv.coverage).toEqual(emptyMs.coverage);
+  expect(emptyQuery('measured_time', '2020').items).toEqual([]);
 });

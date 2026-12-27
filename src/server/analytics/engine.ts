@@ -13,6 +13,7 @@ import type {
 } from '../../shared/types';
 import {
   isMetadataRankingKind,
+  type EntityRankingKind,
   type RankingKind,
   type RankingPage,
 } from '../../shared/rankings';
@@ -48,13 +49,14 @@ import { buildWeeklyFavorites } from './weekly';
 import { createHistorySearch } from './history-search';
 import {
   buildEntityDetails,
-  buildEntityDetailsIndex,
   buildEntityOnThisDayIndex,
-  type EntityDetailsIndex,
+  estimateEntityDetailsBytes,
+  normalizeEntityKey,
   type EntityOnThisDayIndex,
 } from './details';
 import {
   byEvents,
+  byMeasuredTime,
   pageRanking,
   rankingSearchText,
   rankSelection,
@@ -74,16 +76,19 @@ export function createAnalytics(db: Database, clock = Date.now) {
     lists: RankedSelection;
     /** Normalized search text per entry, built on the first search of a kind. */
     searchText: Partial<Record<RankingKind, string[]>>;
+    /** Measured-time orderings and search text, built lazily when requested. */
+    measuredLists: Partial<
+      Record<EntityRankingKind, RankedSelection[EntityRankingKind]>
+    >;
+    measuredSearchText: Partial<Record<EntityRankingKind, string[]>>;
   };
   // Full rankings are counted once per selection, then shared by the report
   // and by every page and search of /api/rankings.
   const rankedCache = new MemoryCache<Ranked>(16 * 1024 * 1024, 4);
-  // Entity row buckets and monthly chart ranks are built lazily on the first
-  // detail lookup for a selection and entity kind, then reused across clicks.
-  const entityDetailsCache = new MemoryCache<EntityDetailsIndex>(
-    16 * 1024 * 1024,
-    9,
-  );
+  // Per-entity detail responses are computed on demand and cached in a small
+  // LRU so switching between artists, tracks, and albums avoids rescanning and
+  // cross-kind evictions.
+  const entityDetailsCache = new MemoryCache<EntityDetails>(1024 * 1024, 64);
   // Artwork-free on-this-day top-three index per selection and local date,
   // shared across artist and track detail lookups without rescanning rows.
   const onThisDayCache = new MemoryCache<EntityOnThisDayIndex>(1024 * 1024, 8);
@@ -332,7 +337,12 @@ export function createAnalytics(db: Database, clock = Date.now) {
         firstArtistTimestamps: firstArtistForContent(filters.content),
         albumKey,
       });
-      entry = { lists, searchText: {} };
+      entry = {
+        lists,
+        searchText: {},
+        measuredLists: {},
+        measuredSearchText: {},
+      };
       // Entries mostly reference strings held by the observation snapshot; the
       // weight covers the objects, album keys and the lazily built search text.
       const entries = Object.values(lists).reduce(
@@ -491,12 +501,25 @@ export function createAnalytics(db: Database, clock = Date.now) {
     chapterSummary,
     /** One page of a selection's full ranking, searched across every entry. */
     rankings: (filters: Filters, request: RankingRequest): RankingPage => {
-      const { kind } = request;
+      const { kind, sort } = request;
       // Genres and decades follow the catalog revision as well; they are
       // never held in the ranked selection (see ../metadata-rankings).
       if (isMetadataRankingKind(kind))
         throw new Error('This ranking is counted from the saved catalog.');
       const { entry } = ranked(filters);
+      if (sort === 'measured_time') {
+        const items = (entry.measuredLists[kind] ??= [
+          ...entry.lists[kind],
+        ].sort(byMeasuredTime));
+        return pageRanking(
+          items,
+          () =>
+            (entry.measuredSearchText[kind] ??= items.map((item) =>
+              rankingSearchText(kind, item, artistGroupMembers),
+            )),
+          { ...request, kind },
+        );
+      }
       const items = entry.lists[kind];
       return pageRanking(
         items,
@@ -528,45 +551,57 @@ export function createAnalytics(db: Database, clock = Date.now) {
       key: string,
     ): EntityDetails | null => {
       const selected = select(filters);
-      const indexKey = `${kind}:${selected.key}`;
-      let index = entityDetailsCache.get(indexKey);
-      if (!index) {
-        index = buildEntityDetailsIndex(
-          kind,
-          selected.rows,
-          keyForTrack,
-          resolveArtist,
-          selected.local,
-          albumKey,
-        );
-        entityDetailsCache.set(indexKey, index, index.estimatedBytes);
-      }
-      let onThisDay: EntityOnThisDayIndex | undefined;
-      if (kind !== 'album') {
-        onThisDay = onThisDayCache.get(selected.key);
-        if (!onThisDay) {
-          onThisDay = buildEntityOnThisDayIndex(
-            selected.rows,
-            selected.today,
-            selected.local,
-            resolveArtist,
-            keyForTrack,
-          );
-          onThisDayCache.set(selected.key, onThisDay, onThisDay.estimatedBytes);
-        }
-      }
-      return buildEntityDetails(
+      const normalizedKey = normalizeEntityKey(
         filters,
         kind,
         key,
-        index,
+        aliases,
+        resolveArtist,
+      );
+      const cacheKey = `${kind}:${normalizedKey}:${selected.key}`;
+      const cached = entityDetailsCache.get(cacheKey);
+      if (cached) return cached;
+      const getOnThisDay =
+        kind !== 'album'
+          ? () => {
+              let onThisDay = onThisDayCache.get(selected.key);
+              if (!onThisDay) {
+                onThisDay = buildEntityOnThisDayIndex(
+                  selected.rows,
+                  selected.today,
+                  selected.local,
+                  resolveArtist,
+                  keyForTrack,
+                );
+                onThisDayCache.set(
+                  selected.key,
+                  onThisDay,
+                  onThisDay.estimatedBytes,
+                );
+              }
+              return onThisDay;
+            }
+          : undefined;
+      const detail = buildEntityDetails(
+        filters,
+        kind,
+        normalizedKey,
+        selected.rows,
         aliases,
         keyForTrack,
         resolveArtist,
         selected.local,
         albumKey,
-        onThisDay,
+        getOnThisDay,
       );
+      if (detail) {
+        entityDetailsCache.set(
+          cacheKey,
+          detail,
+          estimateEntityDetailsBytes(detail),
+        );
+      }
+      return detail;
     },
     history: (filters: Filters, offset: number, limit: number, search = '') => {
       const term = normalize(search);

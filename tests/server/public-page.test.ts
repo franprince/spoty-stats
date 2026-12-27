@@ -1,7 +1,5 @@
 import { afterEach, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDatabase, writeState } from '../../src/server/database';
 import { importHistory } from '../../src/server/importer';
@@ -19,11 +17,13 @@ import { saveChapter } from '../../src/server/chapters';
 import { createExports } from '../../src/server/exporter';
 import type { PublicHomeBootstrap } from '../../src/shared/public-page';
 import type { ShareCardData } from '../../src/shared/share-card';
+import { createTempDir, removeTempDirs } from './fixtures/temp-dir';
 
 const cleanups: (() => void | Promise<void>)[] = [];
 afterEach(async () => {
   for (const close of cleanups.splice(0).reverse()) await close();
 });
+afterEach(removeTempDirs);
 
 const listen = (ts: string, name = 'Song') => ({
   ts,
@@ -53,8 +53,7 @@ async function fixture(
     card?: (data: ShareCardData) => Promise<Uint8Array | RenderedShareCard>;
   } = {},
 ) {
-  const directory = mkdtempSync(join(tmpdir(), 'spotystats-public-test-'));
-  cleanups.push(() => rmSync(directory, { recursive: true, force: true }));
+  const directory = createTempDir('spotystats-public-test-');
   const path = options.file ? join(directory, 'archive.db') : ':memory:';
   const db = openDatabase(path);
   let closed = false;

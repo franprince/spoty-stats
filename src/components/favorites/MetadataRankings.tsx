@@ -1,7 +1,7 @@
 import { Fragment, useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import type { Filters } from '../../shared/types';
-import type { MetadataRankingKind } from '../../shared/rankings';
+import type { MetadataRankingKind, RankingSort } from '../../shared/rankings';
 import {
   metadataLeaderLimit,
   metadataRankingRules,
@@ -22,8 +22,12 @@ import {
   type FilteredViewProps,
 } from '../ui';
 import { TimeListened } from './TimeListened';
-import { useRankingQuery } from './ranking-query';
-import { RankingPagination, RankingSearchField } from './RankingControls';
+import { useRankingQuery, useRankingSort } from './ranking-query';
+import {
+  RankingPagination,
+  RankingSearchField,
+  RankingSortControl,
+} from './RankingControls';
 import {
   EntityDetailsDialog,
   type EntityDetailTarget,
@@ -101,13 +105,20 @@ export function MetadataRankings({
   filters,
   archive,
   recovery,
+  sort: controlledSort,
+  onSortChange: controlledOnSortChange,
 }: FilteredViewProps & {
   kind: MetadataRankingKind;
   filters: Filters;
+  sort?: RankingSort;
+  onSortChange?: (next: RankingSort) => void;
 }) {
   const words = wording[kind];
+  const [uncontrolledSort, setUncontrolledSort] = useRankingSort();
+  const sort = controlledSort ?? uncontrolledSort;
+  const onSortChange = controlledOnSortChange ?? setUncontrolledSort;
   const { search, term, offset, onSearchChange, rankings, tableRef, go } =
-    useRankingQuery<MetadataRankingPage>(kind, query);
+    useRankingQuery<MetadataRankingPage>(kind, query, undefined, sort);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [selected, setSelected] = useState<EntityDetailTarget | null>(null);
   const shown = rankings.data;
@@ -253,16 +264,19 @@ export function MetadataRankings({
       ) : (
         shown && (
           <>
-            <RankingSearchField
-              label={words.searchLabel}
-              placeholder={words.placeholder}
-              value={search}
-              onChange={onSearchChange}
-            />
-            <p className="ranking-count" aria-live="polite">
-              {`${number(shown.total)} ${shown.total === 1 ? words.one : words.many}` +
-                (term && !stale ? ` for “${term}”` : '')}
-            </p>
+            <div className="ranking-search-bar">
+              <RankingSearchField
+                label={words.searchLabel}
+                placeholder={words.placeholder}
+                value={search}
+                onChange={onSearchChange}
+              />
+              <RankingSortControl value={sort} onChange={onSortChange} />
+              <p className="ranking-count" aria-live="polite">
+                {`${number(shown.total)} ${shown.total === 1 ? words.one : words.many}` +
+                  (term && !stale ? ` for “${term}”` : '')}
+              </p>
+            </div>
             {(shown.total > 0 || stale) && (
               <div
                 className="ui-table-scroll ranking-table is-stacked"
@@ -274,10 +288,28 @@ export function MetadataRankings({
                     <tr>
                       <th>Rank</th>
                       <th>{words.column}</th>
-                      <th>Listens</th>
+                      <th
+                        className={
+                          sort === 'events' ? 'ranking-col-active' : undefined
+                        }
+                        aria-sort={sort === 'events' ? 'descending' : undefined}
+                      >
+                        Listens
+                      </th>
                       <th>Share of music listens</th>
                       <th>{words.members}</th>
-                      <th>Time listened</th>
+                      <th
+                        className={
+                          sort === 'measured_time'
+                            ? 'ranking-col-active'
+                            : undefined
+                        }
+                        aria-sort={
+                          sort === 'measured_time' ? 'descending' : undefined
+                        }
+                      >
+                        Time listened
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
@@ -340,8 +372,9 @@ export function MetadataRankings({
                                 {'artists' in item ? (
                                   <Leaders
                                     title={`Leading artists in ${item.name}`}
-                                    note={`${number(item.artists.length)} of ${number(item.artist_count)} ${item.artist_count === 1 ? 'artist' : 'artists'}, by the listens credited to this genre`}
+                                    note={`${number(item.artists.length)} of ${number(item.artist_count)} ${item.artist_count === 1 ? 'artist' : 'artists'}, ${sort === 'measured_time' ? 'by measured time credited to this genre' : 'by the listens credited to this genre'}`}
                                     leaders={item.artists}
+                                    sort={sort}
                                     open={(leader) => open('artist', leader)}
                                   />
                                 ) : (
@@ -362,12 +395,13 @@ export function MetadataRankings({
                                     <Leaders
                                       title={`Leading albums of the ${item.name}`}
                                       note={
-                                        `${number(item.albums.length)} of ${number(item.album_count)} ${item.album_count === 1 ? 'album' : 'albums'}, by listens in this decade` +
+                                        `${number(item.albums.length)} of ${number(item.album_count)} ${item.album_count === 1 ? 'album' : 'albums'}, ${sort === 'measured_time' ? 'by measured time in this decade' : 'by listens in this decade'}` +
                                         (item.album_events < item.count
                                           ? ` · ${number(item.album_events)} of ${number(item.count)} listens identify an album`
                                           : '')
                                       }
                                       leaders={item.albums}
+                                      sort={sort}
                                       open={(leader) => open('album', leader)}
                                     />
                                   </>
@@ -438,11 +472,13 @@ function Leaders({
   title,
   note,
   leaders,
+  sort,
   open,
 }: {
   title: string;
   note: string;
   leaders: MetadataLeader[];
+  sort: RankingSort;
   open: (leader: MetadataLeader) => void;
 }) {
   return (
@@ -481,10 +517,21 @@ function Leaders({
               )}
             </span>
             <span className="metadata-leader-count">
-              {plural(leader.count, 'listen', 'listens')}
-              <span className="ui-table-subtext">
-                {hours(leader.measured_ms)} hrs measured
-              </span>
+              {sort === 'measured_time' ? (
+                <>
+                  {hours(leader.measured_ms)} hrs measured
+                  <span className="ui-table-subtext">
+                    {plural(leader.count, 'listen', 'listens')}
+                  </span>
+                </>
+              ) : (
+                <>
+                  {plural(leader.count, 'listen', 'listens')}
+                  <span className="ui-table-subtext">
+                    {hours(leader.measured_ms)} hrs measured
+                  </span>
+                </>
+              )}
             </span>
           </li>
         ))}

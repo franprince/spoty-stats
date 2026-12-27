@@ -1,5 +1,6 @@
 import { memo, useMemo, useState } from 'react';
 import { identityColor } from '../motion/identityColor';
+import { oneDecimal } from './story-values';
 
 export interface LandscapeSeries {
   key: string;
@@ -70,9 +71,7 @@ const LandscapeBands = memo(function LandscapeBands({
             textAnchor="end"
             className="story-axis"
           >
-            {(maximum * fraction).toLocaleString(undefined, {
-              maximumFractionDigits: 1,
-            })}
+            {oneDecimal.format(maximum * fraction)}
           </text>
         </g>
       ))}
@@ -172,10 +171,7 @@ const LandscapeTable = memo(function LandscapeTable({
                     <td key={item.key}>
                       {point.missing
                         ? 'No records'
-                        : (point.values[item.key] || 0).toLocaleString(
-                            undefined,
-                            { maximumFractionDigits: 1 },
-                          )}
+                        : oneDecimal.format(point.values[item.key] || 0)}
                     </td>
                   ))}
                 </tr>

@@ -202,8 +202,8 @@ export function calculationFor(url: URL): Calculation | null {
   if (kind === '/api/explore/coverage') {
     const year = parseOptionalCoverageYear(url.searchParams);
     const compact = parseCoverageCompact(url.searchParams);
+    if (compact) params.set('compact', '1');
     if (year !== undefined) params.set('year', String(year));
-    else if (compact) params.set('compact', '1');
   }
   if (kind === '/api/explore/journeys')
     for (const [key, value] of Object.entries(
@@ -222,6 +222,7 @@ export function calculationFor(url: URL): Calculation | null {
   if (kind === '/api/listening-stories/genre-artists') {
     const selection = genreArtistsSelection(url.searchParams);
     params.set('genre', selection.genre);
+    params.set('metric', selection.metric);
   }
   if (kind === '/api/artist-origins/artists') {
     // Artist search always reads music; other Content values share one entry.

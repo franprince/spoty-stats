@@ -24,11 +24,30 @@ import { createAlbumKeyMemoizer, normalize } from './importer';
 import { genreAllocator, unknownGenre } from './genre-attribution';
 
 type Unranked<T> = Omit<T, 'rank'>;
-type Built = {
-  coverage: MetadataCoverage;
+type DualLeaders = Record<RankingSort, MetadataLeader[]>;
+type GenreBucket = {
+  kind: 'genres';
+  base: Omit<Unranked<GenreRankedItem>, 'artists'>;
+  leaders: DualLeaders;
+  searchText: string;
+};
+type DecadeBucket = {
+  kind: 'decades';
+  base: Omit<Unranked<DecadeRankedItem>, 'albums' | 'years'>;
+  leaders: DualLeaders;
+  years: DecadeRankedItem['years'];
+  searchText: string;
+};
+type Bucket = GenreBucket | DecadeBucket;
+type SortedView = {
   items: (Unranked<GenreRankedItem> | Unranked<DecadeRankedItem>)[];
   /** Normalized search text per entry, in ranking order. */
   searchText: string[];
+};
+type Built = {
+  coverage: MetadataCoverage;
+  buckets: Bucket[];
+  views: Partial<Record<RankingSort, SortedView>>;
 };
 type Tally = {
   count: number;
@@ -67,18 +86,36 @@ const rounded = (value: Tally): Tally => ({
 });
 const comparatorFor = (sort: RankingSort) =>
   sort === 'measured_time' ? byMeasuredTime : byEvents;
-function leaders(
-  map: Map<string, LeaderTally>,
-  sort: RankingSort,
-): MetadataLeader[] {
-  return [...map.values()]
-    .map((item) => ({
-      ...item,
-      count: round(item.count),
-      measured_ms: Math.round(item.measured_ms),
-    }))
-    .sort(comparatorFor(sort))
-    .slice(0, metadataLeaderLimit);
+function leaders(map: Map<string, LeaderTally>): DualLeaders {
+  const all: MetadataLeader[] = [...map.values()].map((item) => ({
+    ...item,
+    count: round(item.count),
+    measured_ms: Math.round(item.measured_ms),
+  }));
+  return {
+    events: [...all].sort(byEvents).slice(0, metadataLeaderLimit),
+    measured_time: all.sort(byMeasuredTime).slice(0, metadataLeaderLimit),
+  };
+}
+function project(entry: Built, sort: RankingSort): SortedView {
+  let view = entry.views[sort];
+  if (view) return view;
+  const compare = comparatorFor(sort);
+  const ordered = [...entry.buckets].sort((a, b) => compare(a.base, b.base));
+  view = {
+    items: ordered.map((bucket) =>
+      bucket.kind === 'genres'
+        ? { ...bucket.base, artists: bucket.leaders[sort] }
+        : {
+            ...bucket.base,
+            albums: bucket.leaders[sort],
+            years: bucket.years,
+          },
+    ),
+    searchText: ordered.map((bucket) => bucket.searchText),
+  };
+  entry.views[sort] = view;
+  return view;
 }
 function lead(
   map: Map<string, LeaderTally>,
@@ -123,11 +160,7 @@ export function createMetadataRankings(
 ) {
   const built = new Map<string, Built>();
   let stamp = '';
-  function genres(
-    rows: Observation[],
-    data: Selection,
-    sort: RankingSort,
-  ): Built {
+  function genres(rows: Observation[], data: Selection): Built {
     const profiles = new Map(
       exportArtistSettings(db).artist_profiles.map((profile) => [
         profile.artist_key,
@@ -179,26 +212,28 @@ export function createMetadataRankings(
         );
       }
     }
-    const items = [...byGenre.values()]
-      .map((genre) => {
-        const totals = rounded(genre.totals);
-        return {
+    const buckets: GenreBucket[] = [...byGenre.values()].map((genre) => {
+      const totals = rounded(genre.totals);
+      return {
+        kind: 'genres',
+        base: {
           key: genre.key,
           name: genre.name,
           ...totals,
           share: round(totals.count / all.count),
           artist_count: genre.artists.size,
-          artists: leaders(genre.artists, sort),
-        };
-      })
-      .sort(comparatorFor(sort));
+        },
+        leaders: leaders(genre.artists),
+        searchText: normalize(genre.name),
+      };
+    });
     return {
       coverage: coverage(all, unknown),
-      items,
-      searchText: items.map((item) => normalize(item.name)),
+      buckets,
+      views: {},
     };
   }
-  function decades(rows: Observation[], sort: RankingSort): Built {
+  function decades(rows: Observation[]): Built {
     const all = tally(),
       unknown = tally();
     const source =
@@ -210,8 +245,8 @@ export function createMetadataRankings(
       }
       return {
         coverage: coverage(all, unknown),
-        items: [],
-        searchText: [],
+        buckets: [],
+        views: {},
       };
     }
     type TrackRelease = {
@@ -316,32 +351,34 @@ export function createMetadataRankings(
         );
       }
     }
-    const items = [...byDecade]
-      .map(([start, decade]) => {
-        const totals = rounded(decade.totals);
-        return {
+    const buckets: DecadeBucket[] = [...byDecade].map(([start, decade]) => {
+      const totals = rounded(decade.totals);
+      const name = start + 's';
+      const years = [...decade.years]
+        .map(([year, value]) => ({ year, ...value }))
+        .sort((a, b) => a.year - b.year);
+      return {
+        kind: 'decades',
+        base: {
           key: 'decade:' + start,
-          name: start + 's',
+          name,
           ...totals,
           share: round(totals.count / all.count),
           album_count: decade.albums.size,
           album_events: decade.album_events,
-          albums: leaders(decade.albums, sort),
-          years: [...decade.years]
-            .map(([year, value]) => ({ year, ...value }))
-            .sort((a, b) => a.year - b.year),
-        };
-      })
-      .sort(comparatorFor(sort));
+        },
+        leaders: leaders(decade.albums),
+        years,
+        // A decade is found by its name or by any release year it holds.
+        searchText: normalize(
+          [name, ...years.map((entry) => entry.year)].join(' '),
+        ),
+      };
+    });
     return {
       coverage: coverage(all, unknown),
-      items,
-      // A decade is found by its name or by any release year it holds.
-      searchText: items.map((item) =>
-        normalize(
-          [item.name, ...item.years.map((entry) => entry.year)].join(' '),
-        ),
-      ),
+      buckets,
+      views: {},
     };
   }
   type Selection = ReturnType<Analytics['exploreData']>;
@@ -372,26 +409,22 @@ export function createMetadataRankings(
         : { ...filters, content: 'music' };
     const key = JSON.stringify([
       request.kind,
-      request.sort,
       selection,
       formatLocalDay(filters.timezone, now()),
     ]);
-    let list = built.get(key);
-    if (!list) {
+    let entry = built.get(key);
+    if (!entry) {
       const data = analytics.exploreData(selection);
       const rows = data.rows.filter((row) => row.content_type === 'music');
-      list =
-        request.kind === 'genres'
-          ? genres(rows, data, request.sort)
-          : decades(rows, request.sort);
+      entry = request.kind === 'genres' ? genres(rows, data) : decades(rows);
       // A handful of selections at most: both lists are small aggregates.
       if (built.size >= 16) built.delete(built.keys().next().value!);
-      built.set(key, list);
+      built.set(key, entry);
     }
-    const { searchText, coverage: covered } = list;
+    const { items, searchText } = project(entry, request.sort);
     return {
-      ...pageRanking(list.items, () => searchText, request),
-      coverage: covered,
+      ...pageRanking(items, () => searchText, request),
+      coverage: entry.coverage,
     } as MetadataRankingPage;
   };
 }

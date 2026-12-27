@@ -1,7 +1,12 @@
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 import { openDatabase, readState } from '../../src/server/database';
 import { createAnalytics, parseFilters } from '../../src/server/analytics';
-import { buildEntityDetails } from '../../src/server/analytics/details';
+import * as detailsModule from '../../src/server/analytics/details';
+import {
+  buildEntityDetails,
+  buildMonthlyRankIndex,
+  type MonthlyRankIndex,
+} from '../../src/server/analytics/details';
 import { createArtists } from '../../src/server/artists';
 import {
   createAlbumKeyMemoizer,
@@ -472,6 +477,337 @@ test('buildEntityDetails computes a single entity directly and analytics.details
     expect(analytics.details(f, 'track', trackUri)).toBe(trackFirst);
     expect(analytics.details(f, 'album', 'alpha:alpha album')).toBe(albumFirst);
   } finally {
+    db.close();
+  }
+});
+
+test('cached MonthlyRankIndex skips Pass 2 rescan on subsequent uncached clicks of the same kind', () => {
+  const db = openDatabase(':memory:');
+  try {
+    importHistory(db, 'rescan.json', [
+      ...times(3, '2025-01-01', 'Alpha', 'One'),
+      ...times(5, '2025-01-05', 'Beta', 'Two'),
+      ...times(5, '2025-01-12', 'Gamma', 'Three'),
+      ...times(2, '2025-02-01', 'Beta', 'Two'),
+      ...times(4, '2025-02-10', 'Gamma', 'Three'),
+    ]);
+    const analytics = createAnalytics(db);
+    const f = filters();
+    const data = analytics.exploreData(f);
+    const albumKey = createAlbumKeyMemoizer();
+    let indexBuilds = 0;
+    let cachedIndex: MonthlyRankIndex | undefined;
+    const getMonthlyRanks = () => {
+      if (!cachedIndex) {
+        indexBuilds++;
+        cachedIndex = buildMonthlyRankIndex(
+          data.rows,
+          'artist',
+          data.keyForTrack,
+          data.resolveArtist,
+          data.local,
+          albumKey,
+        );
+      }
+      return cachedIndex;
+    };
+
+    // First uncached artist click builds the MonthlyRankIndex once.
+    const alpha = buildEntityDetails(
+      f,
+      'artist',
+      'alpha',
+      data.rows,
+      new Map(),
+      data.keyForTrack,
+      data.resolveArtist,
+      data.local,
+      albumKey,
+      undefined,
+      getMonthlyRanks,
+    )!;
+    expect(indexBuilds).toBe(1);
+    expect(alpha.months).toEqual([
+      { month: '2025-01', events: 3, measured_ms: 180000, rank: 3 },
+      { month: '2025-02', events: 0, measured_ms: 0, rank: null },
+    ]);
+
+    // Second uncached artist click reuses the cached MonthlyRankIndex and never
+    // invokes local() or keyOf() across non-matching rows in entityMonths.
+    let localCalls = 0;
+    let resolveArtistCalls = 0;
+    const beta = buildEntityDetails(
+      f,
+      'artist',
+      'beta',
+      data.rows,
+      new Map(),
+      data.keyForTrack,
+      (row) => {
+        resolveArtistCalls++;
+        return data.resolveArtist(row);
+      },
+      (ts) => {
+        localCalls++;
+        return data.local(ts);
+      },
+      albumKey,
+      undefined,
+      getMonthlyRanks,
+    )!;
+    expect(indexBuilds).toBe(1);
+    expect(beta.months).toEqual([
+      { month: '2025-01', events: 5, measured_ms: 300000, rank: 1 },
+      { month: '2025-02', events: 2, measured_ms: 120000, rank: 2 },
+    ]);
+    // Pass 1 checks every row (+1 normalize, +1 display name), with 0 Pass 2 calls.
+    expect(resolveArtistCalls).toBe(1 + data.rows.length + 1);
+    // local() is called only for start/end window endpoints (3 calls: first, last, last)
+    // plus Beta's 7 matching rows — never for Alpha's or Gamma's 12 non-matching rows.
+    expect(localCalls).toBe(3 + 7);
+
+    // Exact parity against fallback Pass 2 scan (monthlyRanks omitted).
+    const betaFallback = buildEntityDetails(
+      f,
+      'artist',
+      'beta',
+      data.rows,
+      new Map(),
+      data.keyForTrack,
+      data.resolveArtist,
+      data.local,
+      albumKey,
+    )!;
+    expect(beta).toEqual(betaFallback);
+  } finally {
+    db.close();
+  }
+});
+
+test('missing entities and non-charting episodes never trigger MonthlyRankIndex construction', () => {
+  const db = openDatabase(':memory:');
+  try {
+    const epUri = 'spotify:episode:' + 'Z'.repeat(22);
+    importHistory(db, 'miss-safety.json', [
+      ...times(2, '2025-01-01', 'Alpha', 'One'),
+      {
+        ts: '2025-01-05T12:00:00Z',
+        ms_played: 180000,
+        episode_name: 'Ep',
+        episode_show_name: 'Pod',
+        spotify_episode_uri: epUri,
+      },
+    ]);
+    const analytics = createAnalytics(db);
+    const all = parseFilters(
+      new URLSearchParams('range=all&timezone=UTC&content=all'),
+    );
+    const data = analytics.exploreData(all);
+    const albumKey = createAlbumKeyMemoizer();
+
+    let monthlyRankCalls = 0;
+    const throwingGetter = (): MonthlyRankIndex => {
+      monthlyRankCalls++;
+      throw new Error('MonthlyRankIndex should not be built');
+    };
+
+    // Missing entity returns null after Pass 1 without building MonthlyRankIndex.
+    const missing = buildEntityDetails(
+      all,
+      'artist',
+      'nonexistent',
+      data.rows,
+      new Map(),
+      data.keyForTrack,
+      data.resolveArtist,
+      data.local,
+      albumKey,
+      undefined,
+      throwingGetter,
+    );
+    expect(missing).toBeNull();
+    expect(monthlyRankCalls).toBe(0);
+
+    // Non-music episode under kind === 'track' has chartedOwn.size === 0 and must
+    // not build MonthlyRankIndex.
+    const episode = buildEntityDetails(
+      all,
+      'track',
+      epUri,
+      data.rows,
+      new Map(),
+      data.keyForTrack,
+      data.resolveArtist,
+      data.local,
+      albumKey,
+      undefined,
+      throwingGetter,
+    )!;
+    expect(episode.music_track).toBe(false);
+    expect(episode.months).toEqual([
+      { month: '2025-01', events: 1, measured_ms: 180000, rank: null },
+    ]);
+    expect(monthlyRankCalls).toBe(0);
+  } finally {
+    db.close();
+  }
+});
+
+test('MonthlyRankIndex matches fallback scan for skewed counts and invalidates on snapshot reload', () => {
+  const db = openDatabase(':memory:');
+  try {
+    // Skewed month: maxCount (10) > distinct entities (3) exercises the sorted fallback mode.
+    importHistory(db, 'skewed.json', [
+      ...times(10, '2025-01-01', 'Alpha', 'Hit'),
+      ...times(4, '2025-01-12', 'Beta', 'Mid'),
+      ...times(4, '2025-01-17', 'Gamma', 'Mid2'),
+    ]);
+    const analytics = createAnalytics(db);
+    const f = filters();
+    const data = analytics.exploreData(f);
+    const albumKey = createAlbumKeyMemoizer();
+    const index = buildMonthlyRankIndex(
+      data.rows,
+      'artist',
+      data.keyForTrack,
+      data.resolveArtist,
+      data.local,
+      albumKey,
+    );
+    expect(index.months.get('2025-01')?.mode).toBe('sorted');
+    for (const key of ['alpha', 'beta', 'gamma']) {
+      const withIndex = buildEntityDetails(
+        f,
+        'artist',
+        key,
+        data.rows,
+        new Map(),
+        data.keyForTrack,
+        data.resolveArtist,
+        data.local,
+        albumKey,
+        undefined,
+        index,
+      );
+      const withoutIndex = buildEntityDetails(
+        f,
+        'artist',
+        key,
+        data.rows,
+        new Map(),
+        data.keyForTrack,
+        data.resolveArtist,
+        data.local,
+        albumKey,
+      );
+      expect(withIndex).toEqual(withoutIndex);
+    }
+
+    // Warm monthlyRankCache via analytics.details, then import new history and
+    // verify an uncached sibling entity reflects the updated rank.
+    expect(analytics.details(f, 'artist', 'alpha')?.months?.[0]?.rank).toBe(1);
+    expect(analytics.details(f, 'artist', 'beta')?.months?.[0]?.rank).toBe(2);
+
+    importHistory(db, 'more-beta.json', [
+      ...times(8, '2025-01-22', 'Beta', 'Mid'),
+    ]);
+    // Gamma was never cached before; after reload, Beta has 12, Alpha 10, Gamma 4 -> rank 3.
+    expect(analytics.details(f, 'artist', 'gamma')?.months?.[0]?.rank).toBe(3);
+    expect(analytics.details(f, 'artist', 'alpha')?.months?.[0]?.rank).toBe(2);
+    expect(analytics.details(f, 'artist', 'beta')?.months?.[0]?.rank).toBe(1);
+  } finally {
+    db.close();
+  }
+});
+
+test('analytics.details builds MonthlyRankIndex once per selection and kind across distinct entities', () => {
+  const db = openDatabase(':memory:');
+  const buildSpy = spyOn(detailsModule, 'buildMonthlyRankIndex');
+  try {
+    const epUri = 'spotify:episode:' + 'Q'.repeat(22);
+    importHistory(db, 'engine-reuse.json', [
+      ...times(3, '2025-01-01', 'Alpha', 'One'),
+      ...times(5, '2025-01-05', 'Beta', 'Two'),
+      ...times(2, '2025-01-12', 'Gamma', 'Three'),
+      ...times(4, '2025-02-01', 'Alpha', 'One'),
+      ...times(1, '2025-02-10', 'Beta', 'Two'),
+      {
+        ts: '2025-01-20T12:00:00Z',
+        ms_played: 180000,
+        episode_name: 'Ep',
+        episode_show_name: 'Pod',
+        spotify_episode_uri: epUri,
+      },
+    ]);
+    const analytics = createAnalytics(db);
+    const all = parseFilters(
+      new URLSearchParams('range=all&timezone=UTC&content=all'),
+    );
+
+    // Missing entities and non-charting episodes never construct an index.
+    expect(analytics.details(all, 'artist', 'nonexistent')).toBeNull();
+    expect(analytics.details(all, 'track', epUri)?.months).toEqual([
+      { month: '2025-01', events: 1, measured_ms: 180000, rank: null },
+      { month: '2025-02', events: 0, measured_ms: 0, rank: null },
+    ]);
+    expect(buildSpy).toHaveBeenCalledTimes(0);
+
+    // Two distinct artists on the same selection build the artist index once.
+    const alpha = analytics.details(all, 'artist', 'alpha')!;
+    const beta = analytics.details(all, 'artist', 'beta')!;
+    const gamma = analytics.details(all, 'artist', 'gamma')!;
+    expect(buildSpy).toHaveBeenCalledTimes(1);
+    expect(alpha.months).toEqual([
+      { month: '2025-01', events: 3, measured_ms: 180000, rank: 2 },
+      { month: '2025-02', events: 4, measured_ms: 240000, rank: 1 },
+    ]);
+    expect(beta.months).toEqual([
+      { month: '2025-01', events: 5, measured_ms: 300000, rank: 1 },
+      { month: '2025-02', events: 1, measured_ms: 60000, rank: 2 },
+    ]);
+    expect(gamma.months).toEqual([
+      { month: '2025-01', events: 2, measured_ms: 120000, rank: 3 },
+      { month: '2025-02', events: 0, measured_ms: 0, rank: null },
+    ]);
+
+    // A different kind on the same selection builds once and reuses across distinct tracks.
+    const trackOne = analytics.details(
+      all,
+      'track',
+      'spotify:track:' + 'AlphaOne'.padEnd(22, 'x'),
+    )!;
+    const trackTwo = analytics.details(
+      all,
+      'track',
+      'spotify:track:' + 'BetaTwo'.padEnd(22, 'x'),
+    )!;
+    expect(buildSpy).toHaveBeenCalledTimes(2);
+    expect(trackOne.months?.[0]?.rank).toBe(2);
+    expect(trackTwo.months?.[0]?.rank).toBe(1);
+
+    // A different selection builds once for that selection and reuses across distinct artists.
+    const janOnly = filters(
+      'range=custom&from=2025-01-01&to=2025-01-31&content=all',
+    );
+    expect(analytics.details(janOnly, 'artist', 'alpha')?.months).toEqual([
+      { month: '2025-01', events: 3, measured_ms: 180000, rank: 2 },
+    ]);
+    expect(analytics.details(janOnly, 'artist', 'beta')?.months).toEqual([
+      { month: '2025-01', events: 5, measured_ms: 300000, rank: 1 },
+    ]);
+    expect(buildSpy).toHaveBeenCalledTimes(3);
+
+    // Snapshot reload invalidates the cache, then rebuilds once for the new revision.
+    importHistory(db, 'engine-reuse-2.json', [
+      ...times(4, '2025-01-22', 'Gamma', 'Three'),
+    ]);
+    expect(analytics.details(all, 'artist', 'gamma')?.months?.[0]?.rank).toBe(
+      1,
+    );
+    expect(analytics.details(all, 'artist', 'beta')?.months?.[0]?.rank).toBe(2);
+    expect(buildSpy).toHaveBeenCalledTimes(4);
+  } finally {
+    buildSpy.mockRestore();
     db.close();
   }
 });

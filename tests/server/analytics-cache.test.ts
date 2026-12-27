@@ -290,6 +290,48 @@ test('catalog changes invalidate decorated results while numeric Explore hits re
   ).toBe('hit');
 });
 
+test('coverage cache separates compact=1&year=<N> from year=<N> and compact=1', async () => {
+  const { db } = database();
+  importHistory(db, 'multi-year.json', [
+    { ...row(0), ts: '2024-06-15T12:00:00.000Z' },
+    { ...row(1), ts: '2026-01-01T12:00:00.000Z' },
+  ]);
+  const cache = service(db);
+
+  const compact2024 = await get(
+    cache,
+    '/api/explore/coverage?compact=1&year=2024',
+  );
+  expect(compact2024.headers.get('X-Analytics-Cache')).toBe('miss');
+  const compact2024Body = await compact2024.json();
+  expect(compact2024Body.year).toBe(2024);
+  expect(compact2024Body.days).toHaveLength(1);
+  expect(compact2024Body.days[0].day).toBe('2024-06-15');
+  expect(
+    compact2024Body.yearSummaries.map((s: { year: number }) => s.year),
+  ).toEqual([2024, 2025, 2026]);
+
+  const yearOnly2024 = await get(cache, '/api/explore/coverage?year=2024');
+  expect(yearOnly2024.headers.get('X-Analytics-Cache')).toBe('miss');
+  const yearOnly2024Body = await yearOnly2024.json();
+  expect(yearOnly2024Body.year).toBe(2024);
+  expect(yearOnly2024Body.yearSummaries).toBeUndefined();
+
+  const compactLatest = await get(cache, '/api/explore/coverage?compact=1');
+  expect(compactLatest.headers.get('X-Analytics-Cache')).toBe('miss');
+  const compactLatestBody = await compactLatest.json();
+  expect(compactLatestBody.year).toBe(2026);
+  expect(compactLatestBody.days).toHaveLength(1);
+  expect(compactLatestBody.days[0].day).toBe('2026-01-01');
+
+  const compact2024Hit = await get(
+    cache,
+    '/api/explore/coverage?compact=true&year=2024',
+  );
+  expect(compact2024Hit.headers.get('X-Analytics-Cache')).toBe('hit');
+  expect(await compact2024Hit.json()).toEqual(compact2024Body);
+});
+
 test('a commit during Redis GET discards the old bytes and shares a fresh retry', async () => {
   const { db } = database();
   let reads = 0;
@@ -2280,4 +2322,98 @@ test('GET /api/archive propagates aborted requests and falls back to local getCo
   expect((await abortedRes.json()) as { error: string }).toEqual({
     error: 'Analytics request cancelled.',
   });
+});
+
+test('/api/listening-stories/genre-artists separates cache entries by metric and canonicalizes default share', async () => {
+  const { db } = database();
+  importHistory(db, 'genre-cache.json', [
+    {
+      ts: '2026-01-01T10:00:00Z',
+      ms_played: 60_000,
+      master_metadata_track_name: 'Fast 1',
+      master_metadata_album_artist_name: 'Fast Band',
+      master_metadata_album_album_name: 'Album',
+      spotify_track_uri: 'spotify:track:1000000000000000000001',
+    },
+    {
+      ts: '2026-01-01T10:05:00Z',
+      ms_played: 60_000,
+      master_metadata_track_name: 'Fast 2',
+      master_metadata_album_artist_name: 'Fast Band',
+      master_metadata_album_album_name: 'Album',
+      spotify_track_uri: 'spotify:track:1000000000000000000002',
+    },
+    {
+      ts: '2026-01-02T10:00:00Z',
+      ms_played: 3_600_000,
+      master_metadata_track_name: 'Long 1',
+      master_metadata_album_artist_name: 'Long Band',
+      master_metadata_album_album_name: 'Album',
+      spotify_track_uri: 'spotify:track:1000000000000000000003',
+    },
+  ]);
+
+  const defaultCalc = calculationFor(
+    new URL('/api/listening-stories/genre-artists?genre=unknown', base),
+  )!;
+  const shareCalc = calculationFor(
+    new URL(
+      '/api/listening-stories/genre-artists?genre=unknown&metric=share',
+      base,
+    ),
+  )!;
+  const eventsCalc = calculationFor(
+    new URL(
+      '/api/listening-stories/genre-artists?genre=unknown&metric=events',
+      base,
+    ),
+  )!;
+  const hoursCalc = calculationFor(
+    new URL(
+      '/api/listening-stories/genre-artists?genre=unknown&metric=hours',
+      base,
+    ),
+  )!;
+
+  expect(defaultCalc.query).toBe(shareCalc.query);
+  expect(hoursCalc.query).not.toBe(shareCalc.query);
+  expect(eventsCalc.query).not.toBe(shareCalc.query);
+  expect(hoursCalc.query).not.toBe(eventsCalc.query);
+
+  const cache = service(db, { useWorker: false });
+  const app = createApp(db, { publicUrl: base, analyticsService: cache });
+
+  const defaultRes = await app.handle(
+    new Request(base + '/api/listening-stories/genre-artists?genre=unknown'),
+  );
+  expect(defaultRes.headers.get('X-Analytics-Cache')).toBe('miss');
+  const defaultBody = await defaultRes.json();
+  expect(
+    defaultBody.months['2026-01'].map((a: { name: string }) => a.name),
+  ).toEqual(['Fast Band', 'Long Band']);
+
+  const explicitShareRes = await app.handle(
+    new Request(
+      base + '/api/listening-stories/genre-artists?genre=unknown&metric=share',
+    ),
+  );
+  expect(explicitShareRes.headers.get('X-Analytics-Cache')).toBe('hit');
+
+  const hoursRes = await app.handle(
+    new Request(
+      base + '/api/listening-stories/genre-artists?genre=unknown&metric=hours',
+    ),
+  );
+  expect(hoursRes.headers.get('X-Analytics-Cache')).toBe('miss');
+  const hoursBody = await hoursRes.json();
+  expect(
+    hoursBody.months['2026-01'].map((a: { name: string }) => a.name),
+  ).toEqual(['Long Band', 'Fast Band']);
+
+  const hoursHit = await app.handle(
+    new Request(
+      base + '/api/listening-stories/genre-artists?genre=unknown&metric=hours',
+    ),
+  );
+  expect(hoursHit.headers.get('X-Analytics-Cache')).toBe('hit');
 });

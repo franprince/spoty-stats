@@ -1,17 +1,20 @@
 import { expect, test } from 'bun:test';
-import { openDatabase } from '../../src/server/database';
+import { openDatabase, readState } from '../../src/server/database';
 import { createAnalytics } from '../../src/server/analytics';
+import { createArtists } from '../../src/server/artists';
 import {
   createListeningStories,
   createListeningStoriesEras,
   createListeningStoriesGenreArtists,
   createListeningStoriesOrigins,
+  genreArtistsSelection,
 } from '../../src/server/listening-stories';
 import { importHistory } from '../../src/server/importer';
 import {
   createCatalog,
   ingestSpotifyCatalog,
   mergeCatalog,
+  setImageOverride,
 } from '../../src/server/catalog';
 import {
   genreAllocator,
@@ -228,6 +231,8 @@ test('core stories strips origins, countries, and non-collage genre_artists whil
         '/api/listening-stories/genre-artists',
         '/api/listening-stories/genre-artists?genre=',
         '/api/listening-stories/genre-artists?genre=invalid',
+        '/api/listening-stories/genre-artists?genre=unknown&metric=',
+        '/api/listening-stories/genre-artists?genre=unknown&metric=bogus',
       ]) {
         const res = await app.handle(
           new Request('http://localhost:3001' + bad),
@@ -431,10 +436,21 @@ test('createListeningStoriesGenreArtists("other") matches core stories including
     const allocate = genreAllocator(createCatalog(db), new Map());
     const refByMonth = new Map<
       string,
-      Map<string, { key: string; name: string; events: number }>
+      Map<
+        string,
+        {
+          key: string;
+          name: string;
+          events: number;
+          measured_ms: number;
+          share: number;
+        }
+      >
     >();
+    const refMonthEvents = new Map<string, number>();
     for (const row of data.rows) {
       const month = data.local(row.occurred_at).day.slice(0, 7);
+      refMonthEvents.set(month, (refMonthEvents.get(month) ?? 0) + 1);
       const artist = data.resolveArtist(row);
       const alloc = allocate(row, artist);
       let otherWeight = 0;
@@ -452,21 +468,42 @@ test('createListeningStoriesGenreArtists("other") matches core stories including
           key: artist.key,
           name: artist.name,
           events: 0,
+          measured_ms: 0,
+          share: 0,
         };
         prev.events += otherWeight;
+        prev.measured_ms += (row.ms_played ?? 0) * otherWeight;
         monthMap.set(artist.key, prev);
       }
     }
     const sortTop12 = (
-      m: Map<string, { key: string; name: string; events: number }> | undefined,
-    ) =>
-      [...(m?.values() ?? [])]
+      month: string,
+      m:
+        | Map<
+            string,
+            {
+              key: string;
+              name: string;
+              events: number;
+              measured_ms: number;
+              share: number;
+            }
+          >
+        | undefined,
+    ) => {
+      const monthTotal = refMonthEvents.get(month) ?? 0;
+      return [...(m?.values() ?? [])]
+        .map((entry) => ({
+          ...entry,
+          share: monthTotal ? entry.events / monthTotal : 0,
+        }))
         .sort((a, b) => b.events - a.events || a.key.localeCompare(b.key))
         .slice(0, 12);
+    };
 
     expect(allOther.months).toEqual({
-      '2025-01': sortTop12(refByMonth.get('2025-01')),
-      '2025-02': sortTop12(refByMonth.get('2025-02')),
+      '2025-01': sortTop12('2025-01', refByMonth.get('2025-01')),
+      '2025-02': sortTop12('2025-02', refByMonth.get('2025-02')),
     });
     // Art08 contributed 2 * 0.5 = 1.0 to 'i-tie' (folded into Other) in Jan.
     expect(
@@ -1005,6 +1042,500 @@ test('createListeningStoriesOrigins caches active month bounds so data.local run
       0,
     );
     expect(totalCountryEvents).toBe(totalPlays);
+  } finally {
+    db.close();
+  }
+});
+
+test('genreArtistsSelection validates metric and /api/listening-stories/genre-artists ranks by hours when requested', async () => {
+  expect(
+    genreArtistsSelection(new URLSearchParams('genre=genre:rock')),
+  ).toEqual({ genre: 'genre:rock', metric: 'share' });
+  expect(
+    genreArtistsSelection(
+      new URLSearchParams('genre=genre:rock&metric=events'),
+    ),
+  ).toEqual({ genre: 'genre:rock', metric: 'events' });
+  expect(
+    genreArtistsSelection(new URLSearchParams('genre=other&metric=hours')),
+  ).toEqual({ genre: 'other', metric: 'hours' });
+  expect(() =>
+    genreArtistsSelection(new URLSearchParams('genre=genre:rock&metric=plays')),
+  ).toThrow('Invalid genre artists measure.');
+
+  const db = openDatabase(':memory:');
+  try {
+    importHistory(db, 'hours-rank.json', [
+      event('2025-03-01T10:00:00Z', 'Short 1', 'Short Band', {
+        ms_played: 60_000,
+      }),
+      event('2025-03-01T10:05:00Z', 'Short 2', 'Short Band', {
+        ms_played: 60_000,
+      }),
+      event('2025-03-01T10:10:00Z', 'Short 3', 'Short Band', {
+        ms_played: 60_000,
+      }),
+      event('2025-03-02T10:00:00Z', 'Long Epic', 'Long Band', {
+        ms_played: 3_600_000,
+      }),
+    ]);
+    mergeCatalog(
+      db,
+      'artist',
+      'S'.repeat(22),
+      { name: 'Short Band', artist: 'Short Band', genres: ['indie rock'] },
+      'spotify-api',
+    );
+    mergeCatalog(
+      db,
+      'artist',
+      'L'.repeat(22),
+      { name: 'Long Band', artist: 'Long Band', genres: ['indie rock'] },
+      'spotify-api',
+    );
+
+    const cache = createAnalyticsService(db, { useWorker: false });
+    const app = createApp(db, {
+      publicUrl: 'http://localhost:3001',
+      analyticsService: cache,
+    });
+    try {
+      const shareRes = await app.handle(
+        new Request(
+          'http://localhost:3001/api/listening-stories/genre-artists?genre=genre:indie%20rock&metric=share',
+        ),
+      );
+      expect(shareRes.status).toBe(200);
+      const shareBody = await shareRes.json();
+      expect(
+        shareBody.months['2025-03'].map((a: { name: string }) => a.name),
+      ).toEqual(['Short Band', 'Long Band']);
+
+      const hoursRes = await app.handle(
+        new Request(
+          'http://localhost:3001/api/listening-stories/genre-artists?genre=genre:indie%20rock&metric=hours',
+        ),
+      );
+      expect(hoursRes.status).toBe(200);
+      const hoursBody = await hoursRes.json();
+      expect(
+        hoursBody.months['2025-03'].map((a: { name: string }) => a.name),
+      ).toEqual(['Long Band', 'Short Band']);
+      expect(hoursBody.months['2025-03'][0]).toMatchObject({
+        name: 'Long Band',
+        events: 1,
+        measured_ms: 3_600_000,
+        share: 0.25,
+      });
+    } finally {
+      cache.close();
+    }
+  } finally {
+    db.close();
+  }
+});
+
+test('createListeningStoriesGenreArtists handles DST boundaries, start truncation, fallback artwork, hidden overrides, and non-music placeholders across genre, other, and unknown', () => {
+  const db = openDatabase(':memory:');
+  try {
+    const id = (n: number) => String(n).padStart(22, 'D');
+    const trackUri = (n: number) => `spotify:track:${id(n)}`;
+
+    // 10 genres so 'genre:tail-a' and 'genre:tail-b' fold into 'other'.
+    const topGenres = ['g1', 'g2', 'g3', 'g4', 'g5', 'g6', 'g7', 'g8'];
+    for (let i = 0; i < topGenres.length; i++) {
+      mergeCatalog(
+        db,
+        'artist',
+        id(100 + i),
+        {
+          name: `Top ${i}`,
+          artist: `Top ${i}`,
+          genres: [topGenres[i]],
+          image: `https://i.scdn.co/image/top${i}`,
+        },
+        'spotify-api',
+      );
+    }
+    // FallbackArtist has no direct portrait; its in-window track supplies album cover fallback.
+    mergeCatalog(
+      db,
+      'artist',
+      id(201),
+      {
+        name: 'FallbackArtist',
+        artist: 'FallbackArtist',
+        genres: ['tail-a'],
+      },
+      'spotify-api',
+    );
+    // Pre-window track cover (must not leak into in-window fallback).
+    mergeCatalog(
+      db,
+      'track',
+      id(301),
+      {
+        name: 'PreWindow Song',
+        artist: 'FallbackArtist',
+        album: 'Old Album',
+        image: 'https://i.scdn.co/image/prewindow',
+      },
+      'spotify-api',
+    );
+    // In-window track cover.
+    mergeCatalog(
+      db,
+      'track',
+      id(302),
+      {
+        name: 'InWindow Song',
+        artist: 'FallbackArtist',
+        album: 'New Album',
+        image: 'https://i.scdn.co/image/inwindow',
+      },
+      'spotify-api',
+    );
+    // HiddenArtist has a hidden portrait override and must stay blank even with a track cover.
+    mergeCatalog(
+      db,
+      'artist',
+      id(202),
+      {
+        name: 'HiddenArtist',
+        artist: 'HiddenArtist',
+        genres: ['tail-a'],
+        image: 'https://i.scdn.co/image/hidden-portrait',
+      },
+      'spotify-api',
+    );
+    setImageOverride(db, 'artist', id(202), null);
+    mergeCatalog(
+      db,
+      'track',
+      id(303),
+      {
+        name: 'Hidden Song',
+        artist: 'HiddenArtist',
+        album: 'Hidden Album',
+        image: 'https://i.scdn.co/image/hidden-track',
+      },
+      'spotify-api',
+    );
+
+    const rows = [
+      // Pre-window play (>240 months before 2025-05 -> before start 2005-06).
+      event('2005-01-15T12:00:00Z', 'PreWindow Song', 'FallbackArtist', {
+        ms_played: 180_000,
+        master_metadata_album_album_name: 'Old Album',
+        spotify_track_uri: trackUri(301),
+      }),
+      // Top 8 genres in 2025-03 (3 plays each so they beat tail-a).
+      ...topGenres.flatMap((_, i) =>
+        [0, 1, 2].map((p) =>
+          event(
+            `2025-03-${String(10 + p).padStart(2, '0')}T12:00:00Z`,
+            `Top Track ${i}-${p}`,
+            `Top ${i}`,
+            {
+              ms_played: 180_000,
+              spotify_track_uri: trackUri(400 + i * 10 + p),
+            },
+          ),
+        ),
+      ),
+      // America/New_York DST boundary: 2025-03-01T04:30:00Z -> 2025-02-28 23:30 EST -> 2025-02
+      event('2025-03-01T04:30:00Z', 'InWindow Song', 'FallbackArtist', {
+        ms_played: 180_000,
+        master_metadata_album_album_name: 'New Album',
+        spotify_track_uri: trackUri(302),
+      }),
+      // 2025-04-01T03:30:00Z -> 2025-03-31 23:30 EDT -> 2025-03
+      event('2025-04-01T03:30:00Z', 'Hidden Song', 'HiddenArtist', {
+        ms_played: 180_000,
+        master_metadata_album_album_name: 'Hidden Album',
+        spotify_track_uri: trackUri(303),
+      }),
+      // Podcast play -> lands in 'unknown' and gets placeholder media.
+      event('2025-05-15T12:00:00Z', 'Episode 1', 'Pod Host', {
+        ms_played: 120_000,
+        episode_name: 'Episode 1',
+        episode_show_name: 'Pod Host',
+        master_metadata_track_name: null,
+        master_metadata_album_artist_name: null,
+      }),
+    ];
+
+    importHistory(db, 'genre-artists-edge.json', rows);
+    const analytics = createAnalytics(db);
+    const genreArtists = createListeningStoriesGenreArtists(db, analytics);
+    const nyFilter = filter('timezone=America/New_York&content=all');
+
+    // 1) Specific genre tag ('genre:tail-a')
+    const tailA = genreArtists(nyFilter, 'genre:tail-a');
+    expect(tailA.months).toEqual({
+      '2025-02': [
+        {
+          key: 'fallbackartist',
+          name: 'FallbackArtist',
+          events: 1,
+          measured_ms: 180_000,
+          share: 1,
+        },
+      ],
+      '2025-03': [
+        {
+          key: 'hiddenartist',
+          name: 'HiddenArtist',
+          events: 1,
+          measured_ms: 180_000,
+          share: 1 / 25,
+        },
+      ],
+    });
+    expect(tailA.media['artist:fallbackartist']).toEqual({
+      kind: 'artist',
+      name: 'FallbackArtist',
+      image: 'https://i.scdn.co/image/inwindow',
+      artwork_kind: 'album',
+    });
+    expect(tailA.media['artist:hiddenartist']).toEqual({
+      kind: 'artist',
+      name: 'HiddenArtist',
+      image: null,
+      artwork_kind: null,
+    });
+
+    // 2) 'other' folds 'tail-a' identically and excludes pre-window plays
+    const other = genreArtists(nyFilter, 'other');
+    expect(other.months).toEqual(tailA.months);
+    expect(other.media).toEqual(tailA.media);
+
+    // 3) 'unknown' includes podcast placeholder media
+    const unknown = genreArtists(nyFilter, 'unknown');
+    expect(unknown.months).toEqual({
+      '2025-05': [
+        {
+          key: 'pod host',
+          name: 'Pod Host',
+          events: 1,
+          measured_ms: 120_000,
+          share: 1,
+        },
+      ],
+    });
+    expect(unknown.media['artist:pod host']).toEqual({
+      kind: 'artist',
+      name: 'pod host',
+      image: null,
+      artwork_kind: null,
+    });
+  } finally {
+    db.close();
+  }
+});
+
+test('createListeningStoriesGenreArtists reuses warm genreAllocator, avoids resolveBatch rescan, skips safe-margin data.local calls, and invalidates on stamp changes', () => {
+  const db = openDatabase(':memory:');
+  try {
+    const id = (n: number) => String(n).padStart(22, 'E');
+    // Seed Artist 2 in the DB so createArtists(db).profile() validates it as a current music artist.
+    importHistory(db, 'seed-artist2.json', [
+      event('2024-01-10T12:00:00Z', 'Track 2', 'Artist 2', {
+        ms_played: 180_000,
+        master_metadata_album_album_name: 'Album 2',
+        spotify_track_uri: `spotify:track:${id(102)}`,
+      }),
+    ]);
+    const profileArtistId = id(999);
+    mergeCatalog(
+      db,
+      'artist',
+      profileArtistId,
+      {
+        name: 'Profile Target',
+        artist: 'Profile Target',
+        genres: ['shoegaze'],
+        image: 'https://i.scdn.co/image/profile999',
+      },
+      'spotify-api',
+    );
+    for (let a = 0; a < 10; a++) {
+      const artistId = id(a + 1);
+      const name = `Artist ${a}`;
+      mergeCatalog(
+        db,
+        'artist',
+        artistId,
+        {
+          name,
+          artist: name,
+          genres: [a % 2 === 0 ? 'rock' : 'jazz'],
+          // Omit direct portraits for odd artists so fallback artwork resolution is exercised.
+          ...(a % 2 === 0
+            ? { image: `https://i.scdn.co/image/direct${a}` }
+            : {}),
+        },
+        'spotify-api',
+      );
+      mergeCatalog(
+        db,
+        'track',
+        id(100 + a),
+        {
+          name: `Track ${a}`,
+          artist: name,
+          album: `Album ${a}`,
+          image: `https://i.scdn.co/image/fallback${a}`,
+        },
+        'spotify-api',
+      );
+    }
+
+    const totalPlays = 4_000;
+    const startMs = Date.UTC(2024, 0, 1, 0, 0, 0);
+    const spanMs = 365 * 86_400_000;
+    const stepMs = Math.floor(spanMs / totalPlays);
+    const rows: Observation[] = new Array(totalPlays);
+    const artistObjs = Array.from({ length: 10 }, (_, a) => ({
+      key: `artist ${a}`,
+      name: `Artist ${a}`,
+    }));
+    const artistByRow = new WeakMap<
+      Observation,
+      { key: string; name: string }
+    >();
+    for (let i = 0; i < totalPlays; i++) {
+      const a = i % 10;
+      const row: Observation = {
+        id: String(i + 1),
+        source: 'extended',
+        content_type: 'music',
+        occurred_at: startMs + i * stepMs,
+        timestamp_kind: 'end',
+        precision: 'second',
+        title: `Track ${a}`,
+        artist: `Artist ${a}`,
+        album: `Album ${a}`,
+        uri: `spotify:track:${id(100 + a)}`,
+        ms_played: 180_000,
+        track_duration_ms: 180_000,
+        skipped: 0,
+        reason_end: null,
+        match_key: `m:${i}`,
+        identity_key: `id:${i}`,
+        occurrence: 1,
+        raw_json: '{}',
+      };
+      rows[i] = row;
+      artistByRow.set(row, artistObjs[a]);
+    }
+
+    const baseAnalytics = createAnalytics(db);
+    const nyFilter = filter('timezone=America/New_York');
+    const realLocal = baseAnalytics.exploreData(nyFilter).local;
+    let localCalls = 0;
+    let resolveArtistCalls = 0;
+    const stubAnalytics = {
+      exploreData: () => ({
+        rows,
+        local: (ts: number) => {
+          localCalls++;
+          return realLocal(ts);
+        },
+        resolveArtist: (row: Observation) => {
+          resolveArtistCalls++;
+          return artistByRow.get(row)!;
+        },
+      }),
+    } as unknown as Analytics;
+
+    const catalog = createCatalog(db);
+    let snapshotCalls = 0;
+    let trackFindCalls = 0;
+    const spyCatalog: ReturnType<typeof createCatalog> = {
+      ...catalog,
+      snapshot: () => {
+        snapshotCalls++;
+        const snap = catalog.snapshot();
+        return {
+          ...snap,
+          find: (...args) => {
+            if (args[0] === 'track') trackFindCalls++;
+            return snap.find(...args);
+          },
+        };
+      },
+    };
+
+    const genreArtists = createListeningStoriesGenreArtists(
+      db,
+      stubAnalytics,
+      spyCatalog,
+    );
+
+    // Click 1 (cold): builds genreAllocator (1 snapshot) + StoryArtwork (1 snapshot).
+    const jazz = genreArtists(nyFilter, 'genre:jazz');
+    expect(snapshotCalls).toBe(2);
+    expect(localCalls).toBeLessThan(totalPlays * 0.1);
+    // Single-pass scan: resolveArtist runs exactly once per row (no resolveBatch rescan).
+    expect(resolveArtistCalls).toBe(totalPlays);
+    // Odd artists still get fallback album covers from pass-1 captureCandidate.
+    expect(jazz.media['artist:artist 1']).toEqual({
+      kind: 'artist',
+      name: 'Artist 1',
+      image: 'https://i.scdn.co/image/fallback1',
+      artwork_kind: 'album',
+    });
+
+    // Click 2 (warm, same stamp): reuses genreAllocator (only 1 snapshot for per-request StoryArtwork).
+    snapshotCalls = 0;
+    trackFindCalls = 0;
+    localCalls = 0;
+    resolveArtistCalls = 0;
+    const rock = genreArtists(nyFilter, 'genre:rock');
+    expect(snapshotCalls).toBe(1);
+    // Direct portraits only -> zero track catalog lookups from warm allocator or StoryArtwork.
+    expect(trackFindCalls).toBe(0);
+    expect(localCalls).toBeLessThan(totalPlays * 0.1);
+    expect(resolveArtistCalls).toBe(totalPlays);
+    expect(rock.media['artist:artist 0']?.image).toBe(
+      'https://i.scdn.co/image/direct0',
+    );
+
+    // Updating catalog genres bumps catalog_revision -> invalidates warm genreAllocator.
+    mergeCatalog(
+      db,
+      'artist',
+      id(1),
+      {
+        name: 'Artist 0',
+        artist: 'Artist 0',
+        genres: ['synthpop'],
+        image: 'https://i.scdn.co/image/direct0',
+      },
+      'spotify-api',
+    );
+    snapshotCalls = 0;
+    const synthpop = genreArtists(nyFilter, 'genre:synthpop');
+    expect(snapshotCalls).toBe(2);
+    expect(synthpop.months['2024-01']?.map((a) => a.key)).toEqual(['artist 0']);
+
+    // Updating an artist profile bumps archive revision -> refreshes profiles & genreAllocator.
+    createArtists(db).profile({
+      key: 'artist 2',
+      id: profileArtistId,
+      revision: Number(readState(db, 'revision')),
+    });
+    snapshotCalls = 0;
+    const shoegaze = genreArtists(nyFilter, 'genre:shoegaze');
+    expect(snapshotCalls).toBe(2);
+    expect(shoegaze.months['2024-01']?.map((a) => a.key)).toEqual(['artist 2']);
+    expect(shoegaze.media['artist:artist 2']).toEqual({
+      kind: 'artist',
+      name: 'Artist 2',
+      image: 'https://i.scdn.co/image/profile999',
+      artwork_kind: 'artist',
+    });
   } finally {
     db.close();
   }

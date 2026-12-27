@@ -698,3 +698,69 @@ test('single-pass summarizeAlbumRuns matches two-pass output and avoids per-row 
   expect(rowsReads).toBe(0);
   expect(localCalls).toBeLessThan(singlePass.music_events / 3);
 });
+
+test('single-event music sessions resolve local year once and ignore whitespace-only album names', () => {
+  const db = database();
+  const baseData = createAnalytics(db).exploreData(
+    filters('timezone=America/New_York'),
+  );
+  const makeRow = (
+    id: string,
+    ts: string,
+    albumName: string | null,
+  ): Observation => ({
+    id,
+    source: 'extended',
+    content_type: 'music',
+    occurred_at: Date.parse(ts),
+    timestamp_kind: 'end',
+    precision: 'second',
+    title: `Track ${id}`,
+    artist: 'Alpha',
+    album: albumName,
+    uri: `spotify:track:${id}`,
+    ms_played: 3 * MIN,
+    track_duration_ms: null,
+    skipped: null,
+    reason_end: null,
+    match_key: id,
+    identity_key: `spotify:track:${id}`,
+    occurrence: 0,
+    raw_json: '{}',
+  });
+  const rows: Observation[] = [
+    makeRow('r1', '2025-06-01T12:00:00Z', '   '),
+    makeRow('r2', '2026-06-01T12:00:00Z', 'LP'),
+  ];
+  const groups = estimatedSessions(rows);
+  expect(groups.map((group) => group.length)).toEqual([1, 1]);
+
+  let localCalls = 0;
+  let rowsReads = 0;
+  const result = summarizeAlbumRuns(
+    {
+      ...baseData,
+      get rows() {
+        rowsReads++;
+        return rows;
+      },
+      local: (ms: number) => {
+        localCalls++;
+        return baseData.local(ms);
+      },
+    },
+    groups,
+  );
+  expect(result).toMatchObject({
+    music_events: 2,
+    album_events: 1,
+    runs: 0,
+    albums: 0,
+    years: [
+      { year: '2025', runs: 0, album_events: 0 },
+      { year: '2026', runs: 0, album_events: 1 },
+    ],
+  });
+  expect(rowsReads).toBe(0);
+  expect(localCalls).toBe(2);
+});

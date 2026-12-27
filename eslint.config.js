@@ -38,36 +38,4 @@ export default defineConfig([
       ],
     },
   },
-  {
-    files: ['tests/server/explore-album-runs.test.ts'],
-    rules: {
-      'no-restricted-properties': [
-        'error',
-        {
-          object: 'performance',
-          property: 'now',
-          message:
-            'Avoid flaky wall-clock timing comparisons in explore-album-runs.test.ts; assert deterministic work counts instead.',
-        },
-        {
-          object: 'Date',
-          property: 'now',
-          message:
-            'Avoid flaky wall-clock timing comparisons in explore-album-runs.test.ts; assert deterministic work counts instead.',
-        },
-        {
-          object: 'process',
-          property: 'hrtime',
-          message:
-            'Avoid flaky wall-clock timing comparisons in explore-album-runs.test.ts; assert deterministic work counts instead.',
-        },
-        {
-          object: 'Bun',
-          property: 'nanoseconds',
-          message:
-            'Avoid flaky wall-clock timing comparisons in explore-album-runs.test.ts; assert deterministic work counts instead.',
-        },
-      ],
-    },
-  },
 ]);

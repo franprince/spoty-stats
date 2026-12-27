@@ -13,8 +13,9 @@ import {
   useRovingGrid,
   type RovingCellHandlers,
 } from '../use-roving-grid';
-import { Play } from 'lucide-react';
+import { ArrowRight, Play } from 'lucide-react';
 import { number } from '../../api';
+import { isPlainLeftClick, locationSearch } from '../../navigation';
 import type {
   CoverageDayRecord,
   CoverageYearSummary,
@@ -23,7 +24,7 @@ import type { Coverage, DashboardReport, Source } from '../../shared/types';
 import type { RecordedSpan } from '../filters/period-years';
 import { formatSource } from '../../shared/labels';
 import { QueryFeedback } from '../QueryFeedback';
-import { Button } from '../ui';
+import { Button, ButtonLink } from '../ui';
 import { dayName } from '../moments/panel-query';
 import { MomentReplay } from '../motion/MomentReplay';
 import { useMotionPreference } from '../motion/motion-preference';
@@ -96,6 +97,7 @@ export function CoverageCalendar({
   selectedDay: controlledSelectedDay,
   onYearChange,
   onSelectDayChange,
+  onOpenActivityDay,
 }: {
   active: boolean;
   report?: DashboardReport;
@@ -110,6 +112,7 @@ export function CoverageCalendar({
     options?: { historyMode?: 'push' | 'replace' },
   ) => void;
   onSelectDayChange?: (day: string) => void;
+  onOpenActivityDay?: (day: string) => void;
 }) {
   const isYearControlled = controlledYear !== undefined;
   const [localYear, setLocalYear] = useState<number | null>(null);
@@ -432,7 +435,11 @@ export function CoverageCalendar({
               {activeTape &&
                 loaded.data &&
                 selectedDay.startsWith(`${loaded.data.year}-`) && (
-                  <Selection day={selectedDay} details={dayDetails} />
+                  <Selection
+                    day={selectedDay}
+                    details={dayDetails}
+                    onOpenActivityDay={onOpenActivityDay}
+                  />
                 )}
               {sources.length > 0 && (
                 <div className="cov-sources">
@@ -613,6 +620,7 @@ export function CoverageCalendar({
                                 day={monthSelectedDay}
                                 details={dayDetails}
                                 near
+                                onOpenActivityDay={onOpenActivityDay}
                               />
                             )}
                           </li>
@@ -642,12 +650,28 @@ function Selection({
   day,
   details,
   near = false,
+  onOpenActivityDay,
 }: {
   day: string;
   details: CoverageDayRecord | undefined;
   /** The copy under the day's month, shown where the deck's is not. */
   near?: boolean;
+  onOpenActivityDay?: (day: string) => void;
 }) {
+  const activityHref =
+    details && details.total > 0
+      ? locationSearch({
+          tab: 'data',
+          section: 'activity',
+          filters: {
+            range: 'custom',
+            from: day,
+            to: day,
+            content: 'all',
+            minimum_ms: 0,
+          },
+        })
+      : null;
   return (
     <p
       className={
@@ -655,16 +679,37 @@ function Selection({
       }
     >
       <span className="ui-kicker is-accent">SELECTED DAY</span>
-      <strong>{day}</strong>:{' '}
-      {details
-        ? `${sentence(details.total, 'record')} (${COVERAGE_SOURCES.filter(
-            (source) => details.sources[source] > 0,
-          )
-            .map(
-              (source) => `${formatSource(source)} ${details.sources[source]}`,
+      <span className="cov-selection-copy">
+        <strong>{day}</strong>:{' '}
+        {details
+          ? `${sentence(details.total, 'record')} (${COVERAGE_SOURCES.filter(
+              (source) => details.sources[source] > 0,
             )
-            .join(', ')})`
-        : 'No recorded effective events'}
+              .map(
+                (source) =>
+                  `${formatSource(source)} ${details.sources[source]}`,
+              )
+              .join(', ')})`
+          : 'No recorded effective events'}
+      </span>
+      {activityHref && (
+        <ButtonLink
+          variant="link"
+          size="compact"
+          className="cov-selection-link"
+          href={activityHref}
+          onClick={(event) => {
+            if (!onOpenActivityDay || !isPlainLeftClick(event.nativeEvent)) {
+              return;
+            }
+            event.preventDefault();
+            onOpenActivityDay(day);
+          }}
+        >
+          View in Activity
+          <ArrowRight size={14} aria-hidden="true" />
+        </ButtonLink>
+      )}
     </p>
   );
 }

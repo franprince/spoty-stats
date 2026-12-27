@@ -785,6 +785,25 @@ function Workspace({
         : { ...was, coverageYear: nextYear, coverageDay: normalized },
     );
   }, []);
+  const openActivityDay = useCallback(
+    (day: string) => {
+      if (!isValidIsoDate(day)) return;
+      const nextFilters: Filters = {
+        ...localFiltersRef.current,
+        range: 'custom',
+        from: day,
+        to: day,
+        content: 'all',
+        minimum_ms: 0,
+      };
+      localFiltersRef.current = nextFilters;
+      setFilters(nextFilters);
+      setBeforeSpan(null);
+      setInvalidUrlPeriod(null);
+      navigate({ tab: 'data', section: 'activity' });
+    },
+    [navigate],
+  );
   const setStoryMonth = useCallback((nextMonth: string) => {
     const currentLoc = readLocation();
     if (currentLoc.tab !== 'explore' || currentLoc.section !== 'stories')
@@ -1529,6 +1548,7 @@ function Workspace({
                     coverageDay={location.coverageDay}
                     onCoverageYearChange={setCoverageYear}
                     onCoverageDayChange={setCoverageDay}
+                    onOpenActivityDay={openActivityDay}
                     recovery={filterRecovery}
                     onOpenImport={openImport}
                   />

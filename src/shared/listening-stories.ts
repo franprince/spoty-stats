@@ -23,10 +23,14 @@ export interface StoryValue {
   share: number;
   time_share: number;
 }
+export const storyMetrics = ['share', 'events', 'hours'] as const;
+export type StoryMetric = (typeof storyMetrics)[number];
 export interface StoryGenreArtist {
   key: string;
   name: string;
   events: number;
+  measured_ms: number;
+  share: number;
 }
 export interface StoryMonth {
   albums?: StoryAlbum[];

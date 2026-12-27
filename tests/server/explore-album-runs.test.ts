@@ -1,4 +1,7 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { afterEach, expect, test } from 'bun:test';
+import ts from 'typescript';
 import type { Observation } from '../../src/shared/types';
 import type { openDatabase } from '../../src/server/database';
 import { createAnalytics } from '../../src/server/analytics';
@@ -763,4 +766,97 @@ test('single-event music sessions resolve local year once and ignore whitespace-
   });
   expect(rowsReads).toBe(0);
   expect(localCalls).toBe(2);
+});
+
+const FORBIDDEN_TIMING_APIS: ReadonlyMap<string, ReadonlySet<string>> = new Map(
+  [
+    ['performance', new Set(['now'])],
+    ['Date', new Set(['now'])],
+    ['process', new Set(['hrtime'])],
+    ['Bun', new Set(['nanoseconds'])],
+  ],
+);
+
+const findWallClockTimingUsages = (sourceText: string): string[] => {
+  const sourceFile = ts.createSourceFile(
+    'explore-album-runs.test.ts',
+    sourceText,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TS,
+  );
+  const violations: string[] = [];
+  const rootObjectName = (expr: ts.Expression): string | null => {
+    if (ts.isIdentifier(expr)) return expr.text;
+    if (
+      ts.isPropertyAccessExpression(expr) &&
+      ts.isIdentifier(expr.expression) &&
+      expr.expression.text === 'globalThis'
+    ) {
+      return expr.name.text;
+    }
+    return null;
+  };
+  const visit = (node: ts.Node) => {
+    if (ts.isPropertyAccessExpression(node)) {
+      const target = rootObjectName(node.expression);
+      const member = node.name.text;
+      if (target && FORBIDDEN_TIMING_APIS.get(target)?.has(member)) {
+        violations.push(`${target}.${member}`);
+      }
+    } else if (
+      ts.isElementAccessExpression(node) &&
+      ts.isStringLiteralLike(node.argumentExpression)
+    ) {
+      const target = rootObjectName(node.expression);
+      const member = node.argumentExpression.text;
+      if (target && FORBIDDEN_TIMING_APIS.get(target)?.has(member)) {
+        violations.push(`${target}.${member}`);
+      }
+    } else if (
+      ts.isVariableDeclaration(node) &&
+      ts.isObjectBindingPattern(node.name) &&
+      node.initializer
+    ) {
+      const target = rootObjectName(node.initializer);
+      const blocked = target ? FORBIDDEN_TIMING_APIS.get(target) : undefined;
+      if (target && blocked) {
+        for (const el of node.name.elements) {
+          const prop = el.propertyName ?? el.name;
+          const member =
+            ts.isIdentifier(prop) || ts.isStringLiteralLike(prop)
+              ? prop.text
+              : null;
+          if (member && blocked.has(member)) {
+            violations.push(`${target}.${member}`);
+          }
+        }
+      }
+    } else if (
+      ts.isNewExpression(node) &&
+      rootObjectName(node.expression) === 'Date' &&
+      (!node.arguments || node.arguments.length === 0)
+    ) {
+      violations.push('new Date()');
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+  return violations;
+};
+
+test('explore-album-runs.test.ts avoids wall-clock timing APIs in favor of deterministic assertions', () => {
+  const source = readFileSync(fileURLToPath(import.meta.url), 'utf8');
+  expect(findWallClockTimingUsages(source)).toEqual([]);
+  // Guard that the static check itself flags wall-clock timing comparisons.
+  expect(
+    findWallClockTimingUsages(
+      'const t0 = performance.now(); expect(performance.now() - t0).toBeLessThan(10);',
+    ),
+  ).toEqual(['performance.now', 'performance.now']);
+  expect(
+    findWallClockTimingUsages(
+      'const a = Date.now(); const b = process.hrtime.bigint(); const c = Bun.nanoseconds(); const d = new Date();',
+    ),
+  ).toEqual(['Date.now', 'process.hrtime', 'Bun.nanoseconds', 'new Date()']);
 });

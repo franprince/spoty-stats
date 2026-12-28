@@ -7,6 +7,7 @@ import { number } from '../api';
 import { Artwork } from './Artwork';
 import { CARD_PALETTES, type CardPalette } from './card-export';
 import { Button, Field, Select } from './ui';
+import './weekly-favorites.css';
 
 export type Collection = {
   label: string;
@@ -82,8 +83,13 @@ function ExportCard({
         </Button>
       </div>
       <p className="weekly-export-status" role="status">
-        {message || error}
+        {message}
       </p>
+      {error && (
+        <p className="weekly-export-error ui-notice is-error" role="alert">
+          {error}
+        </p>
+      )}
     </article>
   );
 }

@@ -81,6 +81,8 @@ const report: DashboardReport = {
   ],
 };
 afterEach(() => {
+  Reflect.deleteProperty(URL, 'createObjectURL');
+  Reflect.deleteProperty(URL, 'revokeObjectURL');
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   localStorage.clear();
@@ -252,7 +254,13 @@ it('recovers from export failures and passes the trio aspect ratio to the export
     .mockRejectedValue(new Error('Artwork unavailable'));
   render(<OnRepeat report={report} />);
   await user.click(screen.getByRole('button', { name: 'Save songs' }));
-  expect(await screen.findByText('Artwork unavailable')).toBeInTheDocument();
+  const songsAlert = await screen.findByRole('alert');
+  expect(songsAlert).toHaveTextContent('Artwork unavailable');
+  expect(songsAlert).toHaveClass(
+    'weekly-export-error',
+    'ui-notice',
+    'is-error',
+  );
   expect(screen.getByRole('button', { name: 'Save songs' })).toBeEnabled();
   expect(save).toHaveBeenLastCalledWith(expect.any(SVGSVGElement), {
     width: 1080,
@@ -260,11 +268,93 @@ it('recovers from export failures and passes the trio aspect ratio to the export
   });
   await user.click(screen.getByRole('button', { name: 'Trio', exact: true }));
   await user.click(screen.getByRole('button', { name: 'Save trio' }));
-  await screen.findByText('Artwork unavailable');
+  const trioAlert = await screen.findByRole('alert');
+  expect(trioAlert).toHaveTextContent('Artwork unavailable');
+  expect(trioAlert).toHaveClass('weekly-export-error', 'ui-notice', 'is-error');
   expect(save).toHaveBeenLastCalledWith(expect.any(SVGSVGElement), {
     width: 1080,
     height: 840,
   });
+});
+
+it('falls back to record sleeves during export on RankingCard and TrioCard while keeping on-screen artwork', async () => {
+  const user = userEvent.setup();
+  const names: string[] = [];
+  URL.createObjectURL = vi.fn(() => 'blob:repeat-card');
+  URL.revokeObjectURL = vi.fn();
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+    this: HTMLAnchorElement,
+  ) {
+    names.push(this.download);
+  });
+  const save = vi
+    .spyOn(exports, 'favoritePng')
+    .mockRejectedValueOnce(new Error('Artwork host refused'))
+    .mockResolvedValueOnce(new Blob(['songs'], { type: 'image/png' }))
+    .mockRejectedValueOnce(new Error('Artwork host refused'))
+    .mockResolvedValueOnce(new Blob(['trio'], { type: 'image/png' }));
+  const catalog = { image: 'https://i.scdn.co/image/cover.jpg' } as NonNullable<
+    Ranking['catalog']
+  >;
+  const withArtwork: DashboardReport = {
+    ...report,
+    tracks: [{ ...item, catalog }],
+    artists: [{ ...item, key: 'artist', name: 'An artist', catalog }],
+  };
+
+  render(<OnRepeat report={withArtwork} />);
+  const songsCard = screen.getByRole('article', { name: 'Songs recap' });
+  await user.click(
+    within(songsCard).getByRole('button', { name: 'Save songs' }),
+  );
+  expect(
+    await within(songsCard).findByText(
+      'Card saved with the record sleeve: the artwork could not be downloaded.',
+    ),
+  ).toHaveRole('status');
+  expect(within(songsCard).queryByRole('alert')).not.toBeInTheDocument();
+  expect(save).toHaveBeenCalledTimes(2);
+  expect(save.mock.calls[1][0].querySelector('image')).toBeNull();
+  expect(songsCard.querySelector('image')).not.toBeNull();
+  expect(names).toEqual(['music-stats-songs.png']);
+
+  await user.click(screen.getByRole('button', { name: 'Trio', exact: true }));
+  const trioCard = screen.getByRole('article', { name: 'Trio recap' });
+  await user.click(within(trioCard).getByRole('button', { name: 'Save trio' }));
+  expect(
+    await within(trioCard).findByText(
+      'Card saved with the record sleeve: the artwork could not be downloaded.',
+    ),
+  ).toHaveRole('status');
+  expect(within(trioCard).queryByRole('alert')).not.toBeInTheDocument();
+  expect(save).toHaveBeenCalledTimes(4);
+  expect(save.mock.calls[3][0].querySelector('image')).toBeNull();
+  expect(trioCard.querySelectorAll('image').length).toBeGreaterThan(0);
+  expect(names).toEqual(['music-stats-songs.png', 'music-stats-trio.png']);
+});
+
+it('replaces unexpected TypeError export failures with plain alert copy', async () => {
+  const user = userEvent.setup();
+  vi.spyOn(exports, 'favoritePng').mockRejectedValue(
+    new TypeError('Failed to fetch'),
+  );
+  const catalog = { image: 'https://i.scdn.co/image/cover.jpg' } as NonNullable<
+    Ranking['catalog']
+  >;
+  render(<OnRepeat report={{ ...report, tracks: [{ ...item, catalog }] }} />);
+  const songsCard = screen.getByRole('article', { name: 'Songs recap' });
+  await user.click(
+    within(songsCard).getByRole('button', { name: 'Save songs' }),
+  );
+  const alert = await within(songsCard).findByRole('alert');
+  expect(alert).toHaveTextContent(
+    'This browser could not export the card. Try another browser.',
+  );
+  expect(alert).not.toHaveTextContent('Failed to fetch');
+  expect(within(songsCard).getByRole('status')).toHaveTextContent('');
+  expect(
+    within(songsCard).getByRole('button', { name: 'Save songs' }),
+  ).toBeEnabled();
 });
 
 it('falls back after broken artwork and honors removed artwork overrides', () => {

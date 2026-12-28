@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { renderToString } from 'react-dom/server';
 import { QueryClientProvider } from '@tanstack/react-query';
 import App from './App';
+import { ArtistFramesProvider } from './components/artwork/ArtistFramesProvider';
 import { Home } from './components/home/Home';
 import { PublicHome } from './components/public/PublicHome';
 import { createPublicClient } from './components/public/public-client';
@@ -16,11 +17,13 @@ export function renderHome(initial: HomeBootstrap) {
       <StrictMode>
         <ErrorBoundary tier="app">
           <QueryClientProvider client={client}>
-            <App
-              initialHome={Home}
-              initialTimezone={initial.timezone}
-              initialMonth={initial.month}
-            />
+            <ArtistFramesProvider>
+              <App
+                initialHome={Home}
+                initialTimezone={initial.timezone}
+                initialMonth={initial.month}
+              />
+            </ArtistFramesProvider>
           </QueryClientProvider>
         </ErrorBoundary>
       </StrictMode>,
@@ -37,7 +40,9 @@ export function renderPublicHome(initial: PublicHomeBootstrap) {
       <StrictMode>
         <ErrorBoundary tier="app">
           <QueryClientProvider client={client}>
-            <PublicHome initial={initial} />
+            <ArtistFramesProvider readOnly>
+              <PublicHome initial={initial} />
+            </ArtistFramesProvider>
           </QueryClientProvider>
         </ErrorBoundary>
       </StrictMode>,

@@ -7,7 +7,7 @@ import { gunzip } from 'node:zlib';
 import { join, relative } from 'node:path';
 import type { Database } from 'bun:sqlite';
 import type { ArtistEntry } from '../../shared/artists';
-import type { TrackGroupSet } from '../../shared/types';
+import type { Coverage, TrackGroupSet } from '../../shared/types';
 import type { ArtistEntriesSnapshot } from '../artists';
 import type { TrackGroupReviewSnapshot } from '../track-groups';
 import { ANALYTICS_VERSION } from '../../shared/analytics-cache';
@@ -448,6 +448,23 @@ export function createAnalyticsService(
         revision_lineage,
         suggestions: payload.suggestions,
       };
+    },
+    async coverage(
+      signal: AbortSignal = new AbortController().signal,
+    ): Promise<Coverage> {
+      const { revision, revision_lineage, payload } =
+        await loadSnapshot<Coverage>('/api/archive/coverage', signal);
+      if (
+        !sameStamp(
+          { revision, revision_lineage, catalog_revision: 0 },
+          readStamp(db),
+          false,
+        )
+      )
+        throw new AnalyticsError(
+          'Your archive changed before delivery. Retry shortly.',
+        );
+      return payload;
     },
     async handle(req: Request, url: URL): Promise<Response | null> {
       if (req.method !== 'GET') return null;

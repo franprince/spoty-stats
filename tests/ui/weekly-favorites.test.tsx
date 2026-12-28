@@ -13,6 +13,7 @@ import { EntityDetailsProvider } from '../../src/components/entity-details-conte
 import { WeeklyFavorites } from '../../src/components/WeeklyFavorites';
 import { runBands } from '../../src/components/weekly-board';
 import { MOMENT_MS } from '../../src/components/motion/useMoment';
+import * as exporter from '../../src/components/weekly-favorites';
 import {
   favoriteWeekLabel,
   posterLines,
@@ -64,6 +65,9 @@ const at = (
 
 afterEach(() => {
   vi.useRealTimers();
+  Reflect.deleteProperty(URL, 'createObjectURL');
+  Reflect.deleteProperty(URL, 'revokeObjectURL');
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   sessionStorage.clear();
 });
@@ -101,17 +105,90 @@ it('shows accessible daily values, ties and partial weeks and survives missing a
   );
 });
 
-it('restores the save button and explains an artwork download failure', async () => {
+it('restores the save button and shows a plain alert when artwork and sleeve retry fail', async () => {
   const user = userEvent.setup();
+  // The host answers 503 and the sleeve-only retry cannot rasterize in jsdom.
   vi.stubGlobal(
     'fetch',
     vi.fn().mockResolvedValue(new Response('', { status: 503 })),
   );
   render(<WeeklyFavorites weeks={[week]} timezone="UTC" />);
   await user.click(screen.getByRole('button', { name: /Save card/ }));
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent(
+    'This browser could not export the card. Try another browser.',
+  );
+  expect(alert).toHaveClass('weekly-export-error', 'ui-notice', 'is-error');
+  expect(fetch).toHaveBeenCalledWith(
+    week.image,
+    expect.objectContaining({ credentials: 'omit' }),
+  );
+  expect(screen.getByRole('button', { name: /Save card/ })).toBeEnabled();
+});
+
+it('saves FavoriteCard with the record sleeve when external artwork fails and keeps on-screen artwork', async () => {
+  const user = userEvent.setup();
+  const names: string[] = [];
+  URL.createObjectURL = vi.fn(() => 'blob:weekly-card');
+  URL.revokeObjectURL = vi.fn();
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+    this: HTMLAnchorElement,
+  ) {
+    names.push(this.download);
+  });
+  const png = vi
+    .spyOn(exporter, 'favoritePng')
+    .mockRejectedValueOnce(
+      new Error('The artwork could not be downloaded. Please try again.'),
+    )
+    .mockResolvedValueOnce(new Blob(['png'], { type: 'image/png' }));
+
+  const { container } = render(
+    <WeeklyFavorites weeks={[week]} timezone="UTC" />,
+  );
+  await user.click(screen.getByRole('button', { name: /Save card/ }));
   expect(
-    await screen.findByText(/artwork could not be downloaded/),
-  ).toBeInTheDocument();
+    await screen.findByText(
+      'Card saved with the record sleeve: the artwork could not be downloaded.',
+    ),
+  ).toHaveRole('status');
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(png).toHaveBeenCalledTimes(2);
+  expect(png.mock.calls[1][0].querySelector('image')).toBeNull();
+  expect(container.querySelector('image')).not.toBeNull();
+  expect(names).toEqual(['music-stats-week-2026-09-21.png']);
+});
+
+it('renders FavoriteCard export errors in role="alert" and sanitizes TypeError messages', async () => {
+  const user = userEvent.setup();
+  vi.spyOn(exporter, 'favoritePng').mockRejectedValue(
+    new Error('Image export is unavailable in this browser.'),
+  );
+  render(<WeeklyFavorites weeks={[week]} timezone="UTC" />);
+  await user.click(screen.getByRole('button', { name: /Save card/ }));
+  const plainAlert = await screen.findByRole('alert');
+  expect(plainAlert).toHaveTextContent(
+    'Image export is unavailable in this browser.',
+  );
+  expect(plainAlert).toHaveClass(
+    'weekly-export-error',
+    'ui-notice',
+    'is-error',
+  );
+  expect(screen.getByRole('status')).toHaveTextContent('');
+  expect(screen.getByRole('button', { name: /Save card/ })).toBeEnabled();
+
+  cleanup();
+  vi.spyOn(exporter, 'favoritePng').mockRejectedValue(
+    new TypeError('x is not a function'),
+  );
+  render(<WeeklyFavorites weeks={[week]} timezone="UTC" />);
+  await user.click(screen.getByRole('button', { name: /Save card/ }));
+  const typeAlert = await screen.findByRole('alert');
+  expect(typeAlert).toHaveTextContent(
+    'This browser could not export the card. Try another browser.',
+  );
+  expect(typeAlert).not.toHaveTextContent('x is not a function');
   expect(screen.getByRole('button', { name: /Save card/ })).toBeEnabled();
 });
 

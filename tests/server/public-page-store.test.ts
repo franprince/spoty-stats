@@ -1,31 +1,17 @@
 import { afterEach, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import {
-  chmodSync,
-  existsSync,
-  mkdtempSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, existsSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   createPublicStore,
   type Copy,
 } from '../../src/server/public-page/store';
+import { createTempDir, removeTempDirs } from './fixtures/temp-dir';
 
-const directories: string[] = [];
-afterEach(() => {
-  for (const directory of directories.splice(0)) {
-    chmodSync(directory, 0o700);
-    rmSync(directory, { recursive: true, force: true });
-  }
-});
+afterEach(removeTempDirs);
 
 function freshDirectory() {
-  const directory = mkdtempSync(join(tmpdir(), 'public-store-'));
-  directories.push(directory);
-  return directory;
+  return createTempDir('public-store-');
 }
 
 const sampleHtml = new Uint8Array([60, 104, 49, 62, 0, 255, 10]);
@@ -94,10 +80,14 @@ test('writeSetting rejects when the directory is read-only', async () => {
   if (process.getuid?.() === 0) return;
   const directory = freshDirectory();
   chmodSync(directory, 0o500);
-  const store = createPublicStore(directory);
-  await expect(
-    store.writeSetting({ enabled: true, token: 'abcdefghijklmnopqrstuv' }),
-  ).rejects.toThrow();
+  try {
+    const store = createPublicStore(directory);
+    await expect(
+      store.writeSetting({ enabled: true, token: 'abcdefghijklmnopqrstuv' }),
+    ).rejects.toThrow();
+  } finally {
+    chmodSync(directory, 0o700);
+  }
 });
 
 test('a card round-trips with its name; a copy without one reads as no card', async () => {

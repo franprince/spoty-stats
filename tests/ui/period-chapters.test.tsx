@@ -355,6 +355,8 @@ it('applies a chapter from Life chapters Liner and navigates to Favorites > Top 
   const filterBtn = await screen.findByRole('button', {
     name: 'Filter views by chapter',
   });
+  const replaceSpy = vi.spyOn(window.history, 'replaceState');
+  const pushSpy = vi.spyOn(window.history, 'pushState');
   await user.click(filterBtn);
 
   await waitFor(() =>
@@ -362,8 +364,169 @@ it('applies a chapter from Life chapters Liner and navigates to Favorites > Top 
       '?tab=favorites&section=top&range=custom&from=2023-09-01&to=2025-05-31',
     ),
   );
+  expect(replaceSpy).not.toHaveBeenCalled();
+  expect(pushSpy).toHaveBeenCalledTimes(1);
   const toggle = await screen.findByRole('button', {
     name: /^Period and filters:/,
   });
   expect(toggle).toHaveTextContent('Grad school · Music');
+
+  window.history.back();
+  await waitFor(() =>
+    expect(window.location.search).toBe('?tab=explore&section=chapters'),
+  );
+  expect(
+    await screen.findByRole('button', { name: 'Filter views by chapter' }),
+  ).toBeInTheDocument();
+
+  replaceSpy.mockRestore();
+  pushSpy.mockRestore();
+});
+
+it('preserves prior chapter and filter query params on Back after filtering from Life chapters', async () => {
+  const user = userEvent.setup();
+  sessionStorage.setItem('spotystats-moment:explore-discography', '1');
+  const stories = {
+    from: '2023-09-01',
+    to: '2025-05-31',
+    months: [
+      {
+        month: '2023-09',
+        events: 40,
+        measured_ms: 3600000,
+        leaders: [
+          {
+            key: 'alpha',
+            name: 'Alpha',
+            events: 25,
+            measured_ms: 2400000,
+            share: 0.625,
+            time_share: 0.66,
+          },
+        ],
+      },
+    ],
+    turning_points: [],
+    era_names: [],
+    media: {},
+  };
+
+  mountApp({
+    path: '/?tab=explore&section=chapters&chapter=chapter%3Agrad&range=6m&content=podcast&minimum_ms=30000',
+    session: { authenticated: true },
+    revision,
+    responder: (url) => {
+      if (url === '/api/chapters')
+        return { chapters: [chapters[0], chapters[1]] };
+      if (url.startsWith('/api/listening-stories')) return stories;
+      if (url.startsWith('/api/chapter-summary'))
+        return {
+          summary: { events: 40, measured_ms: 3600000 },
+          artists: [{ key: 'alpha', name: 'Alpha' }],
+        };
+      return report;
+    },
+  });
+
+  const filterBtn = await screen.findByRole('button', {
+    name: 'Filter views by chapter',
+  });
+  const replaceSpy = vi.spyOn(window.history, 'replaceState');
+  const pushSpy = vi.spyOn(window.history, 'pushState');
+  await user.click(filterBtn);
+
+  await waitFor(() =>
+    expect(window.location.search).toBe(
+      '?tab=favorites&section=top&range=custom&from=2023-09-01&to=2025-05-31&content=podcast&minimum_ms=30000',
+    ),
+  );
+  expect(replaceSpy).not.toHaveBeenCalled();
+  expect(pushSpy).toHaveBeenCalledTimes(1);
+
+  window.history.back();
+  await waitFor(() =>
+    expect(window.location.search).toBe(
+      '?tab=explore&section=chapters&chapter=chapter%3Agrad&range=6m&content=podcast&minimum_ms=30000',
+    ),
+  );
+  expect(
+    await screen.findByRole('button', { name: 'Filter views by chapter' }),
+  ).toBeInTheDocument();
+
+  // Confirm internal filter state was restored by navigating to Favorites via nav.
+  await user.click(screen.getByRole('link', { name: 'Favorites' }));
+  await waitFor(() =>
+    expect(window.location.search).toBe(
+      '?tab=favorites&section=top&range=6m&content=podcast&minimum_ms=30000',
+    ),
+  );
+
+  replaceSpy.mockRestore();
+  pushSpy.mockRestore();
+});
+
+it('ignores invalid calendar chapter dates when filtering from Life chapters', async () => {
+  const user = userEvent.setup();
+  sessionStorage.setItem('spotystats-moment:explore-discography', '1');
+  const invalidChapter: ParsedChapter = {
+    id: 'bad',
+    title: 'Invalid date',
+    note: '',
+    from_day: '2023-02-30',
+    to_day: '2025-05-31',
+  };
+  const stories = {
+    from: '2023-09-01',
+    to: '2025-05-31',
+    months: [
+      {
+        month: '2023-09',
+        events: 40,
+        measured_ms: 3600000,
+        leaders: [
+          {
+            key: 'alpha',
+            name: 'Alpha',
+            events: 25,
+            measured_ms: 2400000,
+            share: 0.625,
+            time_share: 0.66,
+          },
+        ],
+      },
+    ],
+    turning_points: [],
+    era_names: [],
+    media: {},
+  };
+
+  mountApp({
+    path: '/?tab=explore&section=chapters&range=6m',
+    session: { authenticated: true },
+    revision,
+    responder: (url) => {
+      if (url === '/api/chapters') return { chapters: [invalidChapter] };
+      if (url.startsWith('/api/listening-stories')) return stories;
+      if (url.startsWith('/api/chapter-summary'))
+        return {
+          summary: { events: 40, measured_ms: 3600000 },
+          artists: [{ key: 'alpha', name: 'Alpha' }],
+        };
+      return report;
+    },
+  });
+
+  const filterBtn = await screen.findByRole('button', {
+    name: 'Filter views by chapter',
+  });
+  const replaceSpy = vi.spyOn(window.history, 'replaceState');
+  const pushSpy = vi.spyOn(window.history, 'pushState');
+  await user.click(filterBtn);
+
+  expect(replaceSpy).not.toHaveBeenCalled();
+  expect(pushSpy).not.toHaveBeenCalled();
+  expect(window.location.search).toBe('?tab=explore&section=chapters&range=6m');
+
+  replaceSpy.mockRestore();
+  pushSpy.mockRestore();
 });

@@ -1918,4 +1918,14 @@ it('scrubs Discovery journeys directly on the SVG chart and syncs clickable come
       ".explore-return-grid > button[aria-pressed='true'] :: border-color",
     ),
   ).toBe('var(--purple)');
+  // Muted text misses 4.5:1 on the tinted hover and pressed backgrounds.
+  const tintedLabel = [...decls].find(
+    ([name]) =>
+      name.includes('.explore-return-grid > button:hover > span') &&
+      name.includes(
+        ".explore-return-grid > button[aria-pressed='true'] > span",
+      ) &&
+      name.endsWith(':: color'),
+  );
+  expect(tintedLabel?.[1]).toBe('var(--text)');
 });

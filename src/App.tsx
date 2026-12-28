@@ -804,6 +804,23 @@ function Workspace({
         : { ...was, coverageYear: nextYear, coverageDay: normalized },
     );
   }, []);
+  const filterByChapter = useCallback(
+    (from: string, to: string) => {
+      if (!isValidIsoDate(from) || !isValidIsoDate(to) || from > to) return;
+      const nextFilters: Filters = {
+        ...localFiltersRef.current,
+        range: 'custom',
+        from,
+        to,
+      };
+      localFiltersRef.current = nextFilters;
+      setFilters(nextFilters);
+      setBeforeSpan(null);
+      setInvalidUrlPeriod(null);
+      navigate({ tab: 'favorites', section: 'top' });
+    },
+    [navigate],
+  );
   const openActivityDay = useCallback(
     (day: string) => {
       if (!isValidIsoDate(day)) return;
@@ -1535,10 +1552,7 @@ function Workspace({
                     onStoryMonthChange={setStoryMonth}
                     onStoryMetricChange={setStoryMetric}
                     onChapterChange={setLifeChapter}
-                    onFilterChapter={(from, to) => {
-                      applyCustomPeriod(from, to);
-                      navigate({ tab: 'favorites', section: 'top' });
-                    }}
+                    onFilterChapter={filterByChapter}
                     archiveEmpty={archiveEmpty}
                     journeyLaunch={journeyLaunch}
                     onReturnFromJourney={(from) => {

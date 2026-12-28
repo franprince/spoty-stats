@@ -436,6 +436,11 @@
     color: var(--muted);
     font-size: var(--fs-meta);
   }
+  /* Muted text falls under 4.5:1 on the tinted hover and pressed grounds. */
+  .explore-return-grid > button:hover > span,
+  .explore-return-grid > button[aria-pressed='true'] > span {
+    color: var(--text);
+  }
 
   .context-grid {
     display: grid;

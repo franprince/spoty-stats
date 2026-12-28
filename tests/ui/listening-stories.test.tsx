@@ -2640,3 +2640,179 @@ it('tracks horizontal overflow attributes on genre, turning, and month album she
     expect(shelf).not.toHaveAttribute('data-more-end');
   }
 });
+
+it('toggles Origins country selection off on repeat clicks, close button, metric switch, and missing-country month scrubs', async () => {
+  const user = userEvent.setup();
+  const originsWithUnknown: ListeningStoriesOrigins = {
+    months: [
+      {
+        month: '2025-01',
+        countries: [value('AR', 0.6), value('unknown', 0.4)],
+        origin_coverage: 0.6,
+      },
+      { month: '2025-02', countries: [], origin_coverage: 0 },
+      { month: '2025-03', countries: [value('UY', 1)], origin_coverage: 1 },
+    ],
+    origins: {
+      entries: [],
+      artists: [
+        { key: 'A', name: 'A', events: 100, countries: ['AR'] },
+        { key: 'B', name: 'B', events: 100, countries: ['UY'] },
+        { key: 'U', name: 'Unknown Artist', events: 40, countries: [] },
+      ],
+      countries: [
+        { ...value('AR', 0.4), artist_count: 1 },
+        { ...value('UY', 0.4), artist_count: 1 },
+        { ...value('unknown', 0.2), artist_count: 1 },
+      ],
+      unknown_events: 40,
+    },
+  };
+  mount(async (url) => {
+    if (url.startsWith(originsUrl)) {
+      return new Response(JSON.stringify(originsWithUnknown));
+    }
+    return new Response(JSON.stringify(data));
+  });
+
+  await screen.findByRole('heading', { name: /Your soundtrack/ });
+  await user.click(screen.getByText('Your music around the world'));
+  const origin = (
+    await screen.findByRole('heading', {
+      name: 'Where your soundtrack came from',
+    })
+  ).closest('section')!;
+
+  // 1. Country button toggles on and off on repeat click.
+  const argentinaBtn = within(origin).getByRole('button', {
+    name: /Argentina\s*60%/,
+  });
+  await user.click(argentinaBtn);
+  expect(argentinaBtn).toHaveAttribute('aria-pressed', 'true');
+  expect(
+    within(origin).getByRole('heading', {
+      name: 'Argentina · contributing artists',
+    }),
+  ).toBeInTheDocument();
+
+  await user.click(argentinaBtn);
+  expect(argentinaBtn).toHaveAttribute('aria-pressed', 'false');
+  expect(
+    within(origin).queryByRole('heading', {
+      name: 'Argentina · contributing artists',
+    }),
+  ).not.toBeInTheDocument();
+
+  // 2. Map circle toggles on and off on repeat click.
+  const argentinaCircle =
+    origin.querySelector<SVGCircleElement>('.story-country')!;
+  await user.click(argentinaCircle);
+  expect(argentinaCircle).toHaveClass('selected');
+  expect(argentinaBtn).toHaveAttribute('aria-pressed', 'true');
+  expect(
+    within(origin).getByRole('heading', {
+      name: 'Argentina · contributing artists',
+    }),
+  ).toBeInTheDocument();
+
+  await user.click(argentinaCircle);
+  expect(argentinaCircle).not.toHaveClass('selected');
+  expect(argentinaBtn).toHaveAttribute('aria-pressed', 'false');
+  expect(
+    within(origin).queryByRole('heading', {
+      name: 'Argentina · contributing artists',
+    }),
+  ).not.toBeInTheDocument();
+
+  // 3. Inline Close button dismisses the callout and clears pressed/selected state.
+  await user.click(argentinaBtn);
+  const closeBtn = within(origin).getByRole('button', {
+    name: 'Close Argentina contributing artists',
+  });
+  expect(closeBtn).toHaveTextContent('Close');
+  await user.click(closeBtn);
+  expect(argentinaBtn).toHaveAttribute('aria-pressed', 'false');
+  expect(argentinaCircle).not.toHaveClass('selected');
+  expect(
+    within(origin).queryByRole('heading', {
+      name: 'Argentina · contributing artists',
+    }),
+  ).not.toBeInTheDocument();
+
+  // 4. Unknown remains selectable (absent from mapValues, present in values) and
+  //    contributor buttons still open EntityDetailsDialog.
+  const unknownBtn = within(origin).getByRole('button', {
+    name: /Unknown\s*40%/,
+  });
+  await user.click(unknownBtn);
+  expect(unknownBtn).toHaveAttribute('aria-pressed', 'true');
+  expect(
+    within(origin).getByRole('heading', {
+      name: 'Unknown · contributing artists',
+    }),
+  ).toBeInTheDocument();
+  await user.click(
+    within(origin).getByRole('button', { name: 'Unknown Artist' }),
+  );
+  await waitFor(() =>
+    expect(screen.getByRole('dialog')).toHaveTextContent(
+      'artist: Unknown Artist (U)',
+    ),
+  );
+
+  // 5. Switching Country measure clears the active country selection.
+  await user.selectOptions(
+    within(origin).getByLabelText('Country measure'),
+    'artists',
+  );
+  expect(
+    within(origin).queryByRole('heading', {
+      name: 'Unknown · contributing artists',
+    }),
+  ).not.toBeInTheDocument();
+  await user.selectOptions(
+    within(origin).getByLabelText('Country measure'),
+    'share',
+  );
+
+  // 6. Scrubbing to a gap month or a month lacking the selected country clears it,
+  //    and scrubbing back does not reopen the dismissed callout.
+  await user.click(
+    within(origin).getByRole('button', { name: /Argentina\s*60%/ }),
+  );
+  expect(
+    within(origin).getByRole('heading', {
+      name: 'Argentina · contributing artists',
+    }),
+  ).toBeInTheDocument();
+
+  await user.click(timeline().getByRole('button', { name: 'Next step' }));
+  expect(
+    within(origin).queryByRole('heading', {
+      name: 'Argentina · contributing artists',
+    }),
+  ).not.toBeInTheDocument();
+
+  await user.click(timeline().getByRole('button', { name: 'Next step' }));
+  const uruguayBtn = within(origin).getByRole('button', {
+    name: /Uruguay\s*100%/,
+  });
+  await user.click(uruguayBtn);
+  expect(
+    within(origin).getByRole('heading', {
+      name: 'Uruguay · contributing artists',
+    }),
+  ).toBeInTheDocument();
+
+  // Scrub back to Jan 2025 (no Uruguay): callout clears and stays cleared.
+  await user.click(timeline().getByRole('button', { name: 'Previous step' }));
+  await user.click(timeline().getByRole('button', { name: 'Previous step' }));
+  expect(
+    within(origin).queryByRole('heading', {
+      name: /contributing artists/,
+    }),
+  ).not.toBeInTheDocument();
+  expect(
+    within(origin).getByRole('button', { name: /Argentina\s*60%/ }),
+  ).toHaveAttribute('aria-pressed', 'false');
+});

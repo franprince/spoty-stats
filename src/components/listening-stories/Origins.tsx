@@ -131,6 +131,16 @@ export const Origins = memo(
           : [],
       [originsData, country],
     );
+    const toggleCountry = useCallback((key: string) => {
+      setCountry((current) => (current === key ? '' : key));
+    }, []);
+    if (
+      originsData &&
+      country &&
+      !values.some((item) => item.key === country)
+    ) {
+      setCountry('');
+    }
     const originByArtist = useMemo(
       () =>
         new Map(
@@ -182,7 +192,10 @@ export const Origins = memo(
         <Field label="Country measure">
           <Select
             value={metric}
-            onChange={(event) => setMetric(event.target.value as typeof metric)}
+            onChange={(event) => {
+              setMetric(event.target.value as typeof metric);
+              setCountry('');
+            }}
           >
             <option value="share">Monthly recorded event share</option>
             <option value="artists">Distinct artists in selected period</option>
@@ -199,17 +212,26 @@ export const Origins = memo(
           metric={metric}
           country={country}
           reducedMotion={reducedMotion}
-          onSelectCountry={setCountry}
+          onSelectCountry={toggleCountry}
         />
         <OriginsCountryList
           sortedValues={sortedValues}
           metric={metric}
           country={country}
-          onSelectCountry={setCountry}
+          onSelectCountry={toggleCountry}
         />
         {country && (
           <div className="story-callout">
-            <h3>{countryLabel(country)} · contributing artists</h3>
+            <div className="story-callout-header">
+              <h3>{countryLabel(country)} · contributing artists</h3>
+              <button
+                type="button"
+                aria-label={`Close ${countryLabel(country)} contributing artists`}
+                onClick={() => setCountry('')}
+              >
+                Close
+              </button>
+            </div>
             <p>
               Event totals below cover the dashboard date range (not the month
               brush).

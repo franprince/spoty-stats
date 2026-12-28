@@ -6,12 +6,6 @@ import {
   type ExportDimensions,
 } from './card-export';
 
-export type CardDownloadOptions = {
-  fallbackOnImageError?: boolean;
-  fallbackMessage?: string;
-  formatError?: (error: unknown) => string;
-};
-
 const DEFAULT_FALLBACK_MESSAGE =
   'Card saved with the record sleeve: the artwork could not be downloaded.';
 
@@ -24,7 +18,6 @@ export function useCardDownload(
   filename: string,
   success: string,
   size?: ExportDimensions,
-  options?: CardDownloadOptions,
 ) {
   const svg = useRef<SVGSVGElement>(null);
   const [saving, setSaving] = useState(false);
@@ -36,22 +29,16 @@ export function useCardDownload(
     setSaving(true);
     setMessage('');
     setError('');
-    const fallbackOnImageError = options?.fallbackOnImageError ?? true;
-    const fallbackMessage =
-      options?.fallbackMessage ?? DEFAULT_FALLBACK_MESSAGE;
     try {
       const { blob, usedFallback } = await exportSvgWithFallback(
         current,
         size,
-        fallbackOnImageError
-          ? () =>
-              current.querySelector('image') ? stripSvgImages(current) : null
-          : undefined,
+        () => (current.querySelector('image') ? stripSvgImages(current) : null),
       );
       downloadBlob(blob, filename);
-      setMessage(usedFallback && fallbackMessage ? fallbackMessage : success);
+      setMessage(usedFallback ? DEFAULT_FALLBACK_MESSAGE : success);
     } catch (reason) {
-      setError((options?.formatError ?? defaultError)(reason));
+      setError(defaultError(reason));
     } finally {
       setSaving(false);
     }

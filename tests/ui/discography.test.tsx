@@ -1271,3 +1271,37 @@ it('recovers inverted chapter dates via the inline Swap button between From and 
   expect(through).not.toHaveAttribute('aria-invalid');
   expect(submit).toBeEnabled();
 });
+
+it('shows Filter views by chapter only for saved chapters and passes its date span', async () => {
+  const user = userEvent.setup();
+  const onFilterChapter = vi.fn();
+  stub({ chapters: [TRIP] });
+  renderWithQuery(
+    <LifeChapters
+      active
+      query={ALL}
+      onCompare={vi.fn()}
+      onFilterChapter={onFilterChapter}
+    />,
+  );
+
+  const buttons = await spines();
+  // Default open record is Winter tapes (not a saved chapter): no filter button.
+  expect(
+    within(liner()).queryByRole('button', { name: 'Filter views by chapter' }),
+  ).not.toBeInTheDocument();
+
+  // Pull the saved Trip chapter spine: button renders inside .disco-liner-actions.
+  const tripSpine = buttons.find((b) =>
+    b.getAttribute('aria-label')?.startsWith('Trip,'),
+  )!;
+  await user.click(tripSpine);
+
+  const filterBtn = within(liner()).getByRole('button', {
+    name: 'Filter views by chapter',
+  });
+  expect(filterBtn.closest('.disco-liner-actions')).not.toBeNull();
+  await user.click(filterBtn);
+  expect(onFilterChapter).toHaveBeenCalledTimes(1);
+  expect(onFilterChapter).toHaveBeenCalledWith(TRIP.from_day, TRIP.to_day);
+});

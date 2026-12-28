@@ -1829,7 +1829,9 @@ it('scrubs Discovery journeys directly on the SVG chart and syncs clickable come
   fireEvent.pointerMove(chart, { clientX: 550, pointerId: 2 });
   expect(slider).toHaveValue('1');
 
-  // Wide container (920x180) letterboxes the 720x180 viewBox by 100px on each side.
+  // Wide container (920x180) letterboxes the 720x180 viewBox by 100px on each side
+  // (plot spans x=100..820, 144px per month). Interior points x=200 (2025-01) and
+  // x=720 (2025-05) would map to 2025-02 and 2025-04 if letterboxing were ignored.
   vi.spyOn(chart, 'getBoundingClientRect').mockReturnValue({
     left: 0,
     top: 0,
@@ -1841,8 +1843,20 @@ it('scrubs Discovery journeys directly on the SVG chart and syncs clickable come
     y: 0,
     toJSON: () => {},
   });
-  // Clicking at x=100 (left edge of rendered bars) selects index 0; x=819 (right edge) selects index 4.
-  fireEvent.pointerDown(chart, { clientX: 100, pointerId: 4, button: 0 });
+  fireEvent.pointerDown(chart, { clientX: 200, pointerId: 4, button: 0 });
+  expect(slider).toHaveValue('0');
+  expect(slider).toHaveAttribute(
+    'aria-valuetext',
+    '2025-01: 10 recorded events',
+  );
+  fireEvent.pointerMove(chart, { clientX: 720, pointerId: 4 });
+  expect(slider).toHaveValue('4');
+  expect(slider).toHaveAttribute(
+    'aria-valuetext',
+    '2025-05: 10 recorded events',
+  );
+  // Edges of the rendered bars: x=100 selects index 0; x=819 selects index 4.
+  fireEvent.pointerMove(chart, { clientX: 100, pointerId: 4 });
   expect(slider).toHaveValue('0');
   fireEvent.pointerMove(chart, { clientX: 819, pointerId: 4 });
   expect(slider).toHaveValue('4');

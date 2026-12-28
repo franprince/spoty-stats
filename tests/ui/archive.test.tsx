@@ -388,6 +388,58 @@ describe('offline app', () => {
     },
   );
 
+  it('gates ImportSection behind a loading panel while /api/archive is pending', async () => {
+    let resolveArchive!: (response: Response) => void;
+    const pendingArchive = new Promise<Response>((resolve) => {
+      resolveArchive = resolve;
+    });
+    const fetcher = vi.fn((input: string) => {
+      if (input === '/api/archive') return pendingArchive;
+      const value =
+        input === '/api/import/jobs'
+          ? { jobs: [] }
+          : input === '/api/imports'
+            ? { imports: [] }
+            : input === '/api/backups'
+              ? { backups: [] }
+              : archive;
+      return Promise.resolve(
+        new Response(JSON.stringify(value), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+    });
+    vi.stubGlobal('fetch', fetcher);
+    mount(<ImportSection />);
+
+    const status = screen.getByRole('status');
+    expect(status).toHaveTextContent('Loading archive details…');
+    expect(status).toHaveClass('ui-panel', 'archive-wide');
+    expect(
+      screen.queryByRole('heading', { name: 'Add your listening history' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: 'Export archive data' }),
+    ).not.toBeInTheDocument();
+
+    resolveArchive(
+      new Response(JSON.stringify(archive), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Add your listening history',
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText('Loading archive details…'),
+    ).not.toBeInTheDocument();
+  });
+
   it('gates ConnectionsSection behind a loading panel while /api/archive is pending', async () => {
     let resolveArchive!: (response: Response) => void;
     const pendingArchive = new Promise<Response>((resolve) => {

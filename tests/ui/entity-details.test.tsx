@@ -1661,3 +1661,305 @@ it('pops back to an existing stack entry instead of pushing duplicates when navi
   ).not.toBeInTheDocument();
   expect(artistTitle).toHaveFocus();
 });
+
+it('omits the empty Overview tab for a standard Spotify-URI track and shows catalog sections immediately', async () => {
+  const trackKey = 'spotify:track:' + 'c'.repeat(22);
+  let release: () => void = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => {
+      await gate;
+      return new Response(
+        JSON.stringify({
+          ...ARTIST,
+          kind: 'track',
+          key: trackKey,
+          name: 'Midnight City',
+          artist: 'M83',
+          music_artist: undefined,
+          music_track: true,
+          tracks: [],
+          albums: [],
+          on_this_day: null,
+          catalog: {
+            kind: 'track',
+            id: 'c'.repeat(22),
+            name: 'Midnight City',
+            artist: 'M83',
+            album: "Hurry Up, We're Dreaming",
+            album_id: null,
+            image: null,
+            genres: [],
+            release_date: '2011-10-18',
+            source: 'spotify-api',
+            recovered_at: '2026-01-01T00:00:00Z',
+          },
+        }),
+      );
+    }),
+  );
+
+  open({
+    kind: 'track',
+    entity: {
+      ...item('track', trackKey, 'Midnight City'),
+      artist: 'M83',
+      uri: trackKey,
+    },
+  });
+
+  const dialog = await screen.findByRole('dialog', { name: 'Midnight City' });
+  // While loading, no empty tab bar flashes and catalog section is shown immediately.
+  expect(within(dialog).queryByRole('tablist')).not.toBeInTheDocument();
+  expect(dialog.querySelector('.details-tabs')).toBeNull();
+  expect(dialog.querySelector('.details-tabs-anchor')).toBeNull();
+  const tiles = dialog.querySelector('.details-tiles')!;
+  expect(tiles).not.toHaveAttribute('role');
+  expect(tiles).not.toHaveAttribute('id');
+  expect(tiles).not.toHaveAttribute('aria-labelledby');
+  expect(
+    within(dialog).getByRole('heading', { name: 'Saved catalog data' }),
+  ).toBeInTheDocument();
+
+  release();
+  expect(
+    await within(dialog).findByText('Release date: 2011-10-18'),
+  ).toBeInTheDocument();
+  expect(within(dialog).queryByRole('tablist')).not.toBeInTheDocument();
+  expect(within(dialog).queryByRole('tabpanel')).not.toBeInTheDocument();
+  expect(
+    within(dialog).getByRole('button', { name: 'Exclude song Midnight City' }),
+  ).toBeInTheDocument();
+  expect(
+    within(dialog).getByRole('button', { name: 'Review this track’s groups' }),
+  ).toBeInTheDocument();
+  expect(
+    within(dialog).getByRole('button', { name: 'Fetch missing details' }),
+  ).toBeInTheDocument();
+});
+
+it('keeps Overview and Catalog & options tabs for grouped, name-only, and On this day tracks', async () => {
+  const user = userEvent.setup();
+  const trackKey = 'spotify:track:' + 'd'.repeat(22);
+  const trackItem: Ranking = {
+    ...item('track', trackKey, 'Grouped Song'),
+    uri: trackKey,
+  };
+
+  // 1. Grouped Spotify-URI track keeps both tabs with Overview selected.
+  serve({
+    '/api/entity': {
+      ...ARTIST,
+      kind: 'track',
+      key: trackKey,
+      name: 'Grouped Song',
+      music_artist: undefined,
+      music_track: true,
+      tracks: [],
+      albums: [],
+      on_this_day: null,
+      grouping: {
+        key: 'group:1',
+        name: 'Grouped Song',
+        artist: 'Beta',
+        album: null,
+        members: [ranking(1), ranking(2)],
+      },
+    },
+  });
+  open({ kind: 'track', entity: trackItem });
+  expect(
+    await screen.findByText(/These statistics combine 2 Spotify IDs/),
+  ).toBeInTheDocument();
+  expect(screen.getByRole('tab', { name: 'Overview' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  expect(
+    screen.getByRole('tab', { name: 'Catalog & options' }),
+  ).toBeInTheDocument();
+  await user.click(screen.getByRole('tab', { name: 'Catalog & options' }));
+  expect(
+    screen.getByRole('heading', { name: 'Saved catalog data' }),
+  ).toBeInTheDocument();
+  cleanup();
+
+  // 2. Name-only track without uri keeps both tabs with Overview selected.
+  serve({
+    '/api/entity': {
+      ...ARTIST,
+      kind: 'track',
+      key: 'local:music:beta:name-only',
+      name: 'Name Only Song',
+      music_artist: undefined,
+      music_track: true,
+      tracks: [],
+      albums: [],
+      on_this_day: null,
+    },
+  });
+  open({
+    kind: 'track',
+    entity: item('track', 'local:music:beta:name-only', 'Name Only Song'),
+  });
+  expect(
+    await screen.findByText(/This history identity uses source names/),
+  ).toBeInTheDocument();
+  expect(screen.getByRole('tab', { name: 'Overview' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  expect(
+    screen.getByRole('tab', { name: 'Catalog & options' }),
+  ).toBeInTheDocument();
+  cleanup();
+
+  // 3. Spotify-URI track with embedded on_this_day data keeps both tabs.
+  serve({
+    '/api/entity': {
+      ...ARTIST,
+      kind: 'track',
+      key: trackKey,
+      name: 'Anniversary Song',
+      music_artist: undefined,
+      music_track: true,
+      tracks: [],
+      albums: [],
+      on_this_day: {
+        day: '2026-11-20',
+        places: [
+          {
+            year: 2024,
+            place: 1,
+            events: 9,
+            measured_ms: 540000,
+            measured_events: 9,
+          },
+        ],
+      },
+    },
+  });
+  open({ kind: 'track', entity: { ...trackItem, name: 'Anniversary Song' } });
+  expect(
+    await screen.findByRole('heading', { name: 'On this day' }),
+  ).toBeInTheDocument();
+  expect(screen.getByRole('tab', { name: 'Overview' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  expect(
+    screen.getByRole('tab', { name: 'Catalog & options' }),
+  ).toBeInTheDocument();
+  cleanup();
+
+  // 4. Legacy payload without on_this_day falls back passively to cached ['on-this-day', query].
+  const client = createQueryClient();
+  client.setQueryData(['on-this-day', ALL], {
+    ...DAY,
+    years: [
+      {
+        ...DAY.years[0],
+        songs: [
+          {
+            key: trackKey,
+            name: 'Cached Song',
+            events: 15,
+            measured_ms: 0,
+            measured_events: 0,
+          },
+        ],
+      },
+    ],
+  });
+  serve({
+    '/api/entity': {
+      ...ARTIST,
+      kind: 'track',
+      key: trackKey,
+      name: 'Cached Song',
+      music_artist: undefined,
+      music_track: true,
+      tracks: [],
+      albums: [],
+    },
+  });
+  open({
+    kind: 'track',
+    entity: { ...trackItem, name: 'Cached Song' },
+    client,
+  });
+  expect(
+    await screen.findByRole('heading', { name: 'On this day' }),
+  ).toBeInTheDocument();
+  expect(screen.getByRole('tab', { name: 'Overview' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+});
+
+it('hides the tab bar when drilling from an artist into a standard Spotify-URI track and restores Overview on Back', async () => {
+  const user = userEvent.setup();
+  const trackKey = `spotify:track:${String(1).padStart(22, '0')}`;
+  const artistWithUriTrack: Detail = {
+    ...ARTIST,
+    tracks: [{ ...ranking(1), uri: trackKey }],
+  };
+  const standardTrack: Detail = {
+    ...ARTIST,
+    kind: 'track',
+    key: trackKey,
+    name: 'Song 1',
+    artist: 'Beta',
+    music_artist: undefined,
+    music_track: true,
+    events: 99,
+    tracks: [],
+    albums: [],
+    on_this_day: null,
+  };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string) => {
+      if (input.includes('kind=track'))
+        return new Response(JSON.stringify(standardTrack));
+      if (input.startsWith('/api/entity'))
+        return new Response(JSON.stringify(artistWithUriTrack));
+      return new Response('{}', { status: 500 });
+    }),
+  );
+
+  open();
+  const dialog = await screen.findByRole('dialog', { name: 'Beta' });
+  expect(within(dialog).getByRole('tab', { name: 'Overview' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+
+  const tracksSection = (
+    await within(dialog).findByRole('heading', {
+      name: 'Tracks in this selection',
+    })
+  ).closest('section')!;
+  await user.click(
+    within(tracksSection).getByRole('button', { name: /Song 1/ }),
+  );
+  await within(dialog).findByRole('heading', { level: 2, name: 'Song 1' });
+
+  expect(within(dialog).queryByRole('tablist')).not.toBeInTheDocument();
+  expect(
+    within(dialog).getByRole('heading', { name: 'Saved catalog data' }),
+  ).toBeInTheDocument();
+
+  await user.click(within(dialog).getByRole('button', { name: 'Back' }));
+  await within(dialog).findByRole('heading', { level: 2, name: 'Beta' });
+  expect(within(dialog).getByRole('tab', { name: 'Overview' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  expect(
+    within(dialog).getByRole('tab', { name: 'Catalog & options' }),
+  ).toBeInTheDocument();
+});

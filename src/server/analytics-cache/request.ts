@@ -167,6 +167,9 @@ export function calculationFor(url: URL): Calculation | null {
     if (search) params.set('search', search);
     return buildCalculation(kind, params);
   }
+  if (kind === '/api/archive/coverage') {
+    return buildCalculation(kind, new URLSearchParams());
+  }
   const filters = parseFilters(url.searchParams);
   const params = new URLSearchParams(
     Object.entries(filters).map(([k, v]) => [k, String(v)]),
@@ -199,8 +202,8 @@ export function calculationFor(url: URL): Calculation | null {
   if (kind === '/api/explore/coverage') {
     const year = parseOptionalCoverageYear(url.searchParams);
     const compact = parseCoverageCompact(url.searchParams);
+    if (compact) params.set('compact', '1');
     if (year !== undefined) params.set('year', String(year));
-    else if (compact) params.set('compact', '1');
   }
   if (kind === '/api/explore/journeys')
     for (const [key, value] of Object.entries(
@@ -219,6 +222,7 @@ export function calculationFor(url: URL): Calculation | null {
   if (kind === '/api/listening-stories/genre-artists') {
     const selection = genreArtistsSelection(url.searchParams);
     params.set('genre', selection.genre);
+    params.set('metric', selection.metric);
   }
   if (kind === '/api/artist-origins/artists') {
     // Artist search always reads music; other Content values share one entry.

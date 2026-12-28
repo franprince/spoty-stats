@@ -12,10 +12,13 @@ export type CardDownloadOptions = {
   formatError?: (error: unknown) => string;
 };
 
+const DEFAULT_FALLBACK_MESSAGE =
+  'Card saved with the record sleeve: the artwork could not be downloaded.';
+
 const defaultError = (error: unknown) =>
-  error instanceof Error
+  error instanceof Error && error.name === 'Error'
     ? error.message
-    : 'The card could not be saved. Please try again.';
+    : 'This browser could not export the card. Try another browser.';
 
 export function useCardDownload(
   filename: string,
@@ -33,21 +36,20 @@ export function useCardDownload(
     setSaving(true);
     setMessage('');
     setError('');
+    const fallbackOnImageError = options?.fallbackOnImageError ?? true;
+    const fallbackMessage =
+      options?.fallbackMessage ?? DEFAULT_FALLBACK_MESSAGE;
     try {
       const { blob, usedFallback } = await exportSvgWithFallback(
         current,
         size,
-        options?.fallbackOnImageError
+        fallbackOnImageError
           ? () =>
               current.querySelector('image') ? stripSvgImages(current) : null
           : undefined,
       );
       downloadBlob(blob, filename);
-      setMessage(
-        usedFallback && options?.fallbackMessage
-          ? options.fallbackMessage
-          : success,
-      );
+      setMessage(usedFallback && fallbackMessage ? fallbackMessage : success);
     } catch (reason) {
       setError((options?.formatError ?? defaultError)(reason));
     } finally {

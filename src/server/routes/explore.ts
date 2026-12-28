@@ -90,10 +90,10 @@ export function routeExploreReports(
     const year = parseOptionalCoverageYear(url.searchParams);
     const compact = parseCoverageCompact(url.searchParams);
     return json(
-      year !== undefined
-        ? explore.coverage(filters.timezone, year)
-        : compact
-          ? explore.coverageCompact(filters.timezone)
+      compact
+        ? explore.coverageCompact(filters.timezone, year)
+        : year !== undefined
+          ? explore.coverage(filters.timezone, year)
           : explore.coverage(filters.timezone),
     );
   }

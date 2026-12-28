@@ -1,6 +1,5 @@
 import { afterEach, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pageTemplate, publicBuild } from '../../src/server/home-page';
 import {
@@ -14,12 +13,9 @@ import {
   shareTitle,
 } from '../../src/server/public-page/meta';
 import { shareCardData, type ShareCardData } from '../../src/shared/share-card';
+import { createTempDir, removeTempDirs } from './fixtures/temp-dir';
 
-const directories: string[] = [];
-afterEach(() => {
-  for (const directory of directories.splice(0))
-    rmSync(directory, { recursive: true, force: true });
-});
+afterEach(removeTempDirs);
 
 const data: ShareCardData = {
   hours: 12345,
@@ -197,8 +193,7 @@ test('shareCardId is a deterministic 32-hex hash of canonical card content and d
 });
 
 test('shareCardFingerprint hashes packaged bundle assets while ignoring index.html timestamps and sourcemaps', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'spotystats-card-fp-'));
-  directories.push(dir);
+  const dir = createTempDir('spotystats-card-fp-');
   expect(await shareCardFingerprint(dir)).toBeUndefined();
 
   writeFileSync(join(dir, 'index.html'), '<script>lastModified:1</script>');

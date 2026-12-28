@@ -1456,6 +1456,53 @@ it('persists Coverage calendar year and day across reloads, Back navigation, and
   expect(window.location.search).toBe('?tab=data&section=coverage');
 });
 
+it('opens Activity filtered to a single day with all content types from Coverage calendar and restores Coverage on Back', async () => {
+  const user = userEvent.setup();
+  createFetchMock();
+
+  window.history.replaceState(
+    null,
+    '',
+    '/?tab=data&section=coverage&year=2024&day=2024-03-15&range=6m&content=podcast&minimum_ms=30000',
+  );
+  mountApp();
+  await screen.findByRole('heading', {
+    name: 'In the deck: 2024, month by month',
+  });
+  await screen.findByRole('button', { name: '2024-03-15: 14 records' });
+  const deckReadout = document.querySelector<HTMLElement>(
+    '.cov-deck-col .coverage-selection',
+  )!;
+  const link = within(deckReadout).getByRole('link', {
+    name: 'View in Activity',
+  });
+  expect(link).toHaveAttribute(
+    'href',
+    '?tab=data&section=activity&range=custom&from=2024-03-15&to=2024-03-15&content=all',
+  );
+
+  const pushSpy = vi.spyOn(window.history, 'pushState');
+  await user.click(link);
+  await waitFor(() =>
+    expect(window.location.search).toBe(
+      '?tab=data&section=activity&range=custom&from=2024-03-15&to=2024-03-15&content=all',
+    ),
+  );
+  expect(pushSpy).toHaveBeenCalledTimes(1);
+
+  window.history.back();
+  await screen.findByRole('heading', {
+    name: 'In the deck: 2024, month by month',
+  });
+  expect(window.location.search).toBe(
+    '?tab=data&section=coverage&year=2024&day=2024-03-15&range=6m&content=podcast&minimum_ms=30000',
+  );
+  expect(
+    await screen.findByRole('button', { name: '2024-03-15: 14 records' }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  pushSpy.mockRestore();
+});
+
 it('persists Listening stories month (replaceState) and metric (pushState) across reloads, Back, and strips invalid params', async () => {
   const user = userEvent.setup();
   createFetchMock();

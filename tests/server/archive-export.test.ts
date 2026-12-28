@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createArchiveExport } from '../../src/server/archive-export';
 import { openDatabase, writeState } from '../../src/server/database';
@@ -8,11 +7,13 @@ import { createFetch } from '../../src/server/fetch';
 import { createApp } from '../../src/server/http';
 import { exportBackup, importHistory } from '../../src/server/importer';
 import { restoreBackup } from '../../src/server/importer/backup';
+import { createTempDir, removeTempDirs } from './fixtures/temp-dir';
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) await cleanup();
 });
+afterEach(removeTempDirs);
 
 const base = 'http://127.0.0.1:3005';
 
@@ -50,14 +51,13 @@ async function waitForExit(pid: number, timeoutMs = 5000): Promise<void> {
 
 describe('streaming full archive export', () => {
   test('file-backed GET /api/export streams valid v9 archive JSON matching exportBackup and restores cleanly', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'spotystats-archive-export-'));
+    const root = createTempDir('spotystats-archive-export-');
     const dbPath = join(root, 'archive.db');
     const db = openDatabase(dbPath);
     const app = createApp(db, { publicUrl: base });
     cleanups.push(async () => {
       await app.close();
       db.close();
-      await rm(root, { recursive: true, force: true });
     });
 
     importHistory(db, 'history.json', [
@@ -127,7 +127,7 @@ describe('streaming full archive export', () => {
   });
 
   test('aborting GET /api/export kills the child worker and leaves no orphan process', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'spotystats-export-abort-'));
+    const root = createTempDir('spotystats-export-abort-');
     const dbPath = join(root, 'archive.db');
     const pidFile = join(root, 'worker.pid');
     const slowWorker = join(root, 'slow-worker.ts');
@@ -146,7 +146,6 @@ describe('streaming full archive export', () => {
     cleanups.push(async () => {
       await app.close();
       db.close();
-      await rm(root, { recursive: true, force: true });
     });
 
     const controller = new AbortController();
@@ -165,7 +164,7 @@ describe('streaming full archive export', () => {
   });
 
   test('canceling the streamed response body kills the child worker', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'spotystats-export-cancel-'));
+    const root = createTempDir('spotystats-export-cancel-');
     const dbPath = join(root, 'archive.db');
     const pidFile = join(root, 'worker.pid');
     const streamingWorker = join(root, 'streaming-worker.ts');
@@ -187,7 +186,6 @@ describe('streaming full archive export', () => {
     cleanups.push(async () => {
       await app.close();
       db.close();
-      await rm(root, { recursive: true, force: true });
     });
 
     const response = await app.handle(new Request(`${base}/api/export`));
@@ -201,7 +199,7 @@ describe('streaming full archive export', () => {
   });
 
   test('enforces bounded concurrency cap and worker timeout', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'spotystats-export-cap-'));
+    const root = createTempDir('spotystats-export-cap-');
     const dbPath = join(root, 'archive.db');
     const pidFile = join(root, 'worker.pid');
     const slowWorker = join(root, 'slow-worker.ts');
@@ -223,7 +221,6 @@ describe('streaming full archive export', () => {
     cleanups.push(async () => {
       await app.close();
       db.close();
-      await rm(root, { recursive: true, force: true });
     });
 
     const first = app.handle(new Request(`${base}/api/export`));
@@ -243,9 +240,7 @@ describe('streaming full archive export', () => {
   });
 
   test('a slow download is not cut off by the worker timeout', async () => {
-    const root = await mkdtemp(
-      join(tmpdir(), 'spotystats-export-slow-client-'),
-    );
+    const root = createTempDir('spotystats-export-slow-client-');
     const dbPath = join(root, 'archive.db');
     const bigWorker = join(root, 'big-worker.ts');
     // 8 MiB is far more than a pipe buffers, so the worker blocks on the
@@ -265,7 +260,6 @@ describe('streaming full archive export', () => {
     cleanups.push(async () => {
       await archiveExport.close();
       db.close();
-      await rm(root, { recursive: true, force: true });
     });
 
     const response = await archiveExport.stream();
@@ -300,7 +294,7 @@ describe('streaming full archive export', () => {
   });
 
   test('app.close() terminates an in-flight archive export worker', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'spotystats-export-close-'));
+    const root = createTempDir('spotystats-export-close-');
     const dbPath = join(root, 'archive.db');
     const pidFile = join(root, 'worker.pid');
     const slowWorker = join(root, 'slow-worker.ts');
@@ -319,7 +313,6 @@ describe('streaming full archive export', () => {
     cleanups.push(async () => {
       await app.close();
       db.close();
-      await rm(root, { recursive: true, force: true });
     });
 
     const pending = app.handle(new Request(`${base}/api/export`));
@@ -334,7 +327,7 @@ describe('streaming full archive export', () => {
   });
 
   test('concurrent GET /api/health stays responsive during file-backed GET /api/export', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'spotystats-export-health-'));
+    const root = createTempDir('spotystats-export-health-');
     const dbPath = join(root, 'archive.db');
     const db = openDatabase(dbPath);
 
@@ -362,7 +355,6 @@ describe('streaming full archive export', () => {
       server.stop(true);
       await app.close();
       db.close();
-      await rm(root, { recursive: true, force: true });
     });
 
     // Warm up server
@@ -400,14 +392,13 @@ describe('streaming full archive export', () => {
   });
 
   test('WAL checkpoint completes while a large archive download reader is paused', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'spotystats-export-wal-'));
+    const root = createTempDir('spotystats-export-wal-');
     const dbPath = join(root, 'archive.db');
     const db = openDatabase(dbPath);
     const archiveExport = createArchiveExport(db);
     cleanups.push(async () => {
       await archiveExport.close();
       db.close();
-      await rm(root, { recursive: true, force: true });
     });
 
     // Seed a large enough archive (>4 MiB JSON) that stdout cannot fit in the

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   act,
@@ -205,11 +206,21 @@ const archiveAnswer = (
   years: Record<string, CoverageDayRecord[]> = answers,
   first: string | null = FIRST,
   last: string | null = LAST,
+  requestedYear?: number,
 ) => {
   const keys = Object.keys(years)
     .map(Number)
     .sort((a, b) => a - b);
-  const activeYear = keys.length ? keys[keys.length - 1] : null;
+  const startYear = keys.length ? keys[0] : null;
+  const endYear = keys.length ? keys[keys.length - 1] : null;
+  const activeYear =
+    startYear !== null &&
+    endYear !== null &&
+    requestedYear !== undefined &&
+    requestedYear >= startYear &&
+    requestedYear <= endYear
+      ? requestedYear
+      : endYear;
   return {
     first,
     last,
@@ -229,6 +240,17 @@ const respondCoverage =
   async (url: string) => {
     const params = new URL(url, 'http://local').searchParams;
     const yearParam = params.get('year');
+    const compact = params.get('compact') === '1';
+    if (compact) {
+      return json(
+        archiveAnswer(
+          years,
+          first,
+          last,
+          yearParam !== null ? Number(yearParam) : undefined,
+        ),
+      );
+    }
     if (yearParam !== null) {
       const y = Number(yearParam);
       return json({
@@ -243,6 +265,8 @@ const respondCoverage =
 function mount(
   respond: (url: string) => Promise<Response> = respondCoverage(),
   shown: DashboardReport = tapeReport,
+  year?: number | null,
+  onOpenActivityDay?: (day: string) => void,
 ) {
   const requests: string[] = [];
   vi.stubGlobal(
@@ -252,7 +276,14 @@ function mount(
       return respond(input);
     }),
   );
-  const view = renderWithQuery(<CoverageCalendar active report={shown} />);
+  const view = renderWithQuery(
+    <CoverageCalendar
+      active
+      report={shown}
+      year={year}
+      onOpenActivityDay={onOpenActivityDay}
+    />,
+  );
   return { ...view, requests };
 }
 // The month tapes hold about 370 day buttons, and a role query over the
@@ -366,6 +397,60 @@ describe('Coverage as tape', () => {
       '/api/explore/coverage?timezone=UTC&compact=1',
       '/api/explore/coverage?timezone=UTC&year=2024',
     ]);
+  });
+
+  it('loads a non-latest initial year in one composed compact request and switches years without refetching summaries', async () => {
+    const user = userEvent.setup();
+    const requests: string[] = [];
+    const respond = respondCoverage();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: string) => {
+        requests.push(input);
+        return respond(input);
+      }),
+    );
+    function ControlledCoverage() {
+      const [year, setYear] = useState<number | null>(2024);
+      return (
+        <CoverageCalendar
+          active
+          report={tapeReport}
+          year={year}
+          onYearChange={setYear}
+        />
+      );
+    }
+    renderWithQuery(<ControlledCoverage />);
+    await tower();
+    expect(await monthsHeading(2024)).toBeInTheDocument();
+    expect(yearButton(2024)).toHaveAttribute('aria-pressed', 'true');
+    expect(dayButton('2024-03-01: 3 records')).toBeInTheDocument();
+    expect(requests).toEqual([
+      '/api/explore/coverage?timezone=UTC&compact=1&year=2024',
+    ]);
+
+    // Switching to another year uses the single-year endpoint and does not refetch compact summaries.
+    await user.click(yearButton(2026));
+    expect(await monthsHeading(2026)).toBeInTheDocument();
+    expect(requests).toEqual([
+      '/api/explore/coverage?timezone=UTC&compact=1&year=2024',
+      '/api/explore/coverage?timezone=UTC&year=2026',
+    ]);
+
+    // Switching back to the initial year hits the cached year entry.
+    await user.click(yearButton(2024));
+    expect(await monthsHeading(2024)).toBeInTheDocument();
+    expect(requests).toEqual([
+      '/api/explore/coverage?timezone=UTC&compact=1&year=2024',
+      '/api/explore/coverage?timezone=UTC&year=2026',
+    ]);
+  });
+
+  it('omits out-of-bounds initial years from the compact request', async () => {
+    const { requests } = mount(respondCoverage(), tapeReport, 1800);
+    await tower();
+    expect(requests[0]).toBe('/api/explore/coverage?timezone=UTC&compact=1');
   });
 
   it('only re-renders the 1 or 2 affected months when selecting days or moving focus across months', async () => {
@@ -661,6 +746,92 @@ describe('Coverage as tape', () => {
     expect(off).toHaveAttribute('data-off');
     expect(off).not.toHaveAttribute('data-gap');
     expect(dayButton('2026-01-10: 8 records')).toHaveClass('level-4');
+  });
+
+  it('links recorded days to Activity for that single day and omits the link for blank or off-tape days', async () => {
+    const user = userEvent.setup();
+    const onOpenActivityDay = vi.fn();
+    mount(respondCoverage(), tapeReport, undefined, onOpenActivityDay);
+    await tower();
+
+    await user.click(dayButton('2026-01-04: 2 records'));
+    const expectedHref =
+      '?tab=data&section=activity&range=custom&from=2026-01-04&to=2026-01-04&content=all';
+    const deckReadout = document.querySelector<HTMLElement>(
+      '.cov-deck-col .coverage-selection',
+    )!;
+    const nearReadout = monthTape('January').querySelector<HTMLElement>(
+      '.cov-selection-near',
+    )!;
+    const deckLink = within(deckReadout).getByRole('link', {
+      name: 'View in Activity',
+    });
+    const nearLink = within(nearReadout).getByRole('link', {
+      name: 'View in Activity',
+    });
+    expect(deckLink).toHaveAttribute('href', expectedHref);
+    expect(nearLink).toHaveAttribute('href', expectedHref);
+
+    // Modified and non-primary clicks preserve default link behavior.
+    for (const init of [
+      { ctrlKey: true, button: 0 },
+      { metaKey: true, button: 0 },
+      { shiftKey: true, button: 0 },
+      { altKey: true, button: 0 },
+      { button: 1 },
+    ]) {
+      const event = new MouseEvent('click', {
+        bubbles: true,
+        cancelable: true,
+        ...init,
+      });
+      deckLink.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(false);
+    }
+    expect(onOpenActivityDay).not.toHaveBeenCalled();
+
+    // Plain left-click prevents default and invokes onOpenActivityDay.
+    const plainDeckClick = new MouseEvent('click', {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+    });
+    deckLink.dispatchEvent(plainDeckClick);
+    expect(plainDeckClick.defaultPrevented).toBe(true);
+    expect(onOpenActivityDay).toHaveBeenCalledTimes(1);
+    expect(onOpenActivityDay).toHaveBeenLastCalledWith('2026-01-04');
+
+    const plainNearClick = new MouseEvent('click', {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+    });
+    nearLink.dispatchEvent(plainNearClick);
+    expect(plainNearClick.defaultPrevented).toBe(true);
+    expect(onOpenActivityDay).toHaveBeenCalledTimes(2);
+    expect(onOpenActivityDay).toHaveBeenLastCalledWith('2026-01-04');
+
+    // Blank-stretch day omits the Activity link in both readouts.
+    await user.click(dayButton('2026-01-05: 0 records'));
+    expect(
+      within(deckReadout).queryByRole('link', { name: 'View in Activity' }),
+    ).toBeNull();
+    expect(
+      within(
+        monthTape('January').querySelector<HTMLElement>('.cov-selection-near')!,
+      ).queryByRole('link', { name: 'View in Activity' }),
+    ).toBeNull();
+
+    // Off-tape day omits the Activity link in both readouts.
+    await user.click(dayButton('2026-01-11: 0 records'));
+    expect(
+      within(deckReadout).queryByRole('link', { name: 'View in Activity' }),
+    ).toBeNull();
+    expect(
+      within(
+        monthTape('January').querySelector<HTMLElement>('.cov-selection-near')!,
+      ).queryByRole('link', { name: 'View in Activity' }),
+    ).toBeNull();
   });
 
   it('says the blank stretches in words, in the tower and the months', async () => {

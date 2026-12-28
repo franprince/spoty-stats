@@ -398,13 +398,14 @@ describe('offline app', () => {
     });
     const fetcher = vi.fn((input: string) => {
       if (input === '/api/archive') return pendingArchive;
-      const value = input.startsWith('/api/import/jobs')
-        ? { jobs: [] }
-        : input.startsWith('/api/imports')
-          ? { imports: [], total: 0 }
-          : input.startsWith('/api/backups')
-            ? { backups: [] }
-            : archive;
+      const value =
+        input === '/api/import-jobs'
+          ? { jobs: [] }
+          : input.startsWith('/api/imports')
+            ? { imports: [], total: 0 }
+            : input.startsWith('/api/backups')
+              ? { backups: [] }
+              : archive;
       return Promise.resolve(
         new Response(JSON.stringify(value), {
           status: 200,

@@ -50,9 +50,11 @@ import { createHistorySearch } from './history-search';
 import {
   buildEntityDetails,
   buildEntityOnThisDayIndex,
+  buildMonthlyRankIndex,
   estimateEntityDetailsBytes,
   normalizeEntityKey,
   type EntityOnThisDayIndex,
+  type MonthlyRankIndex,
 } from './details';
 import {
   byEvents,
@@ -92,6 +94,12 @@ export function createAnalytics(db: Database, clock = Date.now) {
   // Artwork-free on-this-day top-three index per selection and local date,
   // shared across artist and track detail lookups without rescanning rows.
   const onThisDayCache = new MemoryCache<EntityOnThisDayIndex>(1024 * 1024, 8);
+  // Compact per-selection, per-kind monthly count distributions shared across
+  // uncached entity detail clicks so monthly ranks avoid rescanning the archive.
+  const monthlyRankCache = new MemoryCache<MonthlyRankIndex>(
+    2 * 1024 * 1024,
+    12,
+  );
   const calendars = new MemoryCache<ReturnType<typeof calendar>>(2, 2);
   function localCalendar(timezone: string) {
     let local = calendars.get(timezone);
@@ -149,6 +157,7 @@ export function createAnalytics(db: Database, clock = Date.now) {
     rankedCache.clear();
     entityDetailsCache.clear();
     onThisDayCache.clear();
+    monthlyRankCache.clear();
     historySearch.clear();
     albumKey = createAlbumKeyMemoizer();
     aliases = trackGroupAliases(db);
@@ -486,6 +495,15 @@ export function createAnalytics(db: Database, clock = Date.now) {
     };
   }
   return {
+    cachedCoverage: (): Coverage | null => {
+      const revision = Number(readState(db, 'revision'));
+      return lastRevision === revision && archiveCoverage
+        ? {
+            ...archiveCoverage,
+            sources: archiveCoverage.sources.map((s) => ({ ...s })),
+          }
+        : null;
+    },
     statisticalEvents: (): readonly Observation[] => {
       loadSnapshot();
       return statisticalAll;
@@ -582,6 +600,26 @@ export function createAnalytics(db: Database, clock = Date.now) {
               return onThisDay;
             }
           : undefined;
+      const monthlyRankKey = `${kind}:${selected.key}`;
+      const getMonthlyRanks = () => {
+        let monthlyRanks = monthlyRankCache.get(monthlyRankKey);
+        if (!monthlyRanks) {
+          monthlyRanks = buildMonthlyRankIndex(
+            selected.rows,
+            kind,
+            keyForTrack,
+            resolveArtist,
+            selected.local,
+            albumKey,
+          );
+          monthlyRankCache.set(
+            monthlyRankKey,
+            monthlyRanks,
+            monthlyRanks.estimatedBytes,
+          );
+        }
+        return monthlyRanks;
+      };
       const detail = buildEntityDetails(
         filters,
         kind,
@@ -593,6 +631,7 @@ export function createAnalytics(db: Database, clock = Date.now) {
         selected.local,
         albumKey,
         getOnThisDay,
+        getMonthlyRanks,
       );
       if (detail) {
         entityDetailsCache.set(

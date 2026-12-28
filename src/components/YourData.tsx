@@ -47,6 +47,7 @@ export function YourData({
   coverageDay,
   onCoverageYearChange,
   onCoverageDayChange,
+  onOpenActivityDay,
   recovery,
   onOpenImport,
 }: FilteredViewProps & {
@@ -62,6 +63,7 @@ export function YourData({
     options?: { historyMode?: 'push' | 'replace' },
   ) => void;
   onCoverageDayChange?: (day: string) => void;
+  onOpenActivityDay?: (day: string) => void;
   onOpenImport?: () => void;
 }) {
   const currentLabel =
@@ -106,6 +108,7 @@ export function YourData({
                 selectedDay={coverageDay}
                 onYearChange={onCoverageYearChange}
                 onSelectDayChange={onCoverageDayChange}
+                onOpenActivityDay={onOpenActivityDay}
               />
               {archiveCoverage ? (
                 <ArchiveCoverage coverage={archiveCoverage} />

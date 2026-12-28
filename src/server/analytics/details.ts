@@ -21,6 +21,171 @@ export type EntityOnThisDayIndex = {
   estimatedBytes: number;
 };
 
+type MonthRankDistribution =
+  | { mode: 'threshold'; higherThan: Uint32Array }
+  | { mode: 'sorted'; countsDesc: Uint32Array };
+
+export type MonthlyRankIndex = {
+  start: string | null;
+  end: string | null;
+  months: Map<string, MonthRankDistribution>;
+  estimatedBytes: number;
+};
+
+function entityKeyOf(
+  kind: CatalogKind,
+  keyForTrack: (row: Observation) => string,
+  resolveArtist: ReturnType<typeof artistResolver>,
+  albumKey: (artist: string, album: string) => string,
+): (row: Observation) => string | null {
+  return (row: Observation) =>
+    kind === 'track'
+      ? keyForTrack(row)
+      : kind === 'artist'
+        ? resolveArtist(row).key
+        : row.album
+          ? albumKey(row.artist, row.album)
+          : null;
+}
+
+function compressMonthCounts(
+  counts: Map<string, number>,
+): MonthRankDistribution {
+  let maxCount = 0;
+  for (const count of counts.values()) {
+    if (count > maxCount) maxCount = count;
+  }
+  if (maxCount <= counts.size) {
+    const higherThan = new Uint32Array(maxCount);
+    for (const count of counts.values()) {
+      higherThan[count - 1]++;
+    }
+    for (let c = maxCount - 2; c >= 0; c--) {
+      higherThan[c] += higherThan[c + 1];
+    }
+    return { mode: 'threshold', higherThan };
+  }
+  const countsDesc = new Uint32Array(counts.size);
+  let i = 0;
+  for (const count of counts.values()) {
+    countsDesc[i++] = count;
+  }
+  countsDesc.sort();
+  countsDesc.reverse();
+  return { mode: 'sorted', countsDesc };
+}
+
+function rankFromDistribution(
+  dist: MonthRankDistribution | undefined,
+  ownCount: number,
+): number {
+  if (!dist) return 1;
+  if (dist.mode === 'threshold') {
+    return ownCount < dist.higherThan.length
+      ? 1 + dist.higherThan[ownCount]
+      : 1;
+  }
+  const counts = dist.countsDesc;
+  let lo = 0;
+  let hi = counts.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (counts[mid] > ownCount) lo = mid + 1;
+    else hi = mid;
+  }
+  return 1 + lo;
+}
+
+/**
+ * Compact per-selection, per-kind monthly count distribution across the
+ * 240-month window. Scans `selectedRows` once without +/-1 day month overlap
+ * and discards all entity key strings as each month finishes.
+ */
+export function buildMonthlyRankIndex(
+  selectedRows: readonly Observation[],
+  kind: CatalogKind,
+  keyForTrack: (row: Observation) => string,
+  resolveArtist: ReturnType<typeof artistResolver>,
+  local: (timestamp: number) => { day: string },
+  albumKey: (
+    artist: string,
+    album: string,
+  ) => string = createAlbumKeyMemoizer(),
+): MonthlyRankIndex {
+  if (!selectedRows.length) {
+    return { start: null, end: null, months: new Map(), estimatedBytes: 256 };
+  }
+  const firstDay = local(selectedRows[0].occurred_at).day;
+  const lastDay = local(selectedRows[selectedRows.length - 1].occurred_at).day;
+  const start = monthWindow(firstDay, lastDay);
+  const end = start ? lastDay.slice(0, 7) : null;
+  if (!start || !end) {
+    return { start: null, end: null, months: new Map(), estimatedBytes: 256 };
+  }
+  const keyOf = entityKeyOf(kind, keyForTrack, resolveArtist, albumKey);
+  const startMs = Date.parse(start + '-01T00:00:00Z');
+  const lo =
+    firstDay.slice(0, 7) < start && Number.isFinite(startMs)
+      ? lowerBound(selectedRows, startMs - MS_PER_DAY)
+      : 0;
+  const months = new Map<string, MonthRankDistribution>();
+  const pending = new Map<string, Map<string, number>>();
+  let arrayBytes = 0;
+  const flushMonth = (month: string, counts: Map<string, number>) => {
+    const dist = compressMonthCounts(counts);
+    months.set(month, dist);
+    arrayBytes +=
+      dist.mode === 'threshold'
+        ? dist.higherThan.byteLength
+        : dist.countsDesc.byteLength;
+    pending.delete(month);
+  };
+  let prevDay = '';
+  let prevMonth = '';
+  let prevCounts: Map<string, number> | undefined;
+  for (let i = lo; i < selectedRows.length; i++) {
+    const row = selectedRows[i];
+    if (kind === 'track' && row.content_type !== 'music') continue;
+    if (kind === 'album' && !row.album) continue;
+    const day = local(row.occurred_at).day;
+    let counts = prevCounts;
+    if (day !== prevDay) {
+      prevDay = day;
+      const pastFirstDay = day.charCodeAt(8) > 48 || day.charCodeAt(9) > 49;
+      if (!prevMonth || !day.startsWith(prevMonth)) {
+        const month = day.slice(0, 7);
+        if (month < start || month > end) {
+          prevMonth = '';
+          prevCounts = undefined;
+          continue;
+        }
+        if (pending.size > 0 && pastFirstDay) {
+          for (const [openMonth, openCounts] of pending) {
+            if (openMonth < month) flushMonth(openMonth, openCounts);
+          }
+        }
+        prevMonth = month;
+        counts = pending.get(month);
+        if (!counts) pending.set(month, (counts = new Map()));
+        prevCounts = counts;
+      } else if (pending.size > 1 && pastFirstDay) {
+        for (const [openMonth, openCounts] of pending) {
+          if (openMonth < prevMonth) flushMonth(openMonth, openCounts);
+        }
+      }
+    }
+    if (!counts) continue;
+    const entry = keyOf(row);
+    if (!entry) continue;
+    counts.set(entry, (counts.get(entry) ?? 0) + 1);
+  }
+  for (const [openMonth, counts] of pending) {
+    flushMonth(openMonth, counts);
+  }
+  const estimatedBytes = 256 + months.size * 96 + arrayBytes;
+  return { start, end, months, estimatedBytes };
+}
+
 /**
  * Artwork-free per-selection index of prior-year top-three placements on
  * `day`, with tie-sharing competition ranks (`1 + entries with more events`).
@@ -123,6 +288,7 @@ export function buildEntityDetails(
     album: string,
   ) => string = createAlbumKeyMemoizer(),
   onThisDay?: EntityOnThisDayIndex | (() => EntityOnThisDayIndex),
+  monthlyRanks?: MonthlyRankIndex | (() => MonthlyRankIndex),
 ): EntityDetails | null {
   const normalizedKey = normalizeEntityKey(
     filters,
@@ -132,14 +298,7 @@ export function buildEntityDetails(
     resolveArtist,
   );
   if (!selectedRows.length) return null;
-  const keyOf = (row: Observation) =>
-    kind === 'track'
-      ? keyForTrack(row)
-      : kind === 'artist'
-        ? resolveArtist(row).key
-        : row.album
-          ? albumKey(row.artist, row.album)
-          : null;
+  const keyOf = entityKeyOf(kind, keyForTrack, resolveArtist, albumKey);
   const rows: Observation[] = [];
   for (let i = 0; i < selectedRows.length; i++) {
     const row = selectedRows[i];
@@ -262,6 +421,7 @@ export function buildEntityDetails(
       chartedOwn,
       keyOf,
       local,
+      monthlyRanks,
     ),
     ...(onThisDayIndex && kind !== 'album'
       ? {
@@ -290,34 +450,46 @@ function entityMonths(
   chartedOwn: Map<string, number>,
   keyOf: (row: Observation) => string | null,
   local: (timestamp: number) => { day: string },
+  monthlyRanks?: MonthlyRankIndex | (() => MonthlyRankIndex),
 ): EntityMonth[] {
   if (!start || !end) return [];
   const ranks = new Map<string, number>();
   if (chartedOwn.size > 0) {
-    const counts = new Map<string, number>();
-    for (const [month, ownCount] of chartedOwn) {
-      counts.clear();
-      const minMs = Date.parse(month + '-01T00:00:00Z');
-      const maxMs = Date.parse(nextMonth(month) + '-01T00:00:00Z');
-      const lo = Number.isFinite(minMs)
-        ? lowerBound(selectedRows, minMs - MS_PER_DAY)
-        : 0;
-      const hi = Number.isFinite(maxMs)
-        ? upperBound(selectedRows, maxMs + MS_PER_DAY)
-        : selectedRows.length;
-      for (let i = lo; i < hi; i++) {
-        const row = selectedRows[i];
-        if (kind === 'track' && row.content_type !== 'music') continue;
-        if (!local(row.occurred_at).day.startsWith(month)) continue;
-        const entry = keyOf(row);
-        if (!entry || entry === normalizedKey) continue;
-        counts.set(entry, (counts.get(entry) ?? 0) + 1);
+    const index =
+      typeof monthlyRanks === 'function' ? monthlyRanks() : monthlyRanks;
+    if (index) {
+      for (const [month, ownCount] of chartedOwn) {
+        ranks.set(
+          month,
+          rankFromDistribution(index.months.get(month), ownCount),
+        );
       }
-      let higher = 0;
-      for (const count of counts.values()) {
-        if (count > ownCount) higher++;
+    } else {
+      const counts = new Map<string, number>();
+      for (const [month, ownCount] of chartedOwn) {
+        counts.clear();
+        const minMs = Date.parse(month + '-01T00:00:00Z');
+        const maxMs = Date.parse(nextMonth(month) + '-01T00:00:00Z');
+        const lo = Number.isFinite(minMs)
+          ? lowerBound(selectedRows, minMs - MS_PER_DAY)
+          : 0;
+        const hi = Number.isFinite(maxMs)
+          ? upperBound(selectedRows, maxMs + MS_PER_DAY)
+          : selectedRows.length;
+        for (let i = lo; i < hi; i++) {
+          const row = selectedRows[i];
+          if (kind === 'track' && row.content_type !== 'music') continue;
+          if (!local(row.occurred_at).day.startsWith(month)) continue;
+          const entry = keyOf(row);
+          if (!entry || entry === normalizedKey) continue;
+          counts.set(entry, (counts.get(entry) ?? 0) + 1);
+        }
+        let higher = 0;
+        for (const count of counts.values()) {
+          if (count > ownCount) higher++;
+        }
+        ranks.set(month, 1 + higher);
       }
-      ranks.set(month, 1 + higher);
     }
   }
   const months: EntityMonth[] = [];

@@ -302,10 +302,17 @@ function StoryWorkspace({
   const details = useEntityDetails();
   const openEntity = details?.openEntityDetails;
   const genreArtistsQuery = useQuery({
-    queryKey: ['listening-stories', query, 'genre-artists', selectedGenre],
+    queryKey: [
+      'listening-stories',
+      query,
+      'genre-artists',
+      selectedGenre,
+      metric,
+    ],
     queryFn: ({ signal }) => {
       const params = new URLSearchParams(query);
       params.set('genre', selectedGenre);
+      params.set('metric', metric);
       return api<ListeningStoriesGenreArtists>(
         '/api/listening-stories/genre-artists?' + params,
         { signal },
@@ -409,7 +416,7 @@ function StoryWorkspace({
         <LandscapeMeasureField metric={metric} onChange={selectMetric} />
         <div
           ref={genreShelfRef}
-          className="genre-art-cards"
+          className="genre-art-cards ui-overflow-fade"
           data-more-start={genreShelfMore.start ? '' : undefined}
           data-more-end={genreShelfMore.end ? '' : undefined}
         >
@@ -477,14 +484,7 @@ function StoryWorkspace({
                 />
                 <span>
                   <strong>{item.name}</strong>
-                  <small>
-                    {counted(
-                      item.events,
-                      'allocated event',
-                      undefined,
-                      oneDecimal,
-                    )}
-                  </small>
+                  <small>{formatStoryMetric(item, metric)}</small>
                 </span>
               </button>
             ))}
@@ -622,7 +622,7 @@ const TurningPointCards = memo(function TurningPointCards({
   return (
     <div
       ref={turningShelfRef}
-      className="turning-art-cards"
+      className="turning-art-cards ui-overflow-fade"
       data-more-start={turningShelfMore.start ? '' : undefined}
       data-more-end={turningShelfMore.end ? '' : undefined}
     >

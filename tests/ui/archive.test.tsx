@@ -675,12 +675,12 @@ describe('offline app', () => {
     expect(syncStatus).toHaveAttribute('role', 'status');
     resolveSync!();
     await clickPromise;
-    expect(
-      screen.queryByText('Updating Spotify connection…'),
-    ).not.toBeInTheDocument();
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Spotify sync timed out.');
     expect(alert.closest('#archive-connections')).toBeInTheDocument();
+    expect(
+      screen.queryByText('Updating Spotify connection…'),
+    ).not.toBeInTheDocument();
     failSync = false;
     await user.click(within(alert).getByRole('button', { name: 'Try again' }));
     await waitFor(() =>
@@ -707,9 +707,9 @@ describe('offline app', () => {
     ).toBeDisabled();
     resolvePolling!();
     await pollingClick;
-    expect(screen.queryByText('Updating polling…')).not.toBeInTheDocument();
     const pollingAlert = await screen.findByRole('alert');
     expect(pollingAlert).toHaveTextContent('Could not update polling.');
+    expect(screen.queryByText('Updating polling…')).not.toBeInTheDocument();
     await user.click(
       within(pollingAlert).getByRole('button', { name: 'Try again' }),
     );

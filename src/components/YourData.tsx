@@ -14,22 +14,17 @@ import {
   LibrarySection,
 } from './archive/sections';
 
-const Activity = lazyWithRetry(
-  () => import('./Activity').then((m) => ({ default: m.Activity })),
-  { key: 'data-activity' },
-);
+const Activity = lazyWithRetry(() => import('./Activity'), 'Activity', {
+  key: 'data-activity',
+});
 const CoverageCalendar = lazyWithRetry(
-  () =>
-    import('./explore/CoverageCalendar').then((m) => ({
-      default: m.CoverageCalendar,
-    })),
+  () => import('./explore/CoverageCalendar'),
+  'CoverageCalendar',
   { key: 'data-coverage' },
 );
 const ArchiveCoverage = lazyWithRetry(
-  () =>
-    import('./archive/ArchiveCoverage').then((m) => ({
-      default: m.ArchiveCoverage,
-    })),
+  () => import('./archive/ArchiveCoverage'),
+  'ArchiveCoverage',
   { key: 'data-archive-coverage' },
 );
 const sections = navigation.find((n) => n.id === 'data')!.sections;

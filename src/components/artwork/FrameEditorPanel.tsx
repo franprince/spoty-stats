@@ -4,10 +4,8 @@ import { ErrorBoundary } from '../ui';
 import type { FrameControl } from './frames';
 
 const FrameEditor = lazyWithRetry(
-  () =>
-    import('./FrameEditor').then((module) => ({
-      default: module.FrameEditor,
-    })),
+  () => import('./FrameEditor'),
+  'FrameEditor',
   { key: 'frame-editor' },
 );
 

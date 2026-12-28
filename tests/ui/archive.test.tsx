@@ -351,7 +351,23 @@ describe('offline app', () => {
       }[section];
       mount(<Section />);
       const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent("Couldn't load archive details.");
       expect(alert).toHaveTextContent('Archive database unavailable.');
+      expect(
+        screen.queryByRole('heading', { name: 'Add your listening history' }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByText(/No catalog cache imported yet/),
+      ).not.toBeInTheDocument();
+      expect(screen.queryByText('Not connected')).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: 'Connect Spotify' }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByText(
+          /Spotify connection has not been configured by this server/,
+        ),
+      ).not.toBeInTheDocument();
       failArchive = false;
       await user.click(
         within(alert).getByRole('button', { name: 'Try again' }),
@@ -361,8 +377,173 @@ describe('offline app', () => {
           screen.queryByText('Archive database unavailable.'),
         ).not.toBeInTheDocument(),
       );
+      const expectedHeading = {
+        import: 'Add your listening history',
+        library: 'Saved artist and album data',
+        connections: 'Spotify connection',
+      }[section];
+      expect(
+        await screen.findByRole('heading', { name: expectedHeading }),
+      ).toBeInTheDocument();
     },
   );
+
+  it('gates ConnectionsSection behind a loading panel while /api/archive is pending', async () => {
+    let resolveArchive!: (response: Response) => void;
+    const pendingArchive = new Promise<Response>((resolve) => {
+      resolveArchive = resolve;
+    });
+    const connectedArchive = {
+      ...archive,
+      spotify: {
+        ...archive.spotify,
+        configured: true,
+        connected: true,
+        enabled: true,
+      },
+    };
+    const fetcher = vi.fn((input: string) => {
+      if (input === '/api/archive') return pendingArchive;
+      if (input === '/api/metadata') {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              enabled: false,
+              connected: true,
+              running: false,
+              pause_reason: null,
+              cooldown_until: 0,
+              budget: { used: 0, limit: 50 },
+              jobs: [],
+              recent: [],
+              coverage: {
+                tracks: 0,
+                events: 0,
+                tracks_with_artwork: 0,
+                events_with_artwork: 0,
+              },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        );
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify(connectedArchive), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+    });
+    vi.stubGlobal('fetch', fetcher);
+    mount(<ConnectionsSection />);
+
+    const status = screen.getByRole('status');
+    expect(status).toHaveTextContent('Loading archive details…');
+    expect(status).toHaveClass('ui-panel', 'archive-wide');
+    expect(screen.queryByText('Not connected')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Connect Spotify' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(
+        /Spotify connection has not been configured by this server/,
+      ),
+    ).not.toBeInTheDocument();
+
+    resolveArchive(
+      new Response(JSON.stringify(connectedArchive), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+
+    expect(
+      await screen.findByRole('heading', { name: 'Spotify connection' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Connected')).toBeInTheDocument();
+    expect(
+      screen.queryByText('Loading archive details…'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('gates LibrarySection behind a loading panel while /api/archive is pending and keeps panels mounted on background refetch', async () => {
+    let resolveFirst!: (response: Response) => void;
+    let resolveRefetch!: (response: Response) => void;
+    let archiveCalls = 0;
+    const populatedArchive = {
+      ...archive,
+      catalog: {
+        entities: [{ kind: 'artist', count: 12, images: 10 }],
+      },
+    };
+    const fetcher = vi.fn((input: string) => {
+      if (input === '/api/archive') {
+        archiveCalls += 1;
+        if (archiveCalls === 1) {
+          return new Promise<Response>((resolve) => {
+            resolveFirst = resolve;
+          });
+        }
+        return new Promise<Response>((resolve) => {
+          resolveRefetch = resolve;
+        });
+      }
+      const value = input.startsWith('/api/exclusions')
+        ? { exclusions: [] }
+        : input.startsWith('/api/track-groups')
+          ? { groups: [] }
+          : {};
+      return Promise.resolve(
+        new Response(JSON.stringify(value), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+    });
+    vi.stubGlobal('fetch', fetcher);
+    const client = mount(<LibrarySection />);
+
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Loading archive details…',
+    );
+    expect(
+      screen.queryByText(/No catalog cache imported yet/),
+    ).not.toBeInTheDocument();
+
+    resolveFirst(
+      new Response(JSON.stringify(populatedArchive), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+
+    expect(
+      await screen.findByText(/12 artist records · 10 saved artwork URLs/),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText('Loading archive details…'),
+    ).not.toBeInTheDocument();
+
+    const refetchPromise = client.refetchQueries({
+      queryKey: ['archive'],
+      exact: true,
+    });
+    await waitFor(() => expect(archiveCalls).toBe(2));
+    expect(
+      screen.getByText(/12 artist records · 10 saved artwork URLs/),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText('Loading archive details…'),
+    ).not.toBeInTheDocument();
+
+    resolveRefetch(
+      new Response(JSON.stringify(populatedArchive), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+    await refetchPromise;
+  });
 
   it('keeps archive details on screen without a banner when a background refetch fails', async () => {
     let failArchive = false;
@@ -404,10 +585,11 @@ describe('offline app', () => {
     ).toBeInTheDocument();
   });
 
-  it('keeps Spotify buttons as they were while pending and shows failures with Try again on Connections', async () => {
+  it('shows inline busy status while Spotify actions are pending and shows failures with Try again on Connections', async () => {
     const user = userEvent.setup();
     let failSync = true;
     let resolveSync: (() => void) | null = null;
+    let resolvePolling: (() => void) | null = null;
     const connectedArchive = {
       ...archive,
       spotify: {
@@ -435,6 +617,11 @@ describe('offline app', () => {
         });
       }
       if (input === '/api/spotify/polling' && init?.method === 'POST') {
+        if (resolvePolling === null) {
+          await new Promise<void>((resolve) => {
+            resolvePolling = resolve;
+          });
+        }
         return new Response(
           JSON.stringify({ error: 'Could not update polling.' }),
           { status: 500, headers: { 'Content-Type': 'application/json' } },
@@ -472,7 +659,7 @@ describe('offline app', () => {
       name: 'Sync recent activity',
     });
     const clickPromise = user.click(syncBtn);
-    // While pending, the buttons keep their labels and no status line appears.
+    // While pending, the buttons keep their labels, disable, and show inline status.
     await waitFor(() =>
       expect(
         screen.getByRole('button', { name: 'Sync recent activity' }),
@@ -484,13 +671,13 @@ describe('offline app', () => {
     expect(
       screen.getByRole('button', { name: 'Pause history polling' }),
     ).toBeDisabled();
-    expect(
-      screen.queryByText(
-        /Updating Spotify connection|Syncing recent activity…/,
-      ),
-    ).not.toBeInTheDocument();
+    const syncStatus = screen.getByText('Updating Spotify connection…');
+    expect(syncStatus).toHaveAttribute('role', 'status');
     resolveSync!();
     await clickPromise;
+    expect(
+      screen.queryByText('Updating Spotify connection…'),
+    ).not.toBeInTheDocument();
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Spotify sync timed out.');
     expect(alert.closest('#archive-connections')).toBeInTheDocument();
@@ -505,10 +692,22 @@ describe('offline app', () => {
       fetcher.mock.calls.filter(([url]) => url === '/api/spotify/sync').length,
     ).toBe(2);
 
-    // Polling failure clears prior errors and supports Try again.
-    await user.click(
+    // Polling update shows inline status while pending, clears on finish, and supports Try again.
+    const pollingClick = user.click(
       screen.getByRole('button', { name: 'Pause history polling' }),
     );
+    await waitFor(() =>
+      expect(screen.getByText('Updating polling…')).toHaveAttribute(
+        'role',
+        'status',
+      ),
+    );
+    expect(
+      screen.getByRole('button', { name: 'Pause history polling' }),
+    ).toBeDisabled();
+    resolvePolling!();
+    await pollingClick;
+    expect(screen.queryByText('Updating polling…')).not.toBeInTheDocument();
     const pollingAlert = await screen.findByRole('alert');
     expect(pollingAlert).toHaveTextContent('Could not update polling.');
     await user.click(

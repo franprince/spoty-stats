@@ -65,6 +65,7 @@ export const Origins = memo(
   function Origins({
     month,
     query,
+    open = true,
   }: {
     month: string | undefined;
     query: string;
@@ -134,12 +135,20 @@ export const Origins = memo(
     const toggleCountry = useCallback((key: string) => {
       setCountry((current) => (current === key ? '' : key));
     }, []);
-    if (
-      originsData &&
-      country &&
-      !values.some((item) => item.key === country)
-    ) {
-      setCountry('');
+    // Scrubbing to values without the selected country closes its callout; a
+    // month that changed while the panel was collapsed keeps the selection.
+    const [seen, setSeen] = useState({ selected, open });
+    if (seen.selected !== selected || seen.open !== open) {
+      setSeen({ selected, open });
+      if (
+        seen.open &&
+        open &&
+        originsData &&
+        country &&
+        !selected.some((item) => item.key === country)
+      ) {
+        setCountry('');
+      }
     }
     const originByArtist = useMemo(
       () =>
@@ -310,6 +319,8 @@ export const Origins = memo(
     );
   },
   (prev, next) => {
+    // Render once on collapse so reopening is told apart from scrubbing.
+    if ((prev.open ?? true) !== (next.open ?? true)) return false;
     if (!(next.open ?? true)) return prev.query === next.query;
     return prev.month === next.month && prev.query === next.query;
   },

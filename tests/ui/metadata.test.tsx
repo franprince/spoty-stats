@@ -741,3 +741,178 @@ it('renders empty state when recent metadata jobs is empty and shows resolved jo
     screen.queryByText('No recent metadata jobs yet.'),
   ).not.toBeInTheDocument();
 });
+
+function metadataStatus(
+  overrides: Partial<{
+    enabled: boolean;
+    connected: boolean;
+    running: boolean;
+    pause_reason: string | null;
+    cooldown_until: number;
+    budget: { used: number; limit: number };
+    jobs: { status: string; count: number }[];
+  }> = {},
+) {
+  return {
+    enabled: false,
+    connected: true,
+    running: false,
+    pause_reason: null,
+    cooldown_until: 0,
+    budget: { used: 0, limit: 50 },
+    jobs: [],
+    recent: [],
+    coverage: {
+      tracks: 100,
+      events: 1000,
+      tracks_with_artwork: 50,
+      events_with_artwork: 700,
+    },
+    ...overrides,
+  };
+}
+
+it.each([
+  [
+    'disconnected',
+    metadataStatus({
+      enabled: true,
+      connected: false,
+      jobs: [{ status: 'queued', count: 5 }],
+    }),
+  ],
+  [
+    'paused',
+    metadataStatus({
+      enabled: false,
+      connected: true,
+      jobs: [{ status: 'queued', count: 5 }],
+    }),
+  ],
+  [
+    'pause-reason-blocked',
+    metadataStatus({
+      enabled: true,
+      connected: true,
+      pause_reason: 'Spotify quota reached.',
+      jobs: [{ status: 'queued', count: 5 }],
+    }),
+  ],
+  [
+    'empty queue',
+    metadataStatus({
+      enabled: true,
+      connected: true,
+      jobs: [],
+    }),
+  ],
+  [
+    'completed queue only',
+    metadataStatus({
+      enabled: true,
+      connected: true,
+      jobs: [
+        { status: 'done', count: 12 },
+        { status: 'queued', count: 0 },
+      ],
+    }),
+  ],
+])(
+  'does not poll /api/metadata after initial load when %s',
+  async (_label, status) => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify(status)));
+    vi.stubGlobal('fetch', fetcher);
+    mount(<MetadataPanel refreshMs={20} />);
+    expect(
+      await screen.findByText(/0 \/ 50 catalog requests/),
+    ).toBeInTheDocument();
+    const initialCalls = fetcher.mock.calls.length;
+    expect(initialCalls).toBe(1);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(fetcher.mock.calls.length).toBe(initialCalls);
+  },
+);
+
+it('does not poll /api/metadata after an initial load failure', async () => {
+  const fetcher = vi.fn(
+    async () =>
+      new Response(JSON.stringify({ error: 'Metadata service offline.' }), {
+        status: 503,
+      }),
+  );
+  vi.stubGlobal('fetch', fetcher);
+  mount(<MetadataPanel refreshMs={20} />);
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Metadata service offline.',
+  );
+  const initialCalls = fetcher.mock.calls.length;
+  expect(initialCalls).toBe(1);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(fetcher.mock.calls.length).toBe(initialCalls);
+});
+
+it('polls /api/metadata while queued work is active and stops once jobs finish', async () => {
+  let finished = false;
+  const fetcher = vi.fn(
+    async () =>
+      new Response(
+        JSON.stringify(
+          finished
+            ? metadataStatus({
+                enabled: true,
+                connected: true,
+                budget: { used: 2, limit: 50 },
+                jobs: [{ status: 'done', count: 2 }],
+              })
+            : metadataStatus({
+                enabled: true,
+                connected: true,
+                budget: { used: 0, limit: 50 },
+                jobs: [{ status: 'queued', count: 2 }],
+              }),
+        ),
+      ),
+  );
+  vi.stubGlobal('fetch', fetcher);
+  mount(<MetadataPanel refreshMs={20} />);
+  expect(await screen.findByText('2 queued')).toBeInTheDocument();
+
+  finished = true;
+  await waitFor(() => expect(screen.getByText('2 done')).toBeInTheDocument());
+
+  const callsAfterFinish = fetcher.mock.calls.length;
+  expect(callsAfterFinish).toBeGreaterThan(1);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(fetcher.mock.calls.length).toBe(callsAfterFinish);
+});
+
+it('polls /api/metadata while a single-entity job is running even when background completion is paused, then stops', async () => {
+  let running = true;
+  const fetcher = vi.fn(
+    async () =>
+      new Response(
+        JSON.stringify(
+          metadataStatus({
+            enabled: false,
+            connected: true,
+            running,
+            budget: { used: running ? 0 : 1, limit: 50 },
+            jobs: running
+              ? [{ status: 'running', count: 1 }]
+              : [{ status: 'done', count: 1 }],
+          }),
+        ),
+      ),
+  );
+  vi.stubGlobal('fetch', fetcher);
+  mount(<MetadataPanel refreshMs={20} />);
+  expect(await screen.findByText('1 running')).toBeInTheDocument();
+
+  running = false;
+  await waitFor(() => expect(screen.getByText('1 done')).toBeInTheDocument());
+
+  const callsAfterFinish = fetcher.mock.calls.length;
+  expect(callsAfterFinish).toBeGreaterThan(1);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(fetcher.mock.calls.length).toBe(callsAfterFinish);
+});

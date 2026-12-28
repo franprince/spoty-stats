@@ -79,7 +79,7 @@ export function Tabs({
     <div
       ref={ref}
       role="tablist"
-      className="ui-tabs"
+      className="ui-tabs ui-overflow-fade"
       aria-label={label}
       aria-orientation="horizontal"
       data-more-start={more.start ? '' : undefined}

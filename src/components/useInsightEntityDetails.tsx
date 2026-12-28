@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
 import type { CatalogKind } from '../shared/types';
 import type { InsightEntity } from '../shared/insights';
 import { EntityDetailsDialog } from './EntityDetailsDialog';
@@ -12,18 +12,20 @@ export function useInsightEntityDetails(query: string, timezone: string) {
   const detailQuery = new URLSearchParams(query);
   if (selected) detailQuery.set('content', selected.entity.content_type);
 
-  const name = (
-    entity: InsightEntity,
-    kind: CatalogKind = 'artist',
-  ): ReactNode => (
-    <button
-      type="button"
-      className="ui-button is-text"
-      onClick={() => setSelected({ entity, kind })}
-    >
-      {entity.name}
-    </button>
+  const name = useCallback(
+    (entity: InsightEntity, kind: CatalogKind = 'artist'): ReactNode => (
+      <button
+        type="button"
+        className="ui-button is-text"
+        onClick={() => setSelected({ entity, kind })}
+      >
+        {entity.name}
+      </button>
+    ),
+    [],
   );
+
+  const onClose = useCallback(() => setSelected(null), []);
 
   const dialog = (
     <EntityDetailsDialog
@@ -42,7 +44,7 @@ export function useInsightEntityDetails(query: string, timezone: string) {
       }
       query={detailQuery.toString()}
       timezone={timezone}
-      onClose={() => setSelected(null)}
+      onClose={onClose}
     />
   );
 

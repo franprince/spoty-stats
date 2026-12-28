@@ -4,11 +4,17 @@ import {
   type CSSProperties,
   type PointerEvent,
 } from 'react';
+import { usePreferences } from '../../preferences';
+import { useReadOnly } from '../../read-only';
 import type { StoryMedia } from '../../shared/listening-stories';
 import { Frame } from '../home/Frame';
 import {
+  resolveArtistFrame,
+  useArtistFramesContext,
   useArtistFrameValue,
+  useStored,
   type ArtistFrame,
+  type Finish,
   type FrameControl,
 } from './frames';
 import './art.css';
@@ -22,8 +28,66 @@ type Props = {
   className?: string;
   width?: string;
 };
-export function ArtistThumbnail(props: Props) {
+
+function FallbackArtistThumbnail(props: Props) {
   const frame = useArtistFrameValue(props.artistKey);
+  return <ArtistArtView {...props} frame={frame} compact />;
+}
+
+function ObservedArtistThumbnail({
+  frameKey,
+  defaultFinish,
+  readOnly,
+  preferences,
+  ...props
+}: Props & {
+  frameKey: string;
+  defaultFinish: Finish | null | undefined;
+  readOnly: ReturnType<typeof useReadOnly>;
+  preferences: ReturnType<typeof usePreferences>;
+}) {
+  const own = useStored<ArtistFrame>(frameKey, true);
+  const frame = resolveArtistFrame({
+    key: frameKey,
+    readOnly,
+    preferences,
+    defaultFinish,
+    local: own.data,
+  });
+  return <ArtistArtView {...props} frame={frame} compact />;
+}
+
+export function ArtistThumbnail(props: Props) {
+  const shared = useArtistFramesContext();
+  const readOnly = useReadOnly();
+  const preferences = usePreferences();
+  if (!shared) {
+    return <FallbackArtistThumbnail {...props} />;
+  }
+  const key = 'artist:' + props.artistKey;
+  const hasOwn =
+    !readOnly &&
+    !shared.readOnly &&
+    Boolean(props.artistKey) &&
+    Boolean(shared.keys?.has(key));
+  if (hasOwn) {
+    return (
+      <ObservedArtistThumbnail
+        {...props}
+        frameKey={key}
+        defaultFinish={shared.defaultFinish}
+        readOnly={readOnly}
+        preferences={preferences}
+      />
+    );
+  }
+  const frame = resolveArtistFrame({
+    key,
+    readOnly,
+    preferences,
+    defaultFinish: shared.defaultFinish,
+    local: undefined,
+  });
   return <ArtistArtView {...props} frame={frame} compact />;
 }
 

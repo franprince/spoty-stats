@@ -28,13 +28,13 @@ import { MomentReplay } from '../motion/MomentReplay';
 import { Turntable } from '../motion/Turntable';
 import { useMoment } from '../motion/useMoment';
 import { yearChoices, type RecordedSpan } from '../filters/period-years';
+import { orderPeriodChapters } from '../filters/period-chapters';
 import { parseChapters } from '../../shared/chapters';
 import type { EraSummary } from '../../shared/explore';
 import type { ComparePeriods } from './discography/Liner';
 import {
   matchDeckPreset,
   quickPairPresets,
-  sortChaptersNewestFirst,
   yearRange,
 } from './compare-presets';
 import { date, measured, sentence, yearOf } from './format';
@@ -171,7 +171,7 @@ export function CompareEras({
     enabled: active,
   });
   const years = yearChoices(archive);
-  const chapters = sortChaptersNewestFirst(parseChapters(chaptersQuery.data));
+  const chapters = orderPeriodChapters(parseChapters(chaptersQuery.data));
   const pairPresets = quickPairPresets(years, chapters, archive);
   const handlePresetChange = (which: Which, value: string) => {
     if (value.startsWith('year:')) {

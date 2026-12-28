@@ -3,6 +3,7 @@ import {
   type RecordedSpan,
   type YearChoice,
 } from '../filters/period-years';
+import { orderPeriodChapters } from '../filters/period-chapters';
 import type { ParsedChapter } from '../../shared/chapters';
 import type { ComparePeriods } from './discography/Liner';
 
@@ -31,18 +32,6 @@ export function yearRange(
     return { from: bounds.from, to: last };
   }
   return bounds;
-}
-
-/** Order saved chapters newest-first for deck preset menus. */
-export function sortChaptersNewestFirst(
-  chapters: ParsedChapter[],
-): ParsedChapter[] {
-  return [...chapters].sort(
-    (a, b) =>
-      b.from_day.localeCompare(a.from_day) ||
-      b.to_day.localeCompare(a.to_day) ||
-      a.id.localeCompare(b.id),
-  );
 }
 
 /** Match an era's date bounds against saved chapters or recorded calendar years. */
@@ -110,14 +99,7 @@ export function quickPairPresets(
     }
   }
   if (chapters.length >= 2) {
-    const chronological = [...chapters].sort(
-      (a, b) =>
-        a.from_day.localeCompare(b.from_day) ||
-        a.to_day.localeCompare(b.to_day) ||
-        a.id.localeCompare(b.id),
-    );
-    const earlier = chronological[chronological.length - 2];
-    const later = chronological[chronological.length - 1];
+    const [later, earlier] = orderPeriodChapters(chapters);
     presets.push({
       id: 'last-two-chapters',
       label: 'Last two chapters',

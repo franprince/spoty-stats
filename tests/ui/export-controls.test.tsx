@@ -44,6 +44,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it('renders inside .archive-export-embedded without a standalone section or heading', () => {
+  const { container } = render(<ExportControls />);
+  expect(container.firstElementChild).toHaveClass('archive-export-embedded');
+  expect(container.querySelector('section')).toBeNull();
+  expect(container.querySelector('h2')).toBeNull();
+});
+
 it('prepares, downloads, verifies byte size, and releases slot in one click when incremental is unchecked', async () => {
   const user = userEvent.setup();
   const fetcher = vi.fn(async (url: string, init?: RequestInit) => {

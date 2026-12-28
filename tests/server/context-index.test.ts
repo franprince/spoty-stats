@@ -1,8 +1,6 @@
 import { Database } from 'bun:sqlite';
 import { afterEach, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import {
   openDatabase,
   syncObservationContext,
@@ -14,6 +12,7 @@ import {
   trackDatabase,
 } from './fixtures/database';
 import { instrumentQueries } from './fixtures/instrumentation';
+import { createTempDir, removeTempDirs } from './fixtures/temp-dir';
 import { createAnalytics } from '../../src/server/analytics';
 import {
   CONTEXT_INDEX_BYTES,
@@ -28,6 +27,7 @@ import { addExclusion } from '../../src/server/exclusions';
 import type { Observation } from '../../src/shared/types';
 
 afterEach(closeDatabases);
+afterEach(removeTempDirs);
 
 function seedExtendedObservations(
   db: ReturnType<typeof openDatabase>,
@@ -336,207 +336,201 @@ test('widens a column from Uint16Array to Uint32Array when unique labels exceed 
 }, 20_000);
 
 test('observation_context stays in sync across imports, reopen backfill, direct SQL inserts, and raw_json updates', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'spoty-ctx-sync-'));
+  const dir = createTempDir('spoty-ctx-sync-');
   const dbPath = join(dir, 'archive.db');
+  const db1 = openDatabase(dbPath);
   try {
-    const db1 = openDatabase(dbPath);
-    try {
-      // 1. Schema version remains 2.
-      expect(
-        db1
-          .query<{ version: number }, []>('SELECT version FROM schema_info')
-          .get()?.version,
-      ).toBe(2);
+    // 1. Schema version remains 2.
+    expect(
+      db1
+        .query<{ version: number }, []>('SELECT version FROM schema_info')
+        .get()?.version,
+    ).toBe(2);
 
-      // 2. Import populates observation_context directly from parsed objects.
-      importHistory(db1, 'extended.json', [
-        {
-          ts: '2026-01-05T10:00:00Z',
-          ms_played: 180000,
-          master_metadata_track_name: 'Song A',
-          master_metadata_album_artist_name: 'Alpha',
-          spotify_track_uri: 'spotify:track:1111111111111111111111',
-          platform: '  iOS 17.4  ',
-          shuffle: true,
-          offline: false,
-          reason_start: 'clickrow',
-          reason_end: 'trackdone',
-          conn_country: 'AR',
-        },
-      ]);
-      const importedRow = db1
-        .query<
-          {
-            platform: string;
-            shuffle: string;
-            offline: string;
-            reason_start: string;
-            reason_end: string;
-            country: string;
-          },
-          []
-        >(
-          'SELECT platform, shuffle, offline, reason_start, reason_end, country FROM observation_context',
-        )
-        .get();
-      expect(importedRow).toEqual({
-        platform: 'iOS 17.4',
-        shuffle: 'Yes',
-        offline: 'No',
+    // 2. Import populates observation_context directly from parsed objects.
+    importHistory(db1, 'extended.json', [
+      {
+        ts: '2026-01-05T10:00:00Z',
+        ms_played: 180000,
+        master_metadata_track_name: 'Song A',
+        master_metadata_album_artist_name: 'Alpha',
+        spotify_track_uri: 'spotify:track:1111111111111111111111',
+        platform: '  iOS 17.4  ',
+        shuffle: true,
+        offline: false,
         reason_start: 'clickrow',
         reason_end: 'trackdone',
-        country: 'AR',
-      });
+        conn_country: 'AR',
+      },
+    ]);
+    const importedRow = db1
+      .query<
+        {
+          platform: string;
+          shuffle: string;
+          offline: string;
+          reason_start: string;
+          reason_end: string;
+          country: string;
+        },
+        []
+      >(
+        'SELECT platform, shuffle, offline, reason_start, reason_end, country FROM observation_context',
+      )
+      .get();
+    expect(importedRow).toEqual({
+      platform: 'iOS 17.4',
+      shuffle: 'Yes',
+      offline: 'No',
+      reason_start: 'clickrow',
+      reason_end: 'trackdone',
+      country: 'AR',
+    });
 
-      // 3. Simulate an existing v2 archive before observation_context existed.
-      db1.run('DELETE FROM observation_context');
-      expect(
-        db1
-          .query<{ n: number }, []>(
-            'SELECT COUNT(*) AS n FROM observation_context',
-          )
-          .get()?.n,
-      ).toBe(0);
-    } finally {
-      db1.close();
-    }
-
-    // Reopening the v2 archive automatically backfills observation_context.
-    const db2 = trackDatabase(openDatabase(dbPath));
+    // 3. Simulate an existing v2 archive before observation_context existed.
+    db1.run('DELETE FROM observation_context');
     expect(
-      db2
+      db1
         .query<{ n: number }, []>(
           'SELECT COUNT(*) AS n FROM observation_context',
         )
         .get()?.n,
-    ).toBe(1);
+    ).toBe(0);
+  } finally {
+    db1.close();
+  }
 
-    // 4. Direct SQL INSERT into observations is lazily synced on read.
+  // Reopening the v2 archive automatically backfills observation_context.
+  const db2 = trackDatabase(openDatabase(dbPath));
+  expect(
     db2
-      .prepare(
-        `INSERT INTO observations (
+      .query<{ n: number }, []>('SELECT COUNT(*) AS n FROM observation_context')
+      .get()?.n,
+  ).toBe(1);
+
+  // 4. Direct SQL INSERT into observations is lazily synced on read.
+  db2
+    .prepare(
+      `INSERT INTO observations (
           id, source, content_type, occurred_at, timestamp_kind, precision,
           title, artist, album, uri, ms_played, track_duration_ms, skipped,
           reason_end, match_key, identity_key, occurrence, raw_json
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
-        'direct-1',
-        'extended',
-        'music',
-        Date.UTC(2026, 0, 6, 12, 0, 0),
-        'end',
-        'second',
-        'Direct Song',
-        'Beta',
-        null,
-        'spotify:track:direct1',
-        180000,
-        180000,
-        0,
-        'fwdbtn',
-        'mk-direct-1',
-        'ik-direct-1',
-        1,
-        JSON.stringify({
-          platform: 'Linux',
-          shuffle: false,
-          offline: true,
-          reason_start: 'playbtn',
-          reason_end: 'fwdbtn',
-          conn_country: 'US',
-        }),
-      );
-    db2.run(
-      "UPDATE state SET value = CAST(value AS INTEGER) + 1 WHERE key = 'revision'",
+    )
+    .run(
+      'direct-1',
+      'extended',
+      'music',
+      Date.UTC(2026, 0, 6, 12, 0, 0),
+      'end',
+      'second',
+      'Direct Song',
+      'Beta',
+      null,
+      'spotify:track:direct1',
+      180000,
+      180000,
+      0,
+      'fwdbtn',
+      'mk-direct-1',
+      'ik-direct-1',
+      1,
+      JSON.stringify({
+        platform: 'Linux',
+        shuffle: false,
+        offline: true,
+        reason_start: 'playbtn',
+        reason_end: 'fwdbtn',
+        conn_country: 'US',
+      }),
     );
+  db2.run(
+    "UPDATE state SET value = CAST(value AS INTEGER) + 1 WHERE key = 'revision'",
+  );
 
-    const analytics = createAnalytics(db2);
-    const ctx = createContext(db2, analytics, createContextIndex(db2));
-    const afterInsert = ctx(filters('timezone=UTC'));
-    expect(afterInsert.eligible).toBe(2);
-    expect(afterInsert.fields.platform.values).toEqual(
-      expect.arrayContaining([
-        { name: 'iOS', count: 1 },
-        { name: 'Linux', count: 1 },
-      ]),
-    );
-    expect(afterInsert.fields.platform.raw).toEqual(
-      expect.arrayContaining([
-        { name: 'iOS 17.4', label: 'iOS', count: 1 },
-        { name: 'Linux', label: 'Linux', count: 1 },
-      ]),
-    );
+  const analytics = createAnalytics(db2);
+  const ctx = createContext(db2, analytics, createContextIndex(db2));
+  const afterInsert = ctx(filters('timezone=UTC'));
+  expect(afterInsert.eligible).toBe(2);
+  expect(afterInsert.fields.platform.values).toEqual(
+    expect.arrayContaining([
+      { name: 'iOS', count: 1 },
+      { name: 'Linux', count: 1 },
+    ]),
+  );
+  expect(afterInsert.fields.platform.raw).toEqual(
+    expect.arrayContaining([
+      { name: 'iOS 17.4', label: 'iOS', count: 1 },
+      { name: 'Linux', label: 'Linux', count: 1 },
+    ]),
+  );
 
-    // 5. Direct SQL UPDATE of raw_json invalidates and refreshes observation_context.
-    db2.run(`UPDATE observations SET raw_json = ? WHERE id = 'direct-1'`, [
-      JSON.stringify({ platform: 'macOS', conn_country: 'DE' }),
-    ]);
-    db2.run(
-      "UPDATE state SET value = CAST(value AS INTEGER) + 1 WHERE key = 'revision'",
+  // 5. Direct SQL UPDATE of raw_json invalidates and refreshes observation_context.
+  db2.run(`UPDATE observations SET raw_json = ? WHERE id = 'direct-1'`, [
+    JSON.stringify({ platform: 'macOS', conn_country: 'DE' }),
+  ]);
+  db2.run(
+    "UPDATE state SET value = CAST(value AS INTEGER) + 1 WHERE key = 'revision'",
+  );
+  const reader = trackDatabase(
+    new Database(dbPath, { readonly: true, strict: true }),
+  );
+  reader.run('PRAGMA query_only=ON');
+  for (const budget of [0, CONTEXT_INDEX_BYTES]) {
+    const report = createContext(
+      reader,
+      createAnalytics(reader),
+      createContextIndex(reader, budget),
     );
-    const reader = trackDatabase(
-      new Database(dbPath, { readonly: true, strict: true }),
-    );
-    reader.run('PRAGMA query_only=ON');
-    for (const budget of [0, CONTEXT_INDEX_BYTES]) {
-      const report = createContext(
-        reader,
-        createAnalytics(reader),
-        createContextIndex(reader, budget),
-      );
-      expect(
-        report(filters('timezone=UTC')).fields.platform.values,
-      ).toContainEqual({ name: 'macOS', count: 1 });
-    }
-    const afterValidUpdate = createContext(
-      db2,
-      analytics,
-      createContextIndex(db2),
-    )(filters('timezone=UTC'));
-    expect(afterValidUpdate.fields.platform.values).toEqual(
-      expect.arrayContaining([
-        { name: 'iOS', count: 1 },
-        { name: 'macOS', count: 1 },
-      ]),
-    );
-    expect(afterValidUpdate.fields.platform.raw).toEqual(
-      expect.arrayContaining([
-        { name: 'iOS 17.4', label: 'iOS', count: 1 },
-        { name: 'macOS', label: 'macOS', count: 1 },
-      ]),
-    );
-
-    // SQLite REPLACE may skip delete triggers on the old row.
-    syncObservationContext(db2);
-    db2.run(`INSERT OR REPLACE INTO observations
-      SELECT * FROM observations WHERE id = 'direct-1'`);
     expect(
-      db2
-        .query(
-          "SELECT 1 FROM observation_context WHERE observation_id='direct-1'",
-        )
-        .get(),
-    ).toBeNull();
-
-    // 6. Malformed raw_json update clears all six context fields to ''.
-    db2.run(
-      "UPDATE observations SET raw_json = '{bad json' WHERE id = 'direct-1'",
-    );
-    db2.run(
-      "UPDATE state SET value = CAST(value AS INTEGER) + 1 WHERE key = 'revision'",
-    );
-    const afterCorruptUpdate = createContext(
-      db2,
-      analytics,
-      createContextIndex(db2),
-    )(filters('timezone=UTC'));
-    expect(afterCorruptUpdate.eligible).toBe(2);
-    expect(afterCorruptUpdate.fields.platform.supplied).toBe(1);
-    expect(afterCorruptUpdate.fields.country.supplied).toBe(1);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
+      report(filters('timezone=UTC')).fields.platform.values,
+    ).toContainEqual({ name: 'macOS', count: 1 });
   }
+  const afterValidUpdate = createContext(
+    db2,
+    analytics,
+    createContextIndex(db2),
+  )(filters('timezone=UTC'));
+  expect(afterValidUpdate.fields.platform.values).toEqual(
+    expect.arrayContaining([
+      { name: 'iOS', count: 1 },
+      { name: 'macOS', count: 1 },
+    ]),
+  );
+  expect(afterValidUpdate.fields.platform.raw).toEqual(
+    expect.arrayContaining([
+      { name: 'iOS 17.4', label: 'iOS', count: 1 },
+      { name: 'macOS', label: 'macOS', count: 1 },
+    ]),
+  );
+
+  // SQLite REPLACE may skip delete triggers on the old row.
+  syncObservationContext(db2);
+  db2.run(`INSERT OR REPLACE INTO observations
+      SELECT * FROM observations WHERE id = 'direct-1'`);
+  expect(
+    db2
+      .query(
+        "SELECT 1 FROM observation_context WHERE observation_id='direct-1'",
+      )
+      .get(),
+  ).toBeNull();
+
+  // 6. Malformed raw_json update clears all six context fields to ''.
+  db2.run(
+    "UPDATE observations SET raw_json = '{bad json' WHERE id = 'direct-1'",
+  );
+  db2.run(
+    "UPDATE state SET value = CAST(value AS INTEGER) + 1 WHERE key = 'revision'",
+  );
+  const afterCorruptUpdate = createContext(
+    db2,
+    analytics,
+    createContextIndex(db2),
+  )(filters('timezone=UTC'));
+  expect(afterCorruptUpdate.eligible).toBe(2);
+  expect(afterCorruptUpdate.fields.platform.supplied).toBe(1);
+  expect(afterCorruptUpdate.fields.country.supplied).toBe(1);
 });
 
 test('narrow date filters visit only rows inside the filtered window rather than scanning statisticalAll', () => {

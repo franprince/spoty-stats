@@ -1,26 +1,17 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import {
   runJsonDatabaseWorker,
   spawnDatabaseWorker,
 } from '../../src/server/db-worker';
+import { createTempDir, removeTempDirs } from './fixtures/temp-dir';
 
-const cleanups: (() => Promise<void>)[] = [];
-afterEach(async () => {
-  for (const cleanup of cleanups.splice(0)) await cleanup();
-});
-
-async function createTempDir(prefix: string): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), prefix));
-  cleanups.push(() => rm(dir, { recursive: true, force: true }));
-  return dir;
-}
+afterEach(removeTempDirs);
 
 describe('db-worker', () => {
   test('spawnDatabaseWorker invokes Bun.spawn with isolated options and args', async () => {
-    const dir = await createTempDir('spotystats-db-worker-iso-');
+    const dir = createTempDir('spotystats-db-worker-iso-');
     const databasePath = join(dir, 'archive.db');
     const workerPath = join(dir, 'env-worker.ts');
     await writeFile(
@@ -83,7 +74,7 @@ describe('db-worker', () => {
   });
 
   test('runJsonDatabaseWorker parses JSON output and invokes onSpawn and validate', async () => {
-    const dir = await createTempDir('spotystats-db-worker-json-');
+    const dir = createTempDir('spotystats-db-worker-json-');
     const databasePath = join(dir, 'archive.db');
     const workerPath = join(dir, 'ok-worker.ts');
     await writeFile(
@@ -114,7 +105,7 @@ describe('db-worker', () => {
   });
 
   test('runJsonDatabaseWorker handles non-zero exit with custom and default errors and runs validate first', async () => {
-    const dir = await createTempDir('spotystats-db-worker-exit-');
+    const dir = createTempDir('spotystats-db-worker-exit-');
     const databasePath = join(dir, 'archive.db');
     const workerPath = join(dir, 'fail-worker.ts');
     await writeFile(
@@ -168,7 +159,7 @@ describe('db-worker', () => {
   });
 
   test('runJsonDatabaseWorker rejects when stdout is invalid JSON', async () => {
-    const dir = await createTempDir('spotystats-db-worker-badjson-');
+    const dir = createTempDir('spotystats-db-worker-badjson-');
     const databasePath = join(dir, 'archive.db');
     const workerPath = join(dir, 'bad-json-worker.ts');
     await writeFile(workerPath, `process.stdout.write('{not valid json');`);

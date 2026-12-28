@@ -19,7 +19,7 @@ export function ImportSection({ query = '' }: { query?: string }) {
       {({ data }) => (
         <section className="archive-group archive-wide" id="archive-files">
           <h2 className="sr-only">Import & backup</h2>
-          <ArchiveImportPanel query={query} coverage={data?.coverage} />
+          <ArchiveImportPanel query={query} coverage={data.coverage} />
           <section
             className="ui-panel archive-wide"
             aria-labelledby="selective-export-title"
@@ -41,7 +41,7 @@ export function ImportSection({ query = '' }: { query?: string }) {
                   <Suspense
                     fallback={<p role="status">Loading export controls…</p>}
                   >
-                    <ExportControls embedded coverage={data?.coverage} />
+                    <ExportControls coverage={data.coverage} />
                   </Suspense>
                 </ErrorBoundary>
               )}

@@ -1,6 +1,5 @@
 import { afterEach, expect, test } from 'bun:test';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
   resolveRemotionBundle,
@@ -10,19 +9,11 @@ import {
   runRemotionWorker,
   type RemotionWorkerDeps,
 } from '../../src/server/remotion-worker';
+import { createTempDir, removeTempDirs } from './fixtures/temp-dir';
 
-const directories: string[] = [];
+afterEach(removeTempDirs);
 
-afterEach(() => {
-  for (const dir of directories.splice(0))
-    rmSync(dir, { recursive: true, force: true });
-});
-
-function makeTempDir(prefix: string) {
-  const dir = mkdtempSync(join(tmpdir(), prefix));
-  directories.push(dir);
-  return dir;
-}
+const makeTempDir = createTempDir;
 
 test('resolveRemotionBundle returns resolved path when index.html exists and throws custom message when missing', async () => {
   const dir = makeTempDir('spotystats-bundle-test-');

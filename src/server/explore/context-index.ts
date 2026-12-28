@@ -63,21 +63,23 @@ type ContextDbRow = {
 
 // Readers include the query-only analytics worker. A direct write can invalidate
 // an entry between writer-side backfills. Only parse JSON for those missing rows.
+// Unary `+o.source` disqualifies `observations_source_match` so SQLite scans
+// `observations_date_id` in `(occurred_at, id)` order without a temporary B-tree sort.
+export const CONTEXT_ROWS_SQL = `
+  SELECT o.id AS observation_id, c.platform, c.shuffle, c.offline,
+         c.reason_start, c.reason_end, c.country,
+         CASE WHEN c.observation_id IS NULL THEN o.raw_json END AS missing
+  FROM observations o
+  LEFT JOIN observation_context c ON c.observation_id = o.id
+  WHERE +o.source = 'extended' AND NOT EXISTS (
+    SELECT 1 FROM reconciliation r WHERE r.observation_id = o.id
+  )
+  ORDER BY o.occurred_at, o.id
+`;
+
 function* queryContextRows(db: Database): Generator<ContextDbRow> {
   const rows = db
-    .query<ContextDbRow & { missing: string | null }, []>(
-      `
-    SELECT o.id AS observation_id, c.platform, c.shuffle, c.offline,
-           c.reason_start, c.reason_end, c.country,
-           CASE WHEN c.observation_id IS NULL THEN o.raw_json END AS missing
-    FROM observations o
-    LEFT JOIN observation_context c ON c.observation_id = o.id
-    WHERE o.source = 'extended' AND NOT EXISTS (
-      SELECT 1 FROM reconciliation r WHERE r.observation_id = o.id
-    )
-    ORDER BY o.occurred_at, o.id
-  `,
-    )
+    .query<ContextDbRow & { missing: string | null }, []>(CONTEXT_ROWS_SQL)
     .iterate();
   for (const row of rows) {
     if (row.missing === null) {

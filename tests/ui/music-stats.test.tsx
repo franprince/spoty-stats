@@ -151,10 +151,17 @@ it('loads Explore tools only when selected and preserves a chapter draft across 
   }
   mount(<ControlledExplore />);
   await screen.findByText('Artists that changed most');
+  // Compare eras fetches /api/chapters for its preset menu, while unselected
+  // Explore tools (including Life chapters' eras query) stay unloaded.
   expect(calls.some((url) => url.includes('listening-stories'))).toBe(false);
-  expect(calls.some((url) => url.includes('chapters'))).toBe(false);
+  expect(
+    screen.queryByRole('button', { name: 'Add a chapter' }),
+  ).not.toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'Life chapters' }));
   await screen.findByText(/No chapters yet/);
+  expect(calls.some((url) => url.includes('listening-stories/eras'))).toBe(
+    true,
+  );
   await user.click(screen.getByRole('button', { name: 'Add a chapter' }));
   await user.clear(screen.getByLabelText('Chapter name'));
   await user.type(screen.getByLabelText('Chapter name'), 'A new city');

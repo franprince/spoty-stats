@@ -74,9 +74,13 @@ export function quickPairPresets(
   if (years.length >= 2) {
     const latest = yearRange(years[0].year, archive);
     const previous = yearRange(years[1].year, archive);
+    // An archive that stops before the current year has no "this year" to offer.
+    const stale =
+      isIsoDay(archive?.day) &&
+      Number(archive.day.slice(0, 4)) !== years[0].year;
     presets.push({
       id: 'this-vs-last',
-      label: 'This year vs last',
+      label: stale ? 'Latest year vs previous' : 'This year vs last',
       periods: {
         earlier_from: previous.from,
         earlier_to: previous.to,

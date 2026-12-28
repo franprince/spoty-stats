@@ -425,4 +425,33 @@ describe('CompareEras year and chapter presets', () => {
       }),
     ).not.toBeInTheDocument();
   });
+
+  it('does not call the latest recorded year this year when the archive stops earlier', async () => {
+    stubCompareFetch({ chapters: [] });
+
+    renderWithQuery(
+      <CompareEras
+        active
+        archive={{
+          day: '2026-12-25',
+          first_day: '2023-03-10',
+          last_day: '2024-11-30',
+        }}
+        query="timezone=UTC&range=all&content=music&minimum_ms=0"
+        onArtistJourney={vi.fn()}
+      />,
+    );
+
+    const presetsGroup = await screen.findByRole('group', {
+      name: 'Quick era presets',
+    });
+    expect(
+      within(presetsGroup).getByRole('button', {
+        name: 'Latest year vs previous',
+      }),
+    ).toHaveAttribute('aria-pressed', 'true');
+    expect(
+      within(presetsGroup).queryByRole('button', { name: 'This year vs last' }),
+    ).not.toBeInTheDocument();
+  });
 });

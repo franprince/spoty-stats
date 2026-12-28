@@ -57,10 +57,8 @@ import {
 } from './listening-stories/story-values';
 
 const Origins = lazyWithRetry(
-  () =>
-    import('./listening-stories/Origins').then((module) => ({
-      default: module.Origins,
-    })),
+  () => import('./listening-stories/Origins'),
+  'Origins',
   { key: 'listening-stories-origins' },
 );
 

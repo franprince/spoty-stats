@@ -394,21 +394,52 @@
     grid-template-columns: repeat(auto-fill, minmax(165px, 1fr));
     gap: var(--space-8);
   }
-  .explore-return-grid > div {
+  .explore-return-grid > button {
     display: grid;
+    justify-items: start;
+    align-content: start;
     gap: var(--space-4);
+    width: 100%;
     padding: var(--space-12);
+    border: 1px solid var(--line);
     border-left: 3px solid var(--purple);
     border-radius: var(--radius-card);
     background: var(--purple-soft);
+    color: var(--text);
+    font-weight: var(--weight-regular);
+    text-align: left;
+    cursor: pointer;
     box-shadow: none;
+    transition:
+      background var(--motion-quick),
+      border-color var(--motion-quick),
+      box-shadow var(--motion-quick);
+  }
+  .explore-return-grid > button:hover {
+    border-color: var(--purple);
+    background: color-mix(in srgb, var(--purple-soft) 84%, var(--purple) 16%);
+  }
+  .explore-return-grid > button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .explore-return-grid > button[aria-pressed='true'] {
+    border-color: var(--purple);
+    background: color-mix(in srgb, var(--purple-soft) 78%, var(--purple) 22%);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--purple) 28%, transparent);
   }
   .explore-return-grid strong {
     font-size: var(--fs-lead);
+    font-variant-numeric: tabular-nums;
   }
-  .explore-return-grid > div > span {
+  .explore-return-grid > button > span {
     color: var(--muted);
     font-size: var(--fs-meta);
+  }
+  /* Muted text falls under 4.5:1 on the tinted hover and pressed grounds. */
+  .explore-return-grid > button:hover > span,
+  .explore-return-grid > button[aria-pressed='true'] > span {
+    color: var(--text);
   }
 
   .context-grid {
@@ -555,6 +586,9 @@
     width: 100%;
     height: 180px;
     overflow: visible;
+    cursor: pointer;
+    touch-action: pan-y;
+    user-select: none;
   }
   .journey-story rect {
     fill: var(--accent);

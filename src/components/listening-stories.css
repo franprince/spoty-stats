@@ -180,6 +180,17 @@
     margin: var(--space-20) 0;
     box-shadow: none;
   }
+  .story-callout-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-12);
+  }
+  .story-callout-header > button {
+    flex: 0 0 auto;
+    padding: var(--space-6) var(--space-12);
+  }
   .story-callout > p:last-child {
     margin-bottom: 0;
   }

@@ -2643,6 +2643,11 @@ it('tracks horizontal overflow attributes on genre, turning, and month album she
 
 it('toggles Origins country selection off on repeat clicks, close button, metric switch, and missing-country month scrubs', async () => {
   const user = userEvent.setup();
+  const storyWithConsecutiveMonths: StoryData = {
+    ...data,
+    to: '2025-04-30',
+    months: [...data.months, month('2025-04', 100, [value('Rock', 1)])],
+  };
   const originsWithUnknown: ListeningStoriesOrigins = {
     months: [
       {
@@ -2652,6 +2657,7 @@ it('toggles Origins country selection off on repeat clicks, close button, metric
       },
       { month: '2025-02', countries: [], origin_coverage: 0 },
       { month: '2025-03', countries: [value('UY', 1)], origin_coverage: 1 },
+      { month: '2025-04', countries: [value('AR', 1)], origin_coverage: 1 },
     ],
     origins: {
       entries: [],
@@ -2672,7 +2678,7 @@ it('toggles Origins country selection off on repeat clicks, close button, metric
     if (url.startsWith(originsUrl)) {
       return new Response(JSON.stringify(originsWithUnknown));
     }
-    return new Response(JSON.stringify(data));
+    return new Response(JSON.stringify(storyWithConsecutiveMonths));
   });
 
   await screen.findByRole('heading', { name: /Your soundtrack/ });
@@ -2775,8 +2781,8 @@ it('toggles Origins country selection off on repeat clicks, close button, metric
     'share',
   );
 
-  // 6. Scrubbing to a gap month or a month lacking the selected country clears it,
-  //    and scrubbing back does not reopen the dismissed callout.
+  // 6. Scrubbing to a gap month or a consecutive non-empty month lacking the
+  //    selected country clears it, and scrubbing back does not reopen it.
   await user.click(
     within(origin).getByRole('button', { name: /Argentina\s*60%/ }),
   );
@@ -2793,19 +2799,32 @@ it('toggles Origins country selection off on repeat clicks, close button, metric
     }),
   ).not.toBeInTheDocument();
 
+  // Scrub to Mar 2025 (Uruguay) and select Uruguay.
   await user.click(timeline().getByRole('button', { name: 'Next step' }));
   const uruguayBtn = within(origin).getByRole('button', {
     name: /Uruguay\s*100%/,
   });
   await user.click(uruguayBtn);
+  expect(uruguayBtn).toHaveAttribute('aria-pressed', 'true');
   expect(
     within(origin).getByRole('heading', {
       name: 'Uruguay · contributing artists',
     }),
   ).toBeInTheDocument();
 
-  // Scrub back to Jan 2025 (no Uruguay): callout clears and stays cleared.
-  await user.click(timeline().getByRole('button', { name: 'Previous step' }));
+  // Scrub directly to consecutive non-empty Apr 2025 (Argentina, no Uruguay):
+  // callout must close even though the country list is non-empty.
+  await user.click(timeline().getByRole('button', { name: 'Next step' }));
+  expect(
+    within(origin).getByRole('button', { name: /Argentina\s*100%/ }),
+  ).toHaveAttribute('aria-pressed', 'false');
+  expect(
+    within(origin).queryByRole('heading', {
+      name: /contributing artists/,
+    }),
+  ).not.toBeInTheDocument();
+
+  // Scrub directly back to Mar 2025 (Uruguay): callout stays closed.
   await user.click(timeline().getByRole('button', { name: 'Previous step' }));
   expect(
     within(origin).queryByRole('heading', {
@@ -2813,6 +2832,6 @@ it('toggles Origins country selection off on repeat clicks, close button, metric
     }),
   ).not.toBeInTheDocument();
   expect(
-    within(origin).getByRole('button', { name: /Argentina\s*60%/ }),
+    within(origin).getByRole('button', { name: /Uruguay\s*100%/ }),
   ).toHaveAttribute('aria-pressed', 'false');
 });

@@ -49,6 +49,9 @@ import { EraName } from './listening-stories/EraName';
 import { TurningEvidence } from './listening-stories/TurningEvidence';
 import {
   type Metric,
+  compareStoryValues,
+  formatStoryMetric,
+  oneDecimal,
   percent,
   valueOf,
 } from './listening-stories/story-values';
@@ -62,10 +65,6 @@ const Origins = lazyWithRetry(
 );
 
 const EMPTY_VALUES: StoryValue[] = [];
-
-const oneDecimal = new Intl.NumberFormat(undefined, {
-  maximumFractionDigits: 1,
-});
 
 const storiesCapabilities = navigation
   .find((item) => item.id === 'explore')!
@@ -233,9 +232,9 @@ function StoryWorkspace({
     () =>
       [...(monthGenres || EMPTY_VALUES)]
         .filter((item) => !['other', 'unknown'].includes(item.key))
-        .sort((a, b) => b.share - a.share)
+        .sort((a, b) => compareStoryValues(a, b, metric))
         .slice(0, 3),
-    [monthGenres],
+    [monthGenres, metric],
   );
   const monthTurns = month ? turningPointsByMonth.get(month.month) : undefined;
   const turn =
@@ -303,10 +302,17 @@ function StoryWorkspace({
   const details = useEntityDetails();
   const openEntity = details?.openEntityDetails;
   const genreArtistsQuery = useQuery({
-    queryKey: ['listening-stories', query, 'genre-artists', selectedGenre],
+    queryKey: [
+      'listening-stories',
+      query,
+      'genre-artists',
+      selectedGenre,
+      metric,
+    ],
     queryFn: ({ signal }) => {
       const params = new URLSearchParams(query);
       params.set('genre', selectedGenre);
+      params.set('metric', metric);
       return api<ListeningStoriesGenreArtists>(
         '/api/listening-stories/genre-artists?' + params,
         { signal },
@@ -410,7 +416,7 @@ function StoryWorkspace({
         <LandscapeMeasureField metric={metric} onChange={selectMetric} />
         <div
           ref={genreShelfRef}
-          className="genre-art-cards"
+          className="genre-art-cards ui-overflow-fade"
           data-more-start={genreShelfMore.start ? '' : undefined}
           data-more-end={genreShelfMore.end ? '' : undefined}
         >
@@ -436,7 +442,7 @@ function StoryWorkspace({
                 </div>
                 <span className="genre-art-caption">
                   <strong>{genre.name}</strong>
-                  <span>{percent(genre.share)}</span>
+                  <span>{formatStoryMetric(genre, metric)}</span>
                 </span>
               </button>
             );
@@ -478,14 +484,7 @@ function StoryWorkspace({
                 />
                 <span>
                   <strong>{item.name}</strong>
-                  <small>
-                    {counted(
-                      item.events,
-                      'allocated event',
-                      undefined,
-                      oneDecimal,
-                    )}
-                  </small>
+                  <small>{formatStoryMetric(item, metric)}</small>
                 </span>
               </button>
             ))}
@@ -623,7 +622,7 @@ const TurningPointCards = memo(function TurningPointCards({
   return (
     <div
       ref={turningShelfRef}
-      className="turning-art-cards"
+      className="turning-art-cards ui-overflow-fade"
       data-more-start={turningShelfMore.start ? '' : undefined}
       data-more-end={turningShelfMore.end ? '' : undefined}
     >
@@ -712,9 +711,7 @@ const PeriodRanking = memo(function PeriodRanking({
           <li key={item.key}>
             <button onClick={() => onSelect(item.key)}>{item.name}</button>
             <strong>
-              {valueOf(item, metric).toLocaleString(undefined, {
-                maximumFractionDigits: 1,
-              })}
+              {oneDecimal.format(valueOf(item, metric))}
               {metric === 'share' ? '%' : metric === 'hours' ? ' h' : ''}
             </strong>
           </li>

@@ -42,14 +42,6 @@ export function summarizeAlbumRuns(
   };
   let musicEvents = 0;
   let albumEvents = 0;
-  for (const row of data.rows) {
-    if (row.content_type !== 'music') continue;
-    musicEvents++;
-    const item = year(data.local(row.occurred_at).day.slice(0, 4));
-    if (!albumName(row)) continue;
-    albumEvents++;
-    item.album_events++;
-  }
 
   const albums = new Map<
     number,
@@ -132,14 +124,30 @@ export function summarizeAlbumRuns(
     }
   };
   for (const session of sessions) {
-    if (session[0].content_type !== 'music') continue;
+    if (!session.length || session[0].content_type !== 'music') continue;
+    musicEvents += session.length;
+    const startYear = data.local(session[0].occurred_at).day.slice(0, 4);
+    const endYear =
+      session.length === 1
+        ? startYear
+        : data.local(session[session.length - 1].occurred_at).day.slice(0, 4);
+    const sessionYear = startYear === endYear ? year(startYear) : null;
     // Walk groups of events that share a timestamp: their order is unknown.
     for (let from = 0, to = 1; from < session.length; from = to++) {
       const at = session[from].occurred_at;
+      const item = sessionYear ?? year(data.local(at).day.slice(0, 4));
       const identity = identify(session[from]);
+      let groupAlbumEvents = identity === null ? 0 : 1;
       let sameAlbum = true;
-      for (; to < session.length && session[to].occurred_at === at; to++)
-        sameAlbum &&= identify(session[to]) === identity;
+      for (; to < session.length && session[to].occurred_at === at; to++) {
+        const nextIdentity = identify(session[to]);
+        if (nextIdentity !== null) groupAlbumEvents++;
+        if (nextIdentity !== identity) sameAlbum = false;
+      }
+      if (groupAlbumEvents > 0) {
+        albumEvents += groupAlbumEvents;
+        item.album_events += groupAlbumEvents;
+      }
       if (!sameAlbum || identity !== runIdentity) flush(session);
       // A tie across albums ends the run and starts none: which album came
       // last is unknown. A tie within one album continues it.

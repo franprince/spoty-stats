@@ -139,9 +139,11 @@ describe('scoped reconciliation queries', () => {
         'SEARCH rec USING COVERING INDEX sqlite_autoindex_reconciliation_1 (observation_id=?)',
       ),
     );
-    const identityIdx = reviewPlan.findIndex((d) =>
-      d.includes('SEARCH e USING INDEX observations_identity (identity_key=?)'),
-    );
+    // Newer SQLite versions label an EXISTS probe turned into a join as
+    // "SEARCH e EXISTS USING INDEX"; both forms are the same index lookup.
+    const identityProbe =
+      /SEARCH e (?:EXISTS )?USING INDEX observations_identity \(identity_key=\?\)/;
+    const identityIdx = reviewPlan.findIndex((d) => identityProbe.test(d));
     expect(recIdx).toBeGreaterThanOrEqual(0);
     expect(identityIdx).toBeGreaterThan(recIdx);
     expect(

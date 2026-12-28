@@ -15,6 +15,7 @@ import type { DashboardReport } from '../../src/shared/types';
 import { Explore } from '../../src/components/Explore';
 import { ArtworkLookup } from '../../src/components/explore/ArtworkLookup';
 import { DiscoveryJourneys } from '../../src/components/explore/DiscoveryJourneys';
+import { RediscoveryQueue } from '../../src/components/explore/RediscoveryQueue';
 import { searchDelayMs } from '../../src/retained-query';
 import { createQueryClient, renderWithQuery } from './fixtures/query-harness';
 
@@ -467,6 +468,310 @@ it('shows artwork status and errors before query invalidation settles while keep
   await waitFor(() =>
     expect(screen.getByRole('button', { name: 'Find cover' })).toBeEnabled(),
   );
+});
+
+it('clears ArtworkLookup error and status notices immediately on valid-to-valid entity switch without a key prop', async () => {
+  const user = userEvent.setup();
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          job: { status: 'failed', error: 'Spotify oEmbed unavailable.' },
+        }),
+      ),
+    )
+    .mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          job: { status: 'queued', error: 'Provider cooldown is active.' },
+        }),
+      ),
+    );
+  vi.stubGlobal('fetch', fetch);
+
+  const firstId = 'D'.repeat(22);
+  const secondId = 'E'.repeat(22);
+  const view = renderWithQuery(<ArtworkLookup kind="track" id={firstId} />);
+
+  await user.click(screen.getByRole('button', { name: 'Find cover' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Spotify oEmbed unavailable.',
+  );
+
+  view.rerender(<ArtworkLookup kind="track" id={secondId} />);
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Find cover' })).toBeEnabled();
+
+  await user.click(screen.getByRole('button', { name: 'Find cover' }));
+  expect(await screen.findByRole('status')).toHaveTextContent(
+    'Provider cooldown is active.',
+  );
+
+  // Switching back to the first entity also starts clean.
+  view.rerender(<ArtworkLookup kind="track" id={firstId} />);
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Find cover' })).toBeEnabled();
+});
+
+it('aborts in-flight ArtworkLookup requests on entity switch and ignores late settlements without a key prop', async () => {
+  const user = userEvent.setup();
+  const client = createQueryClient();
+  const invalidateSpy = vi.spyOn(client, 'invalidateQueries');
+  let capturedSignal: AbortSignal | undefined;
+  let resolveFirst!: (res: Response) => void;
+  let rejectSecond!: (err: unknown) => void;
+  let callCount = 0;
+
+  const fetch = vi.fn((_input: string, init?: RequestInit) => {
+    callCount += 1;
+    capturedSignal = init?.signal ?? undefined;
+    if (callCount === 1) {
+      return new Promise<Response>((resolve) => {
+        resolveFirst = resolve;
+      });
+    }
+    return new Promise<Response>((_resolve, reject) => {
+      rejectSecond = reject;
+    });
+  });
+  vi.stubGlobal('fetch', fetch);
+
+  const firstId = 'F'.repeat(22);
+  const secondId = 'G'.repeat(22);
+  const thirdId = 'H'.repeat(22);
+  const view = renderWithQuery(
+    <ArtworkLookup kind="track" id={firstId} />,
+    client,
+  );
+
+  await user.click(screen.getByRole('button', { name: 'Find cover' }));
+  expect(
+    screen.getByRole('button', { name: 'Finding artwork…' }),
+  ).toBeDisabled();
+  const firstSignal = capturedSignal;
+  expect(firstSignal?.aborted).toBe(false);
+
+  view.rerender(<ArtworkLookup kind="track" id={secondId} />);
+  expect(firstSignal?.aborted).toBe(true);
+  expect(screen.getByRole('button', { name: 'Find cover' })).toBeEnabled();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
+
+  // Late response from the canceled first request must not leak onto the second item.
+  await act(async () => {
+    resolveFirst(
+      new Response(
+        JSON.stringify({
+          job: { status: 'failed', error: 'Stale error from track 1' },
+        }),
+      ),
+    );
+  });
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Find cover' })).toBeEnabled();
+  expect(invalidateSpy).not.toHaveBeenCalled();
+
+  // Start a lookup on the second item, switch to a third, and reject late.
+  await user.click(screen.getByRole('button', { name: 'Find cover' }));
+  const secondSignal = capturedSignal;
+  expect(secondSignal?.aborted).toBe(false);
+
+  view.rerender(<ArtworkLookup kind="artist" id={thirdId} />);
+  expect(secondSignal?.aborted).toBe(true);
+  expect(screen.getByRole('button', { name: 'Find portrait' })).toBeEnabled();
+
+  await act(async () => {
+    rejectSecond(new Error('Late failure from track 2'));
+  });
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Find portrait' })).toBeEnabled();
+
+  // Unmounting during an active lookup aborts the request.
+  await user.click(screen.getByRole('button', { name: 'Find portrait' }));
+  const thirdSignal = capturedSignal;
+  expect(thirdSignal?.aborted).toBe(false);
+  view.unmount();
+  expect(thirdSignal?.aborted).toBe(true);
+});
+
+it('resets ArtworkLookup and aborts stale lookups across track flips in RediscoveryQueue', async () => {
+  const user = userEvent.setup();
+  const track1Id = '1'.repeat(22);
+  const track2Id = '2'.repeat(22);
+  let resolveLookup!: (res: Response) => void;
+  let lookupSignal: AbortSignal | undefined;
+
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((input: string, init?: RequestInit) => {
+      if (input.startsWith('/api/explore/rediscovery')) {
+        return Promise.resolve(
+          Response.json({
+            anchor: '2026-06-01',
+            items: [
+              {
+                key: 'track:1',
+                title: 'First Track',
+                artist: 'Artist One',
+                artist_key: 'artist:1',
+                uri: `spotify:track:${track1Id}`,
+                plays: 40,
+                days_away: 300,
+                last_day: '2025-08-01',
+                catalog: null,
+              },
+              {
+                key: 'track:2',
+                title: 'Second Track',
+                artist: 'Artist Two',
+                artist_key: 'artist:2',
+                uri: `spotify:track:${track2Id}`,
+                plays: 25,
+                days_away: 210,
+                last_day: '2025-11-01',
+                catalog: null,
+              },
+            ],
+          }),
+        );
+      }
+      if (input === '/api/metadata/resolve') {
+        lookupSignal = init?.signal ?? undefined;
+        return new Promise<Response>((resolve) => {
+          resolveLookup = resolve;
+        });
+      }
+      return Promise.resolve(Response.json({}));
+    }),
+  );
+
+  renderWithQuery(
+    <RediscoveryQueue
+      active
+      query="timezone=UTC&range=all&content=music&minimum_ms=0"
+      onArtistJourney={() => {}}
+    />,
+  );
+
+  await screen.findByRole('button', { name: 'First Track' });
+  await user.click(screen.getByRole('button', { name: 'Find cover' }));
+  expect(
+    screen.getByRole('button', { name: 'Finding artwork…' }),
+  ).toBeDisabled();
+  expect(lookupSignal?.aborted).toBe(false);
+
+  await user.click(screen.getByRole('button', { name: /Second Track/ }));
+  expect(lookupSignal?.aborted).toBe(true);
+  expect(screen.getByRole('button', { name: 'Find cover' })).toBeEnabled();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
+
+  await act(async () => {
+    resolveLookup(
+      new Response(
+        JSON.stringify({
+          job: { status: 'failed', error: 'Track 1 failed late' },
+        }),
+      ),
+    );
+  });
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Find cover' })).toBeEnabled();
+});
+
+it('resets ArtworkLookup and aborts stale lookups across artist switches in DiscoveryJourneys', async () => {
+  const user = userEvent.setup();
+  const artist1Id = '3'.repeat(22);
+  const artist2Id = '4'.repeat(22);
+  let resolveLookup!: (res: Response) => void;
+  let lookupSignal: AbortSignal | undefined;
+
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((input: string, init?: RequestInit) => {
+      if (input.startsWith('/api/explore/journeys')) {
+        const params = new URLSearchParams(input.split('?')[1] ?? '');
+        const selected = params.get('key') || 'artist:alpha';
+        const isBeta = selected === 'artist:beta';
+        return Promise.resolve(
+          Response.json({
+            choices: [
+              { key: 'artist:alpha', name: 'Alpha', events: 20 },
+              { key: 'artist:beta', name: 'Beta', events: 15 },
+            ],
+            journey: {
+              key: isBeta ? 'artist:beta' : 'artist:alpha',
+              name: isBeta ? 'Beta' : 'Alpha',
+              first_day: '2025-01-01',
+              last_day: '2026-01-01',
+              events: isBeta ? 15 : 20,
+              measured_ms: 120000,
+              months: [{ month: '2025-01', events: 5 }],
+              returns: [],
+              music_artist: true,
+              catalog: {
+                kind: 'artist',
+                id: isBeta ? artist2Id : artist1Id,
+                name: isBeta ? 'Beta' : 'Alpha',
+                image: null,
+              },
+            },
+          }),
+        );
+      }
+      if (input === '/api/metadata/resolve') {
+        lookupSignal = init?.signal ?? undefined;
+        return new Promise<Response>((resolve) => {
+          resolveLookup = resolve;
+        });
+      }
+      return Promise.resolve(Response.json({}));
+    }),
+  );
+
+  function ControlledJourneys() {
+    const [selectedKey, setSelectedKey] = useState('artist:alpha');
+    return (
+      <DiscoveryJourneys
+        active
+        query="timezone=UTC&range=all&content=music&minimum_ms=0"
+        selectedKey={selectedKey}
+        onSelectKey={setSelectedKey}
+      />
+    );
+  }
+
+  renderWithQuery(<ControlledJourneys />);
+  await screen.findByRole('heading', { name: 'Alpha' });
+  await user.click(screen.getByRole('button', { name: 'Find portrait' }));
+  expect(
+    screen.getByRole('button', { name: 'Finding artwork…' }),
+  ).toBeDisabled();
+  expect(lookupSignal?.aborted).toBe(false);
+
+  await user.click(screen.getByRole('button', { name: /Beta/ }));
+  await screen.findByRole('heading', { name: 'Beta' });
+  expect(lookupSignal?.aborted).toBe(true);
+  expect(screen.getByRole('button', { name: 'Find portrait' })).toBeEnabled();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
+
+  await act(async () => {
+    resolveLookup(
+      new Response(
+        JSON.stringify({
+          job: { status: 'failed', error: 'Alpha portrait failed late' },
+        }),
+      ),
+    );
+  });
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Find portrait' })).toBeEnabled();
 });
 
 it('holds Compare eras in its own loading state until the archive span arrives', async () => {

@@ -143,6 +143,7 @@ export interface EntityDetails {
   key: string;
   name: string;
   artist: string;
+  artist_key?: string;
   catalog: CatalogItem | null;
   events: number;
   measured_ms: number;

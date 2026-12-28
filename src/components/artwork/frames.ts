@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { createContext, useContext, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { usePreferences } from '../../preferences';
@@ -13,6 +13,14 @@ export type ArtistFrame = Finish & {
   x: number;
   y: number;
 };
+export type ArtistFramesContextValue = {
+  keys: ReadonlySet<string> | undefined;
+  defaultFinish: Finish | null | undefined;
+  readOnly: boolean;
+};
+export const ArtistFramesContext =
+  createContext<ArtistFramesContextValue | null>(null);
+export const useArtistFramesContext = () => useContext(ArtistFramesContext);
 export const center = { fill: false, zoom: 100, x: 50, y: 50 };
 export const original: Finish = {
   style: 'Sleeve',
@@ -89,7 +97,7 @@ async function write(key: string, frame: ArtistFrame | null, finish?: Finish) {
     if (finish) store.put(finish, 'default');
   });
 }
-function useFrameKeys(enabled: boolean) {
+export function useFrameKeys(enabled: boolean) {
   return useQuery({
     queryKey: ['frame-keys'],
     queryFn: readKeys,
@@ -98,7 +106,7 @@ function useFrameKeys(enabled: boolean) {
     enabled: enabled && typeof indexedDB !== 'undefined',
   });
 }
-function useStored<T>(key: string, enabled = true) {
+export function useStored<T>(key: string, enabled = true) {
   return useQuery({
     queryKey: ['frame', key],
     queryFn: () => read<T>(key),
@@ -106,6 +114,38 @@ function useStored<T>(key: string, enabled = true) {
     retry: false,
     enabled: enabled && typeof indexedDB !== 'undefined',
   });
+}
+export function resolveArtistFrame({
+  key,
+  readOnly,
+  preferences,
+  defaultFinish,
+  local,
+}: {
+  key: string;
+  readOnly: ReturnType<typeof useReadOnly>;
+  preferences: ReturnType<typeof usePreferences>;
+  defaultFinish: Finish | null | undefined;
+  local: ArtistFrame | null | undefined;
+}): ArtistFrame {
+  const source = readOnly ?? preferences?.values;
+  const finish =
+    source?.defaultFrame ?? (readOnly ? undefined : defaultFinish) ?? original;
+  const shared = source?.frames?.[key];
+  // A local photo and crop never leave this device. Synced frames override
+  // legacy finishes. An explicit reset also suppresses stale device overrides.
+  const effectiveLocal = readOnly ? undefined : local;
+  return shared === undefined
+    ? (effectiveLocal ?? base(finish))
+    : {
+        ...base(finish),
+        ...effectiveLocal,
+        ...(shared ?? finish),
+        source:
+          effectiveLocal?.source === 'Photo'
+            ? 'Photo'
+            : (shared?.source ?? 'Catalog'),
+      };
 }
 function useResolvedArtistFrame(artistKey: string, useKeyIndex: boolean) {
   const key = 'artist:' + artistKey;
@@ -118,21 +158,16 @@ function useResolvedArtistFrame(artistKey: string, useKeyIndex: boolean) {
   const own = useStored<ArtistFrame>(key, !readOnly && hasOwn);
   const preferences = usePreferences();
   const source = readOnly ?? preferences?.values;
-  const finish = source?.defaultFrame ?? defaults.data ?? original;
-  const shared = source?.frames?.[key];
-  // A local photo and crop never leave this device. Synced frames override
-  // legacy finishes. An explicit reset also suppresses stale device overrides.
+  const finish =
+    source?.defaultFrame ?? (readOnly ? undefined : defaults.data) ?? original;
   const local = own.data;
-  const saved: ArtistFrame =
-    shared === undefined
-      ? (local ?? base(finish))
-      : {
-          ...base(finish),
-          ...local,
-          ...(shared ?? finish),
-          source:
-            local?.source === 'Photo' ? 'Photo' : (shared?.source ?? 'Catalog'),
-        };
+  const saved = resolveArtistFrame({
+    key,
+    readOnly,
+    preferences,
+    defaultFinish: defaults.data,
+    local,
+  });
   return {
     key,
     readOnly,

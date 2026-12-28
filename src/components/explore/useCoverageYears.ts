@@ -73,10 +73,20 @@ export function useCoverageYears(
     source.archive?.first_day ?? source.report?.coverage.first ?? null;
   const boundLast =
     source.archive?.last_day ?? source.report?.coverage.last ?? null;
-  const compactParams = new URLSearchParams({ timezone, compact: '1' });
+  const summaryQueryKey = ['explore-coverage', timezone, 'compact'] as const;
   const summaryQuery = useQuery({
-    queryKey: ['explore-coverage', timezone, 'compact'],
+    queryKey: summaryQueryKey,
     queryFn: async () => {
+      const compactParams = new URLSearchParams({ timezone, compact: '1' });
+      if (
+        !queryClient.getQueryData(summaryQueryKey) &&
+        selectedYear !== null &&
+        Number.isSafeInteger(selectedYear) &&
+        selectedYear >= 1900 &&
+        selectedYear <= 2100
+      ) {
+        compactParams.set('year', String(selectedYear));
+      }
       const data = await api<CompactArchiveCoverage>(
         '/api/explore/coverage?' + compactParams,
       );

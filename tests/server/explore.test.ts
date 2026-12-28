@@ -180,6 +180,16 @@ test('compact coverage omits non-active year days and matches yearTape parity ac
       days: [],
       yearSummaries: [],
     });
+    expect(emptyExplore.coverageCompact('UTC', 2024)).toEqual({
+      first: null,
+      last: null,
+      year: null,
+      days: [],
+      yearSummaries: [],
+    });
+    expect(() => emptyExplore.coverageCompact('UTC', 1800)).toThrow(
+      'Invalid coverage year.',
+    );
 
     importHistory(db, 'compact-multi-year.json', [
       ext('2023-12-31T23:30:00Z', 'Boundary1', 'Alpha'),
@@ -256,12 +266,65 @@ test('compact coverage omits non-active year days and matches yearTape parity ac
       expect(body).toEqual(explore.coverageCompact('America/New_York'));
       expect(body.years).toBeUndefined();
 
+      const compactYear = explore.coverageCompact('America/New_York', 2024);
+      expect(compactYear.year).toBe(2024);
+      expect(compactYear.days).toEqual(
+        explore.coverage('America/New_York', 2024).days,
+      );
+      expect(compactYear.yearSummaries).toEqual(body.yearSummaries);
+
+      const compactGapYear = explore.coverageCompact('UTC', 2025);
+      expect(compactGapYear.year).toBe(2025);
+      expect(compactGapYear.days).toEqual([]);
+      expect(compactGapYear.yearSummaries).toEqual(
+        explore.coverageCompact('UTC').yearSummaries,
+      );
+
+      // Out-of-range valid years fall back to endYear.
+      expect(explore.coverageCompact('UTC', 2020)).toEqual(
+        explore.coverageCompact('UTC'),
+      );
+      expect(explore.coverageCompact('UTC', 2030)).toEqual(
+        explore.coverageCompact('UTC'),
+      );
+      expect(() => explore.coverageCompact('UTC', 1800)).toThrow(
+        'Invalid coverage year.',
+      );
+      expect(() => explore.coverageCompact('UTC', 2101)).toThrow(
+        'Invalid coverage year.',
+      );
+
+      const compactYearRes = await app.handle(
+        new Request(
+          'http://127.0.0.1:3005/api/explore/coverage?timezone=America/New_York&compact=1&year=2024',
+        ),
+      );
+      expect(compactYearRes.status).toBe(200);
+      expect(await compactYearRes.json()).toEqual(compactYear);
+
+      const compactOutOfRangeRes = await app.handle(
+        new Request(
+          'http://127.0.0.1:3005/api/explore/coverage?timezone=UTC&compact=1&year=2020',
+        ),
+      );
+      expect(compactOutOfRangeRes.status).toBe(200);
+      expect(await compactOutOfRangeRes.json()).toEqual(
+        explore.coverageCompact('UTC'),
+      );
+
       const badRes = await app.handle(
         new Request(
           'http://127.0.0.1:3005/api/explore/coverage?timezone=UTC&compact=bad',
         ),
       );
       expect(badRes.status).toBe(400);
+
+      for (const bad of ['?compact=1&year=1800', '?compact=1&year=abc']) {
+        const res = await app.handle(
+          new Request('http://127.0.0.1:3005/api/explore/coverage' + bad),
+        );
+        expect(res.status).toBe(400);
+      }
     } finally {
       app.close();
     }

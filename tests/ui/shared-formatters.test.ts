@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { formatMeasuredDuration, hours, listens, number } from '../../src/api';
+import {
+  decimal as apiDecimal,
+  formatMeasuredDuration,
+  hours,
+  listens,
+  number,
+  oneDecimalFormat,
+} from '../../src/api';
 import { importedOn } from '../../src/components/archive/import-summary';
 import {
   dayText,
@@ -7,6 +14,7 @@ import {
 } from '../../src/components/explore/discography/copy';
 import { measured } from '../../src/components/explore/format';
 import { decimal } from '../../src/components/insights/format';
+import { oneDecimal } from '../../src/components/listening-stories/story-values';
 import { favoriteWeekLabel } from '../../src/components/weekly-favorites';
 import {
   isInvertedDateRange,
@@ -142,17 +150,28 @@ describe('cached Intl formatters', () => {
     vi.restoreAllMocks();
   });
 
-  it('matches fresh Intl.NumberFormat output for number() and hours()', () => {
+  it('matches fresh Intl.NumberFormat output for number(), decimal(), and hours()', () => {
     const whole = new Intl.NumberFormat();
-    const oneDecimal = new Intl.NumberFormat(undefined, {
+    const expectedOneDecimal = new Intl.NumberFormat(undefined, {
       maximumFractionDigits: 1,
     });
     for (const value of [0, 1, 42, 1234, 9876543]) {
       expect(number(value)).toBe(whole.format(value));
     }
-    for (const ms of [0, 180_000, 3_600_000, 5_580_000, 123_456_789]) {
-      expect(hours(ms)).toBe(oneDecimal.format(ms / 3_600_000));
+    for (const value of [0, 0.04, 1, 4.56, 12.34, 1234.56]) {
+      expect(apiDecimal(value)).toBe(expectedOneDecimal.format(value));
+      expect(oneDecimalFormat.format(value)).toBe(
+        expectedOneDecimal.format(value),
+      );
     }
+    for (const ms of [0, 180_000, 3_600_000, 5_580_000, 123_456_789]) {
+      expect(hours(ms)).toBe(expectedOneDecimal.format(ms / 3_600_000));
+    }
+  });
+
+  it('shares the same one-decimal formatter and decimal helper across modules', () => {
+    expect(oneDecimal).toBe(oneDecimalFormat);
+    expect(decimal).toBe(apiDecimal);
   });
 
   it('matches expected output for static date and number helpers', () => {
@@ -185,6 +204,8 @@ describe('cached Intl formatters', () => {
 
     for (let i = 0; i < 10; i++) {
       number(1000 + i);
+      apiDecimal(4.56 + i);
+      oneDecimal.format(4.56 + i);
       hours(3_600_000 * (i + 1));
       listens(i);
       formatMeasuredDuration(90 * 60_000 + i * 60_000);

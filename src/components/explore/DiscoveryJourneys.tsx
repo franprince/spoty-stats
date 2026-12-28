@@ -218,6 +218,7 @@ export function DiscoveryJourneys({
                 />
                 {!journey.catalog?.image && (
                   <ArtworkLookup
+                    key={`artist:${journey.catalog?.id ?? journey.key}`}
                     kind="artist"
                     id={journey.catalog?.id ?? null}
                   />

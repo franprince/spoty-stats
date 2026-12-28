@@ -15,7 +15,6 @@ export function ImportHistory() {
     queryFn: () =>
       api<ImportPage>(`/api/imports?offset=${offset}&limit=${pageSize}`),
     placeholderData: keepPreviousData,
-    refetchInterval: 30000,
   });
   return (
     <section className="ui-panel archive-wide">

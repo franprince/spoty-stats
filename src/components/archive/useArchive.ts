@@ -22,7 +22,8 @@ export function useArchive() {
   } = useQuery({
     queryKey: ['archive'],
     queryFn: () => api<ArchiveData>('/api/archive'),
-    refetchInterval: 30000,
+    refetchInterval: (current) =>
+      current.state.data?.spotify?.syncing ? 2000 : false,
   });
   async function spotifyAction(action: 'connect' | 'sync' | 'disconnect') {
     setBusy('Updating Spotify connection…');

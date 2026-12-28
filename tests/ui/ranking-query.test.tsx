@@ -21,6 +21,7 @@ import {
 import {
   rankingSearchLimit,
   type RankingKind,
+  type RankingSort,
 } from '../../src/shared/rankings';
 import { renderWithQuery } from './fixtures/query-harness';
 
@@ -37,11 +38,17 @@ function Harness({
   kind,
   query = 'timezone=UTC',
   shouldFetch,
+  sort,
   scrollIntoView,
 }: {
   kind: RankingKind;
   query?: string;
-  shouldFetch?: (params: { offset: number; term: string }) => boolean;
+  shouldFetch?: (params: {
+    offset: number;
+    term: string;
+    sort: RankingSort;
+  }) => boolean;
+  sort?: RankingSort;
   scrollIntoView?: (options?: ScrollIntoViewOptions) => void;
 }) {
   const {
@@ -53,7 +60,7 @@ function Harness({
     loaded,
     tableRef,
     go,
-  } = useRankingQuery<TestPage>(kind, query, shouldFetch);
+  } = useRankingQuery<TestPage>(kind, query, shouldFetch, sort);
   const attachRef = (node: HTMLDivElement | null) => {
     tableRef.current = node;
     if (node && scrollIntoView) {
@@ -253,6 +260,74 @@ it('resets offset to 0 on kind switch and never retains placeholder data from th
 
   releaseArtists();
   await waitFor(() => expect(readState().loadedLabel).toBe('artists:0'));
+});
+
+const sortFetcher = (holdMeasured?: Promise<void>) =>
+  vi.fn(async (input: string) => {
+    const { searchParams } = new URL(input, 'http://local');
+    const kind = searchParams.get('kind') as RankingKind;
+    const sort = searchParams.get('sort') ?? 'events';
+    const offset = Number(searchParams.get('offset'));
+    if (sort === 'measured_time' && holdMeasured) await holdMeasured;
+    return Response.json({
+      kind,
+      total: 130,
+      offset,
+      label: `${kind}:${sort}:${offset}`,
+    });
+  });
+
+it('resets offset to 0 on sort switch and never retains placeholder data from the previous measure', async () => {
+  const user = userEvent.setup();
+  let releaseMeasured = () => {};
+  const holdMeasured = new Promise<void>((r) => (releaseMeasured = r));
+  const fetcher = sortFetcher(holdMeasured);
+  vi.stubGlobal('fetch', fetcher);
+
+  const { rerender } = renderWithQuery(<Harness kind="tracks" sort="events" />);
+
+  await waitFor(() => expect(readState().loadedLabel).toBe('tracks:events:0'));
+  await user.click(screen.getByRole('button', { name: 'Next' }));
+  await waitFor(() => expect(readState().loadedLabel).toBe('tracks:events:50'));
+  expect(readState().offset).toBe(50);
+
+  // Switch sort without unmounting: offset resets immediately and previous measure's rows are not kept.
+  rerender(<Harness kind="tracks" sort="measured_time" />);
+  expect(readState().offset).toBe(0);
+  expect(readState().label).toBeNull();
+  expect(readState().placeholder).toBe(false);
+  expect(requests(fetcher).at(-1)?.get('kind')).toBe('tracks');
+  expect(requests(fetcher).at(-1)?.get('sort')).toBe('measured_time');
+  expect(requests(fetcher).at(-1)?.get('offset')).toBe('0');
+
+  releaseMeasured();
+  await waitFor(() =>
+    expect(readState().loadedLabel).toBe('tracks:measured_time:0'),
+  );
+});
+
+it('stays on page 1 when switching sort away and back after advancing pages', async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal('fetch', sortFetcher());
+
+  const { rerender } = renderWithQuery(<Harness kind="tracks" sort="events" />);
+
+  await waitFor(() => expect(readState().loadedLabel).toBe('tracks:events:0'));
+  await user.click(screen.getByRole('button', { name: 'Next' }));
+  await waitFor(() => expect(readState().loadedLabel).toBe('tracks:events:50'));
+  expect(readState().offset).toBe(50);
+
+  // Switch measure to measured_time -> resets to page 1.
+  rerender(<Harness kind="tracks" sort="measured_time" />);
+  expect(readState().offset).toBe(0);
+  await waitFor(() =>
+    expect(readState().loadedLabel).toBe('tracks:measured_time:0'),
+  );
+
+  // Switch measure back to events -> must stay on page 1, not restore page 2.
+  rerender(<Harness kind="tracks" sort="events" />);
+  expect(readState().offset).toBe(0);
+  await waitFor(() => expect(readState().loadedLabel).toBe('tracks:events:0'));
 });
 
 it('resets pagination while preserving search when query changes without unmounting', async () => {

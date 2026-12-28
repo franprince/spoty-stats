@@ -1,16 +1,16 @@
 import { afterEach, expect, test } from 'bun:test';
-import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { openDatabase, writeState } from '../../src/server/database';
 import { createApp } from '../../src/server/http';
 import { createExports } from '../../src/server/exporter';
 import { importHistory } from '../../src/server/importer';
+import { createTempDir, removeTempDirs } from './fixtures/temp-dir';
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) await cleanup();
 });
+afterEach(removeTempDirs);
 const recent = (played_at: string) => ({
   played_at,
   track: {
@@ -23,14 +23,13 @@ const recent = (played_at: string) => ({
 });
 
 test('prepared export HTTP protects frozen files and confirms only the captured arrival snapshot', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'spotystats-export-http-'));
+  const root = createTempDir('spotystats-export-http-');
   const path = join(root, 'archive.db');
   const db = openDatabase(path);
   const exports = await createExports(db, path);
   cleanups.push(async () => {
     await exports.close();
     db.close();
-    await rm(root, { recursive: true, force: true });
   });
   const origin = 'https://exports.test';
   const app = createApp(db, {

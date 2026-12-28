@@ -1,4 +1,4 @@
-import { number } from '../../../api';
+import { decimal, number } from '../../../api';
 import { MONTHS } from '../../../shared/calendar';
 import { identityColor } from '../../motion/identityColor';
 import type { PressedMonth, PressedRecord, RecordFormat } from './eras';
@@ -57,17 +57,13 @@ export const clock = (ms: number) => {
 };
 /** Whole hours. */
 export const wholeHours = (ms: number) => number(Math.round(ms / 3600000));
-const percentFormat = new Intl.NumberFormat(undefined, {
-  maximumFractionDigits: 1,
-});
 const dayTextFormat = new Intl.DateTimeFormat('en-GB', {
   day: 'numeric',
   month: 'long',
   year: 'numeric',
   timeZone: 'UTC',
 });
-export const percent = (share: number) =>
-  `${percentFormat.format(share * 100)}%`;
+export const percent = (share: number) => `${decimal(share * 100)}%`;
 /** '6 September 2015', for a calendar day. */
 export const dayText = (day: string) =>
   dayTextFormat.format(new Date(day + 'T12:00:00Z'));

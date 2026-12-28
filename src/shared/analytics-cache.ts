@@ -88,6 +88,11 @@ const policies = {
     catalog: false,
     clock: 'ignore-period',
   },
+  'archive-coverage': {
+    paths: ['/api/archive/coverage'],
+    catalog: false,
+    clock: 'ignore-period',
+  },
 } as const satisfies Record<string, Policy>;
 type Name = keyof typeof policies;
 export type CalculationKind = (typeof policies)[Name]['paths'][number];

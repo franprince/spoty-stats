@@ -14,6 +14,7 @@ import {
   type OriginComboboxControls,
 } from './OriginCombobox';
 import { originsQuery } from './origins-query';
+import { oneDecimal } from './story-values';
 import { api } from '../../api';
 import {
   ISO_COUNTRIES,
@@ -364,9 +365,7 @@ const OriginsCountryList = memo(function OriginsCountryList({
         >
           <span>{countryLabel(item.key)}</span>
           <strong>
-            {item.value.toLocaleString(undefined, {
-              maximumFractionDigits: 1,
-            })}
+            {oneDecimal.format(item.value)}
             {metric === 'share' ? '%' : ' artists'}
           </strong>
         </button>

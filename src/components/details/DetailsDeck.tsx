@@ -1,5 +1,5 @@
 import { useId, type CSSProperties } from 'react';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, ChevronRight } from 'lucide-react';
 import { hours, number } from '../../api';
 import { createFormatterCache } from '../../shared/intl-cache';
 import type {
@@ -82,6 +82,7 @@ function DetailsDeckTop({
   query,
   allHistory,
   onOpenJourney,
+  onSelectEntity,
   name,
   artist,
   identity,
@@ -94,6 +95,7 @@ function DetailsDeckTop({
   query: string;
   allHistory: boolean;
   onOpenJourney?: () => void;
+  onSelectEntity?: (kind: CatalogKind, item: EntityDetailItem) => void;
   name: string;
   artist: string;
   identity: string;
@@ -109,10 +111,13 @@ function DetailsDeckTop({
     catalog?.overrides?.image === null
       ? null
       : catalog?.image || albumArtwork?.image || null;
-  const album =
+  const artistKey = data?.artist_key || null;
+  const primaryAlbum = kind === 'track' ? (data?.albums[0] ?? null) : null;
+  const fallbackAlbum =
     catalog && 'album' in catalog && typeof catalog.album === 'string'
       ? catalog.album
       : null;
+  const albumName = primaryAlbum?.name ?? fallbackAlbum;
   const cert = data && certification(kind, data.events, allHistory);
 
   return (
@@ -166,9 +171,65 @@ function DetailsDeckTop({
             >
               {name}
             </h2>
-            {kind === 'artist' && (
+            {kind !== 'artist' && (artist || albumName) && (
+              <p className="details-by">
+                {artist &&
+                  (artistKey && onSelectEntity ? (
+                    <button
+                      key={`artist:${artistKey}`}
+                      type="button"
+                      className="details-by-link"
+                      onClick={() =>
+                        onSelectEntity('artist', {
+                          key: artistKey,
+                          name: artist,
+                          artist,
+                        })
+                      }
+                    >
+                      <span>{artist}</span>
+                      <ChevronRight
+                        size={14}
+                        className="details-by-chevron"
+                        aria-hidden="true"
+                      />
+                    </button>
+                  ) : (
+                    artist
+                  ))}
+                {kind === 'track' && albumName && (
+                  <>
+                    {artist && (
+                      <span className="details-by-sep" aria-hidden="true">
+                        ·
+                      </span>
+                    )}
+                    {primaryAlbum?.key && onSelectEntity ? (
+                      <button
+                        key={`album:${primaryAlbum.key}`}
+                        type="button"
+                        className="details-by-link"
+                        onClick={() => onSelectEntity('album', primaryAlbum)}
+                      >
+                        <span>{primaryAlbum.name}</span>
+                        <ChevronRight
+                          size={14}
+                          className="details-by-chevron"
+                          aria-hidden="true"
+                        />
+                      </button>
+                    ) : (
+                      <span>{albumName}</span>
+                    )}
+                  </>
+                )}
+              </p>
+            )}
+            {(kind === 'artist' || onOpenJourney) && (
               <div className="details-actions">
-                <FrameToggle control={framing} buttonRef={frameTriggerRef} />
+                {kind === 'artist' && (
+                  <FrameToggle control={framing} buttonRef={frameTriggerRef} />
+                )}
                 {onOpenJourney && (
                   <button
                     type="button"
@@ -180,17 +241,6 @@ function DetailsDeckTop({
                   </button>
                 )}
               </div>
-            )}
-            {kind !== 'artist' && (
-              <p className="details-by">
-                {artist}
-                {kind === 'track' && album && (
-                  <>
-                    {' '}
-                    · <span>{album}</span>
-                  </>
-                )}
-              </p>
             )}
             {data && (
               <dl className="details-figs">
@@ -327,6 +377,7 @@ export function DetailsDeck({
   timezone,
   allHistory,
   onOpenJourney,
+  onSelectEntity,
 }: {
   kind: CatalogKind;
   item: EntityDetailItem;
@@ -337,6 +388,7 @@ export function DetailsDeck({
   timezone: string;
   allHistory: boolean;
   onOpenJourney?: () => void;
+  onSelectEntity?: (kind: CatalogKind, item: EntityDetailItem) => void;
 }) {
   const keyId = useId();
   const name = data?.name ?? item.name;
@@ -365,6 +417,7 @@ export function DetailsDeck({
         query={query}
         allHistory={allHistory}
         onOpenJourney={onOpenJourney}
+        onSelectEntity={onSelectEntity}
         name={name}
         artist={artist}
         identity={identity}

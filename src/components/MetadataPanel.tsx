@@ -35,7 +35,19 @@ function parseDailyLimit(value: string): number | null {
     : null;
 }
 
-export function MetadataPanel() {
+function shouldPollMetadataStatus(data?: Status): boolean {
+  if (!data) return false;
+  if (data.running) return true;
+  if (!data.enabled || !data.connected || data.pause_reason) return false;
+  return Boolean(
+    data.jobs?.some(
+      (job) =>
+        (job.status === 'queued' || job.status === 'running') && job.count > 0,
+    ),
+  );
+}
+
+export function MetadataPanel({ refreshMs = 15000 }: { refreshMs?: number }) {
   const client = useQueryClient();
   const [busy, setBusy] = useState(false),
     [message, setMessage] = useState(''),
@@ -48,7 +60,8 @@ export function MetadataPanel() {
   const { data, error, isFetching, refetch } = useQuery({
     queryKey: ['metadata-status'],
     queryFn: () => api<Status>('/api/metadata'),
-    refetchInterval: 15000,
+    refetchInterval: (query) =>
+      shouldPollMetadataStatus(query.state.data) ? refreshMs : false,
   });
   const limitHintId = useId();
   const limitErrorId = useId();

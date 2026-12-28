@@ -297,7 +297,11 @@ export function RediscoveryQueue({
                     {trackId && (
                       <div className="crate-liner-actions">
                         {!item.catalog?.image && (
-                          <ArtworkLookup kind="track" id={trackId} />
+                          <ArtworkLookup
+                            key={`track:${trackId}`}
+                            kind="track"
+                            id={trackId}
+                          />
                         )}
                         <SpotifyLink uri={item.uri} name={item.title} />
                       </div>

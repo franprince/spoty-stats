@@ -79,6 +79,7 @@ export function Explore({
   onStoryMonthChange,
   onStoryMetricChange,
   onChapterChange,
+  onFilterChapter,
   archiveEmpty,
   journeyLaunch,
   onReturnFromJourney,
@@ -101,6 +102,7 @@ export function Explore({
   onStoryMonthChange?: (month: string) => void;
   onStoryMetricChange?: (metric: StoryMetric) => void;
   onChapterChange?: (chapterId: string | null) => void;
+  onFilterChapter?: (from: string, to: string) => void;
   archiveEmpty?: boolean;
   journeyLaunch?: {
     key: string;
@@ -337,6 +339,7 @@ export function Explore({
               chapter={chapter}
               onChapterChange={onChapterChange}
               onCompare={openCompare}
+              onFilterChapter={onFilterChapter}
             />
           </SectionShell>
         )}

@@ -82,6 +82,13 @@ export type LazyWithRetryOptions = {
 // so the Vite preload listener stands aside while any is in flight.
 let quietLoads = 0;
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type AnyComponent = ComponentType<any>;
+
+type ComponentExportKeys<M extends object> = {
+  [K in keyof M & string]: M[K] extends AnyComponent ? K : never;
+}[keyof M & string];
+
 /**
  * Wraps React.lazy so a failed dynamic import never permanently poisons the
  * component with a cached rejected promise. On stale chunk errors, attempts one
@@ -94,14 +101,9 @@ let quietLoads = 0;
  * the rejected one, so a chunk that keeps failing is never fetched in a loop.
  * Keep a Suspense between the boundary and the lazy, so the boundary commits
  * (and keeps its token) while the chunk loads.
+ *
+ * Pass `exportName` to load a named export instead of the module's default.
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type AnyComponent = ComponentType<any>;
-
-type ComponentExportKeys<M extends object> = {
-  [K in keyof M & string]: M[K] extends AnyComponent ? K : never;
-}[keyof M & string];
-
 export function lazyWithRetry<T extends AnyComponent>(
   loader: () => Promise<{ default: T }>,
   options?: LazyWithRetryOptions,

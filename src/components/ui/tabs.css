@@ -10,29 +10,6 @@
     overscroll-behavior-x: contain;
     scrollbar-width: none;
   }
-  .ui-tabs[data-more-start] {
-    mask-image: linear-gradient(
-      to right,
-      transparent,
-      var(--text) var(--space-32)
-    );
-  }
-  .ui-tabs[data-more-end] {
-    mask-image: linear-gradient(
-      to left,
-      transparent,
-      var(--text) var(--space-32)
-    );
-  }
-  .ui-tabs[data-more-start][data-more-end] {
-    mask-image: linear-gradient(
-      to right,
-      transparent,
-      var(--text) var(--space-32),
-      var(--text) calc(100% - var(--space-32)),
-      transparent
-    );
-  }
   :root:not([data-reduce-motion]) .ui-tabs {
     @media (prefers-reduced-motion: no-preference) {
       scroll-behavior: smooth;

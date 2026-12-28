@@ -1660,3 +1660,248 @@ it('labels Discovery journeys quick-pick chips, adds full-name tooltips, and def
     'min(78vw, 240px)',
   );
 });
+
+it('scrubs Discovery journeys directly on the SVG chart and syncs clickable comeback cards', async () => {
+  const user = userEvent.setup();
+  const makeMultiMonthJourney = () => ({
+    key: 'artist:radiohead',
+    name: 'Radiohead',
+    first_day: '2025-01-05',
+    last_day: '2025-05-20',
+    events: 28,
+    measured_ms: 600000,
+    months: [
+      { month: '2025-01', events: 10 },
+      { month: '2025-04', events: 8 },
+      { month: '2025-05', events: 10 },
+    ],
+    returns: [
+      { day: '2025-04-10', days_away: 95 },
+      { day: '2025-04-28', days_away: 18 },
+      { day: '2025-05-15', days_away: 42 },
+    ],
+    music_artist: true,
+    catalog: null,
+  });
+  const makeSingleMonthJourney = () => ({
+    key: 'artist:solo',
+    name: 'Solo Act',
+    first_day: '2025-06-01',
+    last_day: '2025-06-02',
+    events: 4,
+    measured_ms: 120000,
+    months: [{ month: '2025-06', events: 4 }],
+    returns: [],
+    music_artist: true,
+    catalog: null,
+  });
+
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string) => {
+      const url = new URL(input, 'http://localhost');
+      const key = url.searchParams.get('key') || 'artist:radiohead';
+      const isSolo = key === 'artist:solo';
+      return Response.json({
+        choices: [
+          { key: 'artist:radiohead', name: 'Radiohead', events: 28 },
+          { key: 'artist:solo', name: 'Solo Act', events: 4 },
+        ],
+        journey: isSolo ? makeSingleMonthJourney() : makeMultiMonthJourney(),
+      });
+    }),
+  );
+
+  function ControlledJourneys() {
+    const [selectedKey, setSelectedKey] = useState('artist:radiohead');
+    return (
+      <DiscoveryJourneys
+        active
+        query="timezone=UTC&range=all&content=music&minimum_ms=0"
+        selectedKey={selectedKey}
+        onSelectKey={setSelectedKey}
+      />
+    );
+  }
+
+  renderWithQuery(<ControlledJourneys />);
+  await screen.findByRole('heading', { name: 'Radiohead' });
+
+  const chart = document.querySelector('svg.journey-story') as SVGSVGElement;
+  expect(chart).toBeInTheDocument();
+  const slider = screen.getByLabelText('Month') as HTMLInputElement;
+  const readout = document.querySelector('p[aria-live="polite"]')!;
+  const aprilReturnA = screen.getByRole('button', {
+    name: /95 days\s*away before 2025-04-10/,
+  });
+  const aprilReturnB = screen.getByRole('button', {
+    name: /18 days\s*away before 2025-04-28/,
+  });
+  const mayReturn = screen.getByRole('button', {
+    name: /42 days\s*away before 2025-05-15/,
+  });
+
+  // Initially at index 0 (2025-01); no comeback card is active.
+  expect(slider).toHaveValue('0');
+  expect(aprilReturnA).toHaveAttribute('aria-pressed', 'false');
+  expect(aprilReturnB).toHaveAttribute('aria-pressed', 'false');
+  expect(mayReturn).toHaveAttribute('aria-pressed', 'false');
+
+  // Guard against zero-width bounding rect (e.g. hidden/unmeasured layout).
+  vi.spyOn(chart, 'getBoundingClientRect').mockReturnValue({
+    left: 0,
+    top: 0,
+    right: 0,
+    bottom: 180,
+    width: 0,
+    height: 180,
+    x: 0,
+    y: 0,
+    toJSON: () => {},
+  });
+  fireEvent.pointerDown(chart, { clientX: 50, pointerId: 1, button: 0 });
+  expect(slider).toHaveValue('0');
+  fireEvent.pointerUp(chart, { clientX: 50, pointerId: 1 });
+
+  // Mock a 500px wide chart for the 5 calendar months (2025-01 .. 2025-05; 100px per month).
+  vi.spyOn(chart, 'getBoundingClientRect').mockReturnValue({
+    left: 100,
+    top: 0,
+    right: 600,
+    bottom: 180,
+    width: 500,
+    height: 180,
+    x: 100,
+    y: 0,
+    toJSON: () => {},
+  });
+
+  // Moving without pressing should not scrub.
+  fireEvent.pointerMove(chart, { clientX: 450, pointerId: 1 });
+  expect(slider).toHaveValue('0');
+
+  // Pointer down on month index 3 (2025-04: clientX = 100 + 350 = 450).
+  fireEvent.pointerDown(chart, { clientX: 450, pointerId: 1, button: 0 });
+  expect(slider).toHaveValue('3');
+  expect(slider).toHaveAttribute(
+    'aria-valuetext',
+    '2025-04: 8 recorded events',
+  );
+  expect(chart.querySelector('line')).toHaveAttribute(
+    'x1',
+    String((3.5 * 720) / 5),
+  );
+  expect(readout).toHaveTextContent(
+    /2025-04: 8 recorded events\..*Return on 2025-04-10, 95 days since the previous recorded event\./,
+  );
+  // Both April comeback buttons highlight when 2025-04 is selected.
+  expect(aprilReturnA).toHaveAttribute('aria-pressed', 'true');
+  expect(aprilReturnB).toHaveAttribute('aria-pressed', 'true');
+  expect(mayReturn).toHaveAttribute('aria-pressed', 'false');
+
+  // Drag to month index 4 (2025-05: clientX = 100 + 450 = 550).
+  fireEvent.pointerMove(chart, { clientX: 550, pointerId: 1 });
+  expect(slider).toHaveValue('4');
+  expect(slider).toHaveAttribute(
+    'aria-valuetext',
+    '2025-05: 10 recorded events',
+  );
+  expect(chart.querySelector('line')).toHaveAttribute(
+    'x1',
+    String((4.5 * 720) / 5),
+  );
+  expect(readout).toHaveTextContent(
+    /2025-05: 10 recorded events\..*Return on 2025-05-15, 42 days since the previous recorded event\./,
+  );
+  expect(aprilReturnA).toHaveAttribute('aria-pressed', 'false');
+  expect(aprilReturnB).toHaveAttribute('aria-pressed', 'false');
+  expect(mayReturn).toHaveAttribute('aria-pressed', 'true');
+
+  // Release pointer; subsequent moves should not scrub.
+  fireEvent.pointerUp(chart, { clientX: 550, pointerId: 1 });
+  fireEvent.pointerMove(chart, { clientX: 150, pointerId: 1 });
+  expect(slider).toHaveValue('4');
+
+  // Pointer cancel also stops scrubbing.
+  fireEvent.pointerDown(chart, { clientX: 250, pointerId: 2, button: 0 });
+  expect(slider).toHaveValue('1');
+  fireEvent.pointerCancel(chart, { clientX: 250, pointerId: 2 });
+  fireEvent.pointerMove(chart, { clientX: 550, pointerId: 2 });
+  expect(slider).toHaveValue('1');
+
+  // Wide container (920x180) letterboxes the 720x180 viewBox by 100px on each side.
+  vi.spyOn(chart, 'getBoundingClientRect').mockReturnValue({
+    left: 0,
+    top: 0,
+    right: 920,
+    bottom: 180,
+    width: 920,
+    height: 180,
+    x: 0,
+    y: 0,
+    toJSON: () => {},
+  });
+  // Clicking at x=100 (left edge of rendered bars) selects index 0; x=819 (right edge) selects index 4.
+  fireEvent.pointerDown(chart, { clientX: 100, pointerId: 4, button: 0 });
+  expect(slider).toHaveValue('0');
+  fireEvent.pointerMove(chart, { clientX: 819, pointerId: 4 });
+  expect(slider).toHaveValue('4');
+  fireEvent.pointerUp(chart, { clientX: 819, pointerId: 4 });
+
+  // Clicking a comeback card jumps directly to its month and syncs slider, line, pressed state, and readout.
+  await user.click(aprilReturnA);
+  expect(slider).toHaveValue('3');
+  expect(chart.querySelector('line')).toHaveAttribute(
+    'x1',
+    String((3.5 * 720) / 5),
+  );
+  expect(aprilReturnA).toHaveAttribute('aria-pressed', 'true');
+  expect(aprilReturnB).toHaveAttribute('aria-pressed', 'true');
+  expect(mayReturn).toHaveAttribute('aria-pressed', 'false');
+  expect(readout).toHaveTextContent(/Return on 2025-04-10, 95 days/);
+
+  // Switching to a single-month artist resets selection to index 0 and keeps it pinned to 0.
+  await user.click(screen.getByRole('button', { name: /Solo Act/ }));
+  await screen.findByRole('heading', { name: 'Solo Act' });
+  const soloSlider = screen.getByLabelText('Month') as HTMLInputElement;
+  expect(soloSlider).toHaveValue('0');
+  expect(soloSlider).toBeDisabled();
+  const soloChart = document.querySelector(
+    'svg.journey-story',
+  ) as SVGSVGElement;
+  vi.spyOn(soloChart, 'getBoundingClientRect').mockReturnValue({
+    left: 0,
+    top: 0,
+    right: 500,
+    bottom: 180,
+    width: 500,
+    height: 180,
+    x: 0,
+    y: 0,
+    toJSON: () => {},
+  });
+  fireEvent.pointerDown(soloChart, { clientX: 480, pointerId: 3, button: 0 });
+  expect(soloSlider).toHaveValue('0');
+  expect(soloChart.querySelector('line')).toHaveAttribute('x1', '360');
+
+  // Verify interactive CSS affordances in explore.css.
+  const decls = new Map<string, string>();
+  parse(readFileSync('src/components/explore.css', 'utf8')).walkDecls(
+    (decl) => {
+      const rule = decl.parent as { selector?: string };
+      decls.set(`${rule.selector ?? ''} :: ${decl.prop}`, decl.value);
+    },
+  );
+  expect(decls.get('.journey-story :: cursor')).toBe('pointer');
+  expect(decls.get('.journey-story :: touch-action')).toBe('pan-y');
+  expect(decls.get('.explore-return-grid > button :: cursor')).toBe('pointer');
+  expect(decls.get('.explore-return-grid > button :: text-align')).toBe('left');
+  expect(decls.get('.explore-return-grid > button :: transition')).toContain(
+    'var(--motion-quick)',
+  );
+  expect(
+    decls.get(
+      ".explore-return-grid > button[aria-pressed='true'] :: border-color",
+    ),
+  ).toBe('var(--purple)');
+});

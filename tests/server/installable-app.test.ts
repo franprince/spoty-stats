@@ -1,10 +1,10 @@
 import { afterEach, expect, test } from 'bun:test';
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { openDatabase } from '../../src/server/database';
 import { createApp } from '../../src/server/http';
 import { createStaticHandler } from '../../src/server/static';
+import { createTempDir, removeTempDirs } from './fixtures/temp-dir';
 
 const base = 'http://127.0.0.1:3005';
 const root = join(import.meta.dir, '../..');
@@ -34,15 +34,15 @@ afterEach(() =>
     .reverse()
     .forEach((close) => close()),
 );
+afterEach(removeTempDirs);
 /** The built site as the server sees it: `public/` copied beside index.html. */
 function site() {
-  const dir = mkdtempSync(join(tmpdir(), 'spoty-installable-'));
+  const dir = createTempDir('spoty-installable-');
   cpSync(join(root, 'public'), dir, { recursive: true });
   cpSync(join(root, 'index.html'), join(dir, 'index.html'));
   const handler = createStaticHandler(dir);
   cleanups.push(() => {
     handler.close();
-    rmSync(dir, { recursive: true, force: true });
   });
   return (path: string, method = 'GET') =>
     handler.handle(new Request('http://local' + path, { method }));

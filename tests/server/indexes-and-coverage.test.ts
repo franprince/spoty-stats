@@ -1,7 +1,5 @@
 import { Database } from 'bun:sqlite';
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   bumpRevision,
@@ -28,14 +26,10 @@ import {
   onBeforeDatabaseClose,
   trackDatabase,
 } from './fixtures/database';
-
-const dirs: string[] = [];
+import { createTempDir, removeTempDirs } from './fixtures/temp-dir';
 
 afterEach(closeDatabases);
-afterEach(() => {
-  for (const dir of dirs.splice(0))
-    rmSync(dir, { recursive: true, force: true });
-});
+afterEach(removeTempDirs);
 
 function planDetails(
   db: Database,
@@ -88,8 +82,7 @@ describe('targeted indexes and import_coverage', () => {
   });
 
   test('upgrading an existing v2 database drops observations_date and observations_match, adds indexes, and idempotently backfills import_coverage', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'spotystats-v2-upgrade-'));
-    dirs.push(dir);
+    const dir = createTempDir('spotystats-v2-upgrade-');
     const dbPath = join(dir, 'archive.db');
 
     // Create a pre-upgrade v2 database with observations_match and no import_coverage.
@@ -225,8 +218,7 @@ describe('targeted indexes and import_coverage', () => {
   });
 
   test('trigger maintains import_coverage across imports and backup restores without exporting import_coverage', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'spotystats-coverage-export-'));
-    dirs.push(dir);
+    const dir = createTempDir('spotystats-coverage-export-');
     const dbPath = join(dir, 'archive.db');
     const db = trackDatabase(openDatabase(dbPath));
 
@@ -505,8 +497,7 @@ describe('metadata indexes, coverage cache, and batched backlog writes', () => {
   }
 
   test('openDatabase preserves schema version 2 and ensures metadata indexes exist on new and existing archives', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'spoty-metadata-indexes-'));
-    dirs.push(dir);
+    const dir = createTempDir('spoty-metadata-indexes-');
     const dbPath = join(dir, 'archive.db');
     const first = openDatabase(dbPath);
     expect(
@@ -1201,8 +1192,7 @@ describe('reconciliation status index, deduplicated coverage, and archive stats 
   }
 
   test('openDatabase creates reconciliation_status on new and upgraded v2 databases and EXPLAIN QUERY PLAN uses it', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'spoty-reconciliation-index-'));
-    dirs.push(dir);
+    const dir = createTempDir('spoty-reconciliation-index-');
     const dbPath = join(dir, 'archive.db');
 
     const first = openDatabase(dbPath);
@@ -1567,8 +1557,7 @@ describe('reconciliation status index, deduplicated coverage, and archive stats 
 
 describe('exclusion lookup indexes and query plans', () => {
   test('openDatabase preserves schema version 2 and ensures observations_music_artist exists on new and existing archives', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'spoty-exclusion-index-'));
-    dirs.push(dir);
+    const dir = createTempDir('spoty-exclusion-index-');
     const dbPath = join(dir, 'archive.db');
 
     const first = openDatabase(dbPath);
@@ -1695,8 +1684,7 @@ describe('indexed catalog metadata columns and covering index', () => {
   }
 
   test('migrates existing v2 database without catalog metadata columns, backfills accurately, and creates covering index', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'spoty-catalog-meta-cols-'));
-    dirs.push(dir);
+    const dir = createTempDir('spoty-catalog-meta-cols-');
     const dbPath = join(dir, 'archive.db');
 
     // Create a legacy v2 database with the 3-column catalog table (no has_* columns, no catalog_kind_image_id index).

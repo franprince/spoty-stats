@@ -442,17 +442,23 @@ function Workspace({
       ((view.coverageBanner && !needsReport) ||
         (tab === 'home' && !!archiveEmpty)),
   });
-  const archiveRevision = freshness.data?.revision;
-  const lastArchiveRevision = useRef<number | undefined>(undefined);
+  const archiveStamp =
+    freshness.data &&
+    (freshness.data.revision !== undefined ||
+      freshness.data.catalog_revision !== undefined ||
+      freshness.data.instance !== undefined)
+      ? `${freshness.data.instance ?? ''}:${freshness.data.revision ?? ''}:${freshness.data.catalog_revision ?? ''}`
+      : undefined;
+  const lastArchiveStamp = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (archiveRevision === undefined) return;
+    if (archiveStamp === undefined) return;
     if (
-      lastArchiveRevision.current !== undefined &&
-      lastArchiveRevision.current !== archiveRevision
+      lastArchiveStamp.current !== undefined &&
+      lastArchiveStamp.current !== archiveStamp
     )
       void client.invalidateQueries({ queryKey: ['archive'] });
-    lastArchiveRevision.current = archiveRevision;
-  }, [client, archiveRevision]);
+    lastArchiveStamp.current = archiveStamp;
+  }, [client, archiveStamp]);
   useEffect(() => {
     if (!authenticated || !customValid) return;
     // Start the page's data alongside its lazy chunks instead of after them.
@@ -499,6 +505,12 @@ function Workspace({
             targetSection === 'top' &&
             new URLSearchParams(window.location.search).has('kind')
               ? { rankingKind: currentLoc.rankingKind }
+              : {}),
+            ...(next.rankingSort === undefined &&
+            next.tab === 'favorites' &&
+            targetSection === 'top' &&
+            currentLoc.rankingSort !== 'events'
+              ? { rankingSort: currentLoc.rankingSort }
               : {}),
             ...(next.search === undefined && currentLoc.search
               ? { search: currentLoc.search }
@@ -792,6 +804,25 @@ function Workspace({
         : { ...was, coverageYear: nextYear, coverageDay: normalized },
     );
   }, []);
+  const openActivityDay = useCallback(
+    (day: string) => {
+      if (!isValidIsoDate(day)) return;
+      const nextFilters: Filters = {
+        ...localFiltersRef.current,
+        range: 'custom',
+        from: day,
+        to: day,
+        content: 'all',
+        minimum_ms: 0,
+      };
+      localFiltersRef.current = nextFilters;
+      setFilters(nextFilters);
+      setBeforeSpan(null);
+      setInvalidUrlPeriod(null);
+      navigate({ tab: 'data', section: 'activity' });
+    },
+    [navigate],
+  );
   const setStoryMonth = useCallback((nextMonth: string) => {
     const currentLoc = readLocation();
     if (currentLoc.tab !== 'explore' || currentLoc.section !== 'stories')
@@ -1541,6 +1572,7 @@ function Workspace({
                     coverageDay={location.coverageDay}
                     onCoverageYearChange={setCoverageYear}
                     onCoverageDayChange={setCoverageDay}
+                    onOpenActivityDay={openActivityDay}
                     recovery={filterRecovery}
                     onOpenImport={openImport}
                   />

@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import ts from 'typescript';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
@@ -395,14 +398,13 @@ describe('offline app', () => {
     });
     const fetcher = vi.fn((input: string) => {
       if (input === '/api/archive') return pendingArchive;
-      const value =
-        input === '/api/import/jobs'
-          ? { jobs: [] }
-          : input === '/api/imports'
-            ? { imports: [] }
-            : input === '/api/backups'
-              ? { backups: [] }
-              : archive;
+      const value = input.startsWith('/api/import/jobs')
+        ? { jobs: [] }
+        : input.startsWith('/api/imports')
+          ? { imports: [], total: 0 }
+          : input.startsWith('/api/backups')
+            ? { backups: [] }
+            : archive;
       return Promise.resolve(
         new Response(JSON.stringify(value), {
           status: 200,
@@ -1514,5 +1516,114 @@ describe('offline app', () => {
     } finally {
       history.replaceState(null, '', '/');
     }
+  });
+
+  it('awaits findByRole("alert") before synchronous queryBy* absence assertions', () => {
+    const isSyncQueryByAbsence = (statement: ts.Statement): boolean => {
+      if (!ts.isExpressionStatement(statement)) return false;
+      const call = statement.expression;
+      if (
+        !ts.isCallExpression(call) ||
+        !ts.isPropertyAccessExpression(call.expression) ||
+        call.expression.name.text !== 'toBeInTheDocument'
+      ) {
+        return false;
+      }
+      const notMember = call.expression.expression;
+      if (
+        !ts.isPropertyAccessExpression(notMember) ||
+        notMember.name.text !== 'not'
+      ) {
+        return false;
+      }
+      const expectCall = notMember.expression;
+      if (
+        !ts.isCallExpression(expectCall) ||
+        !ts.isIdentifier(expectCall.expression) ||
+        expectCall.expression.text !== 'expect' ||
+        expectCall.arguments.length === 0
+      ) {
+        return false;
+      }
+      const queryCall = expectCall.arguments[0];
+      return (
+        ts.isCallExpression(queryCall) &&
+        ts.isPropertyAccessExpression(queryCall.expression) &&
+        queryCall.expression.name.text.startsWith('queryBy')
+      );
+    };
+
+    const awaitsFindAlert = (root: ts.Node): boolean => {
+      let found = false;
+      const visit = (node: ts.Node): void => {
+        if (found) return;
+        if (node !== root && ts.isFunctionLike(node)) return;
+        if (ts.isAwaitExpression(node)) {
+          const arg = node.expression;
+          if (
+            ts.isCallExpression(arg) &&
+            ts.isPropertyAccessExpression(arg.expression) &&
+            arg.expression.name.text === 'findByRole' &&
+            arg.arguments.length > 0 &&
+            ts.isStringLiteralLike(arg.arguments[0]) &&
+            arg.arguments[0].text === 'alert'
+          ) {
+            found = true;
+            return;
+          }
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(root);
+      return found;
+    };
+
+    const findSyncAbsenceBeforeAlert = (source: string): number[] => {
+      const sourceFile = ts.createSourceFile(
+        'archive.test.tsx',
+        source,
+        ts.ScriptTarget.Latest,
+        true,
+        ts.ScriptKind.TSX,
+      );
+      const violations: number[] = [];
+      const visit = (node: ts.Node): void => {
+        if (ts.isBlock(node)) {
+          for (let i = 0; i < node.statements.length - 1; i += 1) {
+            if (
+              isSyncQueryByAbsence(node.statements[i]) &&
+              awaitsFindAlert(node.statements[i + 1])
+            ) {
+              violations.push(
+                sourceFile.getLineAndCharacterOfPosition(
+                  node.statements[i].getStart(sourceFile),
+                ).line + 1,
+              );
+            }
+          }
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(sourceFile);
+      return violations;
+    };
+
+    expect(
+      findSyncAbsenceBeforeAlert(`
+        async function badOrder() {
+          expect(screen.queryByText('Updating Spotify connection…')).not.toBeInTheDocument();
+          const alert = await screen.findByRole('alert');
+          expect(screen.queryByText('Updating polling…')).not.toBeInTheDocument();
+          const pollingAlert = await screen.findByRole('alert');
+          return [alert, pollingAlert];
+        }
+      `),
+    ).toEqual([3, 5]);
+
+    const archiveTestSource = readFileSync(
+      join(__dirname, 'archive.test.tsx'),
+      'utf8',
+    );
+    expect(findSyncAbsenceBeforeAlert(archiveTestSource)).toEqual([]);
   });
 });

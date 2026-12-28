@@ -175,10 +175,11 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   }
 }
 const wholeNumberFormat = new Intl.NumberFormat();
-const oneDecimalFormat = new Intl.NumberFormat(undefined, {
+export const oneDecimalFormat = new Intl.NumberFormat(undefined, {
   maximumFractionDigits: 1,
 });
 export const number = (value: number) => wholeNumberFormat.format(value);
+export const decimal = (value: number) => oneDecimalFormat.format(value);
 export const hours = (ms: number) => oneDecimalFormat.format(ms / 3600000);
 export const listens = (count: number) =>
   `${number(count)} ${count === 1 ? 'listen' : 'listens'}`;

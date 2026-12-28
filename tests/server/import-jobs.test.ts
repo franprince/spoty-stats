@@ -555,12 +555,24 @@ describe('durable offline import jobs', () => {
   }, 30000);
 
   test('propagates disk write failures, kills the worker, clears in-flight state, and allows retry', async () => {
-    let failImporting = true;
+    let sawInitialParsing = false;
+    let failWorkerProgress = true;
     const { jobs, root } = await setup({
       async writeFile(path, data, options) {
         const parsed = JSON.parse(data) as { stage?: string };
-        if (failImporting && parsed.stage === 'importing') {
-          failImporting = false;
+        // run() awaits the initial 'parsing' snapshot before spawning the worker.
+        // Fail the first subsequent worker IPC progress write regardless of stage
+        // so write coalescing under fast imports cannot skip 'importing'.
+        if (parsed.stage === 'parsing' && !sawInitialParsing) {
+          sawInitialParsing = true;
+        } else if (
+          failWorkerProgress &&
+          (parsed.stage === 'parsing' ||
+            parsed.stage === 'validating' ||
+            parsed.stage === 'importing' ||
+            parsed.stage === 'reconciling')
+        ) {
+          failWorkerProgress = false;
           throw new Error('disk full');
         }
         await writeFile(path, data, options);

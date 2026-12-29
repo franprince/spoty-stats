@@ -30,6 +30,7 @@ import {
 } from './database';
 import { listExclusions } from './exclusions';
 import { statisticalEvents } from './activity-estimates';
+import { lowerBound } from './observation-bounds';
 
 export class SoundtrackValidationError extends Error {}
 
@@ -68,14 +69,34 @@ function musicEvents(db: Database): StatisticalEvent[] {
     (event) => event.content_type === 'music',
   );
 }
-function boundsFromMusic(
+function musicTimestampRange(
+  events: readonly Pick<Observation, 'content_type' | 'occurred_at'>[],
+): { first: number | null; last: number | null } {
+  let firstIdx = -1;
+  for (let i = 0; i < events.length; i++) {
+    if (events[i].content_type === 'music') {
+      firstIdx = i;
+      break;
+    }
+  }
+  if (firstIdx === -1) return { first: null, last: null };
+  const first = events[firstIdx].occurred_at;
+  let last = first;
+  for (let i = events.length - 1; i > firstIdx; i--) {
+    if (events[i].content_type === 'music') {
+      last = events[i].occurred_at;
+      break;
+    }
+  }
+  return { first, last };
+}
+function boundsFromTimestamps(
   db: Database,
   tz: string,
-  events: readonly Pick<Observation, 'occurred_at'>[],
+  first: number | null,
+  last: number | null,
   revision?: number,
 ): SoundtrackBounds {
-  const first = events[0]?.occurred_at ?? null;
-  const last = events.at(-1)?.occurred_at ?? null;
   const local = sharedCalendar(tz);
   return {
     revision: revision ?? Number(readState(db, 'revision')),
@@ -85,6 +106,20 @@ function boundsFromMusic(
     from: first === null ? null : local(first).day,
     to: last === null ? null : local(last).day,
   };
+}
+function boundsFromMusic(
+  db: Database,
+  tz: string,
+  events: readonly Pick<Observation, 'occurred_at'>[],
+  revision?: number,
+): SoundtrackBounds {
+  return boundsFromTimestamps(
+    db,
+    tz,
+    events[0]?.occurred_at ?? null,
+    events.at(-1)?.occurred_at ?? null,
+    revision,
+  );
 }
 export function soundtrackOptions(
   input: unknown,
@@ -208,7 +243,7 @@ const choiceLists = new WeakMap<Database, { stamp: string } & Choices>();
  */
 function choicesFromMusic(
   db: Database,
-  music: readonly SoundtrackEvent[],
+  events: readonly SoundtrackEvent[],
   catalog?: ReturnType<typeof createCatalog>,
 ): Choices {
   const stamp = readArchiveCatalogStamp(db);
@@ -227,8 +262,9 @@ function choicesFromMusic(
   const seenAllocations = new Set<GenreAllocation>();
   const genres = new Set<string>();
   const plays = new Map<string, { key: string; name: string; count: number }>();
-  for (let i = 0; i < music.length; i++) {
-    const row = music[i];
+  for (let i = 0; i < events.length; i++) {
+    const row = events[i];
+    if (row.content_type !== 'music') continue;
     const artist = artistFor(row);
     const allocation = allocate(row, artist);
     if (!seenAllocations.has(allocation)) {
@@ -264,12 +300,11 @@ export function soundtrackSetup(
   const tz = timezone(zone);
   const loadStatisticalEvents =
     options.statisticalEvents ?? (() => statisticalEvents(db));
-  const music = loadStatisticalEvents().filter(
-    (event) => event.content_type === 'music',
-  );
+  const events = loadStatisticalEvents();
+  const { first, last } = musicTimestampRange(events);
   return {
-    ...boundsFromMusic(db, tz, music),
-    ...choicesFromMusic(db, music, options.catalog),
+    ...boundsFromTimestamps(db, tz, first, last),
+    ...choicesFromMusic(db, events, options.catalog),
   };
 }
 const monthEnd = (day: string) =>
@@ -314,6 +349,8 @@ function computeSoundtrack(
     : null;
   const fromBound = Date.parse(options.from) - 86400000;
   const toBound = Date.parse(options.to) + 2 * 86400000;
+  const startIdx = lowerBound(music, fromBound);
+  const endIdx = lowerBound(music, toBound);
 
   type FilteredRow = {
     day: string;
@@ -374,8 +411,8 @@ function computeSoundtrack(
         cachedMajorityExcluded,
       );
       for (const key of cachedMajorityExcluded) dropped.add(key);
-      for (const row of music) {
-        if (row.occurred_at < fromBound || row.occurred_at >= toBound) continue;
+      for (let i = startIdx; i < endIdx; i++) {
+        const row = music[i];
         const artist = artistFor(row);
         if (dropped.has(artist.key)) continue;
         if (hasExcludedGenre(row, artist)) continue;
@@ -452,8 +489,8 @@ function computeSoundtrack(
       }
     }
   } else {
-    for (const row of music) {
-      if (row.occurred_at < fromBound || row.occurred_at >= toBound) continue;
+    for (let i = startIdx; i < endIdx; i++) {
+      const row = music[i];
       const artist = artistFor(row);
       if (dropped.has(artist.key)) continue;
       const day = local(row.occurred_at).day;

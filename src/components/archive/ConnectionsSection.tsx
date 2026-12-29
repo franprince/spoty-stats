@@ -19,8 +19,8 @@ export function ConnectionsSection() {
         >
           <h2 className="sr-only">Connections & artwork</h2>
           <SpotifyConnection
-            spotify={data?.spotify}
-            attempts={data?.spotify_attempts}
+            spotify={data.spotify}
+            attempts={data.spotify_attempts}
             busy={busy}
             error={error}
             onRetry={retrySpotifyAction}

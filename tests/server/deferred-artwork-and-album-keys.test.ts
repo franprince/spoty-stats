@@ -243,7 +243,7 @@ test('catalog.find is called only for displayed mediaKeys rather than every albu
   }
 });
 
-test('createStoryArtwork caches album catalog lookups and accepts a precomputed album key', () => {
+test('createStoryArtwork caches album catalog lookups across repeated resolutions of the same key', () => {
   const db = openDatabase(':memory:');
   try {
     mergeCatalog(
@@ -271,31 +271,22 @@ test('createStoryArtwork caches album catalog lookups and accepts a precomputed 
     );
     const { catalog, counts } = createCountingCatalog(db);
     const art = createStoryArtwork(catalog, new Map());
-    const row = {
-      id: 1,
-      occurred_at: Date.UTC(2025, 0, 1),
-      ms_played: 180000,
-      track_duration_ms: null,
-      content_type: 'music' as const,
-      title: 'Track 1',
-      artist: 'Résumé',
-      album: 'Café',
-      uri: uri(1),
-      skipped: false,
-      reason_start: null,
-      reason_end: null,
-      shuffle: null,
-      offline: null,
-      incognito: null,
-      platform: null,
-      source: 'test',
+    const albumKey = `${normalize('Résumé')}:${normalize('Café')}`;
+    const mediaKey = 'album:' + albumKey;
+    const labels = {
+      albums: new Map([[albumKey, { name: 'Café', artist: 'Résumé' }]]),
     };
-    const precomputed = `${normalize(row.artist)}:${normalize(row.album)}`;
-    const first = art.album(row, null, undefined, precomputed);
-    const second = art.album(row, null, undefined, precomputed);
-    expect(first.key).toBe(precomputed);
-    expect(second.key).toBe(precomputed);
-    expect(first.image).toBe('https://i.scdn.co/image/cafe1');
+    const first = art.resolveKeys([mediaKey], labels);
+    const second = art.resolveKeys([mediaKey], labels);
+    const expected = {
+      kind: 'album',
+      name: 'Café',
+      artist: 'Résumé',
+      image: 'https://i.scdn.co/image/cafe1',
+      artwork_kind: 'album',
+    };
+    expect(first[mediaKey]).toEqual(expected);
+    expect(second[mediaKey]).toEqual(expected);
     expect(counts.album).toBe(1);
   } finally {
     db.close();

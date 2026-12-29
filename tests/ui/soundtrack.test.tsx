@@ -18,6 +18,8 @@ import type {
   SoundtrackData,
   SoundtrackOptions,
 } from '../../src/shared/soundtrack';
+import type { Filters } from '../../src/shared/types';
+import type { RecordedSpan } from '../../src/components/filters/period-years';
 import {
   createQueryClient,
   json,
@@ -49,13 +51,16 @@ const bounds = {
     { key: 'group:1', name: 'Los Verdes' },
   ],
 };
-async function mount() {
-  return renderWithQuery(<SoundtrackStudio timezone="UTC" revision={2} />, {
-    defaultOptions: {
-      queries: { retry: false, gcTime: 0 },
-      mutations: { retry: false },
+async function mount(props?: { filters?: Filters; archive?: RecordedSpan }) {
+  return renderWithQuery(
+    <SoundtrackStudio timezone="UTC" revision={2} {...props} />,
+    {
+      defaultOptions: {
+        queries: { retry: false, gcTime: 0 },
+        mutations: { retry: false },
+      },
     },
-  });
+  );
 }
 it('defaults to real history bounds and sends independent configurable custom dates into a frozen preview', async () => {
   const user = userEvent.setup();
@@ -79,7 +84,7 @@ it('defaults to real history bounds and sends independent configurable custom da
   expect(start).toBeDisabled();
   expect(end).toHaveValue(bounds.to);
   expect(end).toHaveAttribute('max', bounds.to);
-  await user.click(screen.getByLabelText(/Full history/));
+  await user.click(screen.getByRole('button', { name: 'Custom dates' }));
   await user.clear(start);
   await user.type(start, '2020-01-01');
   await user.clear(end);
@@ -232,11 +237,14 @@ it('tracks progress, supports cancellation, and makes only completed MP4s downlo
   expect(
     await screen.findByText('Video export cancelled.'),
   ).toBeInTheDocument();
+  job = { ...job, id: 'job-2', status: 'rendering', progress: 0.42 };
+  await user.click(screen.getByRole('button', { name: 'Export MP4' }));
+  expect(await screen.findByText('Rendering video: 42%')).toBeInTheDocument();
   job = { ...job, status: 'done', progress: 1 };
   await client.invalidateQueries({ queryKey: ['soundtrack-job'] });
   expect(
     await screen.findByRole('link', { name: 'Download MP4' }),
-  ).toHaveAttribute('href', '/api/soundtrack/jobs/job/download');
+  ).toHaveAttribute('href', '/api/soundtrack/jobs/job-2/download');
   expect(fetcher).toHaveBeenCalledWith(
     '/api/soundtrack/jobs',
     expect.objectContaining({
@@ -501,12 +509,19 @@ it('keeps the studio without a banner when a background refresh of the listening
 
 it('keeps Refresh video status available alongside a job error or an action error', async () => {
   const user = userEvent.setup();
-  let job = {
+  let job: {
+    id: string;
+    preview_id: string;
+    status: 'rendering' | 'done' | 'failed' | 'cancelled';
+    progress: number;
+    error: string | null;
+    expires_at: string;
+  } = {
     id: 'old',
     preview_id: 'previous',
-    status: 'failed',
+    status: 'rendering',
     progress: 0.3,
-    error: 'Renderer crashed.',
+    error: 'Renderer warning.',
     expires_at: '2099-01-01',
   };
   let failStatus = true;
@@ -522,8 +537,9 @@ it('keeps Refresh video status available alongside a job error or an action erro
   vi.stubGlobal('fetch', fetcher);
   const { client } = await mount();
 
-  // A job error and a status error together: both, with the retry.
-  expect(await screen.findByText('Renderer crashed.')).toBeInTheDocument();
+  // Trigger a live status check failure while rendering: both job error and status retry render.
+  expect(await screen.findByText('Renderer warning.')).toBeInTheDocument();
+  await client.refetchQueries({ queryKey: ['soundtrack-job'] });
   expect(
     await screen.findByRole('button', { name: 'Refresh video status' }),
   ).toBeInTheDocument();
@@ -641,14 +657,15 @@ it('shows per-field inline validation errors, keeps preview button clickable, cl
   const { container } = await mount();
   const start = await screen.findByLabelText('Video starts');
   const end = screen.getByLabelText('Video ends');
-  const fullHistory = screen.getByLabelText(/Full history/);
+  const fullHistory = screen.getByRole('button', { name: 'Full history' });
+  const customDates = screen.getByRole('button', { name: 'Custom dates' });
   const formButton = screen.getByRole('button', {
     name: 'Create video preview',
   });
   expect(start).toHaveClass('ui-input');
   expect(end).toHaveClass('ui-input');
 
-  await user.click(fullHistory);
+  await user.click(customDates);
   await user.clear(start);
   await user.type(start, '2010-01-01');
   await user.tab();
@@ -781,7 +798,7 @@ it('supports arrow, Home, End, Enter, Escape, blur, and outside-click dismissal 
   expect(genres).toHaveAttribute('aria-expanded', 'true');
 
   // Outside click dismisses the listbox.
-  await user.click(screen.getByLabelText(/Full history/));
+  await user.click(screen.getByRole('button', { name: 'Full history' }));
   expect(genres).toHaveAttribute('aria-expanded', 'false');
 
   // Typing a query with no matches keeps the listbox closed and status visible.
@@ -844,7 +861,7 @@ it('keeps field errors quiet while typing and shows them politely once the field
   expect(formButton).toBeEnabled();
 
   // The same holds for the custom dates.
-  await user.click(screen.getByLabelText(/Full history/));
+  await user.click(screen.getByRole('button', { name: 'Custom dates' }));
   const start = screen.getByLabelText('Video starts');
   await user.clear(start);
   expect(screen.queryByText('Choose a start date.')).not.toBeInTheDocument();
@@ -918,7 +935,7 @@ it('surfaces inline errors, focuses the first invalid field, and resets attempte
     name: 'Create video preview',
   });
 
-  await user.click(screen.getByLabelText(/Full history/));
+  await user.click(screen.getByRole('button', { name: 'Custom dates' }));
   await user.clear(start);
   await user.type(start, '2010-01-01');
 
@@ -1092,7 +1109,7 @@ it('surfaces the inverted date range error on Video ends once Video starts was l
   const start = await screen.findByLabelText('Video starts');
   const end = screen.getByLabelText('Video ends');
 
-  await user.click(screen.getByLabelText(/Full history/));
+  await user.click(screen.getByRole('button', { name: 'Custom dates' }));
   await user.clear(start);
   await user.type(start, '2024-01-01');
   // Leaving Video starts while the span is still valid shows nothing.
@@ -1275,13 +1292,13 @@ it('gates job and status queries while hidden on window focus and timers, and re
     });
     expect(soundtrackCalls).toBe(1);
     expect(jobsCalls).toBe(1);
-    expect(statusCalls).toBe(1);
+    expect(statusCalls).toBe(0);
 
-    // While active and rendering, 1-second status polling stays enabled.
+    // While active and rendering, 1-second status polling waits 1s before the first check.
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1000);
     });
-    expect(statusCalls).toBe(2);
+    expect(statusCalls).toBe(1);
 
     // Hide the studio (active={false}) as Favorites does on tab switch.
     rerender(<SoundtrackStudio timezone="UTC" revision={2} active={false} />);
@@ -1603,8 +1620,12 @@ it('maintains single primary emphasis across preview, edit, render, and download
   // Stage 1: Initial empty state — shared form primitives and single primary CTA.
   const start = await screen.findByLabelText('Video starts');
   const end = screen.getByLabelText('Video ends');
-  const fullHistory = screen.getByLabelText(/Full history/);
-  expect(fullHistory.closest('label')).toHaveClass('ui-check');
+  const fullHistory = screen.getByRole('button', { name: 'Full history' });
+  expect(fullHistory).toHaveClass('ui-chip');
+  expect(fullHistory).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('button', { name: 'Custom dates' })).toHaveClass(
+    'ui-chip',
+  );
   expect(start).toBeDisabled();
   expect(start).toHaveClass('ui-input');
   expect(end).toBeDisabled();
@@ -1774,7 +1795,7 @@ it('shows an inline Swap button for in-bounds inverted dates and hides it when d
   const start = await screen.findByLabelText('Video starts');
   const end = screen.getByLabelText('Video ends');
 
-  await user.click(screen.getByLabelText(/Full history/));
+  await user.click(screen.getByRole('button', { name: 'Custom dates' }));
 
   // Out-of-archive start date after bounds.to must not display Swap.
   await user.clear(start);
@@ -1824,4 +1845,770 @@ it('shows an inline Swap button for in-bounds inverted dates and hides it when d
   expect(
     screen.queryByRole('button', { name: 'Swap' }),
   ).not.toBeInTheDocument();
+});
+
+it('selects calendar years and clamps partial boundary years within soundtrack bounds before submitting a preview', async () => {
+  const user = userEvent.setup();
+  let payload: SoundtrackOptions | undefined;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/soundtrack?')) return json(bounds);
+      if (url === '/api/chapters') return json({ chapters: [] });
+      if (url === '/api/soundtrack/jobs' && !init?.method)
+        return json({ jobs: [] });
+      payload = JSON.parse(init!.body as string);
+      return json({
+        id: 'preview-year',
+        expires_at: '2099-01-01',
+        data: { options: payload, revision: 2 },
+      });
+    }),
+  );
+  await mount({
+    archive: {
+      first_day: '2015-09-06',
+      last_day: '2026-09-12',
+      day: '2026-09-12',
+    },
+  });
+
+  const yearSelect = await screen.findByLabelText('Calendar year');
+  const start = screen.getByLabelText('Video starts');
+  const end = screen.getByLabelText('Video ends');
+  const fullChip = screen.getByRole('button', { name: 'Full history' });
+  const customChip = screen.getByRole('button', { name: 'Custom dates' });
+
+  // No saved chapters -> Life chapter select is omitted.
+  expect(screen.queryByLabelText('Life chapter')).not.toBeInTheDocument();
+  expect(yearSelect).toBeEnabled();
+  expect(yearSelect).toHaveValue('');
+  expect(fullChip).toHaveAttribute('aria-pressed', 'true');
+  expect(customChip).toHaveAttribute('aria-pressed', 'false');
+
+  // Selecting a full recorded calendar year populates and enables both inputs.
+  await user.selectOptions(yearSelect, '2024');
+  expect(yearSelect).toHaveValue('2024');
+  expect(yearSelect).toHaveClass('is-chosen');
+  expect(fullChip).toHaveAttribute('aria-pressed', 'false');
+  expect(customChip).toHaveAttribute('aria-pressed', 'false');
+  expect(start).toBeEnabled();
+  expect(end).toBeEnabled();
+  expect(start).toHaveValue('2024-01-01');
+  expect(end).toHaveValue('2024-12-31');
+
+  // Partial first year clamps start date to bounds.from without validation errors.
+  await user.selectOptions(yearSelect, '2015');
+  expect(yearSelect).toHaveValue('2015');
+  expect(start).toHaveValue('2015-09-06');
+  expect(end).toHaveValue('2015-12-31');
+  expect(start).not.toHaveAttribute('aria-invalid');
+  expect(end).not.toHaveAttribute('aria-invalid');
+
+  // In-progress latest year clamps end date to bounds.to and submits cleanly.
+  await user.selectOptions(yearSelect, '2026');
+  expect(yearSelect).toHaveValue('2026');
+  expect(start).toHaveValue('2026-01-01');
+  expect(end).toHaveValue('2026-09-12');
+  await user.click(
+    screen.getByRole('button', { name: 'Create video preview' }),
+  );
+  expect(
+    await screen.findByText('Preview: 2026-01-01 to 2026-09-12'),
+  ).toBeInTheDocument();
+  expect(payload).toMatchObject({
+    period: 'custom',
+    from: '2026-01-01',
+    to: '2026-09-12',
+  });
+
+  // Clicking Full history restores full bounds, clears year highlight, and disables date fields.
+  await user.click(fullChip);
+  expect(fullChip).toHaveAttribute('aria-pressed', 'true');
+  expect(yearSelect).toHaveValue('');
+  expect(yearSelect).not.toHaveClass('is-chosen');
+  expect(start).toBeDisabled();
+  expect(end).toBeDisabled();
+  expect(start).toHaveValue(bounds.from);
+  expect(end).toHaveValue(bounds.to);
+});
+
+it('orders saved life chapters, clamps chapter dates, and auto-matches manual date edits against chapters and years', async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (url.startsWith('/api/soundtrack?')) return json(bounds);
+      if (url === '/api/chapters') {
+        return json({
+          chapters: [
+            {
+              id: 'early',
+              title: 'Early years',
+              note: '',
+              from_day: '2015-01-01',
+              to_day: '2016-06-30',
+            },
+            {
+              id: 'berlin',
+              title: 'Berlin residency',
+              note: '',
+              from_day: '2023-03-01',
+              to_day: '2023-11-15',
+            },
+          ],
+        });
+      }
+      return json({ jobs: [] });
+    }),
+  );
+  await mount();
+
+  const chapterSelect = await screen.findByLabelText('Life chapter');
+  const yearSelect = screen.getByLabelText('Calendar year');
+  const customChip = screen.getByRole('button', { name: 'Custom dates' });
+  const start = screen.getByLabelText('Video starts');
+  const end = screen.getByLabelText('Video ends');
+
+  // Chapters are ordered newest-first after the disabled placeholder.
+  const chapterOptions = within(chapterSelect)
+    .getAllByRole('option')
+    .map((option) => option.textContent);
+  expect(chapterOptions).toEqual([
+    'Chapter',
+    'Berlin residency',
+    'Early years',
+  ]);
+
+  // Picking a chapter whose start precedes bounds.from clamps cleanly to bounds.from.
+  await user.selectOptions(chapterSelect, 'early');
+  expect(chapterSelect).toHaveValue('early');
+  expect(chapterSelect).toHaveClass('is-chosen');
+  expect(yearSelect).toHaveValue('');
+  expect(customChip).toHaveAttribute('aria-pressed', 'false');
+  expect(start).toHaveValue('2015-09-06');
+  expect(end).toHaveValue('2016-06-30');
+
+  // Manually editing dates to a non-preset range selects Custom dates and clears chapter highlight.
+  await user.clear(end);
+  await user.type(end, '2016-07-15');
+  expect(chapterSelect).toHaveValue('');
+  expect(chapterSelect).not.toHaveClass('is-chosen');
+  expect(yearSelect).toHaveValue('');
+  expect(customChip).toHaveAttribute('aria-pressed', 'true');
+
+  // Manually typing dates matching a saved chapter re-highlights that chapter.
+  await user.clear(start);
+  await user.type(start, '2023-03-01');
+  await user.clear(end);
+  await user.type(end, '2023-11-15');
+  expect(chapterSelect).toHaveValue('berlin');
+  expect(chapterSelect).toHaveClass('is-chosen');
+  expect(customChip).toHaveAttribute('aria-pressed', 'false');
+
+  // Manually typing dates matching a calendar year re-highlights that year.
+  await user.clear(start);
+  await user.type(start, '2024-01-01');
+  await user.clear(end);
+  await user.type(end, '2024-12-31');
+  expect(chapterSelect).toHaveValue('');
+  expect(yearSelect).toHaveValue('2024');
+  expect(yearSelect).toHaveClass('is-chosen');
+  expect(customChip).toHaveAttribute('aria-pressed', 'false');
+});
+
+it('shows Use dashboard period only for narrowed filters, copies the range once, and ignores later dashboard filter changes', async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (url.startsWith('/api/soundtrack?')) return json(bounds);
+      if (url === '/api/chapters') return json({ chapters: [] });
+      return json({ jobs: [] });
+    }),
+  );
+  const archive: RecordedSpan = {
+    first_day: '2015-09-06',
+    last_day: '2026-09-12',
+    day: '2026-09-12',
+  };
+  const allHistoryFilters: Filters = {
+    timezone: 'UTC',
+    range: 'all',
+    anchor: 'latest',
+    from: '',
+    to: '',
+    content: 'music',
+    minimum_ms: 0,
+  };
+  const { rerender } = await mount({ filters: allHistoryFilters, archive });
+  await screen.findByLabelText('Video starts');
+
+  // Hidden when dashboard filter is All history.
+  expect(
+    screen.queryByRole('button', { name: /Use dashboard period/ }),
+  ).not.toBeInTheDocument();
+
+  // Shown when dashboard filter narrows to Last 12 months.
+  const twelveMonthsFilters: Filters = {
+    ...allHistoryFilters,
+    range: '12m',
+  };
+  rerender(
+    <SoundtrackStudio
+      timezone="UTC"
+      revision={2}
+      filters={twelveMonthsFilters}
+      archive={archive}
+    />,
+  );
+  const shortcut = screen.getByRole('button', {
+    name: 'Use dashboard period (Last 12 months)',
+  });
+  expect(shortcut).toHaveClass('ui-button', 'is-quiet', 'is-compact');
+
+  await user.click(shortcut);
+  const start = screen.getByLabelText('Video starts');
+  const end = screen.getByLabelText('Video ends');
+  expect(start).toBeEnabled();
+  expect(end).toBeEnabled();
+  expect(start).toHaveValue('2025-09-12');
+  expect(end).toHaveValue('2026-09-12');
+
+  // Changing the dashboard filter later does NOT overwrite the studio's copied dates.
+  const twentyEightDaysFilters: Filters = {
+    ...allHistoryFilters,
+    range: '28d',
+  };
+  rerender(
+    <SoundtrackStudio
+      timezone="UTC"
+      revision={2}
+      filters={twentyEightDaysFilters}
+      archive={archive}
+    />,
+  );
+  expect(start).toHaveValue('2025-09-12');
+  expect(end).toHaveValue('2026-09-12');
+  expect(
+    screen.getByRole('button', { name: 'Use dashboard period (Last 28 days)' }),
+  ).toBeInTheDocument();
+});
+
+it('keeps the selected life chapter marked when two chapters clamp to the same history dates', async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (url.startsWith('/api/soundtrack?')) return json(bounds);
+      if (url === '/api/chapters') {
+        return json({
+          chapters: [
+            {
+              id: 'early-winter',
+              title: 'Winter start',
+              note: '',
+              from_day: '2015-01-01',
+              to_day: '2016-06-30',
+            },
+            {
+              id: 'early-spring',
+              title: 'Spring move',
+              note: '',
+              from_day: '2015-06-01',
+              to_day: '2016-06-30',
+            },
+          ],
+        });
+      }
+      return json({ jobs: [] });
+    }),
+  );
+  await mount();
+
+  const chapterSelect = await screen.findByLabelText('Life chapter');
+  const customChip = screen.getByRole('button', { name: 'Custom dates' });
+  const start = screen.getByLabelText('Video starts');
+  const end = screen.getByLabelText('Video ends');
+
+  // Both chapters clamp to 2015-09-06..2016-06-30; Spring move is ordered first, Winter start second.
+  const chapterOptions = within(chapterSelect)
+    .getAllByRole('option')
+    .map((option) => option.textContent);
+  expect(chapterOptions).toEqual(['Chapter', 'Spring move', 'Winter start']);
+
+  // Selecting the second chapter must keep the second chapter marked.
+  await user.selectOptions(chapterSelect, 'early-winter');
+  expect(chapterSelect).toHaveValue('early-winter');
+  expect(chapterSelect).toHaveClass('is-chosen');
+  expect(customChip).toHaveAttribute('aria-pressed', 'false');
+  expect(start).toHaveValue('2015-09-06');
+  expect(end).toHaveValue('2016-06-30');
+
+  // Changing an unrelated setting preserves the chosen chapter while dates match.
+  await user.selectOptions(screen.getByLabelText('Ranking window'), 'year');
+  expect(chapterSelect).toHaveValue('early-winter');
+  expect(chapterSelect).toHaveClass('is-chosen');
+
+  // Switching to the first colliding chapter selects it cleanly.
+  await user.selectOptions(chapterSelect, 'early-spring');
+  expect(chapterSelect).toHaveValue('early-spring');
+  expect(chapterSelect).toHaveClass('is-chosen');
+
+  // Switching back to the second chapter keeps it marked until dates diverge.
+  await user.selectOptions(chapterSelect, 'early-winter');
+  expect(chapterSelect).toHaveValue('early-winter');
+
+  await user.clear(end);
+  await user.type(end, '2016-07-15');
+  expect(chapterSelect).toHaveValue('');
+  expect(chapterSelect).not.toHaveClass('is-chosen');
+  expect(customChip).toHaveAttribute('aria-pressed', 'true');
+});
+
+it('keeps the chosen calendar year or life chapter marked when both share the same dates', async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (url.startsWith('/api/soundtrack?')) return json(bounds);
+      if (url === '/api/chapters') {
+        return json({
+          chapters: [
+            {
+              id: 'year-2024',
+              title: 'Gap year',
+              note: '',
+              from_day: '2024-01-01',
+              to_day: '2024-12-31',
+            },
+          ],
+        });
+      }
+      return json({ jobs: [] });
+    }),
+  );
+  await mount();
+
+  const yearSelect = await screen.findByLabelText('Calendar year');
+  const chapterSelect = await screen.findByLabelText('Life chapter');
+  const customChip = screen.getByRole('button', { name: 'Custom dates' });
+  const start = screen.getByLabelText('Video starts');
+  const end = screen.getByLabelText('Video ends');
+
+  // Selecting the calendar year keeps the year marked instead of switching to the matching chapter.
+  await user.selectOptions(yearSelect, '2024');
+  expect(yearSelect).toHaveValue('2024');
+  expect(yearSelect).toHaveClass('is-chosen');
+  expect(chapterSelect).toHaveValue('');
+  expect(chapterSelect).not.toHaveClass('is-chosen');
+  expect(customChip).toHaveAttribute('aria-pressed', 'false');
+  expect(start).toHaveValue('2024-01-01');
+  expect(end).toHaveValue('2024-12-31');
+
+  // Changing an unrelated setting preserves the chosen year while the dates still match.
+  await user.selectOptions(screen.getByLabelText('Ranking window'), 'year');
+  expect(yearSelect).toHaveValue('2024');
+  expect(yearSelect).toHaveClass('is-chosen');
+  expect(chapterSelect).toHaveValue('');
+  expect(chapterSelect).not.toHaveClass('is-chosen');
+
+  // Alternately selecting the chapter marks the chapter and clears the year selection.
+  await user.selectOptions(chapterSelect, 'year-2024');
+  expect(chapterSelect).toHaveValue('year-2024');
+  expect(chapterSelect).toHaveClass('is-chosen');
+  expect(yearSelect).toHaveValue('');
+  expect(yearSelect).not.toHaveClass('is-chosen');
+  expect(customChip).toHaveAttribute('aria-pressed', 'false');
+  expect(start).toHaveValue('2024-01-01');
+  expect(end).toHaveValue('2024-12-31');
+
+  // Switching back to the calendar year marks the year again and clears the chapter.
+  await user.selectOptions(yearSelect, '2024');
+  expect(yearSelect).toHaveValue('2024');
+  expect(yearSelect).toHaveClass('is-chosen');
+  expect(chapterSelect).toHaveValue('');
+  expect(chapterSelect).not.toHaveClass('is-chosen');
+
+  // Editing dates away clears both presets and activates Custom dates.
+  await user.clear(end);
+  await user.type(end, '2024-12-15');
+  expect(yearSelect).toHaveValue('');
+  expect(yearSelect).not.toHaveClass('is-chosen');
+  expect(chapterSelect).toHaveValue('');
+  expect(chapterSelect).not.toHaveClass('is-chosen');
+  expect(customChip).toHaveAttribute('aria-pressed', 'true');
+});
+
+it('ends a music dashboard period on the last music listen when other content was played later', async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (url.startsWith('/api/soundtrack?')) return json(bounds);
+      if (url === '/api/chapters') return json({ chapters: [] });
+      return json({ jobs: [] });
+    }),
+  );
+  // A podcast played on 2026-10-02 extends the archive past the last song.
+  await mount({
+    filters: {
+      timezone: 'UTC',
+      range: '28d',
+      anchor: 'latest',
+      from: '',
+      to: '',
+      content: 'music',
+      minimum_ms: 0,
+    },
+    archive: {
+      first_day: '2015-09-06',
+      last_day: '2026-10-02',
+      day: '2026-10-02',
+    },
+  });
+
+  await user.click(
+    await screen.findByRole('button', {
+      name: 'Use dashboard period (Last 28 days)',
+    }),
+  );
+  expect(screen.getByLabelText('Video starts')).toHaveValue('2026-08-16');
+  expect(screen.getByLabelText('Video ends')).toHaveValue('2026-09-12');
+});
+
+it('loads recent exports once and sends zero status requests for done, failed, or cancelled jobs', async () => {
+  vi.useFakeTimers();
+  const cases = [
+    {
+      status: 'done' as const,
+      progress: 1,
+      error: null,
+      assertVisible: () =>
+        expect(
+          screen.getByRole('link', { name: 'Download MP4' }),
+        ).toBeInTheDocument(),
+    },
+    {
+      status: 'failed' as const,
+      progress: 0.4,
+      error: 'Renderer crashed.',
+      assertVisible: () =>
+        expect(screen.getByText('Renderer crashed.')).toBeInTheDocument(),
+    },
+    {
+      status: 'cancelled' as const,
+      progress: 0.2,
+      error: null,
+      assertVisible: () =>
+        expect(screen.getByText('Video export cancelled.')).toBeInTheDocument(),
+    },
+  ];
+
+  for (const item of cases) {
+    let jobsCalls = 0;
+    let statusCalls = 0;
+    const recentJob = {
+      id: `job-${item.status}`,
+      preview_id: 'preview-1',
+      status: item.status,
+      progress: item.progress,
+      error: item.error,
+      expires_at: '2099-01-01T00:00:00.000Z',
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url.startsWith('/api/soundtrack?')) return json(bounds);
+        if (url === '/api/chapters') return json({ chapters: [] });
+        if (url === '/api/soundtrack/jobs') {
+          jobsCalls++;
+          return json({ jobs: [recentJob] });
+        }
+        if (url.startsWith('/api/soundtrack/jobs/')) {
+          statusCalls++;
+          return json(recentJob);
+        }
+        return json({});
+      }),
+    );
+
+    const client = createQueryClient();
+    const { rerender, unmount } = renderWithQuery(
+      <SoundtrackStudio timezone="UTC" revision={2} active={true} />,
+      client,
+    );
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    expect(jobsCalls).toBe(1);
+    expect(statusCalls).toBe(0);
+    item.assertVisible();
+
+    // Advancing timers, refocusing, and toggling active never trigger status polling for terminal jobs.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+    rerender(<SoundtrackStudio timezone="UTC" revision={2} active={false} />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    rerender(<SoundtrackStudio timezone="UTC" revision={2} active={true} />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    expect(statusCalls).toBe(0);
+    unmount();
+  }
+});
+
+it('seeds status cache on export start, waits 1s before first status poll, and syncs start, poll, and cancel updates to soundtrack-jobs', async () => {
+  vi.useFakeTimers();
+  let statusCalls = 0;
+  let currentServerJob = {
+    id: 'job-sync',
+    preview_id: 'preview-sync',
+    status: 'rendering' as 'rendering' | 'done' | 'failed' | 'cancelled',
+    progress: 0.1,
+    error: null as string | null,
+    expires_at: '2099-01-01T00:00:00.000Z',
+  };
+
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/soundtrack?')) return json(bounds);
+      if (url === '/api/chapters') return json({ chapters: [] });
+      if (url === '/api/soundtrack/jobs' && !init?.method) {
+        return json({ jobs: [] });
+      }
+      if (url === '/api/soundtrack/previews') {
+        return json({
+          id: 'preview-sync',
+          expires_at: '2099-01-01T00:00:00.000Z',
+          data: { options: JSON.parse(init!.body as string), revision: 2 },
+        });
+      }
+      if (url === '/api/soundtrack/jobs' && init?.method === 'POST') {
+        return json(currentServerJob);
+      }
+      if (
+        url === '/api/soundtrack/jobs/job-sync' &&
+        init?.method === 'DELETE'
+      ) {
+        currentServerJob = { ...currentServerJob, status: 'cancelled' };
+        return json(currentServerJob);
+      }
+      if (url === '/api/soundtrack/jobs/job-sync') {
+        statusCalls++;
+        return json(currentServerJob);
+      }
+      return json({});
+    }),
+  );
+
+  const client = createQueryClient();
+  const { unmount } = renderWithQuery(
+    <SoundtrackStudio timezone="UTC" revision={2} active={true} />,
+    client,
+  );
+
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(100);
+  });
+
+  fireEvent.click(screen.getByRole('button', { name: 'Create video preview' }));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(100);
+  });
+
+  fireEvent.click(screen.getByRole('button', { name: 'Export MP4' }));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(500);
+  });
+
+  // Immediately shows rendering status and syncs soundtrack-jobs without an immediate GET status request.
+  expect(screen.getByText('Rendering video: 10%')).toBeInTheDocument();
+  expect(statusCalls).toBe(0);
+  expect(
+    client.getQueryData<{ jobs: (typeof currentServerJob)[] }>([
+      'soundtrack-jobs',
+    ])?.jobs[0],
+  ).toMatchObject({ id: 'job-sync', status: 'rendering', progress: 0.1 });
+
+  // First live status poll occurs after 1 second and syncs progress back to soundtrack-jobs.
+  currentServerJob = { ...currentServerJob, progress: 0.65 };
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(600);
+  });
+  expect(statusCalls).toBe(1);
+  expect(screen.getByText('Rendering video: 65%')).toBeInTheDocument();
+  expect(
+    client.getQueryData<{ jobs: (typeof currentServerJob)[] }>([
+      'soundtrack-jobs',
+    ])?.jobs[0],
+  ).toMatchObject({ id: 'job-sync', status: 'rendering', progress: 0.65 });
+
+  // Cancelling syncs cancelled status to soundtrack-jobs and stops further polling.
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel video export' }));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(100);
+  });
+  expect(screen.getByText('Video export cancelled.')).toBeInTheDocument();
+  expect(
+    client.getQueryData<{ jobs: (typeof currentServerJob)[] }>([
+      'soundtrack-jobs',
+    ])?.jobs[0],
+  ).toMatchObject({ id: 'job-sync', status: 'cancelled' });
+
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(3000);
+  });
+  expect(statusCalls).toBe(1);
+  unmount();
+});
+
+it('hides expired completed MP4 downloads locally after 1 hour and re-enables Export MP4 without sending status requests', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-12-29T12:00:00.000Z'));
+  let statusCalls = 0;
+  const oneHourLater = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+  const twoHoursLater = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
+  const doneJob = {
+    id: 'job-expiring',
+    preview_id: 'preview-fresh',
+    status: 'done' as const,
+    progress: 1,
+    error: null,
+    expires_at: oneHourLater,
+  };
+
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/soundtrack?')) return json(bounds);
+      if (url === '/api/chapters') return json({ chapters: [] });
+      if (url === '/api/soundtrack/jobs' && !init?.method) {
+        return json({ jobs: [doneJob] });
+      }
+      if (url === '/api/soundtrack/previews') {
+        return json({
+          id: 'preview-fresh',
+          expires_at: twoHoursLater,
+          data: { options: JSON.parse(init!.body as string), revision: 2 },
+        });
+      }
+      if (url.startsWith('/api/soundtrack/jobs/')) {
+        statusCalls++;
+        return json({ error: 'Video expired.' }, 410);
+      }
+      return json({});
+    }),
+  );
+
+  const client = createQueryClient();
+  renderWithQuery(
+    <SoundtrackStudio timezone="UTC" revision={2} active={true} />,
+    client,
+  );
+
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(100);
+  });
+
+  // Create matching preview; Download MP4 is visible and primary while Export MP4 is secondary.
+  fireEvent.click(screen.getByRole('button', { name: 'Create video preview' }));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(100);
+  });
+  const downloadLink = screen.getByRole('link', { name: 'Download MP4' });
+  const exportBtn = screen.getByRole('button', { name: 'Export MP4' });
+  expect(downloadLink).toBeInTheDocument();
+  expect(downloadLink).toHaveClass('ui-button', 'is-primary');
+  expect(exportBtn).toBeEnabled();
+  expect(exportBtn).not.toHaveClass('is-primary');
+  expect(statusCalls).toBe(0);
+
+  // Advance past the 1-hour job expiration window: Download MP4 hides and Export MP4 becomes primary with zero status requests.
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
+  });
+  expect(
+    screen.queryByRole('link', { name: 'Download MP4' }),
+  ).not.toBeInTheDocument();
+  expect(exportBtn).toBeEnabled();
+  expect(exportBtn).toHaveClass('ui-button', 'is-primary');
+  expect(statusCalls).toBe(0);
+});
+
+it('shows Refresh video status when a rendering status poll fails and recovers on manual retry', async () => {
+  vi.useFakeTimers();
+  let failStatus = true;
+  let serverJob = {
+    id: 'job-retry',
+    preview_id: 'preview-retry',
+    status: 'rendering' as 'rendering' | 'done',
+    progress: 0.25,
+    error: null as string | null,
+    expires_at: '2099-01-01T00:00:00.000Z',
+  };
+
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (url.startsWith('/api/soundtrack?')) return json(bounds);
+      if (url === '/api/chapters') return json({ chapters: [] });
+      if (url === '/api/soundtrack/jobs') return json({ jobs: [serverJob] });
+      if (url === '/api/soundtrack/jobs/job-retry') {
+        return failStatus
+          ? json({ error: 'Temporary status outage.' }, 503)
+          : json(serverJob);
+      }
+      return json({});
+    }),
+  );
+
+  const client = createQueryClient();
+  renderWithQuery(
+    <SoundtrackStudio timezone="UTC" revision={2} active={true} />,
+    client,
+  );
+
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(100);
+  });
+  expect(screen.getByText('Rendering video: 25%')).toBeInTheDocument();
+
+  // First live poll at 1s fails -> shows Refresh video status and hides Download MP4.
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1000);
+  });
+  expect(
+    screen.getByRole('button', { name: 'Refresh video status' }),
+  ).toBeInTheDocument();
+  expect(screen.getByText('Temporary status outage.')).toBeInTheDocument();
+  expect(
+    screen.queryByRole('link', { name: 'Download MP4' }),
+  ).not.toBeInTheDocument();
+
+  // Manual retry recovers and syncs the completed export into soundtrack-jobs.
+  failStatus = false;
+  serverJob = { ...serverJob, status: 'done', progress: 1 };
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh video status' }));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(100);
+  });
+  expect(
+    screen.queryByRole('button', { name: 'Refresh video status' }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.getByRole('link', { name: 'Download MP4' }),
+  ).toBeInTheDocument();
+  expect(
+    client.getQueryData<{ jobs: (typeof serverJob)[] }>(['soundtrack-jobs'])
+      ?.jobs[0],
+  ).toMatchObject({ id: 'job-retry', status: 'done', progress: 1 });
 });

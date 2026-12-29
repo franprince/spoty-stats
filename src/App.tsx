@@ -86,48 +86,30 @@ import {
   viewQuery,
 } from './navigation';
 
-const LazyHome = lazyWithRetry(
-  () =>
-    import('./components/home/Home').then((module) => ({
-      default: module.Home,
-    })),
-  { key: 'route-home' },
-);
+const LazyHome = lazyWithRetry(() => import('./components/home/Home'), 'Home', {
+  key: 'route-home',
+});
 const Moments = lazyWithRetry(
-  () =>
-    import('./components/moments/Moments').then((module) => ({
-      default: module.Moments,
-    })),
+  () => import('./components/moments/Moments'),
+  'Moments',
   { key: 'route-moments' },
 );
 const Favorites = lazyWithRetry(
-  () =>
-    import('./components/favorites/Favorites').then((module) => ({
-      default: module.Favorites,
-    })),
+  () => import('./components/favorites/Favorites'),
+  'Favorites',
   { key: 'route-favorites' },
 );
-const Explore = lazyWithRetry(
-  () =>
-    import('./components/Explore').then((module) => ({
-      default: module.Explore,
-    })),
-  { key: 'route-explore' },
-);
+const Explore = lazyWithRetry(() => import('./components/Explore'), 'Explore', {
+  key: 'route-explore',
+});
 const YourData = lazyWithRetry(
-  () =>
-    import('./components/YourData').then((module) => ({
-      default: module.YourData,
-    })),
+  () => import('./components/YourData'),
+  'YourData',
   { key: 'route-data' },
 );
-const SignIn = lazyWithRetry(
-  () =>
-    import('./components/SignIn').then((module) => ({
-      default: module.SignIn,
-    })),
-  { key: 'route-sign-in' },
-);
+const SignIn = lazyWithRetry(() => import('./components/SignIn'), 'SignIn', {
+  key: 'route-sign-in',
+});
 
 const defaults = defaultFilters(
   Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -804,6 +786,23 @@ function Workspace({
         : { ...was, coverageYear: nextYear, coverageDay: normalized },
     );
   }, []);
+  const filterByChapter = useCallback(
+    (from: string, to: string) => {
+      if (!isValidIsoDate(from) || !isValidIsoDate(to) || from > to) return;
+      const nextFilters: Filters = {
+        ...localFiltersRef.current,
+        range: 'custom',
+        from,
+        to,
+      };
+      localFiltersRef.current = nextFilters;
+      setFilters(nextFilters);
+      setBeforeSpan(null);
+      setInvalidUrlPeriod(null);
+      navigate({ tab: 'favorites', section: 'top' });
+    },
+    [navigate],
+  );
   const openActivityDay = useCallback(
     (day: string) => {
       if (!isValidIsoDate(day)) return;
@@ -1478,6 +1477,7 @@ function Workspace({
                     archiveEmpty={archiveEmpty}
                     day={location.day}
                     onDayChange={setOnThisDay}
+                    onOpenActivityDay={openActivityDay}
                     recovery={filterRecovery}
                   />
                 )}
@@ -1535,10 +1535,8 @@ function Workspace({
                     onStoryMonthChange={setStoryMonth}
                     onStoryMetricChange={setStoryMetric}
                     onChapterChange={setLifeChapter}
-                    onFilterChapter={(from, to) => {
-                      applyCustomPeriod(from, to);
-                      navigate({ tab: 'favorites', section: 'top' });
-                    }}
+                    onFilterChapter={filterByChapter}
+                    onOpenActivityDay={openActivityDay}
                     archiveEmpty={archiveEmpty}
                     journeyLaunch={journeyLaunch}
                     onReturnFromJourney={(from) => {

@@ -1658,3 +1658,84 @@ it('hides nearest jump buttons when no earlier-year nearest dates exist', async 
     within(region).queryByRole('button', { name: /Previous ·|Next ·|Jump to/ }),
   ).not.toBeInTheDocument();
 });
+
+it('links recorded years in the Loaded card to Activity and omits the link for blank years', async () => {
+  reduceMotion();
+  const user = userEvent.setup();
+  const onOpenActivityDay = vi.fn();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => homeReply(url, { onThisDay: panel() })),
+  );
+  renderWithQuery(
+    <Moments
+      section="on-this-day"
+      query="range=all&content=music&minimum_ms=30000&timezone=UTC"
+      timezone="UTC"
+      onOpenActivityDay={onOpenActivityDay}
+    />,
+  );
+  const region = await onThisDay();
+  await tower(region);
+
+  // Oldest recorded year (2022) loads first with a View in Activity link.
+  const loaded2022 = loaded(region, 2022);
+  const link2022 = within(loaded2022).getByRole('link', {
+    name: 'View in Activity for 2022-11-18',
+  });
+  expect(link2022).toHaveTextContent('View in Activity');
+  expect(
+    (link2022.getAttribute('aria-label') ?? '').startsWith('View in Activity'),
+  ).toBe(true);
+  expect(
+    (link2022.getAttribute('aria-label') ?? '').endsWith('2022-11-18'),
+  ).toBe(true);
+  expect(link2022).toHaveAttribute(
+    'href',
+    '?tab=data&section=activity&range=custom&from=2022-11-18&to=2022-11-18&content=all',
+  );
+
+  // Modified and middle clicks follow href without preventDefault.
+  for (const init of [
+    { ctrlKey: true, button: 0 },
+    { metaKey: true, button: 0 },
+    { button: 1 },
+  ]) {
+    const event = new MouseEvent('click', {
+      bubbles: true,
+      cancelable: true,
+      ...init,
+    });
+    link2022.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+  }
+  expect(onOpenActivityDay).not.toHaveBeenCalled();
+
+  // Plain left-click calls onOpenActivityDay with the loaded tape's ISO date.
+  const plainClick = new MouseEvent('click', {
+    bubbles: true,
+    cancelable: true,
+    button: 0,
+  });
+  link2022.dispatchEvent(plainClick);
+  expect(plainClick.defaultPrevented).toBe(true);
+  expect(onOpenActivityDay).toHaveBeenCalledTimes(1);
+  expect(onOpenActivityDay).toHaveBeenLastCalledWith('2022-11-18');
+
+  // Switching to a blank year (2024) omits the Activity link.
+  await user.click(spine(region, 2024));
+  const loaded2024 = loaded(region, 2024);
+  expect(within(loaded2024).queryByRole('link')).toBeNull();
+
+  // Switching to another recorded year (2025) updates the link target.
+  await user.click(spine(region, 2025));
+  const loaded2025 = loaded(region, 2025);
+  expect(
+    within(loaded2025).getByRole('link', {
+      name: 'View in Activity for 2025-11-18',
+    }),
+  ).toHaveAttribute(
+    'href',
+    '?tab=data&section=activity&range=custom&from=2025-11-18&to=2025-11-18&content=all',
+  );
+});

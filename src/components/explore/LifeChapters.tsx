@@ -266,8 +266,9 @@ export function LifeChapters({
   }
   const chapterReport = useQuery({
     queryKey: ['chapter-report', chapterQuery.toString()],
-    queryFn: () => api<ChapterSummary>('/api/chapter-summary?' + chapterQuery),
-    enabled: active && reportable,
+    queryFn: ({ signal }) =>
+      api<ChapterSummary>('/api/chapter-summary?' + chapterQuery, { signal }),
+    enabled: active && settled && reportable,
   });
 
   async function save(draft: ChapterDraft, from: 'add' | 'record') {

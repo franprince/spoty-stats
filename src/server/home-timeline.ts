@@ -144,11 +144,7 @@ export function createHomeTimeline(
           trackLabels.set(trackKey, { title: row.title, artist: row.artist });
         lastTrackRows.set(trackKey, row);
         if (art.canFallback)
-          art.captureCandidate(row, {
-            artistKey: artist.key,
-            trackKey,
-            albumKey: rowAlbumKey,
-          });
+          art.captureCandidate(row, artist.key, trackKey, rowAlbumKey);
       }
       // Rows before the month window still count toward the summary.
       if (start && month < start) {

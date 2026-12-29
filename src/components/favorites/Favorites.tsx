@@ -142,6 +142,8 @@ export function Favorites({
                 timezone={activeTimezone}
                 revision={activeRevision}
                 active={section === 'video'}
+                filters={filters}
+                archive={archive}
               />
             </SectionShell>
           </div>

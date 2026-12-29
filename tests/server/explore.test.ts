@@ -7,6 +7,7 @@ import {
   yearTape,
 } from '../../src/components/explore/coverage-tape';
 import { createJourneys } from '../../src/server/explore/journeys';
+import { compare } from '../../src/server/explore/compare';
 import { rediscovery } from '../../src/server/explore/rediscovery';
 import { restoreTrackGroups } from '../../src/server/track-groups';
 import {
@@ -1064,4 +1065,423 @@ test('rediscovery enforces exact tie-breaking, 40-item cap, and defers local/res
   expect(statisticalFilterCalls).toBe(0);
   expect(localCalls).toBe(1 + 45);
   expect(resolveArtistCalls).toBe(40);
+});
+
+test('compare handles empty periods, null ms_played, mixed music/podcast rows, and per-event local day calculation', () => {
+  const db = memory();
+  importHistory(db, 'compare-edge-cases.json', [
+    ext('2025-01-01T10:00:00Z', 'Song A', 'Alpha', { ms_played: 100000 }),
+    ext('2025-01-01T10:05:00Z', 'Song B', 'Alpha', { ms_played: 0 }),
+    ext('2025-01-01T10:14:59Z', 'Song C', 'Beta', { ms_played: 50000 }),
+    {
+      ts: '2025-01-02T10:00:00Z',
+      ms_played: 60000,
+      episode_name: 'Ep 1',
+      episode_show_name: 'Beta',
+      spotify_episode_uri: 'spotify:episode:' + 'E'.repeat(22),
+    },
+    ext('2025-05-01T10:00:00Z', 'Song D', 'Alpha', { ms_played: 90000 }),
+    {
+      ts: '2025-05-02T10:00:00Z',
+      ms_played: 80000,
+      episode_name: 'Ep 2',
+      episode_show_name: 'Alpha',
+      spotify_episode_uri: 'spotify:episode:' + 'F'.repeat(22),
+    },
+    ext('2025-05-02T10:05:00Z', 'Song E', 'Gamma', { ms_played: 70000 }),
+  ]);
+
+  const analytics = createAnalytics(db);
+  const explore = createExplore(db, analytics);
+
+  // Both periods empty
+  const bothEmpty = explore.compare(
+    filters(),
+    '2024-01-01',
+    '2024-01-31',
+    '2024-02-01',
+    '2024-02-28',
+  );
+  expect(bothEmpty.events).toBe(0);
+  expect(bothEmpty.measured_ms).toBe(0);
+  expect(bothEmpty.measured_events).toBe(0);
+  expect(bothEmpty.active_days).toBe(0);
+  expect(bothEmpty.earlier.events).toBe(0);
+  expect(bothEmpty.later.events).toBe(0);
+  expect(bothEmpty.leaders).toEqual([]);
+  expect(bothEmpty.relationship).toEqual({
+    shared_artists: 0,
+    new_artists: 0,
+    past_artists: 0,
+    overlap_percent: 0,
+  });
+
+  // Earlier empty, later populated
+  const earlierEmpty = explore.compare(
+    filters('content=all'),
+    '2024-01-01',
+    '2024-01-31',
+    '2025-05-01',
+    '2025-05-31',
+  );
+  expect(earlierEmpty.earlier.events).toBe(0);
+  expect(earlierEmpty.later.events).toBe(3);
+  expect(earlierEmpty.relationship).toEqual({
+    shared_artists: 0,
+    new_artists: 2,
+    past_artists: 0,
+    overlap_percent: 0,
+  });
+  expect(earlierEmpty.leaders.every((l) => l.earlier_rank === null)).toBe(true);
+
+  // Mixed music + podcast rows across periods & per-event local day calculation
+  let localCalls = 0;
+  const wrappedAnalytics = {
+    ...analytics,
+    exploreData(f: ReturnType<typeof filters>) {
+      const data = analytics.exploreData(f);
+      return {
+        ...data,
+        local(ts: number) {
+          localCalls++;
+          return data.local(ts);
+        },
+      };
+    },
+  } as typeof analytics;
+
+  const mixed = compare(
+    wrappedAnalytics,
+    filters('content=all'),
+    '2025-01-01',
+    '2025-01-31',
+    '2025-05-01',
+    '2025-05-31',
+  );
+  expect(mixed.earlier).toMatchObject({
+    events: 4,
+    measured_ms: 210000,
+    measured_events: 4,
+    active_days: 2,
+  });
+  expect(mixed.later).toMatchObject({
+    events: 3,
+    measured_ms: 240000,
+    measured_events: 3,
+    active_days: 2,
+  });
+  // Every row computes its local day: 4 earlier rows + 3 later rows = 7 calls
+  expect(localCalls).toBe(7);
+
+  const alpha = mixed.leaders.find((l) => l.name === 'Alpha');
+  const beta = mixed.leaders.find((l) => l.name === 'Beta');
+  const gamma = mixed.leaders.find((l) => l.name === 'Gamma');
+  // Alpha had music in earlier and music+podcast in later -> music_artist false
+  expect(alpha?.music_artist).toBe(false);
+  // Beta had music+podcast in earlier and absent in later -> music_artist false
+  expect(beta?.music_artist).toBe(false);
+  // Gamma only had music in later -> music_artist true
+  expect(gamma?.music_artist).toBe(true);
+
+  // Null ms_played and pre-epoch / bucket-zero timestamps via synthetic exploreData
+  const makeRow = (
+    id: number,
+    occurred_at: number,
+    artist: string,
+    ms_played: number | null,
+    content_type: 'music' | 'podcast' = 'music',
+  ) =>
+    ({
+      id,
+      occurred_at,
+      artist,
+      artist_key: artist.toLowerCase(),
+      ms_played,
+      content_type,
+    }) as unknown as ReturnType<typeof analytics.exploreData>['rows'][number];
+
+  let syntheticLocalCalls = 0;
+  const syntheticAnalytics = {
+    exploreData(f: ReturnType<typeof filters>) {
+      const isEarlier = f.from === '1969-12-31';
+      const rows = isEarlier
+        ? [
+            makeRow(1, -60_000, 'PreEpoch', null),
+            makeRow(2, 0, 'EpochZero', 1000),
+            makeRow(3, 60_000, 'EpochZero', null),
+          ]
+        : [makeRow(4, 86_400_000, 'EpochZero', 2500)];
+      return {
+        rows,
+        statisticalAll: rows,
+        local(ts: number) {
+          syntheticLocalCalls++;
+          const day = new Date(ts).toISOString().slice(0, 10);
+          return { day, hour: 0 };
+        },
+        resolveArtist(row: (typeof rows)[number]) {
+          return {
+            key: row.artist_key!,
+            name: row.artist!,
+          };
+        },
+      };
+    },
+  } as unknown as typeof analytics;
+
+  const synthetic = compare(
+    syntheticAnalytics,
+    filters(),
+    '1969-12-31',
+    '1970-01-01',
+    '1970-01-02',
+    '1970-01-02',
+  );
+  expect(synthetic.earlier).toMatchObject({
+    events: 3,
+    measured_ms: 1000,
+    measured_events: 1,
+    active_days: 2,
+  });
+  expect(synthetic.later).toMatchObject({
+    events: 1,
+    measured_ms: 2500,
+    measured_events: 1,
+    active_days: 1,
+  });
+  // Every row computes its local day: 3 earlier rows + 1 later row = 4 calls
+  expect(syntheticLocalCalls).toBe(4);
+});
+
+test('compare preserves exact rank ties and topK leader tie-breaking across >30 artists', () => {
+  const makeRow = (
+    id: number,
+    occurred_at: number,
+    key: string,
+    name: string,
+  ) =>
+    ({
+      id,
+      occurred_at,
+      artist: name,
+      artist_key: key,
+      ms_played: 120000,
+      content_type: 'music',
+    }) as unknown as ReturnType<
+      ReturnType<typeof createAnalytics>['exploreData']
+    >['rows'][number];
+
+  const earlierRows: ReturnType<typeof makeRow>[] = [];
+  const laterRows: ReturnType<typeof makeRow>[] = [];
+  let nextId = 1;
+  const addPlays = (
+    target: ReturnType<typeof makeRow>[],
+    ts: number,
+    key: string,
+    name: string,
+    count: number,
+  ) => {
+    for (let i = 0; i < count; i++) {
+      target.push(makeRow(nextId++, ts + i * 1000, key, name));
+    }
+  };
+
+  const tEarly = Date.parse('2025-01-10T12:00:00Z');
+  const tLate = Date.parse('2025-06-10T12:00:00Z');
+
+  // Top |change| = 5 tie:
+  // - SurgeHigh: 2 -> 7 (change +5, later 7)
+  // - SurgeLow:  0 -> 5 (change +5, later 5)
+  // - DropFive:  5 -> 0 (change -5, later 0)
+  addPlays(earlierRows, tEarly, 'surge-high', 'SurgeHigh', 2);
+  addPlays(laterRows, tLate, 'surge-high', 'SurgeHigh', 7);
+  addPlays(laterRows, tLate, 'surge-low', 'SurgeLow', 5);
+  addPlays(earlierRows, tEarly, 'drop-five', 'DropFive', 5);
+
+  // Same |change| = 3 and same later = 3, tie-broken by name.localeCompare:
+  addPlays(laterRows, tLate, 'tie-b', 'Beta Tie', 3);
+  addPlays(laterRows, tLate, 'tie-a', 'Alpha Tie', 3);
+
+  // Rank stability when two keys have identical count AND localeCompare === 0 (NFC vs NFD):
+  const nfcKey = '\u00e9-artist';
+  const nfdKey = 'e\u0301-artist';
+  expect(nfcKey.localeCompare(nfdKey)).toBe(0);
+  addPlays(earlierRows, tEarly, nfcKey, 'NFC Artist', 4);
+  addPlays(earlierRows, tEarly, nfdKey, 'NFD Artist', 4);
+
+  // 35 additional artists with |change| = 1 to exceed the 30-leader cap
+  for (let i = 0; i < 35; i++) {
+    const padded = String(i).padStart(2, '0');
+    addPlays(earlierRows, tEarly, `extra-${padded}`, `Extra ${padded}`, 2);
+    addPlays(laterRows, tLate, `extra-${padded}`, `Extra ${padded}`, 1);
+  }
+
+  const syntheticAnalytics = {
+    exploreData(f: ReturnType<typeof filters>) {
+      const rows = f.from === '2025-01-01' ? earlierRows : laterRows;
+      return {
+        rows,
+        statisticalAll: rows,
+        local(ts: number) {
+          return { day: new Date(ts).toISOString().slice(0, 10), hour: 12 };
+        },
+        resolveArtist(row: (typeof rows)[number]) {
+          return {
+            key: row.artist_key!,
+            name: row.artist!,
+          };
+        },
+      };
+    },
+  } as unknown as ReturnType<typeof createAnalytics>;
+
+  const result = compare(
+    syntheticAnalytics,
+    filters(),
+    '2025-01-01',
+    '2025-01-31',
+    '2025-06-01',
+    '2025-06-30',
+  );
+
+  expect(result.leaders).toHaveLength(30);
+  // Leader ordering: |change| desc, then later desc, then name.localeCompare asc
+  expect(result.leaders.slice(0, 7).map((l) => l.name)).toEqual([
+    'SurgeHigh',
+    'SurgeLow',
+    'DropFive',
+    'NFC Artist',
+    'NFD Artist',
+    'Alpha Tie',
+    'Beta Tie',
+  ]);
+
+  // Verify exact 1-based ranks in earlier period:
+  // DropFive (5) -> rank 1
+  // NFC Artist (4, inserted first) -> rank 2
+  // NFD Artist (4, inserted second, localeCompare === 0) -> rank 3
+  // 35 Extra artists + SurgeHigh all have count 2; 'extra-00'..'extra-34' sort before 'surge-high'
+  // -> SurgeHigh earlier_rank = 3 + 35 + 1 = 39
+  expect(result.leaders.find((l) => l.name === 'DropFive')?.earlier_rank).toBe(
+    1,
+  );
+  expect(result.leaders.find((l) => l.name === 'DropFive')?.later_rank).toBe(
+    null,
+  );
+  expect(
+    result.leaders.find((l) => l.name === 'NFC Artist')?.earlier_rank,
+  ).toBe(2);
+  expect(
+    result.leaders.find((l) => l.name === 'NFD Artist')?.earlier_rank,
+  ).toBe(3);
+  expect(result.leaders.find((l) => l.name === 'SurgeHigh')?.earlier_rank).toBe(
+    39,
+  );
+  expect(result.leaders.find((l) => l.name === 'SurgeHigh')?.later_rank).toBe(
+    1,
+  );
+  expect(result.leaders.find((l) => l.name === 'SurgeLow')?.earlier_rank).toBe(
+    null,
+  );
+  expect(result.leaders.find((l) => l.name === 'SurgeLow')?.later_rank).toBe(2);
+  // In later period: SurgeHigh(7)=1, SurgeLow(5)=2, tie-a(3)=3, tie-b(3)=4
+  expect(result.leaders.find((l) => l.name === 'Alpha Tie')?.later_rank).toBe(
+    3,
+  );
+  expect(result.leaders.find((l) => l.name === 'Beta Tie')?.later_rank).toBe(4);
+});
+
+test('compare counts two active days when two events in the same 15-minute UTC bucket straddle local midnight', () => {
+  const db = memory();
+  // Pacific/Kiritimati in 1970 had UTC-10:40, so local midnight on 1970-01-02 fell at
+  // 1970-01-02T10:40:00Z, inside the UTC 15-minute bucket [10:30:00Z, 10:45:00Z).
+  const beforeKiritimatiMidnight = '1970-01-02T10:35:00Z';
+  const afterKiritimatiMidnight = '1970-01-02T10:42:00Z';
+  expect(Math.floor(Date.parse(beforeKiritimatiMidnight) / 900_000)).toBe(
+    Math.floor(Date.parse(afterKiritimatiMidnight) / 900_000),
+  );
+
+  importHistory(db, 'kiritimati-1970.json', [
+    ext(beforeKiritimatiMidnight, 'Before Midnight', 'Alpha'),
+    ext(afterKiritimatiMidnight, 'After Midnight', 'Alpha'),
+  ]);
+
+  const explore = createExplore(db, createAnalytics(db));
+  const kiritimati = explore.compare(
+    filters('timezone=Pacific/Kiritimati'),
+    '1970-01-01',
+    '1970-01-02',
+    '1970-01-03',
+    '1970-01-04',
+  );
+  expect(kiritimati.earlier.events).toBe(2);
+  expect(kiritimati.earlier.active_days).toBe(2);
+
+  // Africa/Monrovia (Liberia) in 1970 had UTC-00:44:30, so local midnight on 1970-01-01
+  // fell at 1970-01-01T00:44:30Z, inside the UTC 15-minute bucket [00:30:00Z, 00:45:00Z).
+  const beforeLiberiaMidnight = Date.parse('1970-01-01T00:40:00Z');
+  const afterLiberiaMidnight = Date.parse('1970-01-01T00:44:45Z');
+  expect(Math.floor(beforeLiberiaMidnight / 900_000)).toBe(
+    Math.floor(afterLiberiaMidnight / 900_000),
+  );
+
+  const monroviaDay = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Africa/Monrovia',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  });
+  expect(monroviaDay.format(beforeLiberiaMidnight)).toBe('1969-12-31');
+  expect(monroviaDay.format(afterLiberiaMidnight)).toBe('1970-01-01');
+
+  const rows = [
+    {
+      id: 1,
+      occurred_at: beforeLiberiaMidnight,
+      artist: 'Alpha',
+      artist_key: 'alpha',
+      ms_played: 120000,
+      content_type: 'music' as const,
+    },
+    {
+      id: 2,
+      occurred_at: afterLiberiaMidnight,
+      artist: 'Alpha',
+      artist_key: 'alpha',
+      ms_played: 120000,
+      content_type: 'music' as const,
+    },
+  ] as unknown as ReturnType<
+    ReturnType<typeof createAnalytics>['exploreData']
+  >['rows'];
+
+  const syntheticAnalytics = {
+    exploreData(f: ReturnType<typeof filters>) {
+      const periodRows = f.from === '1969-12-31' ? rows : [];
+      return {
+        rows: periodRows,
+        statisticalAll: periodRows,
+        local(ts: number) {
+          return { day: monroviaDay.format(ts), hour: 0 };
+        },
+        resolveArtist(row: (typeof rows)[number]) {
+          return {
+            key: row.artist_key!,
+            name: row.artist!,
+          };
+        },
+      };
+    },
+  } as unknown as ReturnType<typeof createAnalytics>;
+
+  const liberia = compare(
+    syntheticAnalytics,
+    filters('timezone=Africa/Monrovia'),
+    '1969-12-31',
+    '1970-01-01',
+    '1970-01-02',
+    '1970-01-03',
+  );
+  expect(liberia.earlier.events).toBe(2);
+  expect(liberia.earlier.active_days).toBe(2);
 });

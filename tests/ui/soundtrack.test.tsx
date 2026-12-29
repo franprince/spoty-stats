@@ -237,11 +237,14 @@ it('tracks progress, supports cancellation, and makes only completed MP4s downlo
   expect(
     await screen.findByText('Video export cancelled.'),
   ).toBeInTheDocument();
+  job = { ...job, id: 'job-2', status: 'rendering', progress: 0.42 };
+  await user.click(screen.getByRole('button', { name: 'Export MP4' }));
+  expect(await screen.findByText('Rendering video: 42%')).toBeInTheDocument();
   job = { ...job, status: 'done', progress: 1 };
   await client.invalidateQueries({ queryKey: ['soundtrack-job'] });
   expect(
     await screen.findByRole('link', { name: 'Download MP4' }),
-  ).toHaveAttribute('href', '/api/soundtrack/jobs/job/download');
+  ).toHaveAttribute('href', '/api/soundtrack/jobs/job-2/download');
   expect(fetcher).toHaveBeenCalledWith(
     '/api/soundtrack/jobs',
     expect.objectContaining({
@@ -506,12 +509,19 @@ it('keeps the studio without a banner when a background refresh of the listening
 
 it('keeps Refresh video status available alongside a job error or an action error', async () => {
   const user = userEvent.setup();
-  let job = {
+  let job: {
+    id: string;
+    preview_id: string;
+    status: 'rendering' | 'done' | 'failed' | 'cancelled';
+    progress: number;
+    error: string | null;
+    expires_at: string;
+  } = {
     id: 'old',
     preview_id: 'previous',
-    status: 'failed',
+    status: 'rendering',
     progress: 0.3,
-    error: 'Renderer crashed.',
+    error: 'Renderer warning.',
     expires_at: '2099-01-01',
   };
   let failStatus = true;
@@ -527,8 +537,9 @@ it('keeps Refresh video status available alongside a job error or an action erro
   vi.stubGlobal('fetch', fetcher);
   const { client } = await mount();
 
-  // A job error and a status error together: both, with the retry.
-  expect(await screen.findByText('Renderer crashed.')).toBeInTheDocument();
+  // Trigger a live status check failure while rendering: both job error and status retry render.
+  expect(await screen.findByText('Renderer warning.')).toBeInTheDocument();
+  await client.refetchQueries({ queryKey: ['soundtrack-job'] });
   expect(
     await screen.findByRole('button', { name: 'Refresh video status' }),
   ).toBeInTheDocument();
@@ -1281,13 +1292,13 @@ it('gates job and status queries while hidden on window focus and timers, and re
     });
     expect(soundtrackCalls).toBe(1);
     expect(jobsCalls).toBe(1);
-    expect(statusCalls).toBe(1);
+    expect(statusCalls).toBe(0);
 
-    // While active and rendering, 1-second status polling stays enabled.
+    // While active and rendering, 1-second status polling waits 1s before the first check.
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1000);
     });
-    expect(statusCalls).toBe(2);
+    expect(statusCalls).toBe(1);
 
     // Hide the studio (active={false}) as Favorites does on tab switch.
     rerender(<SoundtrackStudio timezone="UTC" revision={2} active={false} />);
@@ -2264,4 +2275,340 @@ it('ends a music dashboard period on the last music listen when other content wa
   );
   expect(screen.getByLabelText('Video starts')).toHaveValue('2026-08-16');
   expect(screen.getByLabelText('Video ends')).toHaveValue('2026-09-12');
+});
+
+it('loads recent exports once and sends zero status requests for done, failed, or cancelled jobs', async () => {
+  vi.useFakeTimers();
+  const cases = [
+    {
+      status: 'done' as const,
+      progress: 1,
+      error: null,
+      assertVisible: () =>
+        expect(
+          screen.getByRole('link', { name: 'Download MP4' }),
+        ).toBeInTheDocument(),
+    },
+    {
+      status: 'failed' as const,
+      progress: 0.4,
+      error: 'Renderer crashed.',
+      assertVisible: () =>
+        expect(screen.getByText('Renderer crashed.')).toBeInTheDocument(),
+    },
+    {
+      status: 'cancelled' as const,
+      progress: 0.2,
+      error: null,
+      assertVisible: () =>
+        expect(screen.getByText('Video export cancelled.')).toBeInTheDocument(),
+    },
+  ];
+
+  for (const item of cases) {
+    let jobsCalls = 0;
+    let statusCalls = 0;
+    const recentJob = {
+      id: `job-${item.status}`,
+      preview_id: 'preview-1',
+      status: item.status,
+      progress: item.progress,
+      error: item.error,
+      expires_at: '2099-01-01T00:00:00.000Z',
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url.startsWith('/api/soundtrack?')) return json(bounds);
+        if (url === '/api/chapters') return json({ chapters: [] });
+        if (url === '/api/soundtrack/jobs') {
+          jobsCalls++;
+          return json({ jobs: [recentJob] });
+        }
+        if (url.startsWith('/api/soundtrack/jobs/')) {
+          statusCalls++;
+          return json(recentJob);
+        }
+        return json({});
+      }),
+    );
+
+    const client = createQueryClient();
+    const { rerender, unmount } = renderWithQuery(
+      <SoundtrackStudio timezone="UTC" revision={2} active={true} />,
+      client,
+    );
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    expect(jobsCalls).toBe(1);
+    expect(statusCalls).toBe(0);
+    item.assertVisible();
+
+    // Advancing timers, refocusing, and toggling active never trigger status polling for terminal jobs.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+    rerender(<SoundtrackStudio timezone="UTC" revision={2} active={false} />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    rerender(<SoundtrackStudio timezone="UTC" revision={2} active={true} />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    expect(statusCalls).toBe(0);
+    unmount();
+  }
+});
+
+it('seeds status cache on export start, waits 1s before first status poll, and syncs start, poll, and cancel updates to soundtrack-jobs', async () => {
+  vi.useFakeTimers();
+  let statusCalls = 0;
+  let currentServerJob = {
+    id: 'job-sync',
+    preview_id: 'preview-sync',
+    status: 'rendering' as 'rendering' | 'done' | 'failed' | 'cancelled',
+    progress: 0.1,
+    error: null as string | null,
+    expires_at: '2099-01-01T00:00:00.000Z',
+  };
+
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/soundtrack?')) return json(bounds);
+      if (url === '/api/chapters') return json({ chapters: [] });
+      if (url === '/api/soundtrack/jobs' && !init?.method) {
+        return json({ jobs: [] });
+      }
+      if (url === '/api/soundtrack/previews') {
+        return json({
+          id: 'preview-sync',
+          expires_at: '2099-01-01T00:00:00.000Z',
+          data: { options: JSON.parse(init!.body as string), revision: 2 },
+        });
+      }
+      if (url === '/api/soundtrack/jobs' && init?.method === 'POST') {
+        return json(currentServerJob);
+      }
+      if (
+        url === '/api/soundtrack/jobs/job-sync' &&
+        init?.method === 'DELETE'
+      ) {
+        currentServerJob = { ...currentServerJob, status: 'cancelled' };
+        return json(currentServerJob);
+      }
+      if (url === '/api/soundtrack/jobs/job-sync') {
+        statusCalls++;
+        return json(currentServerJob);
+      }
+      return json({});
+    }),
+  );
+
+  const client = createQueryClient();
+  const { unmount } = renderWithQuery(
+    <SoundtrackStudio timezone="UTC" revision={2} active={true} />,
+    client,
+  );
+
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(100);
+  });
+
+  fireEvent.click(screen.getByRole('button', { name: 'Create video preview' }));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(100);
+  });
+
+  fireEvent.click(screen.getByRole('button', { name: 'Export MP4' }));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(500);
+  });
+
+  // Immediately shows rendering status and syncs soundtrack-jobs without an immediate GET status request.
+  expect(screen.getByText('Rendering video: 10%')).toBeInTheDocument();
+  expect(statusCalls).toBe(0);
+  expect(
+    client.getQueryData<{ jobs: (typeof currentServerJob)[] }>([
+      'soundtrack-jobs',
+    ])?.jobs[0],
+  ).toMatchObject({ id: 'job-sync', status: 'rendering', progress: 0.1 });
+
+  // First live status poll occurs after 1 second and syncs progress back to soundtrack-jobs.
+  currentServerJob = { ...currentServerJob, progress: 0.65 };
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(600);
+  });
+  expect(statusCalls).toBe(1);
+  expect(screen.getByText('Rendering video: 65%')).toBeInTheDocument();
+  expect(
+    client.getQueryData<{ jobs: (typeof currentServerJob)[] }>([
+      'soundtrack-jobs',
+    ])?.jobs[0],
+  ).toMatchObject({ id: 'job-sync', status: 'rendering', progress: 0.65 });
+
+  // Cancelling syncs cancelled status to soundtrack-jobs and stops further polling.
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel video export' }));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(100);
+  });
+  expect(screen.getByText('Video export cancelled.')).toBeInTheDocument();
+  expect(
+    client.getQueryData<{ jobs: (typeof currentServerJob)[] }>([
+      'soundtrack-jobs',
+    ])?.jobs[0],
+  ).toMatchObject({ id: 'job-sync', status: 'cancelled' });
+
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(3000);
+  });
+  expect(statusCalls).toBe(1);
+  unmount();
+});
+
+it('hides expired completed MP4 downloads locally after 1 hour and re-enables Export MP4 without sending status requests', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-12-29T12:00:00.000Z'));
+  let statusCalls = 0;
+  const oneHourLater = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+  const twoHoursLater = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
+  const doneJob = {
+    id: 'job-expiring',
+    preview_id: 'preview-fresh',
+    status: 'done' as const,
+    progress: 1,
+    error: null,
+    expires_at: oneHourLater,
+  };
+
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/soundtrack?')) return json(bounds);
+      if (url === '/api/chapters') return json({ chapters: [] });
+      if (url === '/api/soundtrack/jobs' && !init?.method) {
+        return json({ jobs: [doneJob] });
+      }
+      if (url === '/api/soundtrack/previews') {
+        return json({
+          id: 'preview-fresh',
+          expires_at: twoHoursLater,
+          data: { options: JSON.parse(init!.body as string), revision: 2 },
+        });
+      }
+      if (url.startsWith('/api/soundtrack/jobs/')) {
+        statusCalls++;
+        return json({ error: 'Video expired.' }, 410);
+      }
+      return json({});
+    }),
+  );
+
+  const client = createQueryClient();
+  renderWithQuery(
+    <SoundtrackStudio timezone="UTC" revision={2} active={true} />,
+    client,
+  );
+
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(100);
+  });
+
+  // Create matching preview; Download MP4 is visible and primary while Export MP4 is secondary.
+  fireEvent.click(screen.getByRole('button', { name: 'Create video preview' }));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(100);
+  });
+  const downloadLink = screen.getByRole('link', { name: 'Download MP4' });
+  const exportBtn = screen.getByRole('button', { name: 'Export MP4' });
+  expect(downloadLink).toBeInTheDocument();
+  expect(downloadLink).toHaveClass('ui-button', 'is-primary');
+  expect(exportBtn).toBeEnabled();
+  expect(exportBtn).not.toHaveClass('is-primary');
+  expect(statusCalls).toBe(0);
+
+  // Advance past the 1-hour job expiration window: Download MP4 hides and Export MP4 becomes primary with zero status requests.
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
+  });
+  expect(
+    screen.queryByRole('link', { name: 'Download MP4' }),
+  ).not.toBeInTheDocument();
+  expect(exportBtn).toBeEnabled();
+  expect(exportBtn).toHaveClass('ui-button', 'is-primary');
+  expect(statusCalls).toBe(0);
+});
+
+it('shows Refresh video status when a rendering status poll fails and recovers on manual retry', async () => {
+  vi.useFakeTimers();
+  let failStatus = true;
+  let serverJob = {
+    id: 'job-retry',
+    preview_id: 'preview-retry',
+    status: 'rendering' as 'rendering' | 'done',
+    progress: 0.25,
+    error: null as string | null,
+    expires_at: '2099-01-01T00:00:00.000Z',
+  };
+
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (url.startsWith('/api/soundtrack?')) return json(bounds);
+      if (url === '/api/chapters') return json({ chapters: [] });
+      if (url === '/api/soundtrack/jobs') return json({ jobs: [serverJob] });
+      if (url === '/api/soundtrack/jobs/job-retry') {
+        return failStatus
+          ? json({ error: 'Temporary status outage.' }, 503)
+          : json(serverJob);
+      }
+      return json({});
+    }),
+  );
+
+  const client = createQueryClient();
+  renderWithQuery(
+    <SoundtrackStudio timezone="UTC" revision={2} active={true} />,
+    client,
+  );
+
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(100);
+  });
+  expect(screen.getByText('Rendering video: 25%')).toBeInTheDocument();
+
+  // First live poll at 1s fails -> shows Refresh video status and hides Download MP4.
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1000);
+  });
+  expect(
+    screen.getByRole('button', { name: 'Refresh video status' }),
+  ).toBeInTheDocument();
+  expect(screen.getByText('Temporary status outage.')).toBeInTheDocument();
+  expect(
+    screen.queryByRole('link', { name: 'Download MP4' }),
+  ).not.toBeInTheDocument();
+
+  // Manual retry recovers and syncs the completed export into soundtrack-jobs.
+  failStatus = false;
+  serverJob = { ...serverJob, status: 'done', progress: 1 };
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh video status' }));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(100);
+  });
+  expect(
+    screen.queryByRole('button', { name: 'Refresh video status' }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.getByRole('link', { name: 'Download MP4' }),
+  ).toBeInTheDocument();
+  expect(
+    client.getQueryData<{ jobs: (typeof serverJob)[] }>(['soundtrack-jobs'])
+      ?.jobs[0],
+  ).toMatchObject({ id: 'job-retry', status: 'done', progress: 1 });
 });

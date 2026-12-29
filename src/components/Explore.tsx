@@ -80,6 +80,7 @@ export function Explore({
   onStoryMetricChange,
   onChapterChange,
   onFilterChapter,
+  onOpenActivityDay,
   archiveEmpty,
   journeyLaunch,
   onReturnFromJourney,
@@ -103,6 +104,7 @@ export function Explore({
   onStoryMetricChange?: (metric: StoryMetric) => void;
   onChapterChange?: (chapterId: string | null) => void;
   onFilterChapter?: (from: string, to: string) => void;
+  onOpenActivityDay?: (day: string) => void;
   archiveEmpty?: boolean;
   journeyLaunch?: {
     key: string;
@@ -437,6 +439,7 @@ export function Explore({
               filters={filters}
               archive={archive}
               recovery={recovery}
+              onOpenActivityDay={onOpenActivityDay}
             />
           </SectionShell>
         )}

@@ -545,3 +545,96 @@ it('racks each long session as a tape with its running time', async () => {
   await user.click(within(first).getByRole('button', { name: 'Beta' }));
   expect(await screen.findByRole('dialog', { name: 'Beta' })).toBeVisible();
 });
+
+it('links longest sessions and album runs to Activity with distinct accessible names and preserves modified clicks', async () => {
+  const onOpenActivityDay = vi.fn();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(
+      async (input: string) =>
+        new Response(
+          JSON.stringify(
+            input.startsWith('/api/explore/sessions')
+              ? { sessions, album_runs }
+              : {},
+          ),
+        ),
+    ),
+  );
+  renderWithQuery(
+    <Explore
+      archive={{ first_day: '2026-09-01', last_day: '2026-09-28' }}
+      query={query}
+      section="sessions"
+      month=""
+      onSection={() => {}}
+      onOpenActivityDay={onOpenActivityDay}
+    />,
+  );
+
+  // Longest estimated sessions: TapeRack rows.
+  const rack = await screen.findByRole('list', {
+    name: 'Longest estimated sessions',
+  });
+  const sessionLinks = within(rack).getAllByRole('link');
+  expect(sessionLinks).toHaveLength(2);
+  expect(sessionLinks[0]).toHaveAccessibleName('View 2026-01-03 in Activity');
+  expect(sessionLinks[0]).toHaveAttribute(
+    'href',
+    '?tab=data&section=activity&range=custom&from=2026-01-03&to=2026-01-03&content=all',
+  );
+  expect(sessionLinks[0].closest('button')).toBeNull();
+  expect(sessionLinks[1]).toHaveAccessibleName('View 2026-01-05 in Activity');
+  expect(sessionLinks[1]).toHaveAttribute(
+    'href',
+    '?tab=data&section=activity&range=custom&from=2026-01-05&to=2026-01-05&content=all',
+  );
+
+  // Modified and middle clicks preserve default link behavior.
+  for (const init of [
+    { ctrlKey: true, button: 0 },
+    { metaKey: true, button: 0 },
+    { button: 1 },
+  ]) {
+    const event = new MouseEvent('click', {
+      bubbles: true,
+      cancelable: true,
+      ...init,
+    });
+    sessionLinks[0].dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+  }
+  expect(onOpenActivityDay).not.toHaveBeenCalled();
+
+  const plainSessionClick = new MouseEvent('click', {
+    bubbles: true,
+    cancelable: true,
+    button: 0,
+  });
+  sessionLinks[0].dispatchEvent(plainSessionClick);
+  expect(plainSessionClick.defaultPrevented).toBe(true);
+  expect(onOpenActivityDay).toHaveBeenCalledTimes(1);
+  expect(onOpenActivityDay).toHaveBeenLastCalledWith('2026-01-03');
+
+  // Album runs: Last run links beside each album's date.
+  const albums = screen.getByRole('list', { name: 'Albums by album runs' });
+  const albumLinks = within(albums).getAllByRole('link');
+  expect(albumLinks).toHaveLength(2);
+  expect(albumLinks[0]).toHaveAccessibleName('View 2026-01-03 in Activity');
+  expect(albumLinks[1]).toHaveAccessibleName('View 2025-12-24 in Activity');
+  expect(albumLinks[1]).toHaveAttribute(
+    'href',
+    '?tab=data&section=activity&range=custom&from=2025-12-24&to=2025-12-24&content=all',
+  );
+  expect(albumLinks[1].closest('button')).toBeNull();
+
+  const plainAlbumClick = new MouseEvent('click', {
+    bubbles: true,
+    cancelable: true,
+    button: 0,
+  });
+  albumLinks[1].dispatchEvent(plainAlbumClick);
+  expect(plainAlbumClick.defaultPrevented).toBe(true);
+  expect(onOpenActivityDay).toHaveBeenCalledTimes(2);
+  expect(onOpenActivityDay).toHaveBeenLastCalledWith('2025-12-24');
+});

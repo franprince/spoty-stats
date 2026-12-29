@@ -23,6 +23,7 @@ import {
   TapeYearScrub,
 } from '../motion/TapeDeckTransport';
 import { TapeSpine } from '../motion/TapeSpine';
+import { ActivityDayLink } from '../ui';
 import {
   dayName,
   listens,
@@ -75,6 +76,7 @@ export function TimeMachine({
   playing,
   rewind,
   open,
+  onOpenActivityDay,
 }: {
   data: OnThisDayResult;
   /** Newest first, never empty. */
@@ -90,6 +92,7 @@ export function TimeMachine({
   /** Replay the moment, or undefined when it cannot play. */
   rewind?: () => void;
   open: OpenEntry;
+  onOpenActivityDay?: (day: string) => void;
 }) {
   const { reducedMotion } = useMotionPreference();
   const date = monthDayName(data.day.slice(5));
@@ -222,7 +225,13 @@ export function TimeMachine({
             />
           </TapeDeck>
         </div>
-        <Loaded tape={settled} data={data} date={date} open={open} />
+        <Loaded
+          tape={settled}
+          data={data}
+          date={date}
+          open={open}
+          onOpenActivityDay={onOpenActivityDay}
+        />
       </div>
       <div className="otd-tower-col">
         <p className="otd-tower-sum">
@@ -342,11 +351,13 @@ function Loaded({
   data,
   date,
   open,
+  onOpenActivityDay,
 }: {
   tape: Tape;
   data: OnThisDayResult;
   date: string;
   open: OpenEntry;
+  onOpenActivityDay?: (day: string) => void;
 }) {
   const id = useId();
   const year = tape.record;
@@ -386,7 +397,17 @@ function Loaded({
   );
   return (
     <section className="otd-loaded" aria-labelledby={id}>
-      <h3 id={id}>In the deck: {tape.year}</h3>
+      <div className="otd-loaded-head">
+        <h3 id={id}>In the deck: {tape.year}</h3>
+        {year && (
+          <ActivityDayLink
+            day={tape.day}
+            onOpenActivityDay={onOpenActivityDay}
+            ariaLabel={`View ${tape.day} in Activity`}
+            className="otd-activity-link"
+          />
+        )}
+      </div>
       {year ? (
         <>
           <p className="otd-loaded-line">

@@ -18,6 +18,7 @@ import { useMoment } from '../motion/useMoment';
 import { useInsightEntityDetails } from '../useInsightEntityDetails';
 import { QueryFeedback } from '../QueryFeedback';
 import {
+  ActivityDayLink,
   EmptySelectionState,
   filtersFromQuery,
   type ActiveFilteredViewProps,
@@ -58,7 +59,10 @@ export function Sessions({
   filters,
   archive,
   recovery,
-}: ActiveFilteredViewProps) {
+  onOpenActivityDay,
+}: ActiveFilteredViewProps & {
+  onOpenActivityDay?: (day: string) => void;
+}) {
   const sessions = useQuery({
     queryKey: ['explore-sessions', query],
     queryFn: () =>
@@ -103,6 +107,7 @@ export function Sessions({
             period={sessions.data.period ?? null}
             archive={archive}
             recovery={recovery}
+            onOpenActivityDay={onOpenActivityDay}
           />
         )}
       </section>
@@ -111,6 +116,7 @@ export function Sessions({
           data={sessions.data.album_runs}
           gapMinutes={sessions.data.sessions.gap_minutes}
           name={name}
+          onOpenActivityDay={onOpenActivityDay}
         />
       )}
       {dialog}
@@ -126,12 +132,14 @@ function SessionsBody({
   period,
   archive,
   recovery,
+  onOpenActivityDay,
 }: Pick<FilteredViewProps, 'archive' | 'recovery'> & {
   data: SessionSummary;
   timezone: string;
   name: SessionName;
   filters: Filters;
   period: { from: string | null; to: string | null } | null;
+  onOpenActivityDay?: (day: string) => void;
 }) {
   if (!data.sessions)
     return (
@@ -233,7 +241,12 @@ function SessionsBody({
         <span>By measured time</span>
       </div>
       {data.longest.length ? (
-        <TapeRack data={data} startTime={startTime} name={name} />
+        <TapeRack
+          data={data}
+          startTime={startTime}
+          name={name}
+          onOpenActivityDay={onOpenActivityDay}
+        />
       ) : (
         <p className="explore-footnote">
           No estimated session in this selection has measured listening time, so
@@ -331,10 +344,12 @@ function TapeRack({
   data,
   startTime,
   name,
+  onOpenActivityDay,
 }: {
   data: SessionSummary;
   startTime: (value: string) => string;
   name: SessionName;
+  onOpenActivityDay?: (day: string) => void;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const moment = useMoment('explore-sessions', root);
@@ -355,10 +370,18 @@ function TapeRack({
               title={`${session.day} · ${session.start_derived ? 'started' : 'first recorded at'} ${startTime(session.start)}`}
               sub={`${sentence(session.events, 'event')}${session.measured_events < session.events ? ` · ${number(session.measured_events)} with measured time` : ''}`}
               side={
-                <strong className="session-value">
-                  {formatMeasuredDuration(session.measured_ms)}
-                  <small>measured</small>
-                </strong>
+                <>
+                  <strong className="session-value">
+                    {formatMeasuredDuration(session.measured_ms)}
+                    <small>measured</small>
+                  </strong>
+                  <ActivityDayLink
+                    day={session.day}
+                    onOpenActivityDay={onOpenActivityDay}
+                    ariaLabel={`View ${session.day} in Activity`}
+                    className="session-activity-link"
+                  />
+                </>
               }
             >
               <span className="session-artists">

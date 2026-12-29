@@ -2,6 +2,7 @@ import { Disc3 } from 'lucide-react';
 import { number } from '../../api';
 import type { AlbumRunSummary } from '../../shared/explore';
 import { Artwork } from '../Artwork';
+import { ActivityDayLink } from '../ui';
 import { sentence } from './format';
 import type { SessionName } from './Sessions';
 
@@ -9,10 +10,12 @@ export function AlbumRuns({
   data,
   gapMinutes,
   name,
+  onOpenActivityDay,
 }: {
   data: AlbumRunSummary;
   gapMinutes: number;
   name: SessionName;
+  onOpenActivityDay?: (day: string) => void;
 }) {
   const minimum = data.minimum_tracks;
   const unnamed = data.music_events - data.album_events;
@@ -126,7 +129,15 @@ export function AlbumRuns({
                     <strong>{sentence(item.runs, 'run')}</strong> · longest{' '}
                     {number(item.longest_run_tracks)} different songs
                   </p>
-                  <small>Last run {item.last_day}</small>
+                  <div className="album-run-meta">
+                    <small>Last run {item.last_day}</small>
+                    <ActivityDayLink
+                      day={item.last_day}
+                      onOpenActivityDay={onOpenActivityDay}
+                      ariaLabel={`View ${item.last_day} in Activity`}
+                      className="album-run-activity-link"
+                    />
+                  </div>
                 </div>
               </li>
             ))}

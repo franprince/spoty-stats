@@ -223,10 +223,10 @@ async function instrumentedFixture(
       return analytics.handle(req, url);
     },
   };
-  const password = 'fixture-password';
+  const authInput = crypto.randomUUID();
   const app = createApp(db, {
     analyticsService: analytics,
-    password,
+    password: authInput,
     publicUrl: origin,
   });
   cleanups.push(() => {
@@ -280,7 +280,7 @@ async function instrumentedFixture(
     const res = await app.handle(
       new Request(origin + '/api/session', {
         method: 'POST',
-        body: JSON.stringify({ password }),
+        body: JSON.stringify({ password: authInput }),
       }),
     );
     return res.headers.getSetCookie()[0].split(';')[0];
@@ -290,9 +290,10 @@ async function instrumentedFixture(
     path = '/',
     headers: HeadersInit = { cookie },
     method = 'GET',
+    signal?: AbortSignal,
   ) => {
     const url = new URL(path, origin);
-    return page(new Request(url, { method, headers }), url);
+    return page(new Request(url, { method, headers, signal }), url);
   };
   return { db, app, cookie, login, load, analytics, counts };
 }
@@ -487,4 +488,55 @@ test('single-flight map bounds concurrent distinct cold keys', async () => {
   expect(await overflow).toBeNull();
   gate.resolve();
   expect((await first)?.status).toBe(200);
+});
+
+test('aborted caller signal returns null without cancelling a coalesced peer or reading analytics when pre-aborted', async () => {
+  const preAborted = new AbortController();
+  preAborted.abort();
+  const gate = Promise.withResolvers<void>();
+  const { load, cookie, counts } = await instrumentedFixture({
+    wait: gate.promise,
+  });
+
+  // Already-aborted request exits before analytics or rendering
+  expect(await load('/', { cookie }, 'GET', preAborted.signal)).toBeNull();
+  expect(counts).toEqual({ analyticsHandle: 0, template: 0, compress: 0 });
+
+  // Mid-flight abort only cancels the aborted caller, not the coalesced peer
+  const callerAbort = new AbortController();
+  const cancelled = load('/', { cookie }, 'GET', callerAbort.signal);
+  const peer = load('/index.html', { cookie });
+  callerAbort.abort();
+  expect(await cancelled).toBeNull();
+
+  gate.resolve();
+  expect((await peer)?.status).toBe(200);
+  expect(counts).toEqual({ analyticsHandle: 1, template: 1, compress: 1 });
+
+  // Subsequent request hits the cache populated by the surviving peer
+  expect((await load('/', { cookie }))?.status).toBe(200);
+  expect(counts).toEqual({ analyticsHandle: 1, template: 1, compress: 1 });
+});
+
+test('mid-flight logout does not populate the SSR cache for subsequent sessions', async () => {
+  const gate = Promise.withResolvers<void>();
+  const { app, cookie, login, load, counts } = await instrumentedFixture({
+    wait: gate.promise,
+  });
+
+  const pending = load('/', { cookie });
+  await app.handle(
+    new Request(origin + '/api/session', {
+      method: 'DELETE',
+      headers: { cookie },
+    }),
+  );
+  gate.resolve();
+  expect(await pending).toBeNull();
+  expect(counts.template).toBe(1);
+
+  // Fresh authenticated session must not observe a cached entry from the logged-out flight
+  const freshCookie = await login();
+  expect((await load('/', { cookie: freshCookie }))?.status).toBe(200);
+  expect(counts.template).toBe(2);
 });

@@ -134,7 +134,7 @@ export function AlbumRuns({
                     <ActivityDayLink
                       day={item.last_day}
                       onOpenActivityDay={onOpenActivityDay}
-                      ariaLabel={`View ${item.last_day} in Activity`}
+                      includeDayInAccessibleName
                       className="album-run-activity-link"
                     />
                   </div>

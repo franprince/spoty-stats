@@ -1681,9 +1681,15 @@ it('links recorded years in the Loaded card to Activity and omits the link for b
   // Oldest recorded year (2022) loads first with a View in Activity link.
   const loaded2022 = loaded(region, 2022);
   const link2022 = within(loaded2022).getByRole('link', {
-    name: 'View 2022-11-18 in Activity',
+    name: 'View in Activity for 2022-11-18',
   });
   expect(link2022).toHaveTextContent('View in Activity');
+  expect(
+    (link2022.getAttribute('aria-label') ?? '').startsWith('View in Activity'),
+  ).toBe(true);
+  expect(
+    (link2022.getAttribute('aria-label') ?? '').endsWith('2022-11-18'),
+  ).toBe(true);
   expect(link2022).toHaveAttribute(
     'href',
     '?tab=data&section=activity&range=custom&from=2022-11-18&to=2022-11-18&content=all',
@@ -1726,7 +1732,7 @@ it('links recorded years in the Loaded card to Activity and omits the link for b
   const loaded2025 = loaded(region, 2025);
   expect(
     within(loaded2025).getByRole('link', {
-      name: 'View 2025-11-18 in Activity',
+      name: 'View in Activity for 2025-11-18',
     }),
   ).toHaveAttribute(
     'href',

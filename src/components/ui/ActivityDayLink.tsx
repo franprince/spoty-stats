@@ -13,8 +13,12 @@ export type ActivityDayLinkProps = {
   onOpenActivityDay?: (day: string) => void;
   /** Visible link label. Defaults to `View in Activity`. */
   label?: string;
-  /** Accessible name override when multiple links appear in a list. */
-  ariaLabel?: string;
+  /**
+   * Appends the ISO date to the accessible name (`${label} for ${day}`)
+   * so repeated links stay distinct while preserving the visible label at the
+   * start (WCAG 2.5.3 Label in Name).
+   */
+  includeDayInAccessibleName?: boolean;
   className?: string;
 };
 
@@ -26,7 +30,7 @@ export function ActivityDayLink({
   day,
   onOpenActivityDay,
   label = 'View in Activity',
-  ariaLabel,
+  includeDayInAccessibleName = false,
   className,
 }: ActivityDayLinkProps) {
   if (!isValidIsoDate(day)) return null;
@@ -41,6 +45,9 @@ export function ActivityDayLink({
       minimum_ms: 0,
     },
   });
+  const ariaLabel = includeDayInAccessibleName
+    ? `${label} for ${day}`
+    : undefined;
   return (
     <ButtonLink
       variant="link"

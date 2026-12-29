@@ -13,20 +13,40 @@ it('renders a compact link targeting a single day in Activity with all content t
   expect(link).toHaveClass('ui-button', 'is-link', 'is-compact');
 });
 
-it('supports custom visible label, accessible name, and className', () => {
-  render(
+it('keeps the full visible label at the start and appends the date when includeDayInAccessibleName is set', () => {
+  const { rerender } = render(
     <ActivityDayLink
       day="2024-03-14"
-      label="Open day"
-      ariaLabel="View 2024-03-14 in Activity"
+      includeDayInAccessibleName
       className="custom-activity-link"
     />,
   );
-  const link = screen.getByRole('link', {
-    name: 'View 2024-03-14 in Activity',
+  const defaultLink = screen.getByRole('link', {
+    name: 'View in Activity for 2024-03-14',
   });
-  expect(link).toHaveTextContent('Open day');
-  expect(link).toHaveClass('custom-activity-link');
+  const defaultVisible = defaultLink.textContent?.trim() ?? '';
+  const defaultAria = defaultLink.getAttribute('aria-label') ?? '';
+  expect(defaultVisible).toBe('View in Activity');
+  expect(defaultAria.startsWith(defaultVisible)).toBe(true);
+  expect(defaultAria.endsWith('2024-03-14')).toBe(true);
+  expect(defaultLink).toHaveClass('custom-activity-link');
+
+  rerender(
+    <ActivityDayLink
+      day="2024-03-14"
+      label="Open day"
+      includeDayInAccessibleName
+      className="custom-activity-link"
+    />,
+  );
+  const customLink = screen.getByRole('link', {
+    name: 'Open day for 2024-03-14',
+  });
+  const customVisible = customLink.textContent?.trim() ?? '';
+  const customAria = customLink.getAttribute('aria-label') ?? '';
+  expect(customVisible).toBe('Open day');
+  expect(customAria.startsWith(customVisible)).toBe(true);
+  expect(customAria.endsWith('2024-03-14')).toBe(true);
 });
 
 it('renders nothing when day is not a valid ISO date', () => {

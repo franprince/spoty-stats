@@ -378,7 +378,7 @@ function TapeRack({
                   <ActivityDayLink
                     day={session.day}
                     onOpenActivityDay={onOpenActivityDay}
-                    ariaLabel={`View ${session.day} in Activity`}
+                    includeDayInAccessibleName
                     className="session-activity-link"
                   />
                 </>

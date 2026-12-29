@@ -2081,7 +2081,7 @@ it('opens Activity for a single day from On this day and restores Moments filter
     name: 'In the deck: 2024',
   });
   const link = within(loadedCard).getByRole('link', {
-    name: 'View 2024-03-14 in Activity',
+    name: 'View in Activity for 2024-03-14',
   });
   expect(link).toHaveAttribute(
     'href',
@@ -2119,7 +2119,7 @@ it('opens Activity for a single day from Sessions and Album runs and restores Ex
     name: 'Longest estimated sessions',
   });
   const sessionLink = within(rack).getByRole('link', {
-    name: 'View 2024-03-14 in Activity',
+    name: 'View in Activity for 2024-03-14',
   });
   expect(sessionLink).toHaveAttribute(
     'href',
@@ -2143,7 +2143,7 @@ it('opens Activity for a single day from Sessions and Album runs and restores Ex
 
   // Drill down from Album runs.
   const albumLink = within(albums).getByRole('link', {
-    name: 'View 2024-02-19 in Activity',
+    name: 'View in Activity for 2024-02-19',
   });
   expect(albumLink).toHaveAttribute(
     'href',

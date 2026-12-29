@@ -403,7 +403,7 @@ function Loaded({
           <ActivityDayLink
             day={tape.day}
             onOpenActivityDay={onOpenActivityDay}
-            ariaLabel={`View ${tape.day} in Activity`}
+            includeDayInAccessibleName
             className="otd-activity-link"
           />
         )}

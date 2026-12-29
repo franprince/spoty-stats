@@ -578,13 +578,22 @@ it('links longest sessions and album runs to Activity with distinct accessible n
   });
   const sessionLinks = within(rack).getAllByRole('link');
   expect(sessionLinks).toHaveLength(2);
-  expect(sessionLinks[0]).toHaveAccessibleName('View 2026-01-03 in Activity');
+  for (const [link, day] of [
+    [sessionLinks[0], '2026-01-03'],
+    [sessionLinks[1], '2026-01-05'],
+  ] as const) {
+    const visibleText = link.textContent?.trim() ?? '';
+    expect(visibleText).toBe('View in Activity');
+    const ariaLabel = link.getAttribute('aria-label') ?? '';
+    expect(ariaLabel.startsWith(visibleText)).toBe(true);
+    expect(ariaLabel.endsWith(day)).toBe(true);
+    expect(link).toHaveAccessibleName(`View in Activity for ${day}`);
+  }
   expect(sessionLinks[0]).toHaveAttribute(
     'href',
     '?tab=data&section=activity&range=custom&from=2026-01-03&to=2026-01-03&content=all',
   );
   expect(sessionLinks[0].closest('button')).toBeNull();
-  expect(sessionLinks[1]).toHaveAccessibleName('View 2026-01-05 in Activity');
   expect(sessionLinks[1]).toHaveAttribute(
     'href',
     '?tab=data&section=activity&range=custom&from=2026-01-05&to=2026-01-05&content=all',
@@ -620,8 +629,17 @@ it('links longest sessions and album runs to Activity with distinct accessible n
   const albums = screen.getByRole('list', { name: 'Albums by album runs' });
   const albumLinks = within(albums).getAllByRole('link');
   expect(albumLinks).toHaveLength(2);
-  expect(albumLinks[0]).toHaveAccessibleName('View 2026-01-03 in Activity');
-  expect(albumLinks[1]).toHaveAccessibleName('View 2025-12-24 in Activity');
+  for (const [link, day] of [
+    [albumLinks[0], '2026-01-03'],
+    [albumLinks[1], '2025-12-24'],
+  ] as const) {
+    const visibleText = link.textContent?.trim() ?? '';
+    expect(visibleText).toBe('View in Activity');
+    const ariaLabel = link.getAttribute('aria-label') ?? '';
+    expect(ariaLabel.startsWith(visibleText)).toBe(true);
+    expect(ariaLabel.endsWith(day)).toBe(true);
+    expect(link).toHaveAccessibleName(`View in Activity for ${day}`);
+  }
   expect(albumLinks[1]).toHaveAttribute(
     'href',
     '?tab=data&section=activity&range=custom&from=2025-12-24&to=2025-12-24&content=all',

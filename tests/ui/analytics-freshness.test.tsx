@@ -293,7 +293,7 @@ test('forwards session-end reasons while ignoring password-confirmation 401 fail
   expect(reasons).toEqual([{ kind: 'expired' }, { kind: 'signed-out' }]);
 });
 
-test('soundtrack query uses registered policy for catalog and revision invalidation while ignoring local midnight', async () => {
+test('soundtrack and soundtrack-choices queries follow their registered catalog, revision, and midnight policies', async () => {
   const client = setup();
   let stamp = revision();
   vi.stubGlobal(
@@ -302,30 +302,41 @@ test('soundtrack query uses registered policy for catalog and revision invalidat
   );
   await api('/api/analytics/revision?timezone=UTC');
   const soundtrack = ['soundtrack', 'UTC'];
+  const soundtrackChoices = ['soundtrack-choices'];
   expect(client.getQueryDefaults(['soundtrack'])).toMatchObject({
     staleTime: Infinity,
     gcTime: 300000,
   });
+  expect(client.getQueryDefaults(['soundtrack-choices'])).toMatchObject({
+    staleTime: Infinity,
+    gcTime: 300000,
+  });
   client.setQueryData(soundtrack, { revision: 1 });
+  client.setQueryData(soundtrackChoices, { genres: [], artists: [] });
 
-  // Local midnight does not invalidate soundtrack (clock: 'ignore-period').
+  // Local midnight does not invalidate soundtrack or soundtrack-choices (clock: 'ignore-period').
   stamp = revision(1, 0, '2026-09-29');
   await api('/api/analytics/revision?timezone=UTC');
   await settle();
   expect(client.getQueryState(soundtrack)?.isInvalidated).toBe(false);
+  expect(client.getQueryState(soundtrackChoices)?.isInvalidated).toBe(false);
 
-  // Catalog revision change invalidates soundtrack (catalog: true).
+  // Catalog revision change does not invalidate soundtrack (catalog: false),
+  // but does invalidate soundtrack-choices (catalog: true).
   stamp = revision(1, 1, '2026-09-29');
   await api('/api/analytics/revision?timezone=UTC');
   await settle();
-  expect(client.getQueryState(soundtrack)?.isInvalidated).toBe(true);
+  expect(client.getQueryState(soundtrack)?.isInvalidated).toBe(false);
+  expect(client.getQueryState(soundtrackChoices)?.isInvalidated).toBe(true);
 
-  // Archive revision change also invalidates soundtrack.
+  // Archive revision change invalidates both soundtrack and soundtrack-choices.
   client.setQueryData(soundtrack, { revision: 1 });
+  client.setQueryData(soundtrackChoices, { genres: [], artists: [] });
   stamp = revision(2, 1, '2026-09-29');
   await api('/api/analytics/revision?timezone=UTC');
   await settle();
   expect(client.getQueryState(soundtrack)?.isInvalidated).toBe(true);
+  expect(client.getQueryState(soundtrackChoices)?.isInvalidated).toBe(true);
 });
 
 test('non-archive mutations preserve all 24 analytical query families and allow concurrent analytical GETs', async () => {

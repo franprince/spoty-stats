@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from 'bun:test';
+import { afterEach, expect, spyOn, test } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -13,6 +13,12 @@ import {
   setImageOverride,
   slimCatalog,
 } from '../../src/server/catalog';
+import {
+  candidateName,
+  normalize,
+  validate,
+} from '../../src/server/catalog/validation';
+import * as catalogStorage from '../../src/server/catalog/storage';
 import { importHistory, exportBackup } from '../../src/server/importer';
 import {
   createAnalytics,
@@ -1469,4 +1475,489 @@ test('deferred batch artist resolution preserves unstored album/track credits, s
   // owner-selection artist remains reachable by ID but does not claim an alias.
   expect(catalog.artistById(ownerId)?.id).toBe(ownerId);
   expect(catalog.find('artist', 'Owner Selection Only', '')).toBeNull();
+});
+
+test('safeImage handles canonical Spotify CDN fast path and URL fallback normalization', () => {
+  for (const canonical of [
+    'https://i.scdn.co/image/ab67616d0000b273abc123',
+    'https://image-cdn-fa.spotifycdn.com/image/ab67706c0000da84XYZ9',
+    'https://image-cdn-ak.spotifycdn.com/image/0123456789abcdef',
+  ]) {
+    expect(safeImage(canonical)).toBe(canonical);
+  }
+
+  // Non-canonical but valid Spotify CDN URLs fall back to new URL() and normalize.
+  expect(safeImage('https://I.SCDN.CO/image/AbC123')).toBe(
+    'https://i.scdn.co/image/AbC123',
+  );
+  expect(safeImage('https://IMAGE-CDN-FA.SPOTIFYCDN.COM/image/xyz9')).toBe(
+    'https://image-cdn-fa.spotifycdn.com/image/xyz9',
+  );
+  expect(safeImage('https://i.scdn.co/image/abc123?size=large&v=2#cover')).toBe(
+    'https://i.scdn.co/image/abc123',
+  );
+  expect(safeImage('https://i.scdn.co:443/image/abc123')).toBe(
+    'https://i.scdn.co/image/abc123',
+  );
+  expect(safeImage('  https://i.scdn.co/image/abc123  ')).toBe(
+    'https://i.scdn.co/image/abc123',
+  );
+
+  // Unsafe hosts, schemes, ports, credentials, and invalid paths are rejected.
+  for (const invalid of [
+    null,
+    undefined,
+    123,
+    '',
+    'https://evil.spotifycdn.com/image/abc123',
+    'https://i.scdn.co:8443/image/abc123',
+    'http://i.scdn.co/image/abc123',
+    'https://user@i.scdn.co/image/abc123',
+    'https://i.scdn.co/image/abc123/extra',
+    'https://i.scdn.co/image/abc_123',
+    'https://i.scdn.co/image/',
+  ]) {
+    expect(safeImage(invalid)).toBeNull();
+  }
+});
+
+test('validate timestamp fast path matches Date.parse across leap days, invalid calendar dates, and offsets', () => {
+  const validTimestamps = [
+    '2024-02-29T12:00:00Z',
+    '2000-02-29T00:00:00.123Z',
+    '2026-09-08T12:00:00.123456Z',
+    '2026-09-08T12:00:00+02:00',
+    '2026-09-08T12:00:00-05:30',
+    '2026-04-30T23:59:59Z',
+    'Sep 8, 2026 12:00:00 UTC',
+  ];
+  for (const ts of validTimestamps) {
+    const validated = validate(
+      cached('track', {
+        recovered_at: ts,
+        fetched_at: ts,
+        fields: {
+          name: { source: 'spotify-api', status: 'supplied', fetched_at: ts },
+        },
+      }),
+    );
+    expect(validated.recovered_at).toBe(ts);
+    expect(validated.fetched_at).toBe(ts);
+    expect(validated.fields?.name?.fetched_at).toBe(ts);
+  }
+
+  // Invalid calendar dates fall through to Date.parse() so behavior stays engine-identical.
+  for (const edge of [
+    '2026-02-29T12:00:00Z',
+    '1900-02-29T12:00:00Z',
+    '2026-04-31T12:00:00Z',
+    '2026-13-01T00:00:00Z',
+    '2026-01-32T00:00:00Z',
+    '2026-01-01T25:00:00Z',
+    'not-a-timestamp',
+    '',
+  ]) {
+    const expectedValid = Number.isFinite(Date.parse(edge));
+    if (expectedValid) {
+      const validated = validate(
+        cached('track', {
+          recovered_at: edge,
+          fetched_at: edge,
+          fields: {
+            name: {
+              source: 'spotify-api',
+              status: 'supplied',
+              fetched_at: edge,
+            },
+          },
+        }),
+      );
+      expect(validated.recovered_at).toBe(edge);
+      expect(validated.fetched_at).toBe(edge);
+      expect(validated.fields?.name?.fetched_at).toBe(edge);
+    } else {
+      expect(() => validate(cached('track', { recovered_at: edge }))).toThrow(
+        'Invalid catalog record.',
+      );
+      const validated = validate(
+        cached('track', {
+          fetched_at: edge,
+          fields: {
+            name: {
+              source: 'spotify-api',
+              status: 'supplied',
+              fetched_at: edge,
+            },
+          },
+        }),
+      );
+      expect(validated.fetched_at).toBeUndefined();
+      expect(validated.fields?.name?.fetched_at).toBeNull();
+    }
+  }
+});
+
+test('normalize and candidateName preserve exact NFC/NFKC semantics across ASCII and Unicode inputs', () => {
+  const samples = [
+    '',
+    '  Simple ASCII Title 123!  ',
+    '\tMixed CASE\n',
+    'Cafe\u0301',
+    'Caf\u00e9',
+    '\uff21\uff32\uff34\uff29\uff33\uff34',
+    '\ufb01nal\u00a0track',
+    'Bj\u00f6rk',
+  ];
+  for (const sample of samples) {
+    expect(normalize(sample)).toBe(
+      sample.normalize('NFC').trim().toLowerCase(),
+    );
+    expect(candidateName(sample)).toBe(
+      sample.normalize('NFKC').trim().toLowerCase(),
+    );
+  }
+  expect(normalize('Cafe\u0301')).toBe(normalize('Caf\u00e9'));
+  expect(candidateName('\uff21\uff32\uff34\uff29\uff33\uff34')).toBe('artist');
+  expect(normalize('\uff21\uff32\uff34\uff29\uff33\uff34')).not.toBe('artist');
+});
+
+test('stored artists keep album/track credit aliases and clear stale contributors on delta arrival', () => {
+  const db = memory();
+  const storedId = 'r'.repeat(22);
+  const delayedId = 'd'.repeat(22);
+  const albumOneId = '7'.repeat(22);
+  const trackOneId = '8'.repeat(22);
+  const delayedAlbumId = '9'.repeat(22);
+  const storedImage = 'https://i.scdn.co/image/storedcover1';
+  const delayedImage = 'https://i.scdn.co/image/delayedcover2';
+
+  restoreCatalog(db, [
+    cached('album', {
+      id: albumOneId,
+      name: 'Credited Album',
+      artist: 'Stored Main',
+      artists: [{ id: storedId, name: 'Stored Album Alias' }],
+    }),
+    cached('track', {
+      id: trackOneId,
+      name: 'Credited Track',
+      artist: 'Stored Main',
+      album: 'Credited Album',
+      album_id: albumOneId,
+      artists: [{ id: storedId, name: 'Stored Track Alias' }],
+    }),
+    cached('artist', {
+      id: storedId,
+      name: 'Stored Main',
+      artist: 'Stored Main',
+      album: null,
+      album_id: null,
+      image: storedImage,
+      genres: ['ambient'],
+    }),
+    cached('album', {
+      id: delayedAlbumId,
+      name: 'Delayed Album',
+      artist: 'Delayed Credit Name',
+      artists: [{ id: delayedId, name: 'Delayed Credit Name' }],
+    }),
+  ]);
+
+  const catalog = createCatalog(db);
+
+  // Stored artist keeps aliases from both album and track credits while resolving to the stored row.
+  const stored = catalog.artistById(storedId);
+  expect(stored).toMatchObject({
+    id: storedId,
+    name: 'Stored Main',
+    image: storedImage,
+    genres: ['ambient'],
+  });
+  expect(catalog.find('artist', 'Stored Main', '')).toEqual(stored);
+  expect(catalog.find('artist', 'Stored Album Alias', '')).toEqual(stored);
+  expect(catalog.find('artist', 'Stored Track Alias', '')).toEqual(stored);
+  expect(
+    catalog
+      .artistCandidates(['Stored Album Alias', 'Stored Track Alias'])
+      .map((a) => a.id),
+  ).toEqual([storedId]);
+
+  // Initially unstored artist resolves synthetically from its album credit.
+  expect(catalog.artistById(delayedId)).toMatchObject({
+    id: delayedId,
+    name: 'Delayed Credit Name',
+    image: null,
+  });
+
+  // Real artist arrives via delta sync, upgrading both canonical and credit aliases.
+  mergeCatalog(
+    db,
+    'artist',
+    delayedId,
+    { name: 'Delayed Canonical', image: delayedImage, genres: ['jazz'] },
+    'spotify-api',
+  );
+  const resolved = catalog.artistById(delayedId);
+  expect(resolved).toMatchObject({
+    id: delayedId,
+    name: 'Delayed Canonical',
+    image: delayedImage,
+    genres: ['jazz'],
+  });
+  expect(catalog.find('artist', 'Delayed Canonical', '')).toEqual(resolved);
+  expect(catalog.find('artist', 'Delayed Credit Name', '')).toEqual(resolved);
+
+  // Replacing the album credit later cleans up the old alias without affecting the stored artist.
+  mergeCatalog(
+    db,
+    'album',
+    delayedAlbumId,
+    { artists: [{ id: storedId, name: 'Stored Main' }] },
+    'spotify-api',
+  );
+  expect(catalog.artistById(delayedId)).toEqual(resolved);
+  expect(catalog.find('artist', 'Delayed Canonical', '')).toEqual(resolved);
+  expect(catalog.find('artist', 'Delayed Credit Name', '')).toBeNull();
+});
+
+test('rejected artwork URLs do not block album cover recovery or count as artwork, while explicit hiding is respected', () => {
+  const rejectedUrl = 'https://evil.example/cover.png';
+  const validCover = 'https://i.scdn.co/image/validcover123';
+  const rejectedAlbumId = '1'.repeat(22);
+  const validTrackId = '2'.repeat(22);
+  const rejectedTrackId = '3'.repeat(22);
+  const hiddenAlbumId = '4'.repeat(22);
+  const hiddenAlbumTrackId = '5'.repeat(22);
+
+  // validate() drops rejected overrides.image instead of turning it into explicit hiding,
+  // while preserving explicit null hiding and valid Spotify CDN overrides.
+  const rejectedOverrideItem = validate(
+    cached('album', {
+      id: rejectedAlbumId,
+      image: rejectedUrl,
+      overrides: { image: rejectedUrl },
+    }),
+  );
+  expect(rejectedOverrideItem.image).toBeNull();
+  expect(rejectedOverrideItem.overrides).toBeUndefined();
+
+  const explicitHiddenItem = validate(
+    cached('album', {
+      id: hiddenAlbumId,
+      image: validCover,
+      overrides: { image: null },
+    }),
+  );
+  expect(explicitHiddenItem.overrides).toEqual({ image: null });
+
+  const validOverrideItem = validate(
+    cached('album', {
+      id: rejectedAlbumId,
+      image: null,
+      overrides: { image: 'https://I.SCDN.CO/image/ManualCover1?size=lg' },
+    }),
+  );
+  expect(validOverrideItem.overrides).toEqual({
+    image: 'https://i.scdn.co/image/ManualCover1',
+  });
+
+  // Track with only a rejected image/override must not activate trackArtworkIndex.
+  const rejectedOnlyDb = memory();
+  restoreCatalog(rejectedOnlyDb, [
+    cached('track', {
+      id: rejectedTrackId,
+      name: 'Rejected Song',
+      artist: 'Rejected Artist',
+      album: 'Rejected Album',
+      album_id: null,
+      image: rejectedUrl,
+      overrides: { image: rejectedUrl },
+    }),
+  ]);
+  const rejectedOnlyCatalog = createCatalog(rejectedOnlyDb);
+  expect(rejectedOnlyCatalog.trackArtworkIndex().hasTrackArtwork).toBe(false);
+  expect(
+    rejectedOnlyCatalog
+      .trackArtworkIndex()
+      .trackWithArtwork(
+        'Rejected Song',
+        'Rejected Artist',
+        `spotify:track:${rejectedTrackId}`,
+      ),
+  ).toBeNull();
+
+  // An album with a rejected image/override still recovers its cover from a saved track
+  // (even if that track also carried a rejected override), while explicit hiding blocks recovery.
+  const db = memory();
+  restoreCatalog(db, [
+    cached('album', {
+      id: rejectedAlbumId,
+      name: 'Recovered Album',
+      artist: 'Artist One',
+      image: rejectedUrl,
+      overrides: { image: rejectedUrl },
+    }),
+    cached('track', {
+      id: validTrackId,
+      name: 'Track One',
+      artist: 'Artist One',
+      album: 'Recovered Album',
+      album_id: rejectedAlbumId,
+      image: validCover,
+      overrides: { image: rejectedUrl },
+    }),
+    cached('album', {
+      id: hiddenAlbumId,
+      name: 'Hidden Album',
+      artist: 'Artist Two',
+      image: null,
+      overrides: { image: null },
+    }),
+    cached('track', {
+      id: hiddenAlbumTrackId,
+      name: 'Track Two',
+      artist: 'Artist Two',
+      album: 'Hidden Album',
+      album_id: hiddenAlbumId,
+      image: validCover,
+    }),
+  ]);
+
+  const catalog = createCatalog(db);
+  expect(catalog.albumArtwork('Recovered Album', 'Artist One')).toEqual({
+    image: validCover,
+    source_track_id: validTrackId,
+  });
+  expect(catalog.albumArtwork('Hidden Album', 'Artist Two')).toBeNull();
+
+  // Explicit hiding applied via setImageOverride blocks album cover recovery and
+  // indexes the explicitly hidden track override.
+  setImageOverride(db, 'album', rejectedAlbumId, null);
+  expect(catalog.albumArtwork('Recovered Album', 'Artist One')).toBeNull();
+
+  setImageOverride(db, 'track', validTrackId, null);
+  const hiddenTrack = catalog
+    .trackArtworkIndex()
+    .trackWithArtwork(
+      'Track One',
+      'Artist One',
+      `spotify:track:${validTrackId}`,
+    );
+  expect(hiddenTrack?.id).toBe(validTrackId);
+  expect(hiddenTrack?.overrides).toEqual({ image: null });
+});
+
+test('lookup rejects unsanitized invalid artwork URLs and recovers album covers unless explicitly hidden', () => {
+  const rejectedUrl = 'https://evil.example/cover.png';
+  const validCover = 'https://i.scdn.co/image/validcover456';
+  const rejectedOnlyTrackId = '6'.repeat(22);
+  const rejectedAlbumId = '7'.repeat(22);
+  const validTrackId = '8'.repeat(22);
+  const hiddenAlbumId = '9'.repeat(22);
+  const hiddenAlbumTrackId = 'a'.repeat(22);
+  const hiddenTrackId = 'b'.repeat(22);
+
+  // Bypass validate() by stubbing exportCatalog so lookup receives unsanitized rejected URLs directly.
+  const rejectedOnlyDb = memory();
+  const rejectedOnlySpy = spyOn(
+    catalogStorage,
+    'exportCatalog',
+  ).mockReturnValue([
+    cached('track', {
+      id: rejectedOnlyTrackId,
+      name: 'Unsanitized Rejected Track',
+      artist: 'Unsanitized Artist',
+      album: 'Unsanitized Rejected Album',
+      album_id: null,
+      image: rejectedUrl,
+    }),
+  ]);
+  try {
+    const rejectedOnlyCatalog = createCatalog(rejectedOnlyDb);
+    expect(rejectedOnlyCatalog.trackArtworkIndex().hasTrackArtwork).toBe(false);
+    expect(
+      rejectedOnlyCatalog
+        .trackArtworkIndex()
+        .trackWithArtwork(
+          'Unsanitized Rejected Track',
+          'Unsanitized Artist',
+          `spotify:track:${rejectedOnlyTrackId}`,
+        ),
+    ).toBeNull();
+    expect(
+      rejectedOnlyCatalog.albumArtwork(
+        'Unsanitized Rejected Album',
+        'Unsanitized Artist',
+      ),
+    ).toBeNull();
+  } finally {
+    rejectedOnlySpy.mockRestore();
+  }
+
+  // Album carrying an unsanitized rejected URL must still recover its cover from a saved track,
+  // unless the album is explicitly hidden via overrides: { image: null }.
+  const db = memory();
+  const recoverySpy = spyOn(catalogStorage, 'exportCatalog').mockReturnValue([
+    cached('album', {
+      id: rejectedAlbumId,
+      name: 'Unsanitized Recovered Album',
+      artist: 'Artist One',
+      image: rejectedUrl,
+    }),
+    cached('track', {
+      id: validTrackId,
+      name: 'Track One',
+      artist: 'Artist One',
+      album: 'Unsanitized Recovered Album',
+      album_id: rejectedAlbumId,
+      image: validCover,
+    }),
+    cached('album', {
+      id: hiddenAlbumId,
+      name: 'Unsanitized Hidden Album',
+      artist: 'Artist Two',
+      image: rejectedUrl,
+      overrides: { image: null },
+    }),
+    cached('track', {
+      id: hiddenAlbumTrackId,
+      name: 'Track Two',
+      artist: 'Artist Two',
+      album: 'Unsanitized Hidden Album',
+      album_id: hiddenAlbumId,
+      image: validCover,
+    }),
+    cached('track', {
+      id: hiddenTrackId,
+      name: 'Explicitly Hidden Track',
+      artist: 'Artist Three',
+      album: 'Hidden Track Album',
+      album_id: null,
+      image: rejectedUrl,
+      overrides: { image: null },
+    }),
+  ]);
+  try {
+    const catalog = createCatalog(db);
+    expect(
+      catalog.albumArtwork('Unsanitized Recovered Album', 'Artist One'),
+    ).toEqual({
+      image: validCover,
+      source_track_id: validTrackId,
+    });
+    expect(
+      catalog.albumArtwork('Unsanitized Hidden Album', 'Artist Two'),
+    ).toBeNull();
+    expect(
+      catalog
+        .trackArtworkIndex()
+        .trackWithArtwork(
+          'Explicitly Hidden Track',
+          'Artist Three',
+          `spotify:track:${hiddenTrackId}`,
+        )?.overrides,
+    ).toEqual({ image: null });
+  } finally {
+    recoverySpy.mockRestore();
+  }
 });

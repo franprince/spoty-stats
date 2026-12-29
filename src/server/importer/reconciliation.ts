@@ -57,18 +57,17 @@ export function reconcileRecent(
   db: Database,
   observationIds: readonly string[],
 ) {
-  if (observationIds.length > 0) {
-    const insertCovered = db.query<unknown, [string]>(`
-      INSERT OR IGNORE INTO reconciliation
-      SELECT r.id,'covered',NULL,'${COVERED_REASON}'
-      FROM observations r
-      WHERE r.id=? AND r.source='recent' AND EXISTS (
-        SELECT 1 FROM import_coverage coverage
-        WHERE coverage.content_type=r.content_type
-          AND r.occurred_at BETWEEN coverage.first_occurred_at AND coverage.last_occurred_at
-      )
-    `);
-    for (const id of observationIds) insertCovered.run(id);
-  }
+  if (observationIds.length === 0) return;
+  const insertCovered = db.query<unknown, [string]>(`
+    INSERT OR IGNORE INTO reconciliation
+    SELECT r.id,'covered',NULL,'${COVERED_REASON}'
+    FROM observations r
+    WHERE r.id=? AND r.source='recent' AND EXISTS (
+      SELECT 1 FROM import_coverage coverage
+      WHERE coverage.content_type=r.content_type
+        AND r.occurred_at BETWEEN coverage.first_occurred_at AND coverage.last_occurred_at
+    )
+  `);
+  for (const id of observationIds) insertCovered.run(id);
   bumpRevision(db);
 }

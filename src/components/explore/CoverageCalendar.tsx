@@ -13,9 +13,8 @@ import {
   useRovingGrid,
   type RovingCellHandlers,
 } from '../use-roving-grid';
-import { ArrowRight, Play } from 'lucide-react';
+import { Play } from 'lucide-react';
 import { number } from '../../api';
-import { isPlainLeftClick, locationSearch } from '../../navigation';
 import type {
   CoverageDayRecord,
   CoverageYearSummary,
@@ -24,7 +23,7 @@ import type { Coverage, DashboardReport, Source } from '../../shared/types';
 import type { RecordedSpan } from '../filters/period-years';
 import { formatSource } from '../../shared/labels';
 import { QueryFeedback } from '../QueryFeedback';
-import { Button, ButtonLink } from '../ui';
+import { ActivityDayLink, Button } from '../ui';
 import { dayName } from '../moments/panel-query';
 import { MomentReplay } from '../motion/MomentReplay';
 import { useMotionPreference } from '../motion/motion-preference';
@@ -658,20 +657,6 @@ function Selection({
   near?: boolean;
   onOpenActivityDay?: (day: string) => void;
 }) {
-  const activityHref =
-    details && details.total > 0
-      ? locationSearch({
-          tab: 'data',
-          section: 'activity',
-          filters: {
-            range: 'custom',
-            from: day,
-            to: day,
-            content: 'all',
-            minimum_ms: 0,
-          },
-        })
-      : null;
   return (
     <p
       className={
@@ -692,23 +677,12 @@ function Selection({
               .join(', ')})`
           : 'No recorded effective events'}
       </span>
-      {activityHref && (
-        <ButtonLink
-          variant="link"
-          size="compact"
+      {details && details.total > 0 && (
+        <ActivityDayLink
+          day={day}
+          onOpenActivityDay={onOpenActivityDay}
           className="cov-selection-link"
-          href={activityHref}
-          onClick={(event) => {
-            if (!onOpenActivityDay || !isPlainLeftClick(event.nativeEvent)) {
-              return;
-            }
-            event.preventDefault();
-            onOpenActivityDay(day);
-          }}
-        >
-          View in Activity
-          <ArrowRight size={14} aria-hidden="true" />
-        </ButtonLink>
+        />
       )}
     </p>
   );

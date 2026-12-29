@@ -1,3 +1,4 @@
+import { shiftDay } from './calendar';
 import type {
   FavoriteMoment,
   FavoriteRank,
@@ -12,10 +13,7 @@ export type FavoriteMetric = (typeof favoriteMetrics)[number];
 
 /** Days covered by one ranking window, ending on its weekly checkpoint. */
 export const FAVORITE_WINDOW_DAYS = 28;
-export const shiftDay = (day: string, days: number) =>
-  new Date(Date.parse(day + 'T12:00:00Z') + days * 86400000)
-    .toISOString()
-    .slice(0, 10);
+export { shiftDay };
 
 /** What never changes between windows. One identity may carry several names. */
 export type FavoriteEntity = [

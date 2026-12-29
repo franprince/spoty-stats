@@ -49,6 +49,12 @@ export type SoundtrackSetupOptions = {
   catalog?: ReturnType<typeof createCatalog>;
 };
 
+export type SoundtrackPreviewContextOptions = {
+  musicEvents?: (
+    exclusions: ReturnType<typeof listExclusions>,
+  ) => readonly PreviewMusicEvent[];
+};
+
 export type SoundtrackPreviewContext = {
   build: (input: unknown) => { data: SoundtrackData; exclusions: string };
   reset: () => void;
@@ -754,7 +760,7 @@ function computeSoundtrack(
 type PreviewCacheState = {
   revisionKey: string | null;
   revision: number;
-  music: PreviewMusicEvent[];
+  music: readonly PreviewMusicEvent[];
   artistFor: ReturnType<typeof artistResolver> | null;
   artistProfiles: Map<string, string> | null;
   exclusions: string;
@@ -808,6 +814,7 @@ function loadPreviewMusicEvents(
  */
 export function createSoundtrackPreviewContext(
   db: Database,
+  options: SoundtrackPreviewContextOptions = {},
 ): SoundtrackPreviewContext {
   let state = emptyPreviewCacheState();
   const runInTransaction = db.transaction((input: unknown) => {
@@ -833,7 +840,9 @@ export function createSoundtrackPreviewContext(
     ) {
       const revision = Number(revState.revision);
       const exclusionsList = listExclusions(db);
-      const music = loadPreviewMusicEvents(db, exclusionsList);
+      const music = options.musicEvents
+        ? options.musicEvents(exclusionsList)
+        : loadPreviewMusicEvents(db, exclusionsList);
       const artistFor = artistResolver(db);
       const artistProfiles = artistProfileMap(db);
       const exclusions = JSON.stringify(exclusionsList);

@@ -977,3 +977,127 @@ test('computeSoundtrack custom windows handle exact fromBound/toBound edges, emp
     expect(() => context.build(emptyWindow)).toThrow(SoundtrackValidationError);
   }
 });
+
+test('computeSoundtrack custom windows avoid full-archive scans for both unfiltered and cached genre-exclusion previews', () => {
+  const db = memory();
+  const records: ReturnType<typeof event>[] = [];
+  const startMs = Date.parse('2024-01-01T12:00:00Z');
+  for (let dayOffset = 0; dayOffset < 366; dayOffset++) {
+    const ts = new Date(startMs + dayOffset * 86_400_000).toISOString();
+    // Leave April empty so we can also verify empty-window binary-search bounds.
+    if (ts.startsWith('2024-04-')) continue;
+    const isRock = dayOffset % 2 === 0;
+    records.push({
+      ...event(ts, isRock ? 'RockBand' : 'JazzTrio', 1_800_000),
+      spotify_track_uri: `spotify:track:${String(dayOffset + 1).padStart(22, '0')}`,
+    });
+  }
+  importHistory(db, 'year.json', records);
+  mergeCatalog(
+    db,
+    'artist',
+    'r'.repeat(22),
+    { name: 'RockBand', genres: ['Rock'] },
+    'spotify-api',
+  );
+  mergeCatalog(
+    db,
+    'artist',
+    'j'.repeat(22),
+    { name: 'JazzTrio', genres: ['Jazz'] },
+    'spotify-api',
+  );
+
+  let rawMusicLength = 0;
+  let windowCount = 0;
+  const accessedIndices = new Set<number>();
+  let accessCount = 0;
+  const resetTracking = () => {
+    accessedIndices.clear();
+    accessCount = 0;
+  };
+
+  const context = createSoundtrackPreviewContext(db, {
+    musicEvents: (exclusions) => {
+      const rawMusic = statisticalEvents(db, { exclusions }).filter(
+        (row) => row.content_type === 'music',
+      );
+      rawMusicLength = rawMusic.length;
+      const fromBound = Date.parse('2024-06-10') - 86_400_000;
+      const toBound = Date.parse('2024-06-10') + 2 * 86_400_000;
+      windowCount = rawMusic.filter(
+        (row) => row.occurred_at >= fromBound && row.occurred_at < toBound,
+      ).length;
+      return new Proxy(rawMusic, {
+        get(target, prop, receiver) {
+          if (typeof prop === 'string' && /^\d+$/.test(prop)) {
+            accessedIndices.add(Number(prop));
+            accessCount++;
+          }
+          return Reflect.get(target, prop, receiver);
+        },
+      });
+    },
+  });
+
+  // 1. Unfiltered small custom window: only boundary endpoints, two binary searches,
+  // and the rows inside [fromBound, toBound) should be read.
+  const unfilteredWindow: SoundtrackOptions = {
+    ...options,
+    period: 'custom',
+    from: '2024-06-10',
+    to: '2024-06-10',
+    timezone: 'UTC',
+  };
+  const unfilteredResult = context.build(unfilteredWindow).data;
+  expect(unfilteredResult).toEqual(
+    referenceFullSortSoundtrack(db, unfilteredWindow),
+  );
+  expect(rawMusicLength).toBeGreaterThan(300);
+  const maxBoundedReads =
+    2 + 2 * Math.ceil(Math.log2(rawMusicLength + 1)) + windowCount;
+  expect(accessedIndices.size).toBeLessThanOrEqual(maxBoundedReads);
+  expect(accessCount).toBeLessThanOrEqual(maxBoundedReads);
+
+  // 2. Warm the cached majority-exclusion entry for ['rock'] (cold miss scans all music).
+  resetTracking();
+  const coldGenreInput: SoundtrackOptions = {
+    ...options,
+    exclude_genres: ['rock'],
+  };
+  expect(context.build(coldGenreInput).data).toEqual(
+    referenceFullSortSoundtrack(db, coldGenreInput),
+  );
+  expect(accessedIndices.size).toBe(rawMusicLength);
+
+  // 3. Cached genre-exclusion small custom window must also avoid scanning the full archive.
+  resetTracking();
+  const cachedGenreWindow: SoundtrackOptions = {
+    ...unfilteredWindow,
+    exclude_genres: ['rock'],
+  };
+  const cachedGenreResult = context.build(cachedGenreWindow).data;
+  expect(cachedGenreResult).toEqual(
+    referenceFullSortSoundtrack(db, cachedGenreWindow),
+  );
+  expect(accessedIndices.size).toBeLessThanOrEqual(maxBoundedReads);
+  expect(accessCount).toBeLessThanOrEqual(maxBoundedReads);
+
+  // 4. Empty custom windows also stay bounded to endpoint + binary-search reads.
+  const maxEmptyReads = 2 + 2 * Math.ceil(Math.log2(rawMusicLength + 1));
+  for (const exclude_genres of [[], ['rock']]) {
+    resetTracking();
+    expect(() =>
+      context.build({
+        ...options,
+        period: 'custom',
+        from: '2024-04-10',
+        to: '2024-04-10',
+        timezone: 'UTC',
+        exclude_genres,
+      }),
+    ).toThrow(SoundtrackValidationError);
+    expect(accessedIndices.size).toBeLessThanOrEqual(maxEmptyReads);
+    expect(accessCount).toBeLessThanOrEqual(maxEmptyReads);
+  }
+});

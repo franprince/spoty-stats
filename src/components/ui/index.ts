@@ -1,3 +1,4 @@
+export { ActivityDayLink, type ActivityDayLinkProps } from './ActivityDayLink';
 export { Button, ButtonLink, IconButton } from './Button';
 export { DateSwapButton, type DateSwapButtonProps } from './DateSwapButton';
 export { focusRecoveryTarget, useFocusOnTransition } from './recovery-focus';

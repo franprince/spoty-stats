@@ -180,6 +180,17 @@
     margin: var(--space-20) 0;
     box-shadow: none;
   }
+  .story-callout-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-12);
+  }
+  .story-callout-header > button {
+    flex: 0 0 auto;
+    padding: var(--space-6) var(--space-12);
+  }
   .story-callout > p:last-child {
     margin-bottom: 0;
   }
@@ -869,43 +880,17 @@
     color: var(--muted);
     margin-top: var(--space-4);
   }
+  .genre-contributor-empty {
+    margin: var(--space-16) 0;
+    color: var(--muted);
+    font-size: var(--fs-meta);
+  }
   .turning-art-cards {
     display: flex;
     overflow-x: auto;
     overscroll-behavior-x: contain;
     gap: var(--space-16);
     padding: var(--space-24) 0 var(--space-12);
-  }
-  :is(
-    .genre-art-cards,
-    .turning-art-cards,
-    .month-album-shelf
-  )[data-more-start] {
-    mask-image: linear-gradient(
-      to right,
-      transparent,
-      var(--text) var(--space-32)
-    );
-  }
-  :is(.genre-art-cards, .turning-art-cards, .month-album-shelf)[data-more-end] {
-    mask-image: linear-gradient(
-      to left,
-      transparent,
-      var(--text) var(--space-32)
-    );
-  }
-  :is(
-      .genre-art-cards,
-      .turning-art-cards,
-      .month-album-shelf
-    )[data-more-start][data-more-end] {
-    mask-image: linear-gradient(
-      to right,
-      transparent,
-      var(--text) var(--space-32),
-      var(--text) calc(100% - var(--space-32)),
-      transparent
-    );
   }
   .turning-art-cards > button {
     display: flex;

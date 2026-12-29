@@ -13,16 +13,13 @@ import {
   EmptySelectionState,
   ErrorBoundary,
   Field,
+  InlineError,
   Select,
   filtersFromQuery,
   useHorizontalOverflow,
   type ActiveFilteredViewProps,
 } from './ui';
-import {
-  keepPreviousData,
-  useQuery,
-  useQueryClient,
-} from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
 import { navigation } from '../navigation';
 import { lazyWithRetry } from '../lib/lazy-recovery';
@@ -49,23 +46,20 @@ import { EraName } from './listening-stories/EraName';
 import { TurningEvidence } from './listening-stories/TurningEvidence';
 import {
   type Metric,
+  compareStoryValues,
+  formatStoryMetric,
+  oneDecimal,
   percent,
   valueOf,
 } from './listening-stories/story-values';
 
 const Origins = lazyWithRetry(
-  () =>
-    import('./listening-stories/Origins').then((module) => ({
-      default: module.Origins,
-    })),
+  () => import('./listening-stories/Origins'),
+  'Origins',
   { key: 'listening-stories-origins' },
 );
 
 const EMPTY_VALUES: StoryValue[] = [];
-
-const oneDecimal = new Intl.NumberFormat(undefined, {
-  maximumFractionDigits: 1,
-});
 
 const storiesCapabilities = navigation
   .find((item) => item.id === 'explore')!
@@ -233,9 +227,9 @@ function StoryWorkspace({
     () =>
       [...(monthGenres || EMPTY_VALUES)]
         .filter((item) => !['other', 'unknown'].includes(item.key))
-        .sort((a, b) => b.share - a.share)
+        .sort((a, b) => compareStoryValues(a, b, metric))
         .slice(0, 3),
-    [monthGenres],
+    [monthGenres, metric],
   );
   const monthTurns = month ? turningPointsByMonth.get(month.month) : undefined;
   const turn =
@@ -298,29 +292,45 @@ function StoryWorkspace({
     return map;
   }, [data.era_names]);
   // One request carries every month of the selected genre, so playback and
-  // month changes read it at once; while another genre loads, the previous
-  // chips hold the row's place.
+  // month changes read it at once without reusing chips from another genre.
   const details = useEntityDetails();
   const openEntity = details?.openEntityDetails;
   const genreArtistsQuery = useQuery({
-    queryKey: ['listening-stories', query, 'genre-artists', selectedGenre],
+    queryKey: [
+      'listening-stories',
+      query,
+      'genre-artists',
+      selectedGenre,
+      metric,
+    ],
     queryFn: ({ signal }) => {
       const params = new URLSearchParams(query);
       params.set('genre', selectedGenre);
+      params.set('metric', metric);
       return api<ListeningStoriesGenreArtists>(
         '/api/listening-stories/genre-artists?' + params,
         { signal },
       );
     },
     enabled: Boolean(selectedGenre && month),
-    placeholderData: keepPreviousData,
   });
+  const genreArtistsData =
+    genreArtistsQuery.data &&
+    !genreArtistsQuery.isPlaceholderData &&
+    genreArtistsQuery.data.genre === selectedGenre
+      ? genreArtistsQuery.data
+      : undefined;
   const selectedGenreArtists =
-    (month ? genreArtistsQuery.data?.months?.[month.month] : undefined) ??
-    (genreArtistsQuery.data && !genreArtistsQuery.isPlaceholderData
-      ? undefined
-      : month?.genre_artists[selectedGenre]) ??
-    [];
+    (month
+      ? genreArtistsData
+        ? genreArtistsData.months?.[month.month]
+        : month.genre_artists[selectedGenre]
+      : undefined) ?? [];
+  const selectedGenreLabel = selectedGenre
+    ? (month?.genres.find((item) => item.key === selectedGenre)?.name ??
+      data.genre_categories.find((item) => item.key === selectedGenre)?.name ??
+      selectedGenre)
+    : '';
   const { ref: genreShelfRef, more: genreShelfMore } =
     useHorizontalOverflow<HTMLDivElement>(topGenres.length);
   return (
@@ -410,7 +420,7 @@ function StoryWorkspace({
         <LandscapeMeasureField metric={metric} onChange={selectMetric} />
         <div
           ref={genreShelfRef}
-          className="genre-art-cards"
+          className="genre-art-cards ui-overflow-fade"
           data-more-start={genreShelfMore.start ? '' : undefined}
           data-more-end={genreShelfMore.end ? '' : undefined}
         >
@@ -436,7 +446,7 @@ function StoryWorkspace({
                 </div>
                 <span className="genre-art-caption">
                   <strong>{genre.name}</strong>
-                  <span>{percent(genre.share)}</span>
+                  <span>{formatStoryMetric(genre, metric)}</span>
                 </span>
               </button>
             );
@@ -452,44 +462,70 @@ function StoryWorkspace({
           unit={unit}
         />
         {selectedGenre && (
-          <div className="genre-contributor-chips">
-            {selectedGenreArtists.map((item) => (
-              <button
-                key={item.key}
-                type="button"
-                onClick={() =>
-                  openEntity?.({
-                    kind: 'artist',
-                    item: {
-                      key: item.key,
-                      name: item.name,
-                    },
-                  })
-                }
-              >
-                <StoryArtwork
-                  media={
-                    genreArtistsQuery.data?.media?.[`artist:${item.key}`] ??
-                    data.media?.[`artist:${item.key}`]
-                  }
-                  name={item.name}
-                  identity={item.key}
-                  compact
+          <>
+            {genreArtistsQuery.isPaused ? (
+              <p className="query-update" role="status">
+                <span className="query-update-dot" aria-hidden="true" />
+                Waiting for a connection.
+              </p>
+            ) : genreArtistsQuery.isFetching ? (
+              <p className="query-update" role="status">
+                <span className="query-update-dot" aria-hidden="true" />
+                Loading artists for {selectedGenreLabel}…
+              </p>
+            ) : (
+              genreArtistsQuery.error && (
+                <InlineError
+                  title={`Couldn't load artists for ${selectedGenreLabel}.`}
+                  message={genreArtistsQuery.error.message}
+                  onRetry={() => void genreArtistsQuery.refetch()}
                 />
-                <span>
-                  <strong>{item.name}</strong>
-                  <small>
-                    {counted(
-                      item.events,
-                      'allocated event',
-                      undefined,
-                      oneDecimal,
-                    )}
-                  </small>
-                </span>
-              </button>
-            ))}
-          </div>
+              )
+            )}
+            {selectedGenreArtists.length > 0 ? (
+              <div className="genre-contributor-chips">
+                {selectedGenreArtists.map((item) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() =>
+                      openEntity?.({
+                        kind: 'artist',
+                        item: {
+                          key: item.key,
+                          name: item.name,
+                        },
+                      })
+                    }
+                  >
+                    <StoryArtwork
+                      media={
+                        genreArtistsData?.media?.[`artist:${item.key}`] ??
+                        data.media?.[`artist:${item.key}`]
+                      }
+                      name={item.name}
+                      identity={item.key}
+                      compact
+                    />
+                    <span>
+                      <strong>{item.name}</strong>
+                      <small>{formatStoryMetric(item, metric)}</small>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              !genreArtistsQuery.isPaused &&
+              !genreArtistsQuery.isFetching &&
+              !genreArtistsQuery.error &&
+              genreArtistsData && (
+                <p className="genre-contributor-empty">
+                  No recorded artists for {selectedGenreLabel} in{' '}
+                  {month ? formatCalendarMonth(month.month) : 'this month'}.
+                </p>
+              )
+            )}
+          </>
         )}
         <details onToggle={(e) => setGenresOpen(e.currentTarget.open)}>
           <summary>Genre ranks & attribution</summary>
@@ -623,7 +659,7 @@ const TurningPointCards = memo(function TurningPointCards({
   return (
     <div
       ref={turningShelfRef}
-      className="turning-art-cards"
+      className="turning-art-cards ui-overflow-fade"
       data-more-start={turningShelfMore.start ? '' : undefined}
       data-more-end={turningShelfMore.end ? '' : undefined}
     >
@@ -712,9 +748,7 @@ const PeriodRanking = memo(function PeriodRanking({
           <li key={item.key}>
             <button onClick={() => onSelect(item.key)}>{item.name}</button>
             <strong>
-              {valueOf(item, metric).toLocaleString(undefined, {
-                maximumFractionDigits: 1,
-              })}
+              {oneDecimal.format(valueOf(item, metric))}
               {metric === 'share' ? '%' : metric === 'hours' ? ' h' : ''}
             </strong>
           </li>

@@ -1,6 +1,5 @@
 import { afterEach, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { openDatabase } from '../../src/server/database';
 import { importHistory } from '../../src/server/importer';
@@ -10,12 +9,15 @@ import { createApp } from '../../src/server/http';
 import { createAnalyticsService } from '../../src/server/analytics-cache/service';
 import {
   buildSoundtrackPreviewSnapshot,
+  soundtrackBounds,
+  soundtrackChoices,
   soundtrackSetup,
 } from '../../src/server/soundtrack';
 import { createVideos, VideoError } from '../../src/server/videos';
 import type { SoundtrackOptions } from '../../src/shared/soundtrack';
 import { soundtrackEvent as makeEvent } from './fixtures/database';
 import { instrumentQueries } from './fixtures/instrumentation';
+import { createTempDir, removeTempDirs } from './fixtures/temp-dir';
 
 const base = 'http://127.0.0.1:3005';
 const cleanups: (() => void | Promise<void>)[] = [];
@@ -23,6 +25,7 @@ const cleanups: (() => void | Promise<void>)[] = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
+afterEach(removeTempDirs);
 
 const baseOptions: SoundtrackOptions = {
   period: 'full',
@@ -41,12 +44,11 @@ const baseOptions: SoundtrackOptions = {
 };
 
 function createFixture(file = false) {
-  const dir = file ? mkdtempSync(join(tmpdir(), 'soundtrack-offload-')) : null;
+  const dir = file ? createTempDir('soundtrack-offload-') : null;
   const path = dir ? join(dir, 'archive.db') : ':memory:';
   const db = openDatabase(path);
   cleanups.push(() => {
     db.close();
-    if (dir) rmSync(dir, { recursive: true, force: true });
   });
   importHistory(db, 'seed.json', [
     makeEvent('2023-01-01', 'Alpha', 3600000),
@@ -64,19 +66,20 @@ function createFixture(file = false) {
   return { db, path, dir };
 }
 
-test('GET /api/soundtrack returns byte-for-byte identical JSON, caches hits, and validates timezone', async () => {
+test('GET /api/soundtrack returns bounds-only JSON independent of catalog changes, while GET /api/soundtrack/choices caches timezone-independently and invalidates on catalog changes', async () => {
   const { db, path } = createFixture(true);
   const analyticsService = createAnalyticsService(db, { databasePath: path });
   cleanups.push(() => analyticsService.close());
   const app = createApp(db, { publicUrl: base, analyticsService });
 
   for (const tz of ['UTC', 'America/Argentina/Buenos_Aires']) {
-    const expected = JSON.stringify(soundtrackSetup(db, tz));
+    const expected = JSON.stringify(soundtrackBounds(db, tz));
     const cold = await app.handle(
       new Request(`${base}/api/soundtrack?timezone=${encodeURIComponent(tz)}`),
     );
     expect(cold.status).toBe(200);
     expect(cold.headers.get('X-Analytics-Cache')).toBe('miss');
+    expect(cold.headers.get('X-Analytics-Catalog-Revision')).toBeNull();
     expect(await cold.text()).toBe(expected);
 
     // Warm poll with extra ignored dashboard query params hits the same cache entry.
@@ -90,7 +93,26 @@ test('GET /api/soundtrack returns byte-for-byte identical JSON, caches hits, and
     expect(await warm.text()).toBe(expected);
   }
 
-  // Catalog change invalidates cached /api/soundtrack response.
+  // /api/soundtrack/choices returns genres and artists and shares one cache entry across timezones.
+  const expectedChoices = JSON.stringify(soundtrackChoices(db));
+  const coldChoices = await app.handle(
+    new Request(`${base}/api/soundtrack/choices`),
+  );
+  expect(coldChoices.status).toBe(200);
+  expect(coldChoices.headers.get('X-Analytics-Cache')).toBe('miss');
+  expect(coldChoices.headers.get('X-Analytics-Catalog-Revision')).toBeTruthy();
+  expect(await coldChoices.text()).toBe(expectedChoices);
+
+  const warmChoices = await app.handle(
+    new Request(
+      `${base}/api/soundtrack/choices?timezone=America%2FArgentina%2FBuenos_Aires`,
+    ),
+  );
+  expect(warmChoices.status).toBe(200);
+  expect(warmChoices.headers.get('X-Analytics-Cache')).toBe('hit');
+  expect(await warmChoices.text()).toBe(expectedChoices);
+
+  // Catalog change does NOT invalidate cached /api/soundtrack bounds, but DOES invalidate /api/soundtrack/choices.
   mergeCatalog(
     db,
     'artist',
@@ -98,12 +120,22 @@ test('GET /api/soundtrack returns byte-for-byte identical JSON, caches hits, and
     { name: 'Gamma', genres: ['Jazz'] },
     'spotify-api',
   );
-  const refreshed = await app.handle(
+  const stillCachedBounds = await app.handle(
     new Request(`${base}/api/soundtrack?timezone=UTC`),
   );
-  expect(refreshed.status).toBe(200);
-  expect(refreshed.headers.get('X-Analytics-Cache')).toBe('miss');
-  expect((await refreshed.json()).genres).toEqual(['indie', 'jazz', 'rock']);
+  expect(stillCachedBounds.status).toBe(200);
+  expect(stillCachedBounds.headers.get('X-Analytics-Cache')).toBe('hit');
+
+  const refreshedChoices = await app.handle(
+    new Request(`${base}/api/soundtrack/choices`),
+  );
+  expect(refreshedChoices.status).toBe(200);
+  expect(refreshedChoices.headers.get('X-Analytics-Cache')).toBe('miss');
+  expect((await refreshedChoices.json()).genres).toEqual([
+    'indie',
+    'jazz',
+    'rock',
+  ]);
 
   // Invalid timezone returns HTTP 400 with the exact error message before cache lookup.
   const invalid = await app.handle(
@@ -117,7 +149,9 @@ test('soundtrackSetup and buildSoundtrackPreviewSnapshot each scan events only o
   const { db } = createFixture(false);
   const queries = instrumentQueries(db, {
     predicates: {
-      eventScans: (sql) => sql.includes('FROM effective_events') || sql.includes('FROM observations'),
+      eventScans: (sql) =>
+        sql.includes('FROM effective_events') ||
+        sql.includes('FROM observations'),
       effectiveScans: (sql) => sql.includes('FROM effective_events'),
     },
   });
@@ -255,12 +289,11 @@ test('preview worker classifies validation errors as HTTP 400 and crashes/timeou
 });
 
 test('file-backed GET /api/soundtrack and POST /api/soundtrack/previews leave /api/health responsive', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'soundtrack-health-'));
+  const dir = createTempDir('soundtrack-health-');
   const path = join(dir, 'archive.db');
   const db = openDatabase(path);
   cleanups.push(() => {
     db.close();
-    rmSync(dir, { recursive: true, force: true });
   });
   const baseTs = Date.UTC(2023, 0, 1);
   importHistory(

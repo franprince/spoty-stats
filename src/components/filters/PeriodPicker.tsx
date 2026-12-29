@@ -1,5 +1,7 @@
-import { useId, useRef, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
+import type { ParsedChapter } from '../../shared/chapters';
 import type { Filters } from '../../shared/types';
+import { orderPeriodChapters, selectedChapter } from './period-chapters';
 import {
   selectedYear,
   yearChoices,
@@ -28,6 +30,7 @@ export function PeriodPicker({
   filters,
   update,
   archive,
+  chapters = [],
   onApplyCustom,
   onClose,
   initialDraft,
@@ -37,6 +40,8 @@ export function PeriodPicker({
   update: Update;
   /** Recorded span of the whole archive; the year list waits for it. */
   archive?: RecordedSpan;
+  /** Saved life chapters offered as custom-date presets when present. */
+  chapters?: readonly ParsedChapter[];
   /** Atomic commit for a validated custom date range. */
   onApplyCustom?: (from: string, to: string) => void;
   /** Optional callback to close the enclosing popover after applying or cancelling. */
@@ -83,11 +88,19 @@ export function PeriodPicker({
   }
 
   const editingDates = draft !== null;
-  const year = editingDates ? null : selectedYear(filters);
+  const orderedChapters = useMemo(
+    () => orderPeriodChapters(chapters),
+    [chapters],
+  );
+  const chapter = editingDates
+    ? null
+    : selectedChapter(filters, orderedChapters);
+  const year = editingDates || chapter !== null ? null : selectedYear(filters);
   const years = yearChoices(archive ?? span, year);
   const note = years.find((choice) => choice.year === year)?.note;
   const showDates =
-    editingDates || (filters.range === 'custom' && year === null);
+    editingDates ||
+    (filters.range === 'custom' && year === null && chapter === null);
 
   const effectiveFrom = draft ? draft.from : filters.from;
   const effectiveTo = draft ? draft.to : filters.to;
@@ -99,7 +112,8 @@ export function PeriodPicker({
   const pressed = (value: Filters['range']) =>
     editingDates
       ? value === 'custom'
-      : filters.range === value && (value !== 'custom' || year === null);
+      : filters.range === value &&
+        (value !== 'custom' || (year === null && chapter === null));
 
   const openCustomDraft = () => {
     const knownSpan = archive ?? span;
@@ -110,22 +124,30 @@ export function PeriodPicker({
     });
   };
 
-  const commitCustomDates = () => {
-    if (!canApply) return;
+  const applyCustomRange = (from: string, to: string) => {
     setDraft(null);
     if (onApplyCustom) {
-      onApplyCustom(effectiveFrom, effectiveTo);
+      onApplyCustom(from, to);
     } else {
-      update('from', effectiveFrom);
-      update('to', effectiveTo);
+      update('from', from);
+      update('to', to);
       update('range', 'custom');
     }
     onClose?.();
   };
 
+  const commitCustomDates = () => {
+    if (!canApply) return;
+    applyCustomRange(effectiveFrom, effectiveTo);
+  };
+
   const cancelCustomDates = () => {
     setDraft(null);
-    if (filters.range === 'custom' && selectedYear(filters) === null) {
+    if (
+      filters.range === 'custom' &&
+      selectedYear(filters) === null &&
+      selectedChapter(filters, orderedChapters) === null
+    ) {
       onClose?.();
     }
   };
@@ -158,10 +180,7 @@ export function PeriodPicker({
         disabled={!years.length}
         onChange={(e) => {
           const dates = yearDates(Number(e.target.value));
-          setDraft(null);
-          update('from', dates.from);
-          update('to', dates.to);
-          update('range', 'custom');
+          applyCustomRange(dates.from, dates.to);
         }}
       >
         <option value="" disabled>
@@ -173,6 +192,29 @@ export function PeriodPicker({
           </option>
         ))}
       </Select>
+      {orderedChapters.length > 0 && (
+        <Select
+          className={`is-compact${chapter === null ? '' : ' is-chosen'}`}
+          aria-label="Chapter"
+          value={chapter?.id ?? ''}
+          onChange={(e) => {
+            const picked = orderedChapters.find(
+              (item) => item.id === e.target.value,
+            );
+            if (!picked) return;
+            applyCustomRange(picked.from_day, picked.to_day);
+          }}
+        >
+          <option value="" disabled>
+            Chapter
+          </option>
+          {orderedChapters.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.title}
+            </option>
+          ))}
+        </Select>
+      )}
       {showDates && (
         <form
           className="period-custom"

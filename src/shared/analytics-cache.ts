@@ -75,6 +75,11 @@ const policies = {
   'spoken-episodes': { paths: ['/api/spoken/episodes'], catalog: false },
   soundtrack: {
     paths: ['/api/soundtrack'],
+    catalog: false,
+    clock: 'ignore-period',
+  },
+  'soundtrack-choices': {
+    paths: ['/api/soundtrack/choices'],
     catalog: true,
     clock: 'ignore-period',
   },
@@ -85,6 +90,11 @@ const policies = {
   },
   'artist-entries': {
     paths: ['/api/artists'],
+    catalog: false,
+    clock: 'ignore-period',
+  },
+  'archive-coverage': {
+    paths: ['/api/archive/coverage'],
     catalog: false,
     clock: 'ignore-period',
   },

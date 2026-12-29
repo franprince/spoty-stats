@@ -2,7 +2,7 @@ import type { Database } from 'bun:sqlite';
 import { pathPolicy } from '../../shared/analytics-cache';
 import type { TrackGroupReview, TrackGroupSet } from '../../shared/types';
 import { createLibrary } from '../routes/library';
-import { createAnalytics, parseFilters } from '../analytics';
+import { createAnalytics, getCoverage, parseFilters } from '../analytics';
 import { createCatalog } from '../catalog';
 import { createExplore } from '../explore';
 import {
@@ -26,7 +26,7 @@ import { routeSpoken } from '../routes/spoken';
 import { routeReports } from '../routes/reports';
 import { routeExploreReports } from '../routes/explore';
 import { json } from '../routes/response';
-import { soundtrackSetup } from '../soundtrack';
+import { soundtrackBounds, soundtrackChoices } from '../soundtrack';
 import {
   parseTrackGroupsRequest,
   readStamp,
@@ -180,8 +180,8 @@ export function createCalculator(db: Database) {
         );
         break;
       case '/api/listening-stories/genre-artists': {
-        const { genre } = genreArtistsSelection(url.searchParams);
-        body = current.storiesGenreArtists(filters, genre);
+        const { genre, metric } = genreArtistsSelection(url.searchParams);
+        body = current.storiesGenreArtists(filters, genre, metric);
         break;
       }
       case '/api/listening-stories/favorites': {
@@ -193,7 +193,12 @@ export function createCalculator(db: Database) {
         body = current.home(filters);
         break;
       case '/api/soundtrack':
-        body = soundtrackSetup(db, url.searchParams.get('timezone') || 'UTC', {
+        body = soundtrackBounds(db, url.searchParams.get('timezone') || 'UTC', {
+          statisticalEvents: current.analytics.statisticalEvents,
+        });
+        break;
+      case '/api/soundtrack/choices':
+        body = soundtrackChoices(db, {
           statisticalEvents: current.analytics.statisticalEvents,
           catalog: current.catalog,
         });
@@ -270,6 +275,9 @@ export function createCalculator(db: Database) {
           url.searchParams.get('all') === '1'
             ? current.artists.snapshot()
             : current.artists.list(url.searchParams.get('search') || '');
+        break;
+      case '/api/archive/coverage':
+        body = current.analytics.cachedCoverage() ?? getCoverage(db);
         break;
       default:
         throw new Error('Unknown analytical calculation.');

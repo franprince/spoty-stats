@@ -1,6 +1,5 @@
 import { afterEach, expect, test } from 'bun:test';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { join } from 'node:path';
 import {
@@ -32,19 +31,20 @@ import { encodeEntry } from '../../src/server/analytics-cache/entry';
 import { saveArtistOrigin } from '../../src/server/listening-stories-origins';
 import { saveEraName } from '../../src/server/listening-stories-eras';
 import { ANALYTICS_VERSION } from '../../src/shared/analytics-cache';
+import { createTempDir, removeTempDirs } from './fixtures/temp-dir';
 
 const base = 'http://127.0.0.1:3005';
 const cleanups: (() => void)[] = [];
 afterEach(() => {
   for (const close of cleanups.splice(0).reverse()) close();
 });
+afterEach(removeTempDirs);
 function database(file = false) {
-  const dir = file ? mkdtempSync(join(tmpdir(), 'analytics-cache-')) : null;
+  const dir = file ? createTempDir('analytics-cache-') : null;
   const path = dir ? join(dir, 'archive.db') : ':memory:';
   const db = openDatabase(path);
   cleanups.push(() => {
     db.close();
-    if (dir) rmSync(dir, { recursive: true, force: true });
   });
   return { db, path };
 }
@@ -106,8 +106,10 @@ test('all analytical routes have identical cold/warm bodies and canonical defaul
     '/api/spoken',
     '/api/spoken/episodes?kind=podcast&show=sample',
     '/api/soundtrack',
+    '/api/soundtrack/choices',
     '/api/track-groups',
     '/api/artists',
+    '/api/archive/coverage',
     '/api/history?search=Track&offset=1&limit=3',
     '/api/entity?kind=track&key=spotify:track:0000000000000000000000',
     '/api/listening-stories',
@@ -287,6 +289,48 @@ test('catalog changes invalidate decorated results while numeric Explore hits re
       'X-Analytics-Cache',
     ),
   ).toBe('hit');
+});
+
+test('coverage cache separates compact=1&year=<N> from year=<N> and compact=1', async () => {
+  const { db } = database();
+  importHistory(db, 'multi-year.json', [
+    { ...row(0), ts: '2024-06-15T12:00:00.000Z' },
+    { ...row(1), ts: '2026-01-01T12:00:00.000Z' },
+  ]);
+  const cache = service(db);
+
+  const compact2024 = await get(
+    cache,
+    '/api/explore/coverage?compact=1&year=2024',
+  );
+  expect(compact2024.headers.get('X-Analytics-Cache')).toBe('miss');
+  const compact2024Body = await compact2024.json();
+  expect(compact2024Body.year).toBe(2024);
+  expect(compact2024Body.days).toHaveLength(1);
+  expect(compact2024Body.days[0].day).toBe('2024-06-15');
+  expect(
+    compact2024Body.yearSummaries.map((s: { year: number }) => s.year),
+  ).toEqual([2024, 2025, 2026]);
+
+  const yearOnly2024 = await get(cache, '/api/explore/coverage?year=2024');
+  expect(yearOnly2024.headers.get('X-Analytics-Cache')).toBe('miss');
+  const yearOnly2024Body = await yearOnly2024.json();
+  expect(yearOnly2024Body.year).toBe(2024);
+  expect(yearOnly2024Body.yearSummaries).toBeUndefined();
+
+  const compactLatest = await get(cache, '/api/explore/coverage?compact=1');
+  expect(compactLatest.headers.get('X-Analytics-Cache')).toBe('miss');
+  const compactLatestBody = await compactLatest.json();
+  expect(compactLatestBody.year).toBe(2026);
+  expect(compactLatestBody.days).toHaveLength(1);
+  expect(compactLatestBody.days[0].day).toBe('2026-01-01');
+
+  const compact2024Hit = await get(
+    cache,
+    '/api/explore/coverage?compact=true&year=2024',
+  );
+  expect(compact2024Hit.headers.get('X-Analytics-Cache')).toBe('hit');
+  expect(await compact2024Hit.json()).toEqual(compact2024Body);
 });
 
 test('a commit during Redis GET discards the old bytes and shares a fresh retry', async () => {
@@ -1403,7 +1447,7 @@ test('calculationFor returns canonical query, timezone, catalog, and clock acros
     kind: '/api/soundtrack',
     query: 'timezone=UTC',
     timezone: 'UTC',
-    catalog: true,
+    catalog: false,
     clock: false,
   });
   expect(
@@ -1412,6 +1456,24 @@ test('calculationFor returns canonical query, timezone, catalog, and clock acros
     kind: '/api/soundtrack',
     query: 'timezone=America%2FNew_York',
     timezone: 'America/New_York',
+    catalog: false,
+    clock: false,
+  });
+  expect(calculationFor(new URL('/api/soundtrack/choices', base))).toEqual({
+    kind: '/api/soundtrack/choices',
+    query: '',
+    timezone: 'UTC',
+    catalog: true,
+    clock: false,
+  });
+  expect(
+    calculationFor(
+      new URL('/api/soundtrack/choices?timezone=America/New_York', base),
+    ),
+  ).toEqual({
+    kind: '/api/soundtrack/choices',
+    query: '',
+    timezone: 'UTC',
     catalog: true,
     clock: false,
   });
@@ -2050,4 +2112,327 @@ test('createCalculator resets catalog and services cleanly after a failed transa
       (t: { uri?: string }) => t.uri === 'spotify:track:0000000000000000000000',
     ).catalog.image,
   ).toBe('https://i.scdn.co/image/aftertxreset0');
+});
+
+test('GET /api/archive offloads coverage to the analytics worker, caches hits, and invalidates on revision bumps', async () => {
+  const { db, path } = database(true);
+  importHistory(
+    db,
+    'initial.json',
+    Array.from({ length: 10 }, (_, i) => row(i)),
+  );
+  const store = sharedStore();
+  const cache = service(db, { databasePath: path, store });
+  const app = createApp(db, { publicUrl: base, analyticsService: cache });
+
+  const first = await app.handle(new Request(base + '/api/archive'));
+  expect(first.status).toBe(200);
+  // /api/archive remains non-analytical at the HTTP header level because
+  // spotify_attempts, spotify, and catalog are live main-thread reads.
+  expect(first.headers.get('X-Analytics-Cache')).toBeNull();
+  expect(first.headers.get('X-Analytics-Revision')).toBeNull();
+  const firstBody = (await first.json()) as {
+    coverage: { observations: number; effective: number; revision: number };
+    spotify_attempts: unknown[];
+    spotify: { connected: boolean };
+    catalog: { entities: unknown[] };
+  };
+  expect(firstBody.coverage.observations).toBe(10);
+  expect(firstBody.coverage.effective).toBe(10);
+  expect(firstBody.spotify_attempts).toEqual([]);
+  expect(firstBody.spotify.connected).toBe(false);
+  expect(
+    cache.diagnostics().calculations['/api/archive/coverage'].computations,
+  ).toBe(1);
+  expect(cache.diagnostics().calculations['/api/archive/coverage'].hits).toBe(
+    0,
+  );
+
+  // Subsequent GET /api/archive on the same revision hits ResultStore without dispatching to the worker.
+  const second = await app.handle(new Request(base + '/api/archive'));
+  expect(second.status).toBe(200);
+  expect(await second.json()).toEqual(firstBody);
+  expect(
+    cache.diagnostics().calculations['/api/archive/coverage'].computations,
+  ).toBe(1);
+  expect(cache.diagnostics().calculations['/api/archive/coverage'].hits).toBe(
+    1,
+  );
+
+  // Cached gzipped entries survive a service restart until the revision changes.
+  cache.close();
+  const restarted = service(db, { databasePath: path, store });
+  const restartedApp = createApp(db, {
+    publicUrl: base,
+    analyticsService: restarted,
+  });
+  const afterRestart = await restartedApp.handle(
+    new Request(base + '/api/archive'),
+  );
+  expect(afterRestart.status).toBe(200);
+  expect(await afterRestart.json()).toEqual(firstBody);
+  expect(
+    restarted.diagnostics().calculations['/api/archive/coverage'].computations,
+  ).toBe(0);
+  expect(
+    restarted.diagnostics().calculations['/api/archive/coverage'].hits,
+  ).toBe(1);
+
+  // Revision bump invalidates the cached coverage and recomputes on the worker.
+  const writer = openDatabase(path);
+  cleanups.push(() => writer.close());
+  importHistory(writer, 'more.json', [row(10), row(11)]);
+  const updated = await restartedApp.handle(new Request(base + '/api/archive'));
+  expect(updated.status).toBe(200);
+  const updatedBody = (await updated.json()) as {
+    coverage: { observations: number; effective: number; revision: number };
+  };
+  expect(updatedBody.coverage.observations).toBe(12);
+  expect(updatedBody.coverage.effective).toBe(12);
+  expect(updatedBody.coverage.revision).toBeGreaterThan(
+    firstBody.coverage.revision,
+  );
+  expect(
+    restarted.diagnostics().calculations['/api/archive/coverage'].computations,
+  ).toBe(1);
+});
+
+test('concurrent cold GET /api/archive requests coalesce into one single-flight worker execution', async () => {
+  const { db } = database();
+  importHistory(
+    db,
+    'coalesce.json',
+    Array.from({ length: 6 }, (_, i) => row(i)),
+  );
+  const calculate = createCalculator(db);
+  const gate = deferred<void>();
+  let executions = 0;
+  const cache = service(db, {
+    async execute(request, now) {
+      executions++;
+      await gate.promise;
+      return calculate(request, now);
+    },
+  });
+  const app = createApp(db, { publicUrl: base, analyticsService: cache });
+
+  const req1 = app.handle(new Request(base + '/api/archive'));
+  const req2 = app.handle(new Request(base + '/api/archive'));
+  const req3 = app.handle(new Request(base + '/api/archive'));
+
+  // Let all three requests enter single-flight join before releasing the executor.
+  await Bun.sleep(10);
+  expect(executions).toBe(1);
+  gate.resolve();
+
+  const [res1, res2, res3] = await Promise.all([req1, req2, req3]);
+  expect(res1.status).toBe(200);
+  expect(res2.status).toBe(200);
+  expect(res3.status).toBe(200);
+  const [body1, body2, body3] = await Promise.all([
+    res1.json(),
+    res2.json(),
+    res3.json(),
+  ]);
+  expect(body1).toEqual(body2);
+  expect(body2).toEqual(body3);
+  expect(executions).toBe(1);
+  expect(cache.stats.computations).toBe(1);
+  expect(cache.stats.joined).toBe(2);
+});
+
+test('calculator /api/archive/coverage avoids loading full observations when cold and reuses warm snapshot archiveCoverage', async () => {
+  const { db } = database();
+  importHistory(
+    db,
+    'snapshot-reuse.json',
+    Array.from({ length: 8 }, (_, i) => row(i)),
+  );
+  let effectiveEventsFullReads = 0;
+  let coverageGroupByScans = 0;
+  const originalQuery = db.query.bind(db);
+  (db as unknown as { query: typeof db.query }).query = ((sql: string) => {
+    if (
+      sql.includes('FROM effective_events') &&
+      sql.includes('GROUP BY source')
+    )
+      coverageGroupByScans++;
+    else if (
+      sql.includes('FROM effective_events') ||
+      (sql.includes('FROM observations') && sql.includes('ORDER BY'))
+    )
+      effectiveEventsFullReads++;
+    return originalQuery(sql);
+  }) as typeof db.query;
+
+  try {
+    const calculate = createCalculator(db);
+    const coverageReq = calculationFor(new URL('/api/archive/coverage', base))!;
+    const reportReq = calculationFor(new URL('/api/report', base))!;
+    const now = Date.UTC(2026, 2, 1, 12, 0, 0);
+
+    // Cold calculator: computes coverage via SQLite GROUP BY without loading all Observation rows.
+    const coldCoverage = await calculate(coverageReq, now);
+    expect(coldCoverage.status).toBe(200);
+    expect(effectiveEventsFullReads).toBe(0);
+    expect(coverageGroupByScans).toBe(1);
+    const coldPayload = JSON.parse(
+      new TextDecoder().decode(coldCoverage.bytes),
+    );
+    expect(coldPayload.effective).toBe(8);
+
+    // Bump revision and warm the analytics snapshot via /api/report.
+    bumpRevision(db);
+    effectiveEventsFullReads = 0;
+    coverageGroupByScans = 0;
+    await calculate(reportReq, now);
+    expect(effectiveEventsFullReads).toBeGreaterThan(0);
+    expect(coverageGroupByScans).toBe(0);
+
+    // Warm calculator: /api/archive/coverage reuses precomputed archiveCoverage without re-scanning SQLite.
+    effectiveEventsFullReads = 0;
+    coverageGroupByScans = 0;
+    const warmCoverage = await calculate(coverageReq, now);
+    expect(warmCoverage.status).toBe(200);
+    expect(effectiveEventsFullReads).toBe(0);
+    expect(coverageGroupByScans).toBe(0);
+    const warmPayload = JSON.parse(
+      new TextDecoder().decode(warmCoverage.bytes),
+    );
+    expect(warmPayload.effective).toBe(8);
+    expect(warmPayload.revision).toBe(coldPayload.revision + 1);
+  } finally {
+    (db as unknown as { query: typeof db.query }).query = originalQuery;
+  }
+});
+
+test('GET /api/archive propagates aborted requests and falls back to local getCoverage when the worker fails or is busy', async () => {
+  const { db } = database();
+  importHistory(
+    db,
+    'fallback.json',
+    Array.from({ length: 5 }, (_, i) => row(i)),
+  );
+
+  // Non-abort worker failure (e.g. busy worker pool) falls back to local getCoverage(db).
+  const busyService = service(db, {
+    execute: () =>
+      Promise.reject(new AnalyticsError('Analytics is busy. Retry shortly.')),
+  });
+  const busyApp = createApp(db, {
+    publicUrl: base,
+    analyticsService: busyService,
+  });
+  const fallbackRes = await busyApp.handle(new Request(base + '/api/archive'));
+  expect(fallbackRes.status).toBe(200);
+  const fallbackBody = (await fallbackRes.json()) as {
+    coverage: { observations: number; effective: number };
+  };
+  expect(fallbackBody.coverage.observations).toBe(5);
+  expect(fallbackBody.coverage.effective).toBe(5);
+
+  // Client abort does not fall back to a synchronous main-thread scan.
+  const controller = new AbortController();
+  controller.abort();
+  const abortedRes = await busyApp.handle(
+    new Request(base + '/api/archive', { signal: controller.signal }),
+  );
+  expect(abortedRes.status).toBe(503);
+  expect((await abortedRes.json()) as { error: string }).toEqual({
+    error: 'Analytics request cancelled.',
+  });
+});
+
+test('/api/listening-stories/genre-artists separates cache entries by metric and canonicalizes default share', async () => {
+  const { db } = database();
+  importHistory(db, 'genre-cache.json', [
+    {
+      ts: '2026-01-01T10:00:00Z',
+      ms_played: 60_000,
+      master_metadata_track_name: 'Fast 1',
+      master_metadata_album_artist_name: 'Fast Band',
+      master_metadata_album_album_name: 'Album',
+      spotify_track_uri: 'spotify:track:1000000000000000000001',
+    },
+    {
+      ts: '2026-01-01T10:05:00Z',
+      ms_played: 60_000,
+      master_metadata_track_name: 'Fast 2',
+      master_metadata_album_artist_name: 'Fast Band',
+      master_metadata_album_album_name: 'Album',
+      spotify_track_uri: 'spotify:track:1000000000000000000002',
+    },
+    {
+      ts: '2026-01-02T10:00:00Z',
+      ms_played: 3_600_000,
+      master_metadata_track_name: 'Long 1',
+      master_metadata_album_artist_name: 'Long Band',
+      master_metadata_album_album_name: 'Album',
+      spotify_track_uri: 'spotify:track:1000000000000000000003',
+    },
+  ]);
+
+  const defaultCalc = calculationFor(
+    new URL('/api/listening-stories/genre-artists?genre=unknown', base),
+  )!;
+  const shareCalc = calculationFor(
+    new URL(
+      '/api/listening-stories/genre-artists?genre=unknown&metric=share',
+      base,
+    ),
+  )!;
+  const eventsCalc = calculationFor(
+    new URL(
+      '/api/listening-stories/genre-artists?genre=unknown&metric=events',
+      base,
+    ),
+  )!;
+  const hoursCalc = calculationFor(
+    new URL(
+      '/api/listening-stories/genre-artists?genre=unknown&metric=hours',
+      base,
+    ),
+  )!;
+
+  expect(defaultCalc.query).toBe(shareCalc.query);
+  expect(hoursCalc.query).not.toBe(shareCalc.query);
+  expect(eventsCalc.query).not.toBe(shareCalc.query);
+  expect(hoursCalc.query).not.toBe(eventsCalc.query);
+
+  const cache = service(db, { useWorker: false });
+  const app = createApp(db, { publicUrl: base, analyticsService: cache });
+
+  const defaultRes = await app.handle(
+    new Request(base + '/api/listening-stories/genre-artists?genre=unknown'),
+  );
+  expect(defaultRes.headers.get('X-Analytics-Cache')).toBe('miss');
+  const defaultBody = await defaultRes.json();
+  expect(
+    defaultBody.months['2026-01'].map((a: { name: string }) => a.name),
+  ).toEqual(['Fast Band', 'Long Band']);
+
+  const explicitShareRes = await app.handle(
+    new Request(
+      base + '/api/listening-stories/genre-artists?genre=unknown&metric=share',
+    ),
+  );
+  expect(explicitShareRes.headers.get('X-Analytics-Cache')).toBe('hit');
+
+  const hoursRes = await app.handle(
+    new Request(
+      base + '/api/listening-stories/genre-artists?genre=unknown&metric=hours',
+    ),
+  );
+  expect(hoursRes.headers.get('X-Analytics-Cache')).toBe('miss');
+  const hoursBody = await hoursRes.json();
+  expect(
+    hoursBody.months['2026-01'].map((a: { name: string }) => a.name),
+  ).toEqual(['Long Band', 'Fast Band']);
+
+  const hoursHit = await app.handle(
+    new Request(
+      base + '/api/listening-stories/genre-artists?genre=unknown&metric=hours',
+    ),
+  );
+  expect(hoursHit.headers.get('X-Analytics-Cache')).toBe('hit');
 });

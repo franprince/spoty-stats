@@ -4,7 +4,6 @@ import { parseFilters } from '../analytics';
 import { topK } from '../top-k';
 import type { Analytics } from './shared';
 
-const BUCKET_MS = 900_000;
 const LEADER_LIMIT = 30;
 
 interface ArtistStats {
@@ -116,7 +115,6 @@ export function compare(
     const activeDays = new Set<string>();
     let measured_ms = 0;
     let measured_events = 0;
-    let lastBucket = Number.NaN;
     let lastDay = '';
     for (const row of rows) {
       const identity = earlier.resolveArtist(row);
@@ -136,14 +134,10 @@ export function compare(
         measured_ms += row.ms_played;
         measured_events++;
       }
-      const bucket = Math.floor(row.occurred_at / BUCKET_MS);
-      if (bucket !== lastBucket) {
-        lastBucket = bucket;
-        const day = earlier.local(row.occurred_at).day;
-        if (day !== lastDay) {
-          lastDay = day;
-          activeDays.add(day);
-        }
+      const day = earlier.local(row.occurred_at).day;
+      if (day !== lastDay) {
+        lastDay = day;
+        activeDays.add(day);
       }
     }
     return {

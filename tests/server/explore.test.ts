@@ -1134,7 +1134,7 @@ test('rediscovery enforces exact tie-breaking, 40-item cap, and defers local/res
   }
 });
 
-test('compare handles empty periods, null ms_played, mixed music/podcast rows, and 15-minute bucket caching', () => {
+test('compare handles empty periods, null ms_played, mixed music/podcast rows, and per-event local day calculation', () => {
   const db = openDatabase(':memory:');
   try {
     importHistory(db, 'compare-edge-cases.json', [
@@ -1204,7 +1204,7 @@ test('compare handles empty periods, null ms_played, mixed music/podcast rows, a
       true,
     );
 
-    // Mixed music + podcast rows across periods & 15-minute bucket caching
+    // Mixed music + podcast rows across periods & per-event local day calculation
     let localCalls = 0;
     const wrappedAnalytics = {
       ...analytics,
@@ -1240,9 +1240,8 @@ test('compare handles empty periods, null ms_played, mixed music/podcast rows, a
       measured_events: 3,
       active_days: 2,
     });
-    // 3 rows on 2025-01-01 share one 15-min bucket (1 call) + 1 row on 2025-01-02 (1 call)
-    // + 1 row on 2025-05-01 (1 call) + 2 rows on 2025-05-02 sharing one 15-min bucket (1 call) = 4 calls
-    expect(localCalls).toBe(4);
+    // Every row computes its local day: 4 earlier rows + 3 later rows = 7 calls
+    expect(localCalls).toBe(7);
 
     const alpha = mixed.leaders.find((l) => l.name === 'Alpha');
     const beta = mixed.leaders.find((l) => l.name === 'Beta');
@@ -1320,8 +1319,8 @@ test('compare handles empty periods, null ms_played, mixed music/podcast rows, a
       measured_events: 1,
       active_days: 1,
     });
-    // Pre-epoch (-1 bucket) + bucket 0 (2 rows -> 1 call) + later day (1 call) = 3 calls
-    expect(syntheticLocalCalls).toBe(3);
+    // Every row computes its local day: 3 earlier rows + 1 later row = 4 calls
+    expect(syntheticLocalCalls).toBe(4);
   } finally {
     db.close();
   }
@@ -1469,6 +1468,105 @@ test('compare preserves exact rank ties and topK leader tie-breaking across >30 
     expect(result.leaders.find((l) => l.name === 'Beta Tie')?.later_rank).toBe(
       4,
     );
+  } finally {
+    db.close();
+  }
+});
+
+test('compare counts two active days when two events in the same 15-minute UTC bucket straddle local midnight', () => {
+  const db = openDatabase(':memory:');
+  try {
+    // Pacific/Kiritimati in 1970 had UTC-10:40, so local midnight on 1970-01-02 fell at
+    // 1970-01-02T10:40:00Z, inside the UTC 15-minute bucket [10:30:00Z, 10:45:00Z).
+    const beforeKiritimatiMidnight = '1970-01-02T10:35:00Z';
+    const afterKiritimatiMidnight = '1970-01-02T10:42:00Z';
+    expect(Math.floor(Date.parse(beforeKiritimatiMidnight) / 900_000)).toBe(
+      Math.floor(Date.parse(afterKiritimatiMidnight) / 900_000),
+    );
+
+    importHistory(db, 'kiritimati-1970.json', [
+      ext(beforeKiritimatiMidnight, 'Before Midnight', 'Alpha'),
+      ext(afterKiritimatiMidnight, 'After Midnight', 'Alpha'),
+    ]);
+
+    const explore = createExplore(db, createAnalytics(db));
+    const kiritimati = explore.compare(
+      filters('timezone=Pacific/Kiritimati'),
+      '1970-01-01',
+      '1970-01-02',
+      '1970-01-03',
+      '1970-01-04',
+    );
+    expect(kiritimati.earlier.events).toBe(2);
+    expect(kiritimati.earlier.active_days).toBe(2);
+
+    // Africa/Monrovia (Liberia) in 1970 had UTC-00:44:30, so local midnight on 1970-01-01
+    // fell at 1970-01-01T00:44:30Z, inside the UTC 15-minute bucket [00:30:00Z, 00:45:00Z).
+    const beforeLiberiaMidnight = Date.parse('1970-01-01T00:40:00Z');
+    const afterLiberiaMidnight = Date.parse('1970-01-01T00:44:45Z');
+    expect(Math.floor(beforeLiberiaMidnight / 900_000)).toBe(
+      Math.floor(afterLiberiaMidnight / 900_000),
+    );
+
+    const monroviaDay = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Africa/Monrovia',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    });
+    expect(monroviaDay.format(beforeLiberiaMidnight)).toBe('1969-12-31');
+    expect(monroviaDay.format(afterLiberiaMidnight)).toBe('1970-01-01');
+
+    const rows = [
+      {
+        id: 1,
+        occurred_at: beforeLiberiaMidnight,
+        artist: 'Alpha',
+        artist_key: 'alpha',
+        ms_played: 120000,
+        content_type: 'music' as const,
+      },
+      {
+        id: 2,
+        occurred_at: afterLiberiaMidnight,
+        artist: 'Alpha',
+        artist_key: 'alpha',
+        ms_played: 120000,
+        content_type: 'music' as const,
+      },
+    ] as unknown as ReturnType<
+      ReturnType<typeof createAnalytics>['exploreData']
+    >['rows'];
+
+    const syntheticAnalytics = {
+      exploreData(f: ReturnType<typeof filters>) {
+        const periodRows = f.from === '1969-12-31' ? rows : [];
+        return {
+          rows: periodRows,
+          statisticalAll: periodRows,
+          local(ts: number) {
+            return { day: monroviaDay.format(ts), hour: 0 };
+          },
+          resolveArtist(row: (typeof rows)[number]) {
+            return {
+              key: row.artist_key!,
+              name: row.artist!,
+            };
+          },
+        };
+      },
+    } as unknown as ReturnType<typeof createAnalytics>;
+
+    const liberia = compare(
+      syntheticAnalytics,
+      filters('timezone=Africa/Monrovia'),
+      '1969-12-31',
+      '1970-01-01',
+      '1970-01-02',
+      '1970-01-03',
+    );
+    expect(liberia.earlier.events).toBe(2);
+    expect(liberia.earlier.active_days).toBe(2);
   } finally {
     db.close();
   }

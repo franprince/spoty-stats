@@ -1,11 +1,16 @@
 import { afterEach, expect, test } from 'bun:test';
-import { gunzipSync } from 'node:zlib';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { openDatabase, bumpRevision } from '../../src/server/database';
+import { bumpCatalogRevision } from '../../src/server/catalog/storage';
 import { importHistory } from '../../src/server/importer';
 import { createApp } from '../../src/server/http';
 import { createAnalyticsService } from '../../src/server/analytics-cache/service';
 import { createCalculator } from '../../src/server/analytics-cache/calculator';
-import { createHomePage, homeTemplate } from '../../src/server/home-page';
+import {
+  createHomePage,
+  homeTemplate,
+  type HomePageCacheOptions,
+} from '../../src/server/home-page';
 
 const origin = 'http://127.0.0.1:3005';
 const cleanups: (() => void)[] = [];
@@ -173,4 +178,313 @@ test('a slow Home returns control to the shell while the same calculation remain
   expect((await next)?.status).toBe(200);
   expect(analytics.stats.computations).toBe(1);
   expect(analytics.stats.joined).toBe(1);
+});
+
+async function instrumentedFixture(
+  options: {
+    wait?: Promise<void>;
+    now?: () => number;
+    cache?: HomePageCacheOptions;
+    passkeysOverride?: () => {
+      enabled: boolean;
+      available: boolean;
+      rp_id: string;
+      reason: string | null;
+    };
+  } = {},
+) {
+  const db = openDatabase(':memory:');
+  importHistory(db, 'home.json', [
+    {
+      ts: '2026-01-01T00:30:00Z',
+      ms_played: 1000,
+      master_metadata_track_name: 'Track One',
+      master_metadata_album_artist_name: 'Test Artist',
+      master_metadata_album_album_name: 'Album',
+    },
+  ]);
+  const calculate = createCalculator(db);
+  const analytics = createAnalyticsService(db, {
+    now: options.now,
+    execute: async (request, now) => {
+      await options.wait;
+      return calculate(request, now);
+    },
+  });
+  const counts = {
+    analyticsHandle: 0,
+    template: 0,
+    compress: 0,
+  };
+  const wrappedAnalytics: typeof analytics = {
+    ...analytics,
+    handle(req, url) {
+      counts.analyticsHandle++;
+      return analytics.handle(req, url);
+    },
+  };
+  const password = 'fixture-password';
+  const app = createApp(db, {
+    analyticsService: analytics,
+    password,
+    publicUrl: origin,
+  });
+  cleanups.push(() => {
+    app.close();
+    db.close();
+  });
+  const wrappedApp: Pick<typeof app, 'pageSession'> = {
+    pageSession(req) {
+      const session = app.pageSession(req);
+      if (!session || !options.passkeysOverride) return session;
+      return { ...session, passkeys: options.passkeysOverride() };
+    },
+  };
+  const baseTemplate = homeTemplate(
+    '<head></head><div id="root"></div>',
+    {
+      'src/components/home/Home.tsx': {
+        file: 'home.js',
+        imports: ['art'],
+        css: ['home.css'],
+      },
+      art: { file: 'art.js', css: ['art.css'] },
+    },
+    ({ timeline, session, month }) =>
+      `<p>${timeline.summary.events}:${session.preferences?.theme ?? 'default'}:${month ?? ''}</p>`,
+  );
+  const wrappedTemplate: typeof baseTemplate = (initial, head) => {
+    counts.template++;
+    return baseTemplate(initial, head);
+  };
+  const page = createHomePage(
+    db,
+    wrappedApp,
+    wrappedAnalytics,
+    wrappedTemplate,
+    'UTC',
+    {
+      ...options.cache,
+      compress: async (input) => {
+        counts.compress++;
+        const zipped = gzipSync(input, { level: 4 });
+        return new Uint8Array(
+          zipped.buffer,
+          zipped.byteOffset,
+          zipped.byteLength,
+        );
+      },
+    },
+  );
+  const login = async () => {
+    const res = await app.handle(
+      new Request(origin + '/api/session', {
+        method: 'POST',
+        body: JSON.stringify({ password }),
+      }),
+    );
+    return res.headers.getSetCookie()[0].split(';')[0];
+  };
+  const cookie = await login();
+  const load = (
+    path = '/',
+    headers: HeadersInit = { cookie },
+    method = 'GET',
+  ) => {
+    const url = new URL(path, origin);
+    return page(new Request(url, { method, headers }), url);
+  };
+  return { db, app, cookie, login, load, analytics, counts };
+}
+
+test('repeated authenticated GET / serves identical gzip and raw HTML from cache without re-rendering', async () => {
+  const { load, cookie, counts } = await instrumentedFixture();
+  const first = await load('/', { cookie, 'Accept-Encoding': 'gzip' });
+  expect(first?.status).toBe(200);
+  expect(first?.headers.get('Content-Type')).toBe('text/html; charset=utf-8');
+  expect(first?.headers.get('Cache-Control')).toBe('private, no-store');
+  expect(first?.headers.get('Vary')).toBe('Cookie, Accept-Encoding');
+  expect(first?.headers.get('X-Content-Type-Options')).toBe('nosniff');
+  expect(first?.headers.get('Content-Encoding')).toBe('gzip');
+  const firstBytes = await first!.bytes();
+  expect(counts).toEqual({ analyticsHandle: 1, template: 1, compress: 1 });
+
+  const second = await load('/', { cookie, 'Accept-Encoding': 'gzip' });
+  expect(second?.status).toBe(200);
+  expect(second?.headers.get('Content-Type')).toBe('text/html; charset=utf-8');
+  expect(second?.headers.get('Cache-Control')).toBe('private, no-store');
+  expect(second?.headers.get('Vary')).toBe('Cookie, Accept-Encoding');
+  expect(second?.headers.get('X-Content-Type-Options')).toBe('nosniff');
+  expect(second?.headers.get('Content-Encoding')).toBe('gzip');
+  expect(await second!.bytes()).toEqual(firstBytes);
+  expect(counts).toEqual({ analyticsHandle: 1, template: 1, compress: 1 });
+
+  const plain = await load('/index.html', { cookie });
+  expect(plain?.status).toBe(200);
+  expect(plain?.headers.get('Content-Type')).toBe('text/html; charset=utf-8');
+  expect(plain?.headers.get('Cache-Control')).toBe('private, no-store');
+  expect(plain?.headers.get('Vary')).toBe('Cookie, Accept-Encoding');
+  expect(plain?.headers.get('X-Content-Type-Options')).toBe('nosniff');
+  expect(plain?.headers.get('Content-Encoding')).toBeNull();
+  expect(await plain!.text()).toBe(gunzipSync(firstBytes).toString());
+  expect(counts).toEqual({ analyticsHandle: 1, template: 1, compress: 1 });
+});
+
+test('cache invalidates on archive revision, catalog revision, local day, month, preferences, and passkey status', async () => {
+  let currentNow = Date.parse('2026-06-15T12:00:00Z');
+  let passkeyStatus = {
+    enabled: false,
+    available: false,
+    rp_id: '127.0.0.1',
+    reason: null as string | null,
+  };
+  const { db, app, cookie, load, counts } = await instrumentedFixture({
+    now: () => currentNow,
+    passkeysOverride: () => ({ ...passkeyStatus }),
+  });
+
+  // Initial miss
+  expect((await load('/', { cookie }))?.status).toBe(200);
+  expect(counts.template).toBe(1);
+
+  // Archive revision bump -> miss
+  bumpRevision(db);
+  expect((await load('/', { cookie }))?.status).toBe(200);
+  expect(counts.template).toBe(2);
+
+  // Catalog revision bump -> miss
+  bumpCatalogRevision(db);
+  expect((await load('/', { cookie }))?.status).toBe(200);
+  expect(counts.template).toBe(3);
+
+  // Local day rollover -> miss
+  currentNow = Date.parse('2026-06-16T12:00:00Z');
+  expect((await load('/', { cookie }))?.status).toBe(200);
+  expect(counts.template).toBe(4);
+
+  // Month query parameter -> miss
+  const monthRes = await load('/?month=2026-01', { cookie });
+  expect(monthRes?.status).toBe(200);
+  expect(await monthRes!.text()).toContain(':2026-01</p>');
+  expect(counts.template).toBe(5);
+
+  // Preference changes (theme, timezone, reducedMotion) -> miss each time
+  for (const patch of [
+    { theme: 'dark' },
+    { timezone: 'America/New_York' },
+    { reducedMotion: true },
+  ]) {
+    await app.handle(
+      new Request(origin + '/api/preferences', {
+        method: 'PATCH',
+        headers: { cookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch),
+      }),
+    );
+    const before = counts.template;
+    const res = await load('/', { cookie });
+    expect(res?.status).toBe(200);
+    expect(counts.template).toBe(before + 1);
+  }
+
+  // Passkey status change -> miss
+  const beforePasskey = counts.template;
+  passkeyStatus = { ...passkeyStatus, enabled: true, available: true };
+  expect((await load('/', { cookie }))?.status).toBe(200);
+  expect(counts.template).toBe(beforePasskey + 1);
+});
+
+test('unauthenticated and logged-out requests return null even when cache is warm', async () => {
+  const { app, cookie, load, counts } = await instrumentedFixture();
+  expect((await load('/', { cookie }))?.status).toBe(200);
+  expect(counts.template).toBe(1);
+
+  // Unauthenticated request must never read from cache
+  expect(await load('/', {})).toBeNull();
+
+  // Logout invalidates the session; cached entry must not be served
+  await app.handle(
+    new Request(origin + '/api/session', {
+      method: 'DELETE',
+      headers: { cookie },
+    }),
+  );
+  expect(await load('/', { cookie })).toBeNull();
+  expect(counts.template).toBe(1);
+});
+
+test('concurrent GET / requests on a cold cache key coalesce into one render and compression', async () => {
+  const gate = Promise.withResolvers<void>();
+  const { app, cookie, login, load, counts } = await instrumentedFixture({
+    wait: gate.promise,
+  });
+  const secondCookie = await login();
+
+  const p1 = load('/', { cookie, 'Accept-Encoding': 'gzip' });
+  const p2 = load('/index.html', { cookie: secondCookie });
+  const p3 = load('/?tab=home', { cookie, 'Accept-Encoding': 'gzip' });
+
+  // Log out secondCookie mid-flight while cookie stays authenticated
+  await app.handle(
+    new Request(origin + '/api/session', {
+      method: 'DELETE',
+      headers: { cookie: secondCookie },
+    }),
+  );
+  gate.resolve();
+
+  const [r1, r2, r3] = await Promise.all([p1, p2, p3]);
+  expect(r1?.status).toBe(200);
+  expect(r1?.headers.get('Content-Encoding')).toBe('gzip');
+  expect(r2).toBeNull();
+  expect(r3?.status).toBe(200);
+  expect(r3?.headers.get('Content-Encoding')).toBe('gzip');
+  expect(await r1!.bytes()).toEqual(await r3!.bytes());
+  expect(counts).toEqual({ analyticsHandle: 1, template: 1, compress: 1 });
+
+  // Follow-up request hits the populated cache
+  expect((await load('/', { cookie }))?.status).toBe(200);
+  expect(counts).toEqual({ analyticsHandle: 1, template: 1, compress: 1 });
+});
+
+test('Home SSR cache evicts entries under MemoryCache entry and byte limits', async () => {
+  // Entry limit = 2
+  const entryLimited = await instrumentedFixture({
+    cache: { maxEntries: 2, maxBytes: 8 * 1024 * 1024 },
+  });
+  expect((await entryLimited.load('/?month=2026-01'))?.status).toBe(200);
+  expect((await entryLimited.load('/?month=2026-02'))?.status).toBe(200);
+  expect(entryLimited.counts.template).toBe(2);
+  // Both 2026-01 and 2026-02 are cached
+  expect((await entryLimited.load('/?month=2026-01'))?.status).toBe(200);
+  expect(entryLimited.counts.template).toBe(2);
+  // Adding 2026-03 evicts LRU (2026-02)
+  expect((await entryLimited.load('/?month=2026-03'))?.status).toBe(200);
+  expect(entryLimited.counts.template).toBe(3);
+  // 2026-01 is still cached, 2026-02 was evicted
+  expect((await entryLimited.load('/?month=2026-01'))?.status).toBe(200);
+  expect(entryLimited.counts.template).toBe(3);
+  expect((await entryLimited.load('/?month=2026-02'))?.status).toBe(200);
+  expect(entryLimited.counts.template).toBe(4);
+
+  // Byte limit smaller than a single entry prevents caching
+  const byteLimited = await instrumentedFixture({
+    cache: { maxEntries: 16, maxBytes: 64 },
+  });
+  expect((await byteLimited.load('/?month=2026-01'))?.status).toBe(200);
+  expect((await byteLimited.load('/?month=2026-01'))?.status).toBe(200);
+  expect(byteLimited.counts.template).toBe(2);
+});
+
+test('single-flight map bounds concurrent distinct cold keys', async () => {
+  const gate = Promise.withResolvers<void>();
+  const { load } = await instrumentedFixture({
+    wait: gate.promise,
+    cache: { maxInFlight: 1 },
+  });
+  const first = load('/?month=2026-01');
+  const overflow = load('/?month=2026-02');
+  expect(await overflow).toBeNull();
+  gate.resolve();
+  expect((await first)?.status).toBe(200);
 });

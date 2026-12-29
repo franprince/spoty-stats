@@ -756,7 +756,17 @@ test('ignores reconciled rows in observation_context and handles chunked read-on
   const db = trackDatabase(openDatabase(dbPath));
   const total = 1_250;
   const platforms = ['iOS 17.4', 'OSX 14.3', 'Android OS 14'];
+  const reasonsStart = ['clickrow', 'playbtn', 'fwdbtn'];
+  const reasonsEnd = ['trackdone', 'fwdbtn', 'endplay'];
   const countries = ['US', 'AR', 'GB'];
+  const expectedLabelsFor = (i: number): string[] => [
+    platforms[i % platforms.length],
+    i % 2 === 0 ? 'Yes' : 'No',
+    i % 5 === 0 ? 'Yes' : 'No',
+    reasonsStart[i % reasonsStart.length],
+    reasonsEnd[i % reasonsEnd.length],
+    countries[i % countries.length],
+  ];
 
   seedExtendedObservations(db, total, (i, ts) =>
     i === 10
@@ -766,8 +776,8 @@ test('ignores reconciled rows in observation_context and handles chunked read-on
           platform: platforms[i % platforms.length],
           shuffle: i % 2 === 0,
           offline: i % 5 === 0,
-          reason_start: 'clickrow',
-          reason_end: 'trackdone',
+          reason_start: reasonsStart[i % reasonsStart.length],
+          reason_end: reasonsEnd[i % reasonsEnd.length],
           conn_country: countries[i % countries.length],
         }),
   );
@@ -782,6 +792,7 @@ test('ignores reconciled rows in observation_context and handles chunked read-on
     recStmt.run(`ext-${i}`);
   }
   // Delete 1,100 rows (> 500 chunk size) from observation_context, including malformed ext-10.
+  // Effective missing rows: ext-0 and ext-51..ext-1099 (1,050 rows -> 3 chunks: 500 + 500 + 50).
   db.run(
     'DELETE FROM observation_context WHERE CAST(substr(observation_id, 5) AS INTEGER) < 1100',
   );
@@ -799,51 +810,132 @@ test('ignores reconciled rows in observation_context and handles chunked read-on
   const data = analytics.exploreData(f);
   expect(data.statisticalAll).toHaveLength(total - 50);
 
-  const cachedIndex = createContextIndex(reader);
-  const uncachedIndex = createContextIndex(reader, 1);
+  // Valid missing rows spanning all three 500-row fallback chunks, plus a non-missing row.
+  const chunkSampleIndices = [0, 51, 549, 550, 777, 1049, 1050, 1099, 1100];
+  const assertExpectedLabels = (actual: Map<string, string[]>) => {
+    expect(actual.size).toBe(total - 50);
+    expect(actual.has('ext-1')).toBe(false);
+    for (const idx of chunkSampleIndices) {
+      expect(actual.get(`ext-${idx}`)).toEqual(expectedLabelsFor(idx));
+    }
+  };
 
-  const cachedContext = createContext(reader, analytics, cachedIndex)(f);
-  const uncachedContext = createContext(reader, analytics, uncachedIndex)(f);
-  expect(cachedContext).toEqual(uncachedContext);
-  expect(cachedContext.eligible).toBe(total - 50);
-  // ext-10 is reconciled (1..50), so let's also verify a non-reconciled malformed row below.
-
-  const cachedPlaces = createContextPlaces(analytics, cachedIndex)(f);
-  const uncachedPlaces = createContextPlaces(analytics, uncachedIndex)(f);
-  expect(cachedPlaces).toEqual(uncachedPlaces);
-
-  const cachedStarts = createContextStarts(analytics, cachedIndex)(f);
-  const uncachedStarts = createContextStarts(analytics, uncachedIndex)(f);
-  expect(cachedStarts).toEqual(uncachedStarts);
-
-  // Verify each() ignores reconciled rows on both cached and over-limit uncached paths.
-  const eachCached = new Map<string, string>();
-  createContextIndex(reader).each(data.statisticalAll, (id, labels) => {
-    eachCached.set(id, labels.join('|'));
+  const queries = instrumentQueries(reader, {
+    predicates: {
+      observationsFallbackQueries: (sql) =>
+        sql.includes('FROM observations WHERE id IN'),
+    },
   });
-  const eachUncached = new Map<string, string>();
-  createContextIndex(reader, 1).each(data.statisticalAll, (id, labels) => {
-    eachUncached.set(id, labels.join('|'));
-  });
-  expect(eachCached.size).toBe(total - 50);
-  expect(eachCached.has('ext-1')).toBe(false);
-  expect(eachCached).toEqual(eachUncached);
 
-  // Corrupt a non-reconciled missing row and verify read-only fallback resolves all 6 fields to ''.
+  try {
+    const cachedIndex = createContextIndex(reader);
+    const uncachedIndex = createContextIndex(reader, 1);
+
+    const cachedContext = createContext(reader, analytics, cachedIndex)(f);
+    expect(queries.counts.observationsFallbackQueries).toBe(3);
+
+    queries.reset();
+    const uncachedContext = createContext(reader, analytics, uncachedIndex)(f);
+    expect(queries.counts.observationsFallbackQueries).toBe(3);
+
+    expect(cachedContext).toEqual(uncachedContext);
+    expect(cachedContext.eligible).toBe(total - 50);
+    for (const field of [
+      'platform',
+      'shuffle',
+      'offline',
+      'reason_start',
+      'reason_end',
+      'country',
+    ] as const) {
+      expect(cachedContext.fields[field].supplied).toBe(total - 50);
+      expect(uncachedContext.fields[field].supplied).toBe(total - 50);
+    }
+
+    const cachedPlaces = createContextPlaces(analytics, cachedIndex)(f);
+    const uncachedPlaces = createContextPlaces(analytics, uncachedIndex)(f);
+    expect(cachedPlaces).toEqual(uncachedPlaces);
+
+    const cachedStarts = createContextStarts(analytics, cachedIndex)(f);
+    const uncachedStarts = createContextStarts(analytics, uncachedIndex)(f);
+    expect(cachedStarts).toEqual(uncachedStarts);
+
+    // Verify cached prepare() scan exposes all six expected labels for every chunk.
+    const preparedScan = cachedIndex.prepare(data.statisticalAll)!;
+    expect(preparedScan).toBeDefined();
+    const preparedLabels = new Map<string, string[]>();
+    preparedScan.forEachRow(data.statisticalAll, (row, slot) => {
+      preparedLabels.set(
+        row.id,
+        preparedScan.columns.map(
+          (col, idx) => preparedScan.dicts[idx][col[slot]],
+        ),
+      );
+    });
+    assertExpectedLabels(preparedLabels);
+
+    // Verify uncached streamFiltered() exposes all six expected labels for every chunk.
+    queries.reset();
+    const streamedLabels = new Map<string, string[]>();
+    uncachedIndex.streamFiltered(data.statisticalAll, (row, labels) => {
+      streamedLabels.set(row.id, [...labels]);
+    });
+    expect(queries.counts.observationsFallbackQueries).toBe(3);
+    assertExpectedLabels(streamedLabels);
+
+    // Verify each() ignores reconciled rows and returns all six expected labels for every chunk
+    // on both cached (cold and warm) and over-limit uncached paths.
+    queries.reset();
+    const eachCachedIndex = createContextIndex(reader);
+    const eachCachedCold = new Map<string, string[]>();
+    eachCachedIndex.each(data.statisticalAll, (id, labels) => {
+      eachCachedCold.set(id, [...labels]);
+    });
+    expect(queries.counts.observationsFallbackQueries).toBe(3);
+    expect(eachCachedIndex.retained()).toBe(true);
+    assertExpectedLabels(eachCachedCold);
+
+    queries.reset();
+    const eachCachedWarm = new Map<string, string[]>();
+    eachCachedIndex.each(data.statisticalAll, (id, labels) => {
+      eachCachedWarm.set(id, [...labels]);
+    });
+    expect(queries.counts.observationsFallbackQueries).toBe(0);
+    assertExpectedLabels(eachCachedWarm);
+
+    queries.reset();
+    const eachUncached = new Map<string, string[]>();
+    createContextIndex(reader, 1).each(data.statisticalAll, (id, labels) => {
+      eachUncached.set(id, [...labels]);
+    });
+    expect(queries.counts.observationsFallbackQueries).toBe(3);
+    assertExpectedLabels(eachUncached);
+    expect(eachCachedCold).toEqual(eachUncached);
+    expect(eachCachedWarm).toEqual(eachUncached);
+  } finally {
+    queries.restore();
+  }
+
+  // Corrupt a non-reconciled missing row and verify read-only fallback resolves all 6 fields to ''
+  // while valid missing rows from every chunk still resolve all 6 expected labels.
   db.run("UPDATE observations SET raw_json = '{bad json' WHERE id = 'ext-100'");
   db.run("UPDATE state SET value = '3' WHERE key = 'revision'");
   const freshAnalytics = createAnalytics(reader);
   const freshSource = freshAnalytics.exploreData(f).statisticalAll;
   const corruptedCached = new Map<string, string[]>();
   createContextIndex(reader).each(freshSource, (id, labels) => {
-    if (id === 'ext-100') corruptedCached.set(id, [...labels]);
+    corruptedCached.set(id, [...labels]);
   });
   const corruptedUncached = new Map<string, string[]>();
   createContextIndex(reader, 1).each(freshSource, (id, labels) => {
-    if (id === 'ext-100') corruptedUncached.set(id, [...labels]);
+    corruptedUncached.set(id, [...labels]);
   });
   expect(corruptedCached.get('ext-100')).toEqual(['', '', '', '', '', '']);
   expect(corruptedUncached.get('ext-100')).toEqual(['', '', '', '', '', '']);
+  for (const idx of [0, 550, 1050]) {
+    expect(corruptedCached.get(`ext-${idx}`)).toEqual(expectedLabelsFor(idx));
+    expect(corruptedUncached.get(`ext-${idx}`)).toEqual(expectedLabelsFor(idx));
+  }
 });
 
 test('resets cached observation_context statement cleanly after early scan exit so subsequent scans read all rows without fallback', () => {

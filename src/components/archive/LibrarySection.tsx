@@ -6,7 +6,7 @@ import { ExclusionsPanel } from './ExclusionsPanel';
 export function LibrarySection() {
   return (
     <div className="archive-layout">
-      <section className="archive-group archive-wide" id="archive-library">
+      <section className="archive-group" id="archive-library">
         <h2 className="sr-only">Library management</h2>
         <ExclusionsPanel />
         <TrackGrouping />

@@ -7,11 +7,16 @@ import type { HomeBootstrap } from '../home-bootstrap';
 import type { PublicHomeBootstrap } from '../shared/public-page';
 import type { createApp } from './http';
 import type { createAnalyticsService } from './analytics-cache/service';
-import { readStamp, sameStamp } from './analytics-cache/request';
+import { MemoryCache } from './analytics-cache/memory';
+import { readStamp, sameStamp, type Stamp } from './analytics-cache/request';
 import { acceptsGzip } from './compression';
 import { homeMonthParam } from '../shared/home-timeline';
 
 const compress = promisify(gzip);
+const encoder = new TextEncoder();
+const DEFAULT_MAX_CACHE_BYTES = 8 * 1024 * 1024;
+const DEFAULT_MAX_CACHE_ENTRIES = 16;
+const DEFAULT_MAX_IN_FLIGHT = 16;
 const FILTER_PARAMS = [
   'range',
   'anchor',
@@ -120,16 +125,114 @@ export async function loadPublicTemplate() {
   };
 }
 
+interface CachedHomePage {
+  html: Uint8Array;
+  gzip: Uint8Array | null;
+}
+
+interface HomeFlight {
+  promise: Promise<CachedHomePage | null>;
+  stored: boolean;
+}
+
+export interface HomePageCacheOptions {
+  maxBytes?: number;
+  maxEntries?: number;
+  maxInFlight?: number;
+  compress?: (input: Uint8Array) => Promise<Uint8Array>;
+}
+
+function homeCacheKey(
+  stamp: Stamp,
+  revision: HomeBootstrap['revision'],
+  timezone: string,
+  month: string | undefined,
+  session: HomeBootstrap['session'],
+) {
+  return createHash('sha256')
+    .update(
+      JSON.stringify([
+        stamp.revision,
+        stamp.revision_lineage ?? null,
+        stamp.catalog_revision,
+        stamp.catalog_lineage ?? null,
+        revision.day,
+        revision.first_day,
+        revision.last_day,
+        revision.instance,
+        revision.version,
+        timezone,
+        month ?? null,
+        session,
+      ]),
+    )
+    .digest('hex');
+}
+
+function respondHomePage(entry: CachedHomePage, gzip: boolean) {
+  const compressed = gzip ? entry.gzip : null;
+  const body = compressed ?? entry.html;
+  return new Response(body as BodyInit, {
+    headers: {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'private, no-store',
+      Vary: 'Cookie, Accept-Encoding',
+      'X-Content-Type-Options': 'nosniff',
+      ...(compressed && { 'Content-Encoding': 'gzip' }),
+    },
+  });
+}
+
+function awaitWithSignal<T>(
+  promise: Promise<T>,
+  signal: AbortSignal,
+): Promise<T | null> {
+  if (signal.aborted) return Promise.resolve(null);
+  return new Promise<T | null>((resolve, reject) => {
+    const onAbort = () => resolve(null);
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(error);
+      },
+    );
+  });
+}
+
 export function createHomePage(
   db: Database,
   app: Pick<ReturnType<typeof createApp>, 'pageSession'>,
   analytics: ReturnType<typeof createAnalyticsService>,
   template: ReturnType<typeof homeTemplate>,
   fallbackTimezone: string,
+  options: HomePageCacheOptions = {},
 ) {
+  const cache = new MemoryCache<CachedHomePage>(
+    options.maxBytes ?? DEFAULT_MAX_CACHE_BYTES,
+    options.maxEntries ?? DEFAULT_MAX_CACHE_ENTRIES,
+  );
+  const maxInFlight = options.maxInFlight ?? DEFAULT_MAX_IN_FLIGHT;
+  const encodeGzip =
+    options.compress ??
+    (async (input: Uint8Array) => {
+      const zipped = await compress(input, { level: 4 });
+      return new Uint8Array(
+        zipped.buffer,
+        zipped.byteOffset,
+        zipped.byteLength,
+      );
+    });
+  const inFlight = new Map<string, HomeFlight>();
+
   return async (req: Request, url: URL) => {
     if (
       req.method !== 'GET' ||
+      req.signal.aborted ||
       !['/', '/index.html'].includes(url.pathname) ||
       !['', 'home', 'overview'].includes(url.searchParams.get('tab') ?? '') ||
       // The server draws Home with the default filters only; a link that
@@ -140,44 +243,73 @@ export function createHomePage(
     const session = app.pageSession(req);
     if (!session?.authenticated) return null;
     const timezone = session.preferences?.timezone ?? fallbackTimezone;
-    const stamp = readStamp(db);
-    const endpoint = new URL('/api/home-timeline', url);
-    endpoint.searchParams.set('timezone', timezone);
-    // On a cold miss, let the browser open the shell and join the same worker.
-    const signal = AbortSignal.any([req.signal, AbortSignal.timeout(150)]);
-    const answer = await analytics
-      .handle(new Request(endpoint, { signal }), endpoint)
-      .catch((error) => {
-        if (!signal.aborted) throw error;
-        return null;
-      });
-    if (!answer?.ok) return null;
-    const timeline = await answer.json();
-    const revision = analytics.revision(timezone);
     const month = homeMonthParam(url.searchParams.get('month'));
-    const html = template({
-      session,
-      timezone,
-      timeline,
-      revision,
-      ...(month && { month }),
-    });
-    const gzip = acceptsGzip(req.headers.get('Accept-Encoding'));
-    const body = gzip ? await compress(html, { level: 4 }) : html;
+    const stamp = readStamp(db);
+    const revision = analytics.revision(timezone);
+    if (
+      stamp.revision !== revision.revision ||
+      stamp.catalog_revision !== revision.catalog_revision
+    )
+      return null;
+    const cacheKey = homeCacheKey(stamp, revision, timezone, month, session);
+    const gzipRequested = acceptsGzip(req.headers.get('Accept-Encoding'));
+    const cached = cache.get(cacheKey);
+    if (cached) return respondHomePage(cached, gzipRequested);
+
+    let flight = inFlight.get(cacheKey);
+    if (!flight) {
+      if (inFlight.size >= maxInFlight) return null;
+      const endpoint = new URL('/api/home-timeline', url);
+      endpoint.searchParams.set('timezone', timezone);
+      const promise = (async (): Promise<CachedHomePage | null> => {
+        // On a cold miss, let the browser open the shell and join the same worker.
+        const signal = AbortSignal.timeout(150);
+        const answer = await analytics
+          .handle(new Request(endpoint, { signal }), endpoint)
+          .catch((error) => {
+            if (!signal.aborted) throw error;
+            return null;
+          });
+        if (!answer?.ok) return null;
+        const timeline = await answer.json();
+        const rendered = template({
+          session,
+          timezone,
+          timeline,
+          revision,
+          ...(month && { month }),
+        });
+        const html = encoder.encode(rendered);
+        let gzipped: Uint8Array | null = null;
+        try {
+          gzipped = await encodeGzip(html);
+        } catch {
+          gzipped = null;
+        }
+        return { html, gzip: gzipped };
+      })().finally(() => {
+        inFlight.delete(cacheKey);
+      });
+      flight = { promise, stored: false };
+      inFlight.set(cacheKey, flight);
+    }
+
+    const entry = await awaitWithSignal(flight.promise, req.signal);
+    if (!entry) return null;
     // A logout or archive change can race the worker or compression.
     if (
       !app.pageSession(req)?.authenticated ||
       !sameStamp(stamp, readStamp(db), true)
     )
       return null;
-    return new Response(body, {
-      headers: {
-        'Content-Type': 'text/html; charset=utf-8',
-        'Cache-Control': 'private, no-store',
-        Vary: 'Cookie, Accept-Encoding',
-        'X-Content-Type-Options': 'nosniff',
-        ...(gzip && { 'Content-Encoding': 'gzip' }),
-      },
-    });
+    if (!flight.stored) {
+      flight.stored = true;
+      cache.set(
+        cacheKey,
+        entry,
+        entry.html.byteLength + (entry.gzip?.byteLength ?? 0),
+      );
+    }
+    return respondHomePage(entry, gzipRequested);
   };
 }

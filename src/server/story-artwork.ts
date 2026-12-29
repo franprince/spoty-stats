@@ -43,31 +43,16 @@ export function createStoryArtwork(
   const snapshot = catalog.snapshot();
   const artworkIndex = snapshot.trackArtworkIndex();
   const hasTrackArtwork = artworkIndex.hasTrackArtwork;
-  const artworkTracks = new Map<string, CatalogItem>();
-  const trackMisses = new Set<string>();
-  const trackKeyForArtwork = (row: Observation) => {
+  const artworkTracks = new Map<string, CatalogItem | null>();
+  const trackWithArtwork = (row: Observation) => {
     const uri = row.uri;
-    return uri && (uri.charCodeAt(0) !== 108 || !uri.startsWith('local:music:'))
-      ? uri
-      : `\u0000${row.artist}\u0000${row.title}`;
-  };
-  const trackWithArtwork = (
-    row: Observation,
-    key = trackKeyForArtwork(row),
-  ) => {
-    if (trackMisses.has(key)) return null;
+    const key =
+      uri && (uri.charCodeAt(0) !== 108 || !uri.startsWith('local:music:'))
+        ? uri
+        : `\u0000${row.artist}\u0000${row.title}`;
     let item = artworkTracks.get(key);
     if (item === undefined) {
-      const found = artworkIndex.trackWithArtwork(
-        row.title,
-        row.artist,
-        row.uri,
-      );
-      if (!found) {
-        trackMisses.add(key);
-        return null;
-      }
-      item = found;
+      item = artworkIndex.trackWithArtwork(row.title, row.artist, row.uri);
       artworkTracks.set(key, item);
     }
     return item;
@@ -243,11 +228,6 @@ export function createStoryArtwork(
     albumKey?: string | null,
   ) {
     if (!hasTrackArtwork) return;
-    let rowKey: string | undefined;
-    if (trackMisses.size > 0) {
-      rowKey = trackKeyForArtwork(row);
-      if (trackMisses.has(rowKey)) return;
-    }
     const needArtist =
       artistKey !== undefined && !artistCandidates.has(artistKey);
     const needTrack =
@@ -255,7 +235,7 @@ export function createStoryArtwork(
     const needAlbum =
       Boolean(albumKey && row.album) && !albumCandidates.has(albumKey!);
     if (!needArtist && !needTrack && !needAlbum) return;
-    const sourceTrack = trackWithArtwork(row, rowKey);
+    const sourceTrack = trackWithArtwork(row);
     if (!sourceTrack) return;
     const hasImage = safeImage(sourceTrack.image) !== null;
     if (needArtist && hasImage) artistCandidates.set(artistKey!, row);

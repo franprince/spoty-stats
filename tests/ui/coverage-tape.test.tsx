@@ -1287,26 +1287,28 @@ describe('Coverage for keyboards and screen readers', () => {
     try {
       mount();
       await tower();
-      act(() => dayButton('2026-01-01: 1 record').focus());
+      // Switch to 2025 (all 12 months on tape) so February is rendered next to January.
+      await user.click(yearButton(2025));
+      await monthsHeading(2025);
+      expect(dayButton('2025-02-01: 0 records')).toBeInTheDocument();
+
+      act(() => dayButton('2025-01-01: 0 records').focus());
 
       // Straight down a column: one row is 16 days.
       await user.keyboard('{ArrowDown}');
-      expect(dayButton('2026-01-17: 0 records')).toHaveFocus();
+      expect(dayButton('2025-01-17: 0 records')).toHaveFocus();
       await user.keyboard('{ArrowUp}');
-      expect(dayButton('2026-01-01: 1 record')).toHaveFocus();
+      expect(dayButton('2025-01-01: 0 records')).toHaveFocus();
 
-      // No row below Jan 20 in January: Down stays inside January.
-      act(() => dayButton('2026-01-20: 0 records').focus());
+      // No row below Jan 20 in January: Down stays rather than enter February.
+      act(() => dayButton('2025-01-20: 0 records').focus());
       await user.keyboard('{ArrowDown}');
-      expect(dayButton('2026-01-20: 0 records')).toHaveFocus();
+      expect(dayButton('2025-01-20: 0 records')).toHaveFocus();
 
-      // Right stops at the month's last day, Left at its first (in a multi-month year).
-      act(() => dayButton('2026-01-31: 0 records').focus());
+      // Right stops at the month's last day, Left at its first.
+      act(() => dayButton('2025-01-31: 0 records').focus());
       await user.keyboard('{ArrowRight}');
-      expect(dayButton('2026-01-31: 0 records')).toHaveFocus();
-
-      await user.click(yearButton(2025));
-      await monthsHeading(2025);
+      expect(dayButton('2025-01-31: 0 records')).toHaveFocus();
       act(() => dayButton('2025-02-01: 0 records').focus());
       await user.keyboard('{ArrowLeft}');
       expect(dayButton('2025-02-01: 0 records')).toHaveFocus();

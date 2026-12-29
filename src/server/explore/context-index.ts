@@ -61,48 +61,73 @@ type ContextDbRow = {
   country: string;
 };
 
-// Readers include the query-only analytics worker. A direct write can invalidate
-// an entry between writer-side backfills. Only parse JSON for those missing rows.
-// Unary `+o.source` disqualifies `observations_source_match` so SQLite scans
-// `observations_date_id` in `(occurred_at, id)` order without a temporary B-tree sort.
+// Readers include the query-only analytics worker. Callers already hold the
+// effective extended observation IDs in memory, so scan `observation_context`
+// sequentially without joining `observations`, checking `reconciliation`, or
+// sorting by `occurred_at`. Unmatched target IDs (for example rows invalidated
+// by triggers between writer-side backfills) fall back to bounded reads of
+// `observations.raw_json` without mutating `observation_context`.
 export const CONTEXT_ROWS_SQL = `
-  SELECT o.id AS observation_id, c.platform, c.shuffle, c.offline,
-         c.reason_start, c.reason_end, c.country,
-         CASE WHEN c.observation_id IS NULL THEN o.raw_json END AS missing
-  FROM observations o
-  LEFT JOIN observation_context c ON c.observation_id = o.id
-  WHERE +o.source = 'extended' AND NOT EXISTS (
-    SELECT 1 FROM reconciliation r WHERE r.observation_id = o.id
-  )
-  ORDER BY o.occurred_at, o.id
+  SELECT observation_id, platform, shuffle, offline,
+         reason_start, reason_end, country
+  FROM observation_context
 `;
 
-function* queryContextRows(db: Database): Generator<ContextDbRow> {
-  const rows = db
-    .query<ContextDbRow & { missing: string | null }, []>(CONTEXT_ROWS_SQL)
-    .iterate();
-  for (const row of rows) {
-    if (row.missing === null) {
-      yield row;
-      continue;
+const MISSING_ROW_CHUNK_SIZE = 500;
+const FULL_MISSING_CHUNK_SQL = `SELECT id, raw_json FROM observations WHERE id IN (${Array.from(
+  { length: MISSING_ROW_CHUNK_SIZE },
+  () => '?',
+).join(',')})`;
+
+function scanObservationContext(
+  db: Database,
+  visit: (row: ContextDbRow) => boolean | void,
+): void {
+  const stmt = db.query<ContextDbRow, []>(CONTEXT_ROWS_SQL);
+  let exhausted = false;
+  try {
+    for (const row of stmt.iterate()) {
+      if (visit(row) === false) return;
     }
-    const [
-      platform = '',
-      shuffle = '',
-      offline = '',
-      reason_start = '',
-      reason_end = '',
-      country = '',
-    ] = allowedLabels(row.missing);
-    yield {
-      observation_id: row.observation_id,
-      platform,
-      shuffle,
-      offline,
-      reason_start,
-      reason_end,
-      country,
-    };
+    exhausted = true;
+  } finally {
+    if (!exhausted) stmt.finalize();
+  }
+}
+
+function* queryMissingContextRows(
+  db: Database,
+  ids: readonly string[],
+): Generator<ContextDbRow> {
+  for (let offset = 0; offset < ids.length; offset += MISSING_ROW_CHUNK_SIZE) {
+    const chunk = ids.slice(offset, offset + MISSING_ROW_CHUNK_SIZE);
+    const sql =
+      chunk.length === MISSING_ROW_CHUNK_SIZE
+        ? FULL_MISSING_CHUNK_SQL
+        : `SELECT id, raw_json FROM observations WHERE id IN (${chunk.map(() => '?').join(',')})`;
+    const rows = db
+      .query<{ id: string; raw_json: string }, string[]>(sql)
+      .all(...chunk);
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      const [
+        platform = '',
+        shuffle = '',
+        offline = '',
+        reason_start = '',
+        reason_end = '',
+        country = '',
+      ] = allowedLabels(row.raw_json);
+      yield {
+        observation_id: row.id,
+        platform,
+        shuffle,
+        offline,
+        reason_start,
+        reason_end,
+        country,
+      };
+    }
   }
 }
 
@@ -254,13 +279,12 @@ function internField(
   return true;
 }
 
-function writeRowToBuilder(
+function writeRowToSlot(
   builder: Builder,
+  slot: number,
   row: ContextDbRow,
   limit: number,
 ): boolean {
-  const slot = builder.idToSlot.get(row.observation_id);
-  if (slot === undefined) return true;
   return (
     internField(builder, 0, row.platform, slot, limit) &&
     internField(builder, 1, row.shuffle, slot, limit) &&
@@ -324,9 +348,37 @@ export function createContextIndex(db: Database, limit = CONTEXT_INDEX_BYTES) {
       const builder = initBuilder(source, limit);
       if (!builder) return undefined;
       if (builder.maxRows === 0) return commitCache(source, builder);
-      for (const row of queryContextRows(db)) {
-        if (!writeRowToBuilder(builder, row, limit)) {
-          return undefined;
+      const { idToSlot, positions, maxRows } = builder;
+      const seen = new Uint8Array(maxRows);
+      let matched = 0;
+      let overflowed = false;
+      scanObservationContext(db, (row) => {
+        const slot = idToSlot.get(row.observation_id);
+        if (slot === undefined) return;
+        if (seen[slot] === 0) {
+          seen[slot] = 1;
+          matched++;
+        }
+        if (!writeRowToSlot(builder, slot, row, limit)) {
+          overflowed = true;
+          return false;
+        }
+        if (matched === maxRows) return false;
+      });
+      if (overflowed) return undefined;
+      if (matched < maxRows) {
+        const missingIds: string[] = [];
+        for (let slot = 0; slot < maxRows; slot++) {
+          if (seen[slot] === 0) {
+            missingIds.push(source[positions[slot]].id);
+          }
+        }
+        for (const row of queryMissingContextRows(db, missingIds)) {
+          const slot = idToSlot.get(row.observation_id);
+          if (slot === undefined) continue;
+          if (!writeRowToSlot(builder, slot, row, limit)) {
+            return undefined;
+          }
         }
       }
       return commitCache(source, builder);
@@ -346,11 +398,22 @@ export function createContextIndex(db: Database, limit = CONTEXT_INDEX_BYTES) {
       }
       if (rowById.size === 0) return;
       const labels = new Array<string>(FIELD_COUNT);
-      for (const row of queryContextRows(db)) {
+      scanObservationContext(db, (row) => {
         const obs = rowById.get(row.observation_id);
-        if (!obs) continue;
+        if (!obs) return;
+        rowById.delete(row.observation_id);
         fillLabels(labels, row);
         visit(obs, labels);
+        if (rowById.size === 0) return false;
+      });
+      if (rowById.size > 0) {
+        const missingIds = [...rowById.keys()];
+        for (const row of queryMissingContextRows(db, missingIds)) {
+          const obs = rowById.get(row.observation_id);
+          if (!obs) continue;
+          fillLabels(labels, row);
+          visit(obs, labels);
+        }
       }
     },
     /** Visits every extended effective event, in no guaranteed order. */
@@ -371,15 +434,68 @@ export function createContextIndex(db: Database, limit = CONTEXT_INDEX_BYTES) {
       }
       resetCache();
       let builder = initBuilder(source, limit);
+      if (builder) {
+        if (builder.maxRows === 0) {
+          commitCache(source, builder);
+          return;
+        }
+        const { idToSlot, positions, maxRows } = builder;
+        const seen = new Uint8Array(maxRows);
+        let matched = 0;
+        const labels = new Array<string>(FIELD_COUNT);
+        scanObservationContext(db, (row) => {
+          const slot = idToSlot.get(row.observation_id);
+          if (slot === undefined) return;
+          if (seen[slot] === 0) {
+            seen[slot] = 1;
+            matched++;
+          }
+          fillLabels(labels, row);
+          visit(row.observation_id, labels);
+          if (builder && !writeRowToSlot(builder, slot, row, limit)) {
+            builder = undefined;
+          }
+          if (matched === maxRows) return false;
+        });
+        if (matched < maxRows) {
+          const missingIds: string[] = [];
+          for (let slot = 0; slot < maxRows; slot++) {
+            if (seen[slot] === 0) {
+              missingIds.push(source[positions[slot]].id);
+            }
+          }
+          for (const row of queryMissingContextRows(db, missingIds)) {
+            const slot = idToSlot.get(row.observation_id);
+            if (slot === undefined) continue;
+            fillLabels(labels, row);
+            visit(row.observation_id, labels);
+            if (builder && !writeRowToSlot(builder, slot, row, limit)) {
+              builder = undefined;
+            }
+          }
+        }
+        if (builder) commitCache(source, builder);
+        return;
+      }
+
+      const pendingIds = new Set<string>();
+      for (let i = 0; i < source.length; i++) {
+        if (source[i].source === 'extended') pendingIds.add(source[i].id);
+      }
+      if (pendingIds.size === 0) return;
       const labels = new Array<string>(FIELD_COUNT);
-      for (const row of queryContextRows(db)) {
+      scanObservationContext(db, (row) => {
+        if (!pendingIds.delete(row.observation_id)) return;
         fillLabels(labels, row);
         visit(row.observation_id, labels);
-        if (builder && !writeRowToBuilder(builder, row, limit)) {
-          builder = undefined;
+        if (pendingIds.size === 0) return false;
+      });
+      if (pendingIds.size > 0) {
+        for (const row of queryMissingContextRows(db, [...pendingIds])) {
+          fillLabels(labels, row);
+          visit(row.observation_id, labels);
         }
       }
-      if (builder) commitCache(source, builder);
     },
   };
 }

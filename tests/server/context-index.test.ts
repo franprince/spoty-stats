@@ -101,7 +101,9 @@ test('retains a 100k-event extended archive under 8 MiB (< 3 MiB) and serves all
     predicates: {
       effectiveEventQueries: (sql) => sql.includes('effective_events'),
       contextTableScans: (sql) =>
-        sql.includes('JOIN observation_context') && !sql.includes('COUNT(*)'),
+        sql.includes('FROM observation_context') && !sql.includes('COUNT(*)'),
+      observationsFallbackQueries: (sql) =>
+        sql.includes('FROM observations WHERE id IN'),
     },
   });
 
@@ -129,6 +131,7 @@ test('retains a 100k-event extended archive under 8 MiB (< 3 MiB) and serves all
     expect(index.bytes()).toBeLessThan(CONTEXT_INDEX_BYTES);
     expect(queries.counts.effectiveEventQueries).toBe(0);
     expect(queries.counts.contextTableScans).toBe(1);
+    expect(queries.counts.observationsFallbackQueries).toBe(0);
     expect(parseCalls).toBe(0);
 
     // Warm requests across all three views and timezones execute zero SQLite
@@ -144,6 +147,7 @@ test('retains a 100k-event extended archive under 8 MiB (< 3 MiB) and serves all
 
     expect(queries.counts.effectiveEventQueries).toBe(0);
     expect(queries.counts.contextTableScans).toBe(0);
+    expect(queries.counts.observationsFallbackQueries).toBe(0);
     expect(parseCalls).toBe(0);
     expect(placesUtc.eligible).toBe(100_000);
     expect(placesUtc.devices.supplied).toBe(100_000);
@@ -743,5 +747,157 @@ test('caches an empty ContextScan in prepare without querying SQLite when source
     expect(visited).toBe(0);
   } finally {
     db.query = originalQuery;
+  }
+});
+
+test('ignores reconciled rows in observation_context and handles chunked read-only missing-row fallback with malformed JSON', () => {
+  const dir = createTempDir('spoty-ctx-fallback-');
+  const dbPath = join(dir, 'archive.db');
+  const db = trackDatabase(openDatabase(dbPath));
+  const total = 1_250;
+  const platforms = ['iOS 17.4', 'OSX 14.3', 'Android OS 14'];
+  const countries = ['US', 'AR', 'GB'];
+
+  seedExtendedObservations(db, total, (i, ts) =>
+    i === 10
+      ? '{not valid json'
+      : JSON.stringify({
+          ts: new Date(ts).toISOString(),
+          platform: platforms[i % platforms.length],
+          shuffle: i % 2 === 0,
+          offline: i % 5 === 0,
+          reason_start: 'clickrow',
+          reason_end: 'trackdone',
+          conn_country: countries[i % countries.length],
+        }),
+  );
+  syncObservationContext(db);
+
+  // Reconcile 50 rows that still exist in observation_context.
+  db.run('BEGIN');
+  const recStmt = db.prepare(
+    "INSERT INTO reconciliation (observation_id, status, preferred_id, reason) VALUES (?, 'matched', 'ext-0', 'duplicate')",
+  );
+  for (let i = 1; i <= 50; i++) {
+    recStmt.run(`ext-${i}`);
+  }
+  // Delete 1,100 rows (> 500 chunk size) from observation_context, including malformed ext-10.
+  db.run(
+    'DELETE FROM observation_context WHERE CAST(substr(observation_id, 5) AS INTEGER) < 1100',
+  );
+  db.run("UPDATE state SET value = '2' WHERE key = 'revision'");
+  db.run('COMMIT');
+
+  // Reopen read-only with PRAGMA query_only=ON to ensure no writes occur.
+  const reader = trackDatabase(
+    new Database(dbPath, { readonly: true, strict: true }),
+  );
+  reader.run('PRAGMA query_only=ON');
+
+  const analytics = createAnalytics(reader);
+  const f = filters('timezone=UTC');
+  const data = analytics.exploreData(f);
+  expect(data.statisticalAll).toHaveLength(total - 50);
+
+  const cachedIndex = createContextIndex(reader);
+  const uncachedIndex = createContextIndex(reader, 1);
+
+  const cachedContext = createContext(reader, analytics, cachedIndex)(f);
+  const uncachedContext = createContext(reader, analytics, uncachedIndex)(f);
+  expect(cachedContext).toEqual(uncachedContext);
+  expect(cachedContext.eligible).toBe(total - 50);
+  // ext-10 is reconciled (1..50), so let's also verify a non-reconciled malformed row below.
+
+  const cachedPlaces = createContextPlaces(analytics, cachedIndex)(f);
+  const uncachedPlaces = createContextPlaces(analytics, uncachedIndex)(f);
+  expect(cachedPlaces).toEqual(uncachedPlaces);
+
+  const cachedStarts = createContextStarts(analytics, cachedIndex)(f);
+  const uncachedStarts = createContextStarts(analytics, uncachedIndex)(f);
+  expect(cachedStarts).toEqual(uncachedStarts);
+
+  // Verify each() ignores reconciled rows on both cached and over-limit uncached paths.
+  const eachCached = new Map<string, string>();
+  createContextIndex(reader).each(data.statisticalAll, (id, labels) => {
+    eachCached.set(id, labels.join('|'));
+  });
+  const eachUncached = new Map<string, string>();
+  createContextIndex(reader, 1).each(data.statisticalAll, (id, labels) => {
+    eachUncached.set(id, labels.join('|'));
+  });
+  expect(eachCached.size).toBe(total - 50);
+  expect(eachCached.has('ext-1')).toBe(false);
+  expect(eachCached).toEqual(eachUncached);
+
+  // Corrupt a non-reconciled missing row and verify read-only fallback resolves all 6 fields to ''.
+  db.run("UPDATE observations SET raw_json = '{bad json' WHERE id = 'ext-100'");
+  db.run("UPDATE state SET value = '3' WHERE key = 'revision'");
+  const freshAnalytics = createAnalytics(reader);
+  const freshSource = freshAnalytics.exploreData(f).statisticalAll;
+  const corruptedCached = new Map<string, string[]>();
+  createContextIndex(reader).each(freshSource, (id, labels) => {
+    if (id === 'ext-100') corruptedCached.set(id, [...labels]);
+  });
+  const corruptedUncached = new Map<string, string[]>();
+  createContextIndex(reader, 1).each(freshSource, (id, labels) => {
+    if (id === 'ext-100') corruptedUncached.set(id, [...labels]);
+  });
+  expect(corruptedCached.get('ext-100')).toEqual(['', '', '', '', '', '']);
+  expect(corruptedUncached.get('ext-100')).toEqual(['', '', '', '', '', '']);
+});
+
+test('resets cached observation_context statement cleanly after early scan exit so subsequent scans read all rows without fallback', () => {
+  const db = memory();
+  seedExtendedObservations(db, 100, (i, ts) =>
+    JSON.stringify({
+      ts: new Date(ts).toISOString(),
+      platform: `Platform ${i}`,
+      conn_country: 'US',
+    }),
+  );
+  syncObservationContext(db);
+
+  // Reconcile the last row so matched === maxRows triggers an early exit before EOF.
+  db.run(
+    "INSERT INTO reconciliation (observation_id, status, preferred_id, reason) VALUES ('ext-99', 'matched', 'ext-0', 'duplicate')",
+  );
+  db.run("UPDATE state SET value = '2' WHERE key = 'revision'");
+
+  const analytics = createAnalytics(db);
+  const f = filters('timezone=UTC');
+  const data = analytics.exploreData(f);
+
+  const queries = instrumentQueries(db, {
+    predicates: {
+      contextTableScans: (sql) =>
+        sql.includes('FROM observation_context') && !sql.includes('COUNT(*)'),
+      observationsFallbackQueries: (sql) =>
+        sql.includes('FROM observations WHERE id IN'),
+    },
+  });
+
+  try {
+    // First index exits early when matched === maxRows (99 of 100 rows).
+    const first = createContextIndex(db);
+    expect(first.prepare(data.statisticalAll)).toBeDefined();
+
+    // Second index exits early mid-scan due to tight dictionary budget.
+    const tight = createContextIndex(db, 1_200);
+    expect(tight.prepare(data.statisticalAll)).toBeUndefined();
+
+    // Third index on the same db must still read all 99 rows from observation_context
+    // with zero fallback queries to observations.
+    const third = createContextIndex(db);
+    const scan = third.prepare(data.statisticalAll);
+    expect(scan).toBeDefined();
+    expect(queries.counts.contextTableScans).toBe(3);
+    expect(queries.counts.observationsFallbackQueries).toBe(0);
+
+    const firstRes = createContext(db, analytics, first)(f);
+    const thirdRes = createContext(db, analytics, third)(f);
+    expect(thirdRes).toEqual(firstRes);
+    expect(thirdRes.eligible).toBe(99);
+  } finally {
+    queries.restore();
   }
 });

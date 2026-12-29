@@ -13,10 +13,11 @@ import { api } from '../api';
 import { isInvertedDateRange as hasInvertedDateRange } from '../shared/calendar';
 import { formatCalendarDate } from '../shared/format';
 import type {
+  SoundtrackBounds,
+  SoundtrackChoices,
   SoundtrackJob,
   SoundtrackOptions,
   SoundtrackPreview,
-  SoundtrackSetup,
 } from '../shared/soundtrack';
 import {
   soundtrackDefaultTitles,
@@ -36,7 +37,10 @@ import {
   resolveDashboardPeriod,
   type PreferredSoundtrackPreset,
 } from './favorites/soundtrack-presets';
-import { SoundtrackExclusions } from './SoundtrackExclusions';
+import {
+  SoundtrackExclusions,
+  type ExclusionChoice,
+} from './SoundtrackExclusions';
 import {
   Button,
   ButtonLink,
@@ -60,6 +64,7 @@ const SoundtrackPlayer = lazyWithRetry(() => import('./SoundtrackPlayer'), {
 
 const STATUS_POLL_INTERVAL_MS = 1000;
 const MAX_TIMEOUT_MS = 2_147_483_647;
+const EMPTY_ARTIST_CHOICES: ExclusionChoice[] = [];
 
 function parseDurationSeconds(value: string): number | null {
   const trimmed = value.trim();
@@ -146,7 +151,7 @@ export function SoundtrackStudio({
   const bounds = useQuery({
     queryKey: ['soundtrack', timezone],
     queryFn: () =>
-      api<SoundtrackSetup>(
+      api<SoundtrackBounds>(
         '/api/soundtrack?timezone=' + encodeURIComponent(timezone),
       ),
     enabled: active,
@@ -320,6 +325,14 @@ export function SoundtrackStudio({
   const titleShown = shown('title', titleError);
   const hasCollapsedError = Boolean(secondsShown || titleShown);
   const showMore = moreOpen || hasCollapsedError;
+  const choices = useQuery({
+    queryKey: ['soundtrack-choices'],
+    queryFn: () => api<SoundtrackChoices>('/api/soundtrack/choices'),
+    enabled: active && showMore,
+  });
+  const choicesLoading =
+    !choices.data && (!choices.error || choices.isFetching);
+  const choicesError = !choices.data ? choices.error : null;
   const moreOverrides: string[] = [];
   if (settings.top !== 7) moreOverrides.push(`Top ${settings.top}`);
   if (options.seconds !== 45) moreOverrides.push(`${options.seconds}s`);
@@ -360,12 +373,13 @@ export function SoundtrackStudio({
   };
   const genreChoices = useMemo(
     () =>
-      (bounds.data?.genres ?? []).map((genre) => ({
+      (choices.data?.genres ?? []).map((genre) => ({
         key: genre,
         name: genre,
       })),
-    [bounds.data?.genres],
+    [choices.data?.genres],
   );
+  const artistChoices = choices.data?.artists ?? EMPTY_ARTIST_CHOICES;
   const handleExcludeGenres = useCallback((genres: string[]) => {
     setSettings((old) => ({ ...old, exclude_genres: genres }));
   }, []);
@@ -474,7 +488,7 @@ export function SoundtrackStudio({
       // New listens may have arrived since the period was read. The
       // preview carries the period it was built from, so adopt it;
       // otherwise the export waits for the next poll.
-      client.setQueryData<SoundtrackSetup>(
+      client.setQueryData<SoundtrackBounds>(
         ['soundtrack', timezone],
         (old) => old && { ...old, ...built.data.bounds },
       );
@@ -909,14 +923,27 @@ export function SoundtrackStudio({
                         choices={genreChoices}
                         selected={settings.exclude_genres}
                         onChange={handleExcludeGenres}
+                        loading={choicesLoading}
+                        error={Boolean(choicesError)}
                       />
                       <SoundtrackExclusions
                         label="Exclude artists"
                         noun="artist"
-                        choices={bounds.data.artists}
+                        choices={artistChoices}
                         selected={settings.exclude_artists}
                         onChange={handleExcludeArtists}
+                        loading={choicesLoading}
+                        error={Boolean(choicesError)}
                       />
+                      {choicesError && (
+                        <InlineError
+                          className="soundtrack-exclusions-error"
+                          title="Couldn't load exclusion choices."
+                          message={choicesError.message}
+                          onRetry={() => void choices.refetch()}
+                          retryDisabled={choices.isFetching}
+                        />
+                      )}
                     </>
                   )}
                 </div>

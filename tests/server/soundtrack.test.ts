@@ -428,6 +428,7 @@ test('video HTTP routes enforce sign-in and origin checks, and bound full histor
   });
   for (const path of [
     '/api/soundtrack',
+    '/api/soundtrack/choices',
     '/api/soundtrack/jobs/00000000-0000-4000-8000-000000000000/download',
   ]) {
     expect(

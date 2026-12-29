@@ -15,6 +15,8 @@ export const SoundtrackExclusions = memo(function SoundtrackExclusions({
   choices,
   selected,
   onChange,
+  loading = false,
+  error = false,
 }: {
   label: string;
   /** Singular, lower case: "genre", "artist". */
@@ -22,6 +24,8 @@ export const SoundtrackExclusions = memo(function SoundtrackExclusions({
   choices: ExclusionChoice[];
   selected: string[];
   onChange: (keys: string[]) => void;
+  loading?: boolean;
+  error?: boolean;
 }) {
   const id = useId();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -122,12 +126,17 @@ export const SoundtrackExclusions = memo(function SoundtrackExclusions({
           aria-activedescendant={activeOptionId}
           aria-autocomplete="list"
           autoComplete="off"
+          aria-busy={loading || undefined}
           placeholder={
-            choices.length
-              ? `Type ${noun === 'artist' ? 'an' : 'a'} ${noun}…`
-              : `No ${noun}s saved yet`
+            loading
+              ? `Loading ${noun}s…`
+              : error
+                ? `Couldn't load ${noun}s`
+                : choices.length
+                  ? `Type ${noun === 'artist' ? 'an' : 'a'} ${noun}…`
+                  : `No ${noun}s saved yet`
           }
-          disabled={!choices.length}
+          disabled={loading || error || !choices.length}
           value={query}
           onFocus={() => {
             if (matches.length > 0) setOpen(true);

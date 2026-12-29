@@ -2154,3 +2154,77 @@ it('keeps the selected life chapter marked when two chapters clamp to the same h
   expect(chapterSelect).not.toHaveClass('is-chosen');
   expect(customChip).toHaveAttribute('aria-pressed', 'true');
 });
+
+it('keeps the chosen calendar year or life chapter marked when both share the same dates', async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (url.startsWith('/api/soundtrack?')) return json(bounds);
+      if (url === '/api/chapters') {
+        return json({
+          chapters: [
+            {
+              id: 'year-2024',
+              title: 'Gap year',
+              note: '',
+              from_day: '2024-01-01',
+              to_day: '2024-12-31',
+            },
+          ],
+        });
+      }
+      return json({ jobs: [] });
+    }),
+  );
+  await mount();
+
+  const yearSelect = await screen.findByLabelText('Calendar year');
+  const chapterSelect = await screen.findByLabelText('Life chapter');
+  const customChip = screen.getByRole('button', { name: 'Custom dates' });
+  const start = screen.getByLabelText('Video starts');
+  const end = screen.getByLabelText('Video ends');
+
+  // Selecting the calendar year keeps the year marked instead of switching to the matching chapter.
+  await user.selectOptions(yearSelect, '2024');
+  expect(yearSelect).toHaveValue('2024');
+  expect(yearSelect).toHaveClass('is-chosen');
+  expect(chapterSelect).toHaveValue('');
+  expect(chapterSelect).not.toHaveClass('is-chosen');
+  expect(customChip).toHaveAttribute('aria-pressed', 'false');
+  expect(start).toHaveValue('2024-01-01');
+  expect(end).toHaveValue('2024-12-31');
+
+  // Changing an unrelated setting preserves the chosen year while the dates still match.
+  await user.selectOptions(screen.getByLabelText('Ranking window'), 'year');
+  expect(yearSelect).toHaveValue('2024');
+  expect(yearSelect).toHaveClass('is-chosen');
+  expect(chapterSelect).toHaveValue('');
+  expect(chapterSelect).not.toHaveClass('is-chosen');
+
+  // Alternately selecting the chapter marks the chapter and clears the year selection.
+  await user.selectOptions(chapterSelect, 'year-2024');
+  expect(chapterSelect).toHaveValue('year-2024');
+  expect(chapterSelect).toHaveClass('is-chosen');
+  expect(yearSelect).toHaveValue('');
+  expect(yearSelect).not.toHaveClass('is-chosen');
+  expect(customChip).toHaveAttribute('aria-pressed', 'false');
+  expect(start).toHaveValue('2024-01-01');
+  expect(end).toHaveValue('2024-12-31');
+
+  // Switching back to the calendar year marks the year again and clears the chapter.
+  await user.selectOptions(yearSelect, '2024');
+  expect(yearSelect).toHaveValue('2024');
+  expect(yearSelect).toHaveClass('is-chosen');
+  expect(chapterSelect).toHaveValue('');
+  expect(chapterSelect).not.toHaveClass('is-chosen');
+
+  // Editing dates away clears both presets and activates Custom dates.
+  await user.clear(end);
+  await user.type(end, '2024-12-15');
+  expect(yearSelect).toHaveValue('');
+  expect(yearSelect).not.toHaveClass('is-chosen');
+  expect(chapterSelect).toHaveValue('');
+  expect(chapterSelect).not.toHaveClass('is-chosen');
+  expect(customChip).toHaveAttribute('aria-pressed', 'true');
+});

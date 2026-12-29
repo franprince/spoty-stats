@@ -34,6 +34,7 @@ import {
   clampYearRange,
   matchSoundtrackPreset,
   resolveDashboardPeriod,
+  type PreferredSoundtrackPreset,
 } from './favorites/soundtrack-presets';
 import { SoundtrackExclusions } from './SoundtrackExclusions';
 import {
@@ -96,9 +97,8 @@ export function SoundtrackStudio({
     },
   );
   const [secondsDraft, setSecondsDraft] = useState('45');
-  const [selectedChapterId, setSelectedChapterId] = useState<string | null>(
-    null,
-  );
+  const [selectedPreset, setSelectedPreset] =
+    useState<PreferredSoundtrackPreset | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   // Field errors stay quiet while typing: a field shows its error once it has
   // been left, or once a preview was asked for with invalid settings.
@@ -212,7 +212,7 @@ export function SoundtrackStudio({
     availableChapters,
     boundsFrom,
     boundsTo,
-    selectedChapterId,
+    selectedPreset,
   );
   const matchedYear = matchedPreset.kind === 'year' ? matchedPreset.year : null;
   const matchedChapter =
@@ -365,7 +365,7 @@ export function SoundtrackStudio({
     key: K,
     value: (typeof settings)[K],
   ) {
-    if (key === 'from' || key === 'to') setSelectedChapterId(null);
+    if (key === 'from' || key === 'to') setSelectedPreset(null);
     setSettings((old) => ({ ...old, [key]: value }));
   }
   async function action(fn: () => Promise<void>) {
@@ -469,7 +469,7 @@ export function SoundtrackStudio({
                 <Chip
                   selected={settings.period === 'full'}
                   onClick={() => {
-                    setSelectedChapterId(null);
+                    setSelectedPreset(null);
                     setSettings((old) => ({
                       ...old,
                       period: 'full',
@@ -484,7 +484,7 @@ export function SoundtrackStudio({
                   selected={matchedPreset.kind === 'custom'}
                   onClick={() => {
                     if (settings.period === 'full') {
-                      setSelectedChapterId(null);
+                      setSelectedPreset(null);
                       setSettings((old) => ({
                         ...old,
                         period: 'custom',
@@ -505,13 +505,10 @@ export function SoundtrackStudio({
                 value={matchedYear === null ? '' : String(matchedYear)}
                 disabled={years.length === 0}
                 onChange={(event) => {
-                  const range = clampYearRange(
-                    Number(event.target.value),
-                    boundsFrom,
-                    boundsTo,
-                  );
+                  const year = Number(event.target.value);
+                  const range = clampYearRange(year, boundsFrom, boundsTo);
                   if (!range) return;
-                  setSelectedChapterId(null);
+                  setSelectedPreset({ kind: 'year', year });
                   setSettings((old) => ({
                     ...old,
                     period: 'custom',
@@ -546,7 +543,7 @@ export function SoundtrackStudio({
                       boundsTo,
                     );
                     if (!range) return;
-                    setSelectedChapterId(picked.id);
+                    setSelectedPreset({ kind: 'chapter', id: picked.id });
                     setSettings((old) => ({
                       ...old,
                       period: 'custom',
@@ -572,7 +569,7 @@ export function SoundtrackStudio({
                   size="compact"
                   className="soundtrack-dashboard-shortcut"
                   onClick={() => {
-                    setSelectedChapterId(null);
+                    setSelectedPreset(null);
                     setSettings((old) => ({
                       ...old,
                       period: 'custom',
@@ -622,7 +619,7 @@ export function SoundtrackStudio({
                     title="Swap start and end dates"
                     focusTargetRef={fromInputRef}
                     onSwap={() => {
-                      setSelectedChapterId(null);
+                      setSelectedPreset(null);
                       setSettings((old) => ({
                         ...old,
                         from: options.to,

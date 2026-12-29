@@ -20,6 +20,9 @@ export type SoundtrackPresetMatch =
   | { kind: 'year'; year: number }
   | { kind: 'custom' };
 
+export type PreferredSoundtrackPreset =
+  { kind: 'chapter'; id: string } | { kind: 'year'; year: number };
+
 export interface ResolvedDashboardPeriod extends DateRange {
   label: string;
 }
@@ -157,6 +160,21 @@ function chapterMatchesRange(
   );
 }
 
+function yearMatchesRange(
+  year: number,
+  from: string,
+  to: string,
+  boundsFrom: string,
+  boundsTo: string,
+): boolean {
+  const exact = yearDates(year);
+  const clamped = clampYearRange(year, boundsFrom, boundsTo);
+  return (
+    (from === exact.from && to === exact.to) ||
+    (clamped !== null && from === clamped.from && to === clamped.to)
+  );
+}
+
 /** Match custom soundtrack dates against saved chapters or recorded calendar years. */
 export function matchSoundtrackPreset(
   period: 'full' | 'custom',
@@ -166,19 +184,29 @@ export function matchSoundtrackPreset(
   chapters: readonly ParsedChapter[],
   boundsFrom: string,
   boundsTo: string,
-  preferredChapterId?: string | null,
+  preferredPreset?: PreferredSoundtrackPreset | null,
 ): SoundtrackPresetMatch {
   if (period === 'full') return { kind: 'full' };
 
-  if (preferredChapterId) {
+  if (preferredPreset?.kind === 'chapter') {
     const preferred = chapters.find(
-      (chapter) => chapter.id === preferredChapterId,
+      (chapter) => chapter.id === preferredPreset.id,
     );
     if (
       preferred &&
       chapterMatchesRange(preferred, from, to, boundsFrom, boundsTo)
     ) {
       return { kind: 'chapter', chapter: preferred };
+    }
+  } else if (preferredPreset?.kind === 'year') {
+    const preferred = years.find(
+      (choice) => choice.year === preferredPreset.year,
+    );
+    if (
+      preferred &&
+      yearMatchesRange(preferred.year, from, to, boundsFrom, boundsTo)
+    ) {
+      return { kind: 'year', year: preferred.year };
     }
   }
 
@@ -189,12 +217,7 @@ export function matchSoundtrackPreset(
   }
 
   for (const choice of years) {
-    const exact = yearDates(choice.year);
-    const clamped = clampYearRange(choice.year, boundsFrom, boundsTo);
-    if (
-      (from === exact.from && to === exact.to) ||
-      (clamped !== null && from === clamped.from && to === clamped.to)
-    ) {
+    if (yearMatchesRange(choice.year, from, to, boundsFrom, boundsTo)) {
       return { kind: 'year', year: choice.year };
     }
   }

@@ -2,15 +2,19 @@ import { expect, test } from 'bun:test';
 import type { StoryAlbum } from '../../src/shared/listening-stories';
 import type { Observation } from '../../src/shared/types';
 import { artistProfileMap, createArtists } from '../../src/server/artists';
+import { createAnalytics } from '../../src/server/analytics';
 import {
   createCatalog,
   mergeCatalog,
   setImageOverride,
 } from '../../src/server/catalog';
 import { openDatabase, readState } from '../../src/server/database';
+import { createHomeTimeline } from '../../src/server/home-timeline';
 import { importHistory } from '../../src/server/importer';
+import { createListeningStories } from '../../src/server/listening-stories';
 import { createStoryArtwork } from '../../src/server/story-artwork';
-import { uri } from './fixtures/database';
+import { seedArtworkEdgeCases } from './fixtures/artwork-dataset';
+import { filters, uri } from './fixtures/database';
 import {
   createCountingCatalog,
   instrumentQueries,
@@ -820,6 +824,275 @@ test('createStoryArtwork reflects mergeCatalog, setImageOverride, and catalog.se
     setImageOverride(db, 'artist', id(50), null);
     const afterHide = resolveArtistImage();
     expect(afterHide['artist:fresh artist']?.image).toBeNull();
+  } finally {
+    db.close();
+  }
+});
+
+test('captureCandidate caches negative track misses so repeat plays of uncataloged tracks invoke trackWithArtwork only once', () => {
+  const db = openDatabase(':memory:');
+  try {
+    mergeCatalog(
+      db,
+      'track',
+      id(1),
+      {
+        name: 'Cataloged Song',
+        artist: 'Known Artist',
+        album: 'Known Album',
+        image: 'https://i.scdn.co/image/cataloged1',
+      },
+      'spotify-api',
+    );
+    mergeCatalog(
+      db,
+      'track',
+      id(2),
+      {
+        name: 'Hidden Song',
+        artist: 'Hidden Artist',
+        album: 'Hidden Album',
+        image: 'https://i.scdn.co/image/hidden2',
+      },
+      'spotify-api',
+    );
+    setImageOverride(db, 'track', id(2), null);
+    mergeCatalog(
+      db,
+      'track',
+      id(3),
+      {
+        name: 'Alias Image Song',
+        artist: 'Alias Artist',
+        album: 'Alias Album',
+        image: 'https://i.scdn.co/image/alias3',
+      },
+      'spotify-api',
+    );
+
+    const baseCatalog = createCatalog(db);
+    const probesByKey = new Map<string, number>();
+    const instrumentedCatalog: ReturnType<typeof createCatalog> = {
+      ...baseCatalog,
+      snapshot: () => {
+        const snap = baseCatalog.snapshot();
+        return {
+          ...snap,
+          trackArtworkIndex: () => {
+            const idx = snap.trackArtworkIndex();
+            return {
+              hasTrackArtwork: idx.hasTrackArtwork,
+              trackWithArtwork: (name, artist, u) => {
+                const probeKey =
+                  u && !u.startsWith('local:music:') ? u : `${artist}:${name}`;
+                probesByKey.set(probeKey, (probesByKey.get(probeKey) ?? 0) + 1);
+                return idx.trackWithArtwork(name, artist, u);
+              },
+            };
+          },
+        };
+      },
+    };
+
+    const art = createStoryArtwork(instrumentedCatalog, new Map());
+    const uncatalogedSpotify = makeRow(10, {
+      title: 'Missing Spotify Song',
+      artist: 'Missing Artist',
+      album: 'Missing Album',
+      uri: uri(99),
+    });
+    const uncatalogedLocal = makeRow(11, {
+      title: 'Missing Local Song',
+      artist: 'Local Artist',
+      album: 'Local Album',
+      uri: 'local:music:local artist:missing local song',
+    });
+    const catalogedRow = makeRow(12, {
+      title: 'Cataloged Song',
+      artist: 'Known Artist',
+      album: 'Known Album',
+      uri: uri(1),
+    });
+
+    for (let i = 0; i < 5; i++) {
+      art.captureCandidate(
+        uncatalogedSpotify,
+        'missing artist',
+        uri(99),
+        'missing artist:missing album',
+      );
+      art.captureCandidate(
+        uncatalogedLocal,
+        'local artist',
+        uncatalogedLocal.uri!,
+        'local artist:local album',
+      );
+      art.captureCandidate(
+        catalogedRow,
+        'known artist',
+        uri(1),
+        'known artist:known album',
+      );
+    }
+
+    expect(probesByKey.get(uri(99))).toBe(1);
+    expect(probesByKey.get('Local Artist:Missing Local Song')).toBe(1);
+    expect(probesByKey.get(uri(1))).toBe(1);
+
+    // An uncataloged representative under an aliased trackKey must not block
+    // a later member row with saved artwork under the same trackKey.
+    const uncatalogedAliasRep = makeRow(13, {
+      title: 'Alias Rep',
+      artist: 'Alias Artist',
+      album: 'Alias Album',
+      uri: uri(100),
+    });
+    const catalogedAliasMember = makeRow(14, {
+      title: 'Alias Image Song',
+      artist: 'Alias Artist',
+      album: 'Alias Album',
+      uri: uri(3),
+    });
+    art.captureCandidate(uncatalogedAliasRep, 'alias artist', uri(100));
+    art.captureCandidate(uncatalogedAliasRep, 'alias artist', uri(100));
+    art.captureCandidate(catalogedAliasMember, 'alias artist', uri(100));
+    expect(probesByKey.get(uri(100))).toBe(1);
+
+    // A null-override track seen before an aliased image track stays hidden.
+    const hiddenRow = makeRow(15, {
+      title: 'Hidden Song',
+      artist: 'Hidden Artist',
+      album: 'Hidden Album',
+      uri: uri(2),
+    });
+    art.captureCandidate(hiddenRow, 'hidden artist', uri(2));
+    art.captureCandidate(catalogedAliasMember, 'hidden artist', uri(2));
+
+    const resolved = art.resolveKeys(
+      ['track:' + uri(100), 'track:' + uri(2), 'track:' + uri(1)],
+      {
+        tracks: new Map([
+          [uri(100), { title: 'Alias Rep', artist: 'Alias Artist' }],
+          [uri(2), { title: 'Hidden Song', artist: 'Hidden Artist' }],
+          [uri(1), { title: 'Cataloged Song', artist: 'Known Artist' }],
+        ]),
+      },
+    );
+    expect(resolved['track:' + uri(100)]?.image).toBe(
+      'https://i.scdn.co/image/alias3',
+    );
+    expect(resolved['track:' + uri(2)]?.image).toBeNull();
+    expect(resolved['track:' + uri(1)]?.image).toBe(
+      'https://i.scdn.co/image/cataloged1',
+    );
+  } finally {
+    db.close();
+  }
+});
+
+test('negative-miss caching probes repeated uncataloged plays once and keeps seedArtworkEdgeCases media identical', () => {
+  const db = openDatabase(':memory:');
+  try {
+    const { groupKey } = seedArtworkEdgeCases(db, {
+      filename: 'edge-cases.json',
+      includeAlbumCatalog: true,
+    });
+    const uncatalogedUri = uri(999);
+    importHistory(
+      db,
+      'uncataloged-repeats.json',
+      Array.from({ length: 8 }, (_, i) => ({
+        ts: `2025-02-${String(i + 2).padStart(2, '0')}T10:00:00Z`,
+        ms_played: 180000,
+        master_metadata_track_name: 'Uncataloged Repeat',
+        master_metadata_album_artist_name: 'Uncataloged Artist',
+        master_metadata_album_album_name: 'Uncataloged Album',
+        spotify_track_uri: uncatalogedUri,
+        skipped: false,
+      })),
+    );
+
+    const analytics = createAnalytics(db);
+    const f = filters('&content=all');
+
+    const makeInstrumented = () => {
+      const baseCatalog = createCatalog(db);
+      let uncatalogedProbes = 0;
+      const catalog: ReturnType<typeof createCatalog> = {
+        ...baseCatalog,
+        snapshot: () => {
+          const snap = baseCatalog.snapshot();
+          return {
+            ...snap,
+            trackArtworkIndex: () => {
+              const idx = snap.trackArtworkIndex();
+              return {
+                hasTrackArtwork: idx.hasTrackArtwork,
+                trackWithArtwork: (name, artist, u) => {
+                  if (u === uncatalogedUri) uncatalogedProbes++;
+                  return idx.trackWithArtwork(name, artist, u);
+                },
+              };
+            },
+          };
+        },
+      };
+      return { catalog, getProbes: () => uncatalogedProbes };
+    };
+
+    const homeInst = makeInstrumented();
+    const home = createHomeTimeline(db, analytics, false, homeInst.catalog)(f);
+    expect(homeInst.getProbes()).toBe(1);
+
+    const storyInst = makeInstrumented();
+    const stories = createListeningStories(
+      db,
+      analytics,
+      () => Date.parse('2025-04-01'),
+      false,
+      storyInst.catalog,
+    )(f);
+    expect(storyInst.getProbes()).toBe(1);
+
+    // Pre-window vs in-window fallback order preserved.
+    expect(home.media['artist:fallbackartist']?.image).toBe(
+      'https://i.scdn.co/image/oldfallback1',
+    );
+    expect(home.media['album:fallbackartist:fallbackalbum']?.image).toBe(
+      'https://i.scdn.co/image/oldfallback1',
+    );
+    expect(stories.media!['artist:fallbackartist']?.image).toBe(
+      'https://i.scdn.co/image/newfallback2',
+    );
+    expect(stories.media!['album:fallbackartist:fallbackalbum']?.image).toBe(
+      'https://i.scdn.co/image/newfallback2',
+    );
+    // Hidden overrides, aliased track, grouped artist, and direct covers preserved.
+    expect(home.media['artist:hiddenartist']?.image).toBeNull();
+    expect(home.media['album:hiddenartist:hiddenalbum']?.image).toBeNull();
+    expect(home.media['track:' + uri(3)]?.image).toBeNull();
+    expect(home.media['track:' + uri(4)]?.image).toBe(
+      'https://i.scdn.co/image/aliascover5',
+    );
+    expect(home.media['artist:' + groupKey]?.image).toBe(
+      'https://i.scdn.co/image/groupcover7',
+    );
+    expect(stories.media!['artist:' + groupKey]?.image).toBe(
+      'https://i.scdn.co/image/groupcover7',
+    );
+    expect(home.media['artist:directartist']?.image).toBe(
+      'https://i.scdn.co/image/directartist90',
+    );
+    expect(home.media['album:directartist:directalbum']?.image).toBe(
+      'https://i.scdn.co/image/directalbum91',
+    );
+    expect(home.media['track:' + uncatalogedUri]).toEqual({
+      kind: 'track',
+      name: 'Uncataloged Repeat',
+      artist: 'Uncataloged Artist',
+      image: null,
+      artwork_kind: null,
+    });
   } finally {
     db.close();
   }

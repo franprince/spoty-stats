@@ -45,9 +45,10 @@ export function createStoryArtwork(
   const hasTrackArtwork = artworkIndex.hasTrackArtwork;
   const artworkTracks = new Map<string, CatalogItem | null>();
   const trackWithArtwork = (row: Observation) => {
+    const uri = row.uri;
     const key =
-      row.uri && !row.uri.startsWith('local:music:')
-        ? row.uri
+      uri && (uri.charCodeAt(0) !== 108 || !uri.startsWith('local:music:'))
+        ? uri
         : `\u0000${row.artist}\u0000${row.title}`;
     let item = artworkTracks.get(key);
     if (item === undefined) {
@@ -58,9 +59,8 @@ export function createStoryArtwork(
   };
   const artistCandidates = new Map<string, Observation>();
   const albumCandidates = new Map<string, Observation>();
-  const trackCandidates = new Map<string, Observation[]>();
-  const trackHasImage = new Set<string>();
-  const trackHasNullOverride = new Set<string>();
+  const trackImageCandidates = new Map<string, Observation>();
+  const trackNullCandidates = new Map<string, Observation>();
   const cachedTrack = (row: Observation, uri = row.uri) => {
     const key = uri || `${normalize(row.artist)}:${normalize(row.title)}`;
     if (!trackCatalog.has(key))
@@ -223,45 +223,37 @@ export function createStoryArtwork(
   }
   function captureCandidate(
     row: Observation,
-    target: {
-      artistKey?: string;
-      trackKey?: string;
-      albumKey?: string | null;
-    },
+    artistKey?: string,
+    trackKey?: string,
+    albumKey?: string | null,
   ) {
     if (!hasTrackArtwork) return;
     const needArtist =
-      target.artistKey !== undefined && !artistCandidates.has(target.artistKey);
+      artistKey !== undefined && !artistCandidates.has(artistKey);
     const needTrack =
-      target.trackKey !== undefined && !trackHasImage.has(target.trackKey);
+      trackKey !== undefined && !trackImageCandidates.has(trackKey);
     const needAlbum =
-      Boolean(target.albumKey && row.album) &&
-      !albumCandidates.has(target.albumKey!);
+      Boolean(albumKey && row.album) && !albumCandidates.has(albumKey!);
     if (!needArtist && !needTrack && !needAlbum) return;
     const sourceTrack = trackWithArtwork(row);
     if (!sourceTrack) return;
     const hasImage = safeImage(sourceTrack.image) !== null;
-    if (needArtist && hasImage) artistCandidates.set(target.artistKey!, row);
+    if (needArtist && hasImage) artistCandidates.set(artistKey!, row);
     if (
       needAlbum &&
       hasImage &&
       sourceTrack.album &&
-      normalize(sourceTrack.album) === normalize(row.album!)
+      (sourceTrack.album === row.album ||
+        normalize(sourceTrack.album) === normalize(row.album!))
     ) {
-      albumCandidates.set(target.albumKey!, row);
+      albumCandidates.set(albumKey!, row);
     }
     if (needTrack) {
-      const key = target.trackKey!;
+      const key = trackKey!;
       if (hasImage) {
-        const list = trackCandidates.get(key) ?? [];
-        list.push(row);
-        trackCandidates.set(key, list);
-        trackHasImage.add(key);
-      } else if (!trackHasNullOverride.has(key)) {
-        const list = trackCandidates.get(key) ?? [];
-        list.push(row);
-        trackCandidates.set(key, list);
-        trackHasNullOverride.add(key);
+        trackImageCandidates.set(key, row);
+      } else if (!trackNullCandidates.has(key)) {
+        trackNullCandidates.set(key, row);
       }
     }
   }
@@ -339,10 +331,24 @@ export function createStoryArtwork(
         },
         track(trackKey) {
           let resolved = false;
-          for (const candidate of trackCandidates.get(trackKey) ?? []) {
-            if (fallbackTrack(candidate, trackKey, cachedTrack(candidate))) {
+          const nullCandidate = trackNullCandidates.get(trackKey);
+          if (
+            nullCandidate &&
+            fallbackTrack(nullCandidate, trackKey, cachedTrack(nullCandidate))
+          ) {
+            resolved = true;
+          }
+          if (!resolved) {
+            const imageCandidate = trackImageCandidates.get(trackKey);
+            if (
+              imageCandidate &&
+              fallbackTrack(
+                imageCandidate,
+                trackKey,
+                cachedTrack(imageCandidate),
+              )
+            ) {
               resolved = true;
-              break;
             }
           }
           const last = labels.lastTracks?.get(trackKey);

@@ -462,30 +462,34 @@ describe('Coverage as tape', () => {
     const renderedMonths = () =>
       new Set(dayStateSpy.mock.calls.map(([day]) => day.slice(0, 7)));
 
+    // Switch to 2025 (all 12 months on tape) to verify cross-month re-render isolation.
+    await user.click(yearButton(2025));
+    await monthsHeading(2025);
+
     // Initial activeIndex is 0 (January). Clicking another January day affects only January.
     dayStateSpy.mockClear();
-    await user.click(dayButton('2026-01-04: 2 records'));
-    expect(renderedMonths()).toEqual(new Set(['2026-01']));
+    await user.click(dayButton('2025-01-04: 0 records'));
+    expect(renderedMonths()).toEqual(new Set(['2025-01']));
 
     // Clicking a day in March affects only January (previous) and March (new).
     dayStateSpy.mockClear();
-    await user.click(dayButton('2026-03-10: 0 records'));
-    expect(renderedMonths()).toEqual(new Set(['2026-01', '2026-03']));
+    await user.click(dayButton('2025-03-10: 0 records'));
+    expect(renderedMonths()).toEqual(new Set(['2025-01', '2025-03']));
 
     // Moving focus with PageDown to April without changing selectedDay affects only March and April.
     dayStateSpy.mockClear();
     await user.keyboard('{PageDown}');
-    expect(dayButton('2026-04-10: 0 records')).toHaveFocus();
-    expect(dayButton('2026-04-10: 0 records')).toHaveAttribute('tabindex', '0');
-    expect(dayButton('2026-03-10: 0 records')).toHaveAttribute(
+    expect(dayButton('2025-04-10: 0 records')).toHaveFocus();
+    expect(dayButton('2025-04-10: 0 records')).toHaveAttribute('tabindex', '0');
+    expect(dayButton('2025-03-10: 0 records')).toHaveAttribute(
       'tabindex',
       '-1',
     );
-    expect(dayButton('2026-03-10: 0 records')).toHaveAttribute(
+    expect(dayButton('2025-03-10: 0 records')).toHaveAttribute(
       'aria-pressed',
       'true',
     );
-    expect(renderedMonths()).toEqual(new Set(['2026-03', '2026-04']));
+    expect(renderedMonths()).toEqual(new Set(['2025-03', '2025-04']));
     expect(dayStateSpy).toHaveBeenCalledTimes(61);
   });
 
@@ -734,9 +738,7 @@ describe('Coverage as tape', () => {
     ).toHaveTextContent(
       '2026-01-04: 2 records (Extended history 1, Recent activity 1)',
     );
-    expect(
-      monthTape('February').querySelector('.coverage-selection'),
-    ).toBeNull();
+    expect(document.querySelectorAll('.cov-selection-near')).toHaveLength(1);
     const gap = dayButton('2026-01-05: 0 records');
     expect(gap).toHaveAttribute('data-gap');
     expect(gap).not.toHaveAttribute('data-off');
@@ -841,18 +843,69 @@ describe('Coverage as tape', () => {
     expect(monthTape('January')).toHaveTextContent(
       '2 blank stretches, longest 5 days, Jan 5 – Jan 9',
     );
-    expect(monthTape('February')).toHaveTextContent('Not on the tape');
+    expect(monthTape('February')).toBeUndefined();
+    const notes2026 = [
+      ...document.querySelectorAll<HTMLElement>('.cov-off-tape-note'),
+    ];
+    expect(notes2026).toHaveLength(1);
+    expect(notes2026[0]).toHaveTextContent(
+      'February – December · Not on the tape',
+    );
+    expect(within(notes2026[0]).queryAllByRole('button')).toHaveLength(0);
     expect(yearButton(2026)).toHaveTextContent('3 of 10 days');
     expect(yearButton(2024)).toHaveTextContent(
       '1 blank stretch, 304 days, Mar 3 – Dec 31',
     );
     await user.click(yearButton(2024));
     await monthsHeading(2024);
-    expect(monthTape('January')).toHaveTextContent('Not on the tape');
+    expect(monthTape('January')).toBeUndefined();
+    expect(monthTape('February')).toBeUndefined();
+    const notes2024 = [
+      ...document.querySelectorAll<HTMLElement>('.cov-off-tape-note'),
+    ];
+    expect(notes2024).toHaveLength(1);
+    expect(notes2024[0]).toHaveTextContent(
+      'January – February · Not on the tape',
+    );
     expect(monthTape('March')).toHaveTextContent('2 of 31 days');
     expect(monthTape('March')).toHaveTextContent(
       '1 blank stretch, 29 days, Mar 3 – Mar 31',
     );
+
+    // A wholly blank year on the tape keeps all 12 expanded month spines.
+    await user.click(yearButton(2025));
+    await monthsHeading(2025);
+    expect(document.querySelectorAll('.cov-off-tape-note')).toHaveLength(0);
+    expect(monthTape('January')).toHaveTextContent('0 of 31 days');
+    expect(monthTape('January')).toHaveTextContent('No records');
+    expect(monthTape('December')).toHaveTextContent('0 of 31 days');
+  });
+
+  it('collapses a single off-tape month without repeating the month name', async () => {
+    const singleOffReport: DashboardReport = {
+      ...tapeReport,
+      coverage: {
+        ...tapeReport.coverage,
+        first: '2026-01-01T12:00:00.000Z',
+        last: '2026-11-20T12:00:00.000Z',
+      },
+    };
+    mount(
+      respondCoverage(
+        { '2026': [on('2026-01-01'), on('2026-11-20')] },
+        '2026-01-01',
+        '2026-11-20',
+      ),
+      singleOffReport,
+    );
+    await tower();
+    expect(monthTape('November')).toHaveTextContent('1 of 20 days');
+    expect(monthTape('December')).toBeUndefined();
+    const notes = [
+      ...document.querySelectorAll<HTMLElement>('.cov-off-tape-note'),
+    ];
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toHaveTextContent(/^December · Not on the tape$/);
   });
 
   it('lists the sources on the tape', async () => {
@@ -1143,7 +1196,7 @@ describe('Coverage for keyboards and screen readers', () => {
     );
   });
 
-  it('uses a single Tab stop across all 12 months with arrow and PageUp/PageDown navigation and resets on year change', async () => {
+  it('uses a single Tab stop across on-tape months with arrow and PageUp/PageDown navigation and resets on year change', async () => {
     const user = userEvent.setup();
     mount();
     await tower();
@@ -1153,7 +1206,8 @@ describe('Coverage for keyboards and screen readers', () => {
         '.cov-days-grid > button',
       ),
     ];
-    expect(dayButtons()).toHaveLength(365);
+    // In 2026, only January is on the tape (31 days); Feb–Dec are collapsed.
+    expect(dayButtons()).toHaveLength(31);
     expect(dayButtons().filter((btn) => btn.tabIndex === 0)).toHaveLength(1);
 
     const jan1 = dayButton('2026-01-01: 1 record');
@@ -1174,38 +1228,47 @@ describe('Coverage for keyboards and screen readers', () => {
     await user.keyboard('{ArrowLeft}');
     expect(jan1).toHaveFocus();
 
+    // Only January is rendered in 2026, so PageDown/PageUp stay on Jan 1.
     await user.keyboard('{PageDown}');
-    expect(dayButton('2026-02-01: 0 records')).toHaveFocus();
-
-    await user.keyboard('{PageUp}');
     expect(jan1).toHaveFocus();
 
     await user.keyboard('{End}');
-    expect(dayButton('2026-12-31: 0 records')).toHaveFocus();
+    expect(dayButton('2026-01-31: 0 records')).toHaveFocus();
 
-    // Tab exits the entire 12-month day grid in 1 stop.
+    // Tab exits the day grid in 1 stop.
     await user.tab();
     expect(document.activeElement?.closest('.cov-days-grid')).toBeNull();
 
-    // Load leap year 2024, navigate to Feb 29 via Jan 31 -> PageDown, then switch to non-leap 2025.
+    // Load 2024 (Mar–Dec on tape = 306 days; Jan–Feb collapsed).
     await user.click(yearButton(2024));
     await monthsHeading(2024);
-    expect(dayButtons()).toHaveLength(366);
+    expect(dayButtons()).toHaveLength(306);
     expect(dayButtons().filter((btn) => btn.tabIndex === 0)).toHaveLength(1);
+    expect(dayButton('2024-03-01: 3 records')).toHaveAttribute('tabindex', '0');
 
-    const jan31_2024 = dayButton('2024-01-31: 0 records');
-    act(() => jan31_2024.focus());
+    const mar31_2024 = dayButton('2024-03-31: 0 records');
+    act(() => mar31_2024.focus());
     await user.keyboard('{PageDown}');
-    const feb29_2024 = dayButton('2024-02-29: 0 records');
-    expect(feb29_2024).toHaveFocus();
-    expect(feb29_2024).toHaveAttribute('tabindex', '0');
+    const apr30_2024 = dayButton('2024-04-30: 0 records');
+    expect(apr30_2024).toHaveFocus();
+    expect(apr30_2024).toHaveAttribute('tabindex', '0');
 
-    // Switch to 2025 (non-leap year): active Tab stop resets cleanly to a valid day button.
+    await user.keyboard('{PageUp}');
+    expect(dayButton('2024-03-30: 0 records')).toHaveFocus();
+
+    // Switch to 2025 (all 12 months on tape = 365 days): active Tab stop resets cleanly.
     await user.click(yearButton(2025));
     await monthsHeading(2025);
     expect(dayButtons()).toHaveLength(365);
     expect(dayButtons().filter((btn) => btn.tabIndex === 0)).toHaveLength(1);
     expect(dayButton('2025-01-01: 0 records')).toHaveAttribute('tabindex', '0');
+
+    const jan31_2025 = dayButton('2025-01-31: 0 records');
+    act(() => jan31_2025.focus());
+    await user.keyboard('{PageDown}');
+    expect(dayButton('2025-02-28: 0 records')).toHaveFocus();
+    await user.keyboard('{End}');
+    expect(dayButton('2025-12-31: 0 records')).toHaveFocus();
   });
 
   it('moves Up and Down by the columns the day strip shows and keeps the arrows inside a month', async () => {
@@ -1232,21 +1295,24 @@ describe('Coverage for keyboards and screen readers', () => {
       await user.keyboard('{ArrowUp}');
       expect(dayButton('2026-01-01: 1 record')).toHaveFocus();
 
-      // No row below Jan 20 in January: Down stays rather than enter February.
+      // No row below Jan 20 in January: Down stays inside January.
       act(() => dayButton('2026-01-20: 0 records').focus());
       await user.keyboard('{ArrowDown}');
       expect(dayButton('2026-01-20: 0 records')).toHaveFocus();
 
-      // Right stops at the month's last day, Left at its first.
+      // Right stops at the month's last day, Left at its first (in a multi-month year).
       act(() => dayButton('2026-01-31: 0 records').focus());
       await user.keyboard('{ArrowRight}');
       expect(dayButton('2026-01-31: 0 records')).toHaveFocus();
-      act(() => dayButton('2026-02-01: 0 records').focus());
+
+      await user.click(yearButton(2025));
+      await monthsHeading(2025);
+      act(() => dayButton('2025-02-01: 0 records').focus());
       await user.keyboard('{ArrowLeft}');
-      expect(dayButton('2026-02-01: 0 records')).toHaveFocus();
-      act(() => dayButton('2026-02-03: 0 records').focus());
+      expect(dayButton('2025-02-01: 0 records')).toHaveFocus();
+      act(() => dayButton('2025-02-03: 0 records').focus());
       await user.keyboard('{ArrowUp}');
-      expect(dayButton('2026-02-03: 0 records')).toHaveFocus();
+      expect(dayButton('2025-02-03: 0 records')).toHaveFocus();
 
       // A narrower strip (8 columns) is read again on the next key.
       style.mockImplementation((element, pseudo) =>
@@ -1257,7 +1323,7 @@ describe('Coverage for keyboards and screen readers', () => {
           : computed(element, pseudo),
       );
       await user.keyboard('{ArrowDown}');
-      expect(dayButton('2026-02-11: 0 records')).toHaveFocus();
+      expect(dayButton('2025-02-11: 0 records')).toHaveFocus();
     } finally {
       style.mockRestore();
     }

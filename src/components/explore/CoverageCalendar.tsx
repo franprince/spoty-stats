@@ -177,22 +177,53 @@ export function CoverageCalendar({
   const dayDetails = selectedDay ? daysByKey.get(selectedDay) : undefined;
   const deckReels = reducedMotion ? 'still' : reels;
   const winding = deckReels !== 'still';
+  const onTapeMonths = useMemo(
+    () =>
+      activeTape ? activeTape.months.filter((month) => month.onTape > 0) : [],
+    [activeTape],
+  );
   const monthStarts = useMemo(() => {
-    if (!activeTape) return [];
     const starts: number[] = [];
     let offset = 0;
-    for (const month of activeTape.months) {
+    for (const month of onTapeMonths) {
       starts.push(offset);
       offset += month.days;
     }
     return starts;
-  }, [activeTape]);
+  }, [onTapeMonths]);
+  const monthItems = useMemo(() => {
+    if (!activeTape) return [];
+    const items: (
+      | { kind: 'month'; month: MonthTape; startIndex: number }
+      | { kind: 'off-tape'; startMonth: number; endMonth: number }
+    )[] = [];
+    let onTapeIndex = 0;
+    for (const month of activeTape.months) {
+      if (month.onTape > 0) {
+        items.push({
+          kind: 'month',
+          month,
+          startIndex: monthStarts[onTapeIndex] ?? 0,
+        });
+        onTapeIndex++;
+      } else {
+        const previous = items[items.length - 1];
+        if (previous && previous.kind === 'off-tape') {
+          previous.endMonth = month.month;
+        } else {
+          items.push({
+            kind: 'off-tape',
+            startMonth: month.month,
+            endMonth: month.month,
+          });
+        }
+      }
+    }
+    return items;
+  }, [activeTape, monthStarts]);
   const totalDays = useMemo(
-    () =>
-      activeTape
-        ? activeTape.months.reduce((sum, month) => sum + month.days, 0)
-        : 0,
-    [activeTape],
+    () => onTapeMonths.reduce((sum, month) => sum + month.days, 0),
+    [onTapeMonths],
   );
   /** The month a day index falls in, by its position in `monthStarts`. */
   const monthOf = useCallback(
@@ -208,20 +239,20 @@ export function CoverageCalendar({
   );
   const moveMonth = useCallback(
     (index: number, direction: -1 | 1) => {
-      if (!activeTape || !monthStarts.length) return index;
+      if (!onTapeMonths.length || !monthStarts.length) return index;
       const monthIndex = monthOf(index);
       const targetMonth = Math.max(
         0,
-        Math.min(activeTape.months.length - 1, monthIndex + direction),
+        Math.min(onTapeMonths.length - 1, monthIndex + direction),
       );
       const dayOffset = index - monthStarts[monthIndex];
       const clampedDay = Math.min(
         dayOffset,
-        activeTape.months[targetMonth].days - 1,
+        onTapeMonths[targetMonth].days - 1,
       );
       return monthStarts[targetMonth] + clampedDay;
     },
-    [monthOf, monthStarts, activeTape],
+    [monthOf, monthStarts, onTapeMonths],
   );
   // The arrows stay inside a month's own grid; PageUp and PageDown change
   // month. Each month starts on its first column with no weekday offset, and
@@ -229,12 +260,12 @@ export function CoverageCalendar({
   // read the count the grid shows when the key is pressed.
   const monthSegment = useCallback(
     (index: number): readonly [number, number] => {
-      if (!activeTape || !monthStarts.length) return [0, totalDays];
+      if (!onTapeMonths.length || !monthStarts.length) return [0, totalDays];
       const monthIndex = monthOf(index);
       const start = monthStarts[monthIndex];
-      return [start, start + activeTape.months[monthIndex].days];
+      return [start, start + onTapeMonths[monthIndex].days];
     },
-    [monthOf, monthStarts, activeTape, totalDays],
+    [monthOf, monthStarts, onTapeMonths, totalDays],
   );
   const { activeIndex, getCellHandlers, setActiveIndex } = useRovingGrid({
     count: totalDays,
@@ -586,9 +617,27 @@ export function CoverageCalendar({
                   )}
                   {activeTape && loaded.data && (
                     <ol className="cov-months" aria-busy={isYearBusy}>
-                      {activeTape.months.map((month) => {
+                      {monthItems.map((item) => {
+                        if (item.kind === 'off-tape') {
+                          const startName = monthName(
+                            loadedYear,
+                            item.startMonth,
+                          );
+                          const range =
+                            item.startMonth === item.endMonth
+                              ? startName
+                              : `${startName} – ${monthName(loadedYear, item.endMonth)}`;
+                          return (
+                            <li
+                              key={`off-${item.startMonth}-${item.endMonth}`}
+                              className="cov-off-tape-note"
+                            >
+                              {range} · Not on the tape
+                            </li>
+                          );
+                        }
+                        const { month, startIndex } = item;
                         const prefix = `${loadedYear}-${pad(month.month + 1)}-`;
-                        const startIndex = monthStarts[month.month] ?? 0;
                         const monthSelectedDay = selectedDay.startsWith(prefix)
                           ? selectedDay
                           : '';

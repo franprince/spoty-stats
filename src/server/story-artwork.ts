@@ -17,7 +17,7 @@ const matchingAlbumCover = (
     ? safeImage(sourceTrack.image)
     : null;
 
-export type StoryArtworkBatchOptions = {
+type StoryArtworkBatchOptions = {
   keys: Iterable<string>;
   rows: readonly Observation[];
   startIndex?: number;
@@ -38,7 +38,6 @@ export function createStoryArtwork(
   const media = new Map<string, StoryMedia>();
   const hidden = new Set<string>();
   const trackCatalog = new Map<string, CatalogItem | null>();
-  const albumCatalog = new Map<string, CatalogItem | null>();
   // One catalog read per build: the candidate scan and per-key lookups below
   // run across many rows and must not re-check the catalog revision each time.
   const snapshot = catalog.snapshot();
@@ -68,11 +67,6 @@ export function createStoryArtwork(
       trackCatalog.set(key, snapshot.find('track', row.title, row.artist, uri));
     return trackCatalog.get(key) ?? null;
   };
-  const cachedAlbum = (albumKey: string, name: string, artist: string) => {
-    if (!albumCatalog.has(albumKey))
-      albumCatalog.set(albumKey, snapshot.find('album', name, artist));
-    return albumCatalog.get(albumKey) ?? null;
-  };
   const applyFallbackCover = (
     mediaKey: string,
     resolveImage: () => string | null,
@@ -83,12 +77,6 @@ export function createStoryArtwork(
     if (!image) return false;
     media.set(mediaKey, { ...current, image, artwork_kind: 'album' });
     return true;
-  };
-  const loadAlbumArtwork = (albumKey: string, name: string, artist: string) => {
-    const savedAlbum = cachedAlbum(albumKey, name, artist);
-    const isHidden = isImageHidden(savedAlbum);
-    if (isHidden) hidden.add('album:' + albumKey);
-    return { isHidden, image: isHidden ? null : safeImage(savedAlbum?.image) };
   };
   function resolveArtist(artistKey: string, artistName: string): boolean {
     const artistMediaKey = 'artist:' + artistKey;
@@ -119,7 +107,10 @@ export function createStoryArtwork(
   ): boolean {
     const albumMediaKey = 'album:' + albumKey;
     if (!media.has(albumMediaKey)) {
-      const { image } = loadAlbumArtwork(albumKey, name, artist);
+      const savedAlbum = snapshot.find('album', name, artist);
+      const isHidden = isImageHidden(savedAlbum);
+      if (isHidden) hidden.add(albumMediaKey);
+      const image = isHidden ? null : safeImage(savedAlbum?.image);
       media.set(albumMediaKey, {
         kind: 'album',
         name,
@@ -229,60 +220,6 @@ export function createStoryArtwork(
     // grouped artist. Its kind stays album so the UI never calls it a portrait.
     fallbackArtist(artist.key, sourceTrack);
     return sourceTrack;
-  }
-  function album(
-    row: Observation,
-    sourceTrack: CatalogItem | null,
-    existing: StoryAlbum | undefined,
-    precomputedAlbumKey?: string,
-  ): StoryAlbum {
-    const albumKey =
-      precomputedAlbumKey ??
-      `${normalize(row.artist)}:${normalize(row.album!)}`;
-    const albumMediaKey = 'album:' + albumKey;
-    let album = existing;
-    if (!album) {
-      const { isHidden, image: savedImage } = loadAlbumArtwork(
-        albumKey,
-        row.album!,
-        row.artist,
-      );
-      const image = isHidden
-        ? null
-        : (savedImage ??
-          matchingAlbumCover(sourceTrack, row.album!) ??
-          media.get(albumMediaKey)?.image ??
-          null);
-      album = {
-        key: albumKey,
-        name: row.album!,
-        artist: row.artist,
-        image,
-        events: 0,
-        measured_ms: 0,
-      };
-      media.set(albumMediaKey, {
-        kind: 'album',
-        name: row.album!,
-        artist: row.artist,
-        image,
-        artwork_kind: image ? 'album' : null,
-      });
-    }
-    if (!album.image && !hidden.has(albumMediaKey)) {
-      const image = matchingAlbumCover(sourceTrack, row.album!);
-      if (image) {
-        album.image = image;
-        media.set(albumMediaKey, {
-          kind: 'album',
-          name: album.name,
-          artist: album.artist,
-          image,
-          artwork_kind: 'album',
-        });
-      }
-    }
-    return album;
   }
   function captureCandidate(
     row: Observation,
@@ -537,19 +474,10 @@ export function createStoryArtwork(
   }
   return {
     media,
-    hidden,
     canFallback: hasTrackArtwork,
     captureCandidate,
     resolveKeys,
     music,
-    album,
-    track: (row: Observation) => cachedTrack(row),
-    resolveArtist,
-    fallbackArtist,
-    resolveAlbum,
-    fallbackAlbum,
-    resolveTrackDirect,
-    fallbackTrack,
     resolveBatch,
     hydrateAlbums,
   };

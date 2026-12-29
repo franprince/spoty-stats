@@ -2228,3 +2228,40 @@ it('keeps the chosen calendar year or life chapter marked when both share the sa
   expect(chapterSelect).not.toHaveClass('is-chosen');
   expect(customChip).toHaveAttribute('aria-pressed', 'true');
 });
+
+it('ends a music dashboard period on the last music listen when other content was played later', async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (url.startsWith('/api/soundtrack?')) return json(bounds);
+      if (url === '/api/chapters') return json({ chapters: [] });
+      return json({ jobs: [] });
+    }),
+  );
+  // A podcast played on 2026-10-02 extends the archive past the last song.
+  await mount({
+    filters: {
+      timezone: 'UTC',
+      range: '28d',
+      anchor: 'latest',
+      from: '',
+      to: '',
+      content: 'music',
+      minimum_ms: 0,
+    },
+    archive: {
+      first_day: '2015-09-06',
+      last_day: '2026-10-02',
+      day: '2026-10-02',
+    },
+  });
+
+  await user.click(
+    await screen.findByRole('button', {
+      name: 'Use dashboard period (Last 28 days)',
+    }),
+  );
+  expect(screen.getByLabelText('Video starts')).toHaveValue('2026-08-16');
+  expect(screen.getByLabelText('Video ends')).toHaveValue('2026-09-12');
+});

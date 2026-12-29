@@ -120,9 +120,13 @@ export function resolveDashboardPeriod(
       datedPeriod(filters) ??
       'Custom dates';
   } else {
+    // The dashboard anchors "latest" to the selected content, and the soundtrack
+    // bounds end on the last music listen; the archive span covers all content.
     const endCandidate =
       filters.anchor === 'latest'
-        ? (archive?.last_day ?? boundsTo)
+        ? filters.content === 'music'
+          ? boundsTo
+          : (archive?.last_day ?? boundsTo)
         : (archive?.day ?? formatLocalDay(filters.timezone || timezone));
     if (!isValidIsoDate(endCandidate)) return null;
     rawTo = endCandidate;

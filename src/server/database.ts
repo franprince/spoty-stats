@@ -388,7 +388,8 @@ export function openDatabase(
       lease_until INTEGER NOT NULL DEFAULT 0, error TEXT, updated_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS metadata_jobs_recent ON metadata_jobs(updated_at DESC, job_key);
-    CREATE INDEX IF NOT EXISTS metadata_jobs_tick ON metadata_jobs(provider, status, next_attempt, priority DESC, updated_at);
+    DROP INDEX IF EXISTS metadata_jobs_tick;
+    CREATE INDEX IF NOT EXISTS metadata_jobs_tick_priority ON metadata_jobs(provider, status, priority DESC, updated_at, next_attempt);
   `);
   const hasCatalogUpdatedRev = db
     .query<{ name: string }, []>('PRAGMA table_info(catalog)')

@@ -18,6 +18,8 @@ import type {
   SoundtrackData,
   SoundtrackOptions,
 } from '../../src/shared/soundtrack';
+import type { Filters } from '../../src/shared/types';
+import type { RecordedSpan } from '../../src/components/filters/period-years';
 import {
   createQueryClient,
   json,
@@ -49,13 +51,16 @@ const bounds = {
     { key: 'group:1', name: 'Los Verdes' },
   ],
 };
-async function mount() {
-  return renderWithQuery(<SoundtrackStudio timezone="UTC" revision={2} />, {
-    defaultOptions: {
-      queries: { retry: false, gcTime: 0 },
-      mutations: { retry: false },
+async function mount(props?: { filters?: Filters; archive?: RecordedSpan }) {
+  return renderWithQuery(
+    <SoundtrackStudio timezone="UTC" revision={2} {...props} />,
+    {
+      defaultOptions: {
+        queries: { retry: false, gcTime: 0 },
+        mutations: { retry: false },
+      },
     },
-  });
+  );
 }
 it('defaults to real history bounds and sends independent configurable custom dates into a frozen preview', async () => {
   const user = userEvent.setup();
@@ -79,7 +84,7 @@ it('defaults to real history bounds and sends independent configurable custom da
   expect(start).toBeDisabled();
   expect(end).toHaveValue(bounds.to);
   expect(end).toHaveAttribute('max', bounds.to);
-  await user.click(screen.getByLabelText(/Full history/));
+  await user.click(screen.getByRole('button', { name: 'Custom dates' }));
   await user.clear(start);
   await user.type(start, '2020-01-01');
   await user.clear(end);
@@ -641,14 +646,15 @@ it('shows per-field inline validation errors, keeps preview button clickable, cl
   const { container } = await mount();
   const start = await screen.findByLabelText('Video starts');
   const end = screen.getByLabelText('Video ends');
-  const fullHistory = screen.getByLabelText(/Full history/);
+  const fullHistory = screen.getByRole('button', { name: 'Full history' });
+  const customDates = screen.getByRole('button', { name: 'Custom dates' });
   const formButton = screen.getByRole('button', {
     name: 'Create video preview',
   });
   expect(start).toHaveClass('ui-input');
   expect(end).toHaveClass('ui-input');
 
-  await user.click(fullHistory);
+  await user.click(customDates);
   await user.clear(start);
   await user.type(start, '2010-01-01');
   await user.tab();
@@ -781,7 +787,7 @@ it('supports arrow, Home, End, Enter, Escape, blur, and outside-click dismissal 
   expect(genres).toHaveAttribute('aria-expanded', 'true');
 
   // Outside click dismisses the listbox.
-  await user.click(screen.getByLabelText(/Full history/));
+  await user.click(screen.getByRole('button', { name: 'Full history' }));
   expect(genres).toHaveAttribute('aria-expanded', 'false');
 
   // Typing a query with no matches keeps the listbox closed and status visible.
@@ -844,7 +850,7 @@ it('keeps field errors quiet while typing and shows them politely once the field
   expect(formButton).toBeEnabled();
 
   // The same holds for the custom dates.
-  await user.click(screen.getByLabelText(/Full history/));
+  await user.click(screen.getByRole('button', { name: 'Custom dates' }));
   const start = screen.getByLabelText('Video starts');
   await user.clear(start);
   expect(screen.queryByText('Choose a start date.')).not.toBeInTheDocument();
@@ -918,7 +924,7 @@ it('surfaces inline errors, focuses the first invalid field, and resets attempte
     name: 'Create video preview',
   });
 
-  await user.click(screen.getByLabelText(/Full history/));
+  await user.click(screen.getByRole('button', { name: 'Custom dates' }));
   await user.clear(start);
   await user.type(start, '2010-01-01');
 
@@ -1092,7 +1098,7 @@ it('surfaces the inverted date range error on Video ends once Video starts was l
   const start = await screen.findByLabelText('Video starts');
   const end = screen.getByLabelText('Video ends');
 
-  await user.click(screen.getByLabelText(/Full history/));
+  await user.click(screen.getByRole('button', { name: 'Custom dates' }));
   await user.clear(start);
   await user.type(start, '2024-01-01');
   // Leaving Video starts while the span is still valid shows nothing.
@@ -1603,8 +1609,12 @@ it('maintains single primary emphasis across preview, edit, render, and download
   // Stage 1: Initial empty state — shared form primitives and single primary CTA.
   const start = await screen.findByLabelText('Video starts');
   const end = screen.getByLabelText('Video ends');
-  const fullHistory = screen.getByLabelText(/Full history/);
-  expect(fullHistory.closest('label')).toHaveClass('ui-check');
+  const fullHistory = screen.getByRole('button', { name: 'Full history' });
+  expect(fullHistory).toHaveClass('ui-chip');
+  expect(fullHistory).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('button', { name: 'Custom dates' })).toHaveClass(
+    'ui-chip',
+  );
   expect(start).toBeDisabled();
   expect(start).toHaveClass('ui-input');
   expect(end).toBeDisabled();
@@ -1774,7 +1784,7 @@ it('shows an inline Swap button for in-bounds inverted dates and hides it when d
   const start = await screen.findByLabelText('Video starts');
   const end = screen.getByLabelText('Video ends');
 
-  await user.click(screen.getByLabelText(/Full history/));
+  await user.click(screen.getByRole('button', { name: 'Custom dates' }));
 
   // Out-of-archive start date after bounds.to must not display Swap.
   await user.clear(start);
@@ -1824,4 +1834,434 @@ it('shows an inline Swap button for in-bounds inverted dates and hides it when d
   expect(
     screen.queryByRole('button', { name: 'Swap' }),
   ).not.toBeInTheDocument();
+});
+
+it('selects calendar years and clamps partial boundary years within soundtrack bounds before submitting a preview', async () => {
+  const user = userEvent.setup();
+  let payload: SoundtrackOptions | undefined;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/soundtrack?')) return json(bounds);
+      if (url === '/api/chapters') return json({ chapters: [] });
+      if (url === '/api/soundtrack/jobs' && !init?.method)
+        return json({ jobs: [] });
+      payload = JSON.parse(init!.body as string);
+      return json({
+        id: 'preview-year',
+        expires_at: '2099-01-01',
+        data: { options: payload, revision: 2 },
+      });
+    }),
+  );
+  await mount({
+    archive: {
+      first_day: '2015-09-06',
+      last_day: '2026-09-12',
+      day: '2026-09-12',
+    },
+  });
+
+  const yearSelect = await screen.findByLabelText('Calendar year');
+  const start = screen.getByLabelText('Video starts');
+  const end = screen.getByLabelText('Video ends');
+  const fullChip = screen.getByRole('button', { name: 'Full history' });
+  const customChip = screen.getByRole('button', { name: 'Custom dates' });
+
+  // No saved chapters -> Life chapter select is omitted.
+  expect(screen.queryByLabelText('Life chapter')).not.toBeInTheDocument();
+  expect(yearSelect).toBeEnabled();
+  expect(yearSelect).toHaveValue('');
+  expect(fullChip).toHaveAttribute('aria-pressed', 'true');
+  expect(customChip).toHaveAttribute('aria-pressed', 'false');
+
+  // Selecting a full recorded calendar year populates and enables both inputs.
+  await user.selectOptions(yearSelect, '2024');
+  expect(yearSelect).toHaveValue('2024');
+  expect(yearSelect).toHaveClass('is-chosen');
+  expect(fullChip).toHaveAttribute('aria-pressed', 'false');
+  expect(customChip).toHaveAttribute('aria-pressed', 'false');
+  expect(start).toBeEnabled();
+  expect(end).toBeEnabled();
+  expect(start).toHaveValue('2024-01-01');
+  expect(end).toHaveValue('2024-12-31');
+
+  // Partial first year clamps start date to bounds.from without validation errors.
+  await user.selectOptions(yearSelect, '2015');
+  expect(yearSelect).toHaveValue('2015');
+  expect(start).toHaveValue('2015-09-06');
+  expect(end).toHaveValue('2015-12-31');
+  expect(start).not.toHaveAttribute('aria-invalid');
+  expect(end).not.toHaveAttribute('aria-invalid');
+
+  // In-progress latest year clamps end date to bounds.to and submits cleanly.
+  await user.selectOptions(yearSelect, '2026');
+  expect(yearSelect).toHaveValue('2026');
+  expect(start).toHaveValue('2026-01-01');
+  expect(end).toHaveValue('2026-09-12');
+  await user.click(
+    screen.getByRole('button', { name: 'Create video preview' }),
+  );
+  expect(
+    await screen.findByText('Preview: 2026-01-01 to 2026-09-12'),
+  ).toBeInTheDocument();
+  expect(payload).toMatchObject({
+    period: 'custom',
+    from: '2026-01-01',
+    to: '2026-09-12',
+  });
+
+  // Clicking Full history restores full bounds, clears year highlight, and disables date fields.
+  await user.click(fullChip);
+  expect(fullChip).toHaveAttribute('aria-pressed', 'true');
+  expect(yearSelect).toHaveValue('');
+  expect(yearSelect).not.toHaveClass('is-chosen');
+  expect(start).toBeDisabled();
+  expect(end).toBeDisabled();
+  expect(start).toHaveValue(bounds.from);
+  expect(end).toHaveValue(bounds.to);
+});
+
+it('orders saved life chapters, clamps chapter dates, and auto-matches manual date edits against chapters and years', async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (url.startsWith('/api/soundtrack?')) return json(bounds);
+      if (url === '/api/chapters') {
+        return json({
+          chapters: [
+            {
+              id: 'early',
+              title: 'Early years',
+              note: '',
+              from_day: '2015-01-01',
+              to_day: '2016-06-30',
+            },
+            {
+              id: 'berlin',
+              title: 'Berlin residency',
+              note: '',
+              from_day: '2023-03-01',
+              to_day: '2023-11-15',
+            },
+          ],
+        });
+      }
+      return json({ jobs: [] });
+    }),
+  );
+  await mount();
+
+  const chapterSelect = await screen.findByLabelText('Life chapter');
+  const yearSelect = screen.getByLabelText('Calendar year');
+  const customChip = screen.getByRole('button', { name: 'Custom dates' });
+  const start = screen.getByLabelText('Video starts');
+  const end = screen.getByLabelText('Video ends');
+
+  // Chapters are ordered newest-first after the disabled placeholder.
+  const chapterOptions = within(chapterSelect)
+    .getAllByRole('option')
+    .map((option) => option.textContent);
+  expect(chapterOptions).toEqual([
+    'Chapter',
+    'Berlin residency',
+    'Early years',
+  ]);
+
+  // Picking a chapter whose start precedes bounds.from clamps cleanly to bounds.from.
+  await user.selectOptions(chapterSelect, 'early');
+  expect(chapterSelect).toHaveValue('early');
+  expect(chapterSelect).toHaveClass('is-chosen');
+  expect(yearSelect).toHaveValue('');
+  expect(customChip).toHaveAttribute('aria-pressed', 'false');
+  expect(start).toHaveValue('2015-09-06');
+  expect(end).toHaveValue('2016-06-30');
+
+  // Manually editing dates to a non-preset range selects Custom dates and clears chapter highlight.
+  await user.clear(end);
+  await user.type(end, '2016-07-15');
+  expect(chapterSelect).toHaveValue('');
+  expect(chapterSelect).not.toHaveClass('is-chosen');
+  expect(yearSelect).toHaveValue('');
+  expect(customChip).toHaveAttribute('aria-pressed', 'true');
+
+  // Manually typing dates matching a saved chapter re-highlights that chapter.
+  await user.clear(start);
+  await user.type(start, '2023-03-01');
+  await user.clear(end);
+  await user.type(end, '2023-11-15');
+  expect(chapterSelect).toHaveValue('berlin');
+  expect(chapterSelect).toHaveClass('is-chosen');
+  expect(customChip).toHaveAttribute('aria-pressed', 'false');
+
+  // Manually typing dates matching a calendar year re-highlights that year.
+  await user.clear(start);
+  await user.type(start, '2024-01-01');
+  await user.clear(end);
+  await user.type(end, '2024-12-31');
+  expect(chapterSelect).toHaveValue('');
+  expect(yearSelect).toHaveValue('2024');
+  expect(yearSelect).toHaveClass('is-chosen');
+  expect(customChip).toHaveAttribute('aria-pressed', 'false');
+});
+
+it('shows Use dashboard period only for narrowed filters, copies the range once, and ignores later dashboard filter changes', async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (url.startsWith('/api/soundtrack?')) return json(bounds);
+      if (url === '/api/chapters') return json({ chapters: [] });
+      return json({ jobs: [] });
+    }),
+  );
+  const archive: RecordedSpan = {
+    first_day: '2015-09-06',
+    last_day: '2026-09-12',
+    day: '2026-09-12',
+  };
+  const allHistoryFilters: Filters = {
+    timezone: 'UTC',
+    range: 'all',
+    anchor: 'latest',
+    from: '',
+    to: '',
+    content: 'music',
+    minimum_ms: 0,
+  };
+  const { rerender } = await mount({ filters: allHistoryFilters, archive });
+  await screen.findByLabelText('Video starts');
+
+  // Hidden when dashboard filter is All history.
+  expect(
+    screen.queryByRole('button', { name: /Use dashboard period/ }),
+  ).not.toBeInTheDocument();
+
+  // Shown when dashboard filter narrows to Last 12 months.
+  const twelveMonthsFilters: Filters = {
+    ...allHistoryFilters,
+    range: '12m',
+  };
+  rerender(
+    <SoundtrackStudio
+      timezone="UTC"
+      revision={2}
+      filters={twelveMonthsFilters}
+      archive={archive}
+    />,
+  );
+  const shortcut = screen.getByRole('button', {
+    name: 'Use dashboard period (Last 12 months)',
+  });
+  expect(shortcut).toHaveClass('ui-button', 'is-quiet', 'is-compact');
+
+  await user.click(shortcut);
+  const start = screen.getByLabelText('Video starts');
+  const end = screen.getByLabelText('Video ends');
+  expect(start).toBeEnabled();
+  expect(end).toBeEnabled();
+  expect(start).toHaveValue('2025-09-12');
+  expect(end).toHaveValue('2026-09-12');
+
+  // Changing the dashboard filter later does NOT overwrite the studio's copied dates.
+  const twentyEightDaysFilters: Filters = {
+    ...allHistoryFilters,
+    range: '28d',
+  };
+  rerender(
+    <SoundtrackStudio
+      timezone="UTC"
+      revision={2}
+      filters={twentyEightDaysFilters}
+      archive={archive}
+    />,
+  );
+  expect(start).toHaveValue('2025-09-12');
+  expect(end).toHaveValue('2026-09-12');
+  expect(
+    screen.getByRole('button', { name: 'Use dashboard period (Last 28 days)' }),
+  ).toBeInTheDocument();
+});
+
+it('keeps the selected life chapter marked when two chapters clamp to the same history dates', async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (url.startsWith('/api/soundtrack?')) return json(bounds);
+      if (url === '/api/chapters') {
+        return json({
+          chapters: [
+            {
+              id: 'early-winter',
+              title: 'Winter start',
+              note: '',
+              from_day: '2015-01-01',
+              to_day: '2016-06-30',
+            },
+            {
+              id: 'early-spring',
+              title: 'Spring move',
+              note: '',
+              from_day: '2015-06-01',
+              to_day: '2016-06-30',
+            },
+          ],
+        });
+      }
+      return json({ jobs: [] });
+    }),
+  );
+  await mount();
+
+  const chapterSelect = await screen.findByLabelText('Life chapter');
+  const customChip = screen.getByRole('button', { name: 'Custom dates' });
+  const start = screen.getByLabelText('Video starts');
+  const end = screen.getByLabelText('Video ends');
+
+  // Both chapters clamp to 2015-09-06..2016-06-30; Spring move is ordered first, Winter start second.
+  const chapterOptions = within(chapterSelect)
+    .getAllByRole('option')
+    .map((option) => option.textContent);
+  expect(chapterOptions).toEqual(['Chapter', 'Spring move', 'Winter start']);
+
+  // Selecting the second chapter must keep the second chapter marked.
+  await user.selectOptions(chapterSelect, 'early-winter');
+  expect(chapterSelect).toHaveValue('early-winter');
+  expect(chapterSelect).toHaveClass('is-chosen');
+  expect(customChip).toHaveAttribute('aria-pressed', 'false');
+  expect(start).toHaveValue('2015-09-06');
+  expect(end).toHaveValue('2016-06-30');
+
+  // Changing an unrelated setting preserves the chosen chapter while dates match.
+  await user.selectOptions(screen.getByLabelText('Ranking window'), 'year');
+  expect(chapterSelect).toHaveValue('early-winter');
+  expect(chapterSelect).toHaveClass('is-chosen');
+
+  // Switching to the first colliding chapter selects it cleanly.
+  await user.selectOptions(chapterSelect, 'early-spring');
+  expect(chapterSelect).toHaveValue('early-spring');
+  expect(chapterSelect).toHaveClass('is-chosen');
+
+  // Switching back to the second chapter keeps it marked until dates diverge.
+  await user.selectOptions(chapterSelect, 'early-winter');
+  expect(chapterSelect).toHaveValue('early-winter');
+
+  await user.clear(end);
+  await user.type(end, '2016-07-15');
+  expect(chapterSelect).toHaveValue('');
+  expect(chapterSelect).not.toHaveClass('is-chosen');
+  expect(customChip).toHaveAttribute('aria-pressed', 'true');
+});
+
+it('keeps the chosen calendar year or life chapter marked when both share the same dates', async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (url.startsWith('/api/soundtrack?')) return json(bounds);
+      if (url === '/api/chapters') {
+        return json({
+          chapters: [
+            {
+              id: 'year-2024',
+              title: 'Gap year',
+              note: '',
+              from_day: '2024-01-01',
+              to_day: '2024-12-31',
+            },
+          ],
+        });
+      }
+      return json({ jobs: [] });
+    }),
+  );
+  await mount();
+
+  const yearSelect = await screen.findByLabelText('Calendar year');
+  const chapterSelect = await screen.findByLabelText('Life chapter');
+  const customChip = screen.getByRole('button', { name: 'Custom dates' });
+  const start = screen.getByLabelText('Video starts');
+  const end = screen.getByLabelText('Video ends');
+
+  // Selecting the calendar year keeps the year marked instead of switching to the matching chapter.
+  await user.selectOptions(yearSelect, '2024');
+  expect(yearSelect).toHaveValue('2024');
+  expect(yearSelect).toHaveClass('is-chosen');
+  expect(chapterSelect).toHaveValue('');
+  expect(chapterSelect).not.toHaveClass('is-chosen');
+  expect(customChip).toHaveAttribute('aria-pressed', 'false');
+  expect(start).toHaveValue('2024-01-01');
+  expect(end).toHaveValue('2024-12-31');
+
+  // Changing an unrelated setting preserves the chosen year while the dates still match.
+  await user.selectOptions(screen.getByLabelText('Ranking window'), 'year');
+  expect(yearSelect).toHaveValue('2024');
+  expect(yearSelect).toHaveClass('is-chosen');
+  expect(chapterSelect).toHaveValue('');
+  expect(chapterSelect).not.toHaveClass('is-chosen');
+
+  // Alternately selecting the chapter marks the chapter and clears the year selection.
+  await user.selectOptions(chapterSelect, 'year-2024');
+  expect(chapterSelect).toHaveValue('year-2024');
+  expect(chapterSelect).toHaveClass('is-chosen');
+  expect(yearSelect).toHaveValue('');
+  expect(yearSelect).not.toHaveClass('is-chosen');
+  expect(customChip).toHaveAttribute('aria-pressed', 'false');
+  expect(start).toHaveValue('2024-01-01');
+  expect(end).toHaveValue('2024-12-31');
+
+  // Switching back to the calendar year marks the year again and clears the chapter.
+  await user.selectOptions(yearSelect, '2024');
+  expect(yearSelect).toHaveValue('2024');
+  expect(yearSelect).toHaveClass('is-chosen');
+  expect(chapterSelect).toHaveValue('');
+  expect(chapterSelect).not.toHaveClass('is-chosen');
+
+  // Editing dates away clears both presets and activates Custom dates.
+  await user.clear(end);
+  await user.type(end, '2024-12-15');
+  expect(yearSelect).toHaveValue('');
+  expect(yearSelect).not.toHaveClass('is-chosen');
+  expect(chapterSelect).toHaveValue('');
+  expect(chapterSelect).not.toHaveClass('is-chosen');
+  expect(customChip).toHaveAttribute('aria-pressed', 'true');
+});
+
+it('ends a music dashboard period on the last music listen when other content was played later', async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (url.startsWith('/api/soundtrack?')) return json(bounds);
+      if (url === '/api/chapters') return json({ chapters: [] });
+      return json({ jobs: [] });
+    }),
+  );
+  // A podcast played on 2026-10-02 extends the archive past the last song.
+  await mount({
+    filters: {
+      timezone: 'UTC',
+      range: '28d',
+      anchor: 'latest',
+      from: '',
+      to: '',
+      content: 'music',
+      minimum_ms: 0,
+    },
+    archive: {
+      first_day: '2015-09-06',
+      last_day: '2026-10-02',
+      day: '2026-10-02',
+    },
+  });
+
+  await user.click(
+    await screen.findByRole('button', {
+      name: 'Use dashboard period (Last 28 days)',
+    }),
+  );
+  expect(screen.getByLabelText('Video starts')).toHaveValue('2026-08-16');
+  expect(screen.getByLabelText('Video ends')).toHaveValue('2026-09-12');
 });

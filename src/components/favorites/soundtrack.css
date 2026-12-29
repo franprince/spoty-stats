@@ -18,6 +18,21 @@
     gap: var(--space-16);
     margin: var(--space-20) 0;
   }
+  .soundtrack-presets {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-8) var(--space-12);
+  }
+  .soundtrack-preset-chips {
+    max-width: 100%;
+  }
+  .soundtrack-dashboard-shortcut.ui-button {
+    color: var(--muted);
+  }
+  .soundtrack-dashboard-shortcut.ui-button:hover:not(:disabled) {
+    color: var(--text);
+  }
   .soundtrack-date-range {
     grid-column: 1 / -1;
     display: grid;

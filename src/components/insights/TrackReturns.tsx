@@ -1,7 +1,7 @@
 import type { ListeningInsights } from '../../shared/insights';
 import { createFormatterCache } from '../../shared/intl-cache';
-import { isPlainLeftClick, locationSearch } from '../../navigation';
 import { number } from '../../api';
+import { ExploreSectionLink } from '../ExploreSectionLink';
 import type { EntityName } from './types';
 
 const localTimeFormat = createFormatterCache(
@@ -92,21 +92,14 @@ export function TrackReturns({
         <p className="ui-muted">
           A gap in records is not proof you stopped listening. Dates use your
           selected timezone; gap lengths use elapsed 24-hour days.{' '}
-          <a
+          <ExploreSectionLink
+            section="rediscovery"
             className="insights-inline-link"
-            href={
-              rediscoveryHref ??
-              locationSearch({ tab: 'explore', section: 'rediscovery' })
-            }
-            onClick={(event) => {
-              if (!onOpenRediscovery || !isPlainLeftClick(event.nativeEvent))
-                return;
-              event.preventDefault();
-              onOpenRediscovery();
-            }}
+            href={rediscoveryHref}
+            onOpen={onOpenRediscovery}
           >
             Browse returning favorites in Rediscovery →
-          </a>
+          </ExploreSectionLink>
         </p>
       </section>
     </div>

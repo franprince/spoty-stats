@@ -6,7 +6,7 @@ import {
   useState,
   type RefObject,
 } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { QueryFeedback } from './QueryFeedback';
 import { api, hours } from '../api';
@@ -32,6 +32,7 @@ import { ArtistOptions } from './ArtistOptions';
 import { DetailsDeck } from './details/DetailsDeck';
 import { DetailsEras } from './details/DetailsEras';
 import { DetailsOnThisDay } from './details/DetailsOnThisDay';
+import { resolveDetailsOnThisDay } from './details/on-this-day-model';
 import { Dialog } from './ui';
 import { Tabs } from './ui/Tabs';
 import { listens } from './home/format';
@@ -204,10 +205,30 @@ export function EntityDetails({
         : undefined;
     },
   });
+  const queryClient = useQueryClient();
   const { data } = detail;
   const activeKind = current.kind;
   const activeItem = current.item;
   const uri = activeItem.uri ?? null;
+  const hasOverview =
+    activeKind !== 'track' ||
+    !uri ||
+    Boolean(data?.grouping) ||
+    Boolean(
+      data &&
+      resolveDetailsOnThisDay({
+        kind: 'track',
+        entityKey: data.key ?? activeItem.key,
+        query,
+        onThisDay: data.on_this_day,
+        client: queryClient,
+      }),
+    );
+  // Once a loaded song shows only its catalog sections, stay on them if an
+  // Overview appears later: joining tracks here must not unmount the group
+  // controls along with their confirmation and undo.
+  if (data && !hasOverview && tab !== 'catalog') setTab('catalog');
+  const effectiveTab = hasOverview ? tab : 'catalog';
   const previewCatalog = data ? data.catalog : activeItem.catalog;
   const catalog = data
     ? data.catalog
@@ -317,31 +338,35 @@ export function EntityDetails({
           label="Loading listening details…"
           layout="cards"
         />
-        <div
-          ref={tabsAnchorRef}
-          className="details-tabs-anchor"
-          aria-hidden="true"
-        />
-        <div className="details-tabs">
-          <Tabs
-            label="Entity details sections"
-            items={DETAIL_TABS}
-            current={tab}
-            tabId={tabId}
-            panelId={panelId}
-            onSelect={(id) => {
-              setTab(id as 'overview' | 'catalog');
-              setTabScroll((n) => n + 1);
-            }}
-          />
-        </div>
+        {hasOverview && (
+          <>
+            <div
+              ref={tabsAnchorRef}
+              className="details-tabs-anchor"
+              aria-hidden="true"
+            />
+            <div className="details-tabs">
+              <Tabs
+                label="Entity details sections"
+                items={DETAIL_TABS}
+                current={effectiveTab}
+                tabId={tabId}
+                panelId={panelId}
+                onSelect={(id) => {
+                  setTab(id as 'overview' | 'catalog');
+                  setTabScroll((n) => n + 1);
+                }}
+              />
+            </div>
+          </>
+        )}
         <div
           className="details-tiles"
-          role="tabpanel"
-          id={panelId(tab)}
-          aria-labelledby={tabId(tab)}
+          role={hasOverview ? 'tabpanel' : undefined}
+          id={hasOverview ? panelId(effectiveTab) : undefined}
+          aria-labelledby={hasOverview ? tabId(effectiveTab) : undefined}
         >
-          {tab === 'overview' && (
+          {effectiveTab === 'overview' && (
             <>
               {data && ((activeKind === 'track' && !uri) || data.grouping) && (
                 <section aria-label="About these figures">
@@ -412,7 +437,7 @@ export function EntityDetails({
               )}
             </>
           )}
-          {tab === 'catalog' && (
+          {effectiveTab === 'catalog' && (
             <>
               <section className="catalog-note">
                 <h3>Saved catalog data</h3>

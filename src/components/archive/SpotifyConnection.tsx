@@ -123,6 +123,7 @@ export function SpotifyConnection({
           </Button>
         )}
       </div>
+      {busy && <p role="status">{busy}</p>}
       {spotify?.connected && (
         <div className="archive-connection-danger">
           <InlineConfirm

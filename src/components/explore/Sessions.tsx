@@ -1,7 +1,7 @@
 import { useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Headphones } from 'lucide-react';
-import { api, formatMeasuredDuration, number } from '../../api';
+import { api, decimal, formatMeasuredDuration, number } from '../../api';
 import { createFormatterCache } from '../../shared/intl-cache';
 import { navigation } from '../../navigation';
 import type { CatalogKind, Filters } from '../../shared/types';
@@ -33,10 +33,6 @@ export type SessionName = (
   kind: CatalogKind,
 ) => ReactNode;
 
-const decimalFormat = new Intl.NumberFormat(undefined, {
-  maximumFractionDigits: 1,
-});
-const decimal = (value: number) => decimalFormat.format(value);
 const startTimeFormat = createFormatterCache(
   (timeZone: string) =>
     new Intl.DateTimeFormat(undefined, {

@@ -266,6 +266,7 @@ function mount(
   respond: (url: string) => Promise<Response> = respondCoverage(),
   shown: DashboardReport = tapeReport,
   year?: number | null,
+  onOpenActivityDay?: (day: string) => void,
 ) {
   const requests: string[] = [];
   vi.stubGlobal(
@@ -276,7 +277,12 @@ function mount(
     }),
   );
   const view = renderWithQuery(
-    <CoverageCalendar active report={shown} year={year} />,
+    <CoverageCalendar
+      active
+      report={shown}
+      year={year}
+      onOpenActivityDay={onOpenActivityDay}
+    />,
   );
   return { ...view, requests };
 }
@@ -740,6 +746,92 @@ describe('Coverage as tape', () => {
     expect(off).toHaveAttribute('data-off');
     expect(off).not.toHaveAttribute('data-gap');
     expect(dayButton('2026-01-10: 8 records')).toHaveClass('level-4');
+  });
+
+  it('links recorded days to Activity for that single day and omits the link for blank or off-tape days', async () => {
+    const user = userEvent.setup();
+    const onOpenActivityDay = vi.fn();
+    mount(respondCoverage(), tapeReport, undefined, onOpenActivityDay);
+    await tower();
+
+    await user.click(dayButton('2026-01-04: 2 records'));
+    const expectedHref =
+      '?tab=data&section=activity&range=custom&from=2026-01-04&to=2026-01-04&content=all';
+    const deckReadout = document.querySelector<HTMLElement>(
+      '.cov-deck-col .coverage-selection',
+    )!;
+    const nearReadout = monthTape('January').querySelector<HTMLElement>(
+      '.cov-selection-near',
+    )!;
+    const deckLink = within(deckReadout).getByRole('link', {
+      name: 'View in Activity',
+    });
+    const nearLink = within(nearReadout).getByRole('link', {
+      name: 'View in Activity',
+    });
+    expect(deckLink).toHaveAttribute('href', expectedHref);
+    expect(nearLink).toHaveAttribute('href', expectedHref);
+
+    // Modified and non-primary clicks preserve default link behavior.
+    for (const init of [
+      { ctrlKey: true, button: 0 },
+      { metaKey: true, button: 0 },
+      { shiftKey: true, button: 0 },
+      { altKey: true, button: 0 },
+      { button: 1 },
+    ]) {
+      const event = new MouseEvent('click', {
+        bubbles: true,
+        cancelable: true,
+        ...init,
+      });
+      deckLink.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(false);
+    }
+    expect(onOpenActivityDay).not.toHaveBeenCalled();
+
+    // Plain left-click prevents default and invokes onOpenActivityDay.
+    const plainDeckClick = new MouseEvent('click', {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+    });
+    deckLink.dispatchEvent(plainDeckClick);
+    expect(plainDeckClick.defaultPrevented).toBe(true);
+    expect(onOpenActivityDay).toHaveBeenCalledTimes(1);
+    expect(onOpenActivityDay).toHaveBeenLastCalledWith('2026-01-04');
+
+    const plainNearClick = new MouseEvent('click', {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+    });
+    nearLink.dispatchEvent(plainNearClick);
+    expect(plainNearClick.defaultPrevented).toBe(true);
+    expect(onOpenActivityDay).toHaveBeenCalledTimes(2);
+    expect(onOpenActivityDay).toHaveBeenLastCalledWith('2026-01-04');
+
+    // Blank-stretch day omits the Activity link in both readouts.
+    await user.click(dayButton('2026-01-05: 0 records'));
+    expect(
+      within(deckReadout).queryByRole('link', { name: 'View in Activity' }),
+    ).toBeNull();
+    expect(
+      within(
+        monthTape('January').querySelector<HTMLElement>('.cov-selection-near')!,
+      ).queryByRole('link', { name: 'View in Activity' }),
+    ).toBeNull();
+
+    // Off-tape day omits the Activity link in both readouts.
+    await user.click(dayButton('2026-01-11: 0 records'));
+    expect(
+      within(deckReadout).queryByRole('link', { name: 'View in Activity' }),
+    ).toBeNull();
+    expect(
+      within(
+        monthTape('January').querySelector<HTMLElement>('.cov-selection-near')!,
+      ).queryByRole('link', { name: 'View in Activity' }),
+    ).toBeNull();
   });
 
   it('says the blank stretches in words, in the tower and the months', async () => {

@@ -11,7 +11,7 @@ export function LibrarySection() {
           <h2 className="sr-only">Library management</h2>
           <ExclusionsPanel />
           <TrackGrouping />
-          <CatalogSummary catalog={data?.catalog} />
+          <CatalogSummary catalog={data.catalog} />
         </section>
       )}
     </ArchiveSectionShell>

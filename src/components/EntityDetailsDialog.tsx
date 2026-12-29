@@ -5,10 +5,8 @@ import { Dialog, ErrorBoundary } from './ui';
 import { useEntityDetails } from './entity-details-context';
 
 const EntityDetails = lazyWithRetry(
-  () =>
-    import('./EntityDetails').then((module) => ({
-      default: module.EntityDetails,
-    })),
+  () => import('./EntityDetails'),
+  'EntityDetails',
   { key: 'entity-details' },
 );
 

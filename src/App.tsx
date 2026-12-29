@@ -1477,6 +1477,7 @@ function Workspace({
                     archiveEmpty={archiveEmpty}
                     day={location.day}
                     onDayChange={setOnThisDay}
+                    onOpenActivityDay={openActivityDay}
                     recovery={filterRecovery}
                   />
                 )}
@@ -1535,6 +1536,7 @@ function Workspace({
                     onStoryMetricChange={setStoryMetric}
                     onChapterChange={setLifeChapter}
                     onFilterChapter={filterByChapter}
+                    onOpenActivityDay={openActivityDay}
                     archiveEmpty={archiveEmpty}
                     journeyLaunch={journeyLaunch}
                     onReturnFromJourney={(from) => {

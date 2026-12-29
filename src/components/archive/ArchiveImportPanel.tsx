@@ -32,7 +32,7 @@ export function ArchiveImportPanel({
       return next;
     });
   return (
-    <section className="ui-panel import-panel archive-wide">
+    <section className="ui-panel import-panel">
       <span className="ui-kicker is-row">YOUR DATA, KEPT INTACT</span>
       <h2 ref={heading} tabIndex={-1}>
         Add your listening history

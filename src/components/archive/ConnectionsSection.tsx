@@ -5,7 +5,7 @@ import { SpotifyConnection } from './SpotifyConnection';
 export function ConnectionsSection() {
   return (
     <div className="archive-layout">
-      <section className="archive-group archive-wide" id="archive-connections">
+      <section className="archive-group" id="archive-connections">
         <h2 className="sr-only">Connections & artwork</h2>
         <ArchiveSectionShell>
           {({

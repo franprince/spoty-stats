@@ -329,34 +329,41 @@ export function createCatalog(db: Database) {
     dirtyArtistIds: Set<string>,
     dirtyAliases: Set<string>,
   ) => {
-    const ownerKey = `${item.kind}:${item.id}`;
-    const source = item.fields?.artists?.source ?? item.source;
-    const fetched_at =
-      item.fields?.artists?.fetched_at ?? item.fetched_at ?? null;
-    const seenIds = new Set<string>();
-    for (const artist of item.artists ?? []) {
+    const artists = item.artists;
+    if (!artists?.length) return;
+    let ownerKey: string | null = null;
+    let source: CatalogSource | null = null;
+    let fetched_at: string | null = null;
+    let seenIds: Set<string> | null = null;
+    for (const artist of artists) {
       if (!artist.name.trim()) continue;
-      if (!seenIds.has(artist.id)) {
-        seenIds.add(artist.id);
-        let credits = artistCreditContributors.get(artist.id);
-        if (!credits) {
-          credits = new Map();
-          artistCreditContributors.set(artist.id, credits);
+      const targetKey = `artist:${artist.id}`;
+      if (!realById.has(targetKey)) {
+        if (!seenIds) {
+          seenIds = new Set();
+          ownerKey = `${item.kind}:${item.id}`;
+          source = item.fields?.artists?.source ?? item.source;
+          fetched_at =
+            item.fields?.artists?.fetched_at ?? item.fetched_at ?? null;
         }
-        credits.set(ownerKey, {
-          name: artist.name,
-          source,
-          recovered_at: item.recovered_at,
-          fetched_at,
-        });
-        dirtyArtistIds.add(artist.id);
+        if (!seenIds.has(artist.id)) {
+          seenIds.add(artist.id);
+          let credits = artistCreditContributors.get(artist.id);
+          if (!credits) {
+            credits = new Map();
+            artistCreditContributors.set(artist.id, credits);
+          }
+          credits.set(ownerKey!, {
+            name: artist.name,
+            source: source!,
+            recovered_at: item.recovered_at,
+            fetched_at,
+          });
+          dirtyArtistIds.add(artist.id);
+        }
       }
       addArtistName(artist.name, artist.id);
-      addAlias(
-        `artist:${normalize(artist.name)}`,
-        `artist:${artist.id}`,
-        dirtyAliases,
-      );
+      addAlias(`artist:${normalize(artist.name)}`, targetKey, dirtyAliases);
     }
   };
 
@@ -365,9 +372,11 @@ export function createCatalog(db: Database) {
     dirtyArtistIds: Set<string>,
     dirtyAliases: Set<string>,
   ) => {
+    const artists = item.artists;
+    if (!artists?.length) return;
     const ownerKey = `${item.kind}:${item.id}`;
     const removedIds = new Set<string>();
-    for (const artist of item.artists ?? []) {
+    for (const artist of artists) {
       if (!artist.name.trim()) continue;
       removeArtistName(artist.name, artist.id);
       removeAlias(
@@ -403,6 +412,7 @@ export function createCatalog(db: Database) {
       }
       realById.set(key, item);
       byId.set(key, item);
+      artistCreditContributors.delete(item.id);
       addArtistName(item.name, item.id);
       if (item.source !== 'owner-selection')
         addAlias(`artist:${normalize(item.name)}`, key, dirtyAliases);
@@ -502,7 +512,10 @@ export function createCatalog(db: Database) {
     const dirtyArtistIds = new Set<string>();
     const dirtyAliases = new Set<string>();
     for (const item of items) {
-      applyItem(item, dirtyArtistIds, dirtyAliases);
+      if (item.kind === 'artist') applyItem(item, dirtyArtistIds, dirtyAliases);
+    }
+    for (const item of items) {
+      if (item.kind !== 'artist') applyItem(item, dirtyArtistIds, dirtyAliases);
     }
     for (const artistId of dirtyArtistIds) {
       recomputeArtistIdentity(artistId, dirtyAliases);
@@ -802,16 +815,17 @@ export function createCatalog(db: Database) {
       artist,
     );
     const covers = new Map<string, { count: number; track: string }>();
-    if (!album?.image && !isImageHidden(album)) {
+    if (!safeImage(album?.image) && !isImageHidden(album)) {
       for (const track of loadedAlbumTracks.get(key) ?? []) {
         if (album && track.album_id !== album.id) continue;
         // A track-specific manual image must not become an album-wide override.
-        if (track.overrides?.image !== undefined) continue;
+        if (isImageHidden(track) || safeImage(track.overrides?.image) !== null)
+          continue;
         const saved = track.album_id
           ? loadedById.get('album:' + track.album_id)
           : null;
         if (isImageHidden(saved)) continue;
-        const image = saved?.image ?? track.image;
+        const image = safeImage(saved?.image) ?? safeImage(track.image);
         if (!image) continue;
         const cover = covers.get(image) ?? { count: 0, track: track.id };
         cover.count++;

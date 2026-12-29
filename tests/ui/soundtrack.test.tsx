@@ -45,6 +45,8 @@ const bounds = {
   to: '2026-09-12',
   first: '2015-09-06T12:00:00Z',
   last: '2026-09-12T12:00:00Z',
+};
+const choices = {
   genres: ['indie rock', 'jazz', 'rock', 'rock argentino', 'tango'],
   artists: [
     { key: 'vera molina', name: 'Vera Molina' },
@@ -67,6 +69,7 @@ it('defaults to real history bounds and sends independent configurable custom da
   let payload: SoundtrackOptions | undefined;
   const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
     if (url.startsWith('/api/soundtrack?')) return json(bounds);
+    if (url === '/api/soundtrack/choices') return json(choices);
     if (url === '/api/soundtrack/jobs' && !init?.method)
       return json({ jobs: [] });
     payload = JSON.parse(init!.body as string);
@@ -134,6 +137,7 @@ it('switches the video to Spanish and excludes genres suggested while typing', a
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
       if (url.startsWith('/api/soundtrack?')) return json(bounds);
+      if (url === '/api/soundtrack/choices') return json(choices);
       if (url === '/api/soundtrack/jobs' && !init?.method)
         return json({ jobs: [] });
       payload = JSON.parse(init!.body as string);
@@ -150,6 +154,7 @@ it('switches the video to Spanish and excludes genres suggested while typing', a
   await user.selectOptions(screen.getByLabelText('Video language'), 'Español');
   expect(title).toHaveValue('Mi banda sonora');
   const genres = screen.getByRole('combobox', { name: 'Exclude genres' });
+  await waitFor(() => expect(genres).toBeEnabled());
   await user.type(genres, 'ro');
   const options = () =>
     within(screen.getByRole('listbox', { name: 'Matching genres' }))
@@ -741,12 +746,14 @@ it('supports arrow, Home, End, Enter, Escape, blur, and outside-click dismissal 
     'fetch',
     vi.fn(async (url: string) => {
       if (url.startsWith('/api/soundtrack?')) return json(bounds);
+      if (url === '/api/soundtrack/choices') return json(choices);
       return json({ jobs: [] });
     }),
   );
   await mount();
   await user.click(await screen.findByText('More video options'));
   const genres = screen.getByRole('combobox', { name: 'Exclude genres' });
+  await waitFor(() => expect(genres).toBeEnabled());
 
   await user.type(genres, 'ro');
   expect(genres).toHaveAttribute('aria-expanded', 'true');
@@ -881,6 +888,7 @@ it('keeps exclusion options out of the tab order so Tab leaves the combobox and 
     'fetch',
     vi.fn(async (url: string) => {
       if (url.startsWith('/api/soundtrack?')) return json(bounds);
+      if (url === '/api/soundtrack/choices') return json(choices);
       return json({ jobs: [] });
     }),
   );
@@ -888,6 +896,7 @@ it('keeps exclusion options out of the tab order so Tab leaves the combobox and 
   await user.click(await screen.findByText('More video options'));
   const genres = screen.getByRole('combobox', { name: 'Exclude genres' });
   const artists = screen.getByRole('combobox', { name: 'Exclude artists' });
+  await waitFor(() => expect(genres).toBeEnabled());
 
   await user.type(genres, 'ro');
   await user.keyboard('{ArrowDown}');
@@ -919,6 +928,7 @@ it('surfaces inline errors, focuses the first invalid field, and resets attempte
   const user = userEvent.setup();
   const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
     if (url.startsWith('/api/soundtrack?')) return json(bounds);
+    if (url === '/api/soundtrack/choices') return json(choices);
     if (url === '/api/soundtrack/jobs' && !init?.method)
       return json({ jobs: [] });
     return json({
@@ -1130,16 +1140,22 @@ it('surfaces the inverted date range error on Video ends once Video starts was l
   );
 });
 
-it('registers /api/soundtrack under the soundtrack policy, stops idle polling, and refreshes on revision or catalog_revision changes', async () => {
+it('registers /api/soundtrack as catalog-independent and /api/soundtrack/choices as catalog-dependent, stops idle polling, and refreshes on revision or catalog_revision changes', async () => {
   vi.useFakeTimers();
   expect(queryPolicy('soundtrack')).toEqual({
     paths: ['/api/soundtrack'],
+    catalog: false,
+    clock: 'ignore-period',
+  });
+  expect(queryPolicy('soundtrack-choices')).toEqual({
+    paths: ['/api/soundtrack/choices'],
     catalog: true,
     clock: 'ignore-period',
   });
   expect(queryPolicy('soundtrack-bounds')).toBeUndefined();
 
   let currentBounds = { ...bounds };
+  let currentChoices = { ...choices };
   let currentStamp = {
     revision: 2,
     catalog_revision: 1,
@@ -1148,6 +1164,7 @@ it('registers /api/soundtrack under the soundtrack policy, stops idle polling, a
     day: '2026-09-12',
   };
   let soundtrackCalls = 0;
+  let choicesCalls = 0;
 
   vi.stubGlobal(
     'fetch',
@@ -1159,12 +1176,24 @@ it('registers /api/soundtrack under the soundtrack policy, stops idle polling, a
           status: 200,
           headers: {
             'X-Analytics-Revision': String(currentStamp.revision),
+            'X-Analytics-Instance': currentStamp.instance,
+            'X-Analytics-Version': currentStamp.version,
+            'X-Analytics-Bytes': String(JSON.stringify(currentBounds).length),
+          },
+        });
+      }
+      if (url === '/api/soundtrack/choices') {
+        choicesCalls++;
+        return new Response(JSON.stringify(currentChoices), {
+          status: 200,
+          headers: {
+            'X-Analytics-Revision': String(currentStamp.revision),
             'X-Analytics-Catalog-Revision': String(
               currentStamp.catalog_revision,
             ),
             'X-Analytics-Instance': currentStamp.instance,
             'X-Analytics-Version': currentStamp.version,
-            'X-Analytics-Bytes': String(JSON.stringify(currentBounds).length),
+            'X-Analytics-Bytes': String(JSON.stringify(currentChoices).length),
           },
         });
       }
@@ -1187,6 +1216,7 @@ it('registers /api/soundtrack under the soundtrack policy, stops idle polling, a
     });
 
     expect(soundtrackCalls).toBe(1);
+    expect(choicesCalls).toBe(0);
     expect(
       client.getQueryCache().findAll({ queryKey: ['soundtrack-bounds'] }),
     ).toHaveLength(0);
@@ -1197,26 +1227,48 @@ it('registers /api/soundtrack under the soundtrack policy, stops idle polling, a
       staleTime: Infinity,
       gcTime: 300000,
     });
+    expect(client.getQueryDefaults(['soundtrack-choices'])).toMatchObject({
+      staleTime: Infinity,
+      gcTime: 300000,
+    });
     expect(screen.getByLabelText('Video ends')).toHaveValue('2026-09-12');
 
     // Advancing 10 minutes (and a full hour) while idle with an unchanged revision
-    // triggers zero additional /api/soundtrack requests.
+    // triggers zero additional /api/soundtrack or /api/soundtrack/choices requests.
     await act(async () => {
       await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
     });
     expect(soundtrackCalls).toBe(1);
+    expect(choicesCalls).toBe(0);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(50 * 60 * 1000);
     });
     expect(soundtrackCalls).toBe(1);
+    expect(choicesCalls).toBe(0);
 
-    // Incrementing catalog_revision invalidates ['soundtrack', 'UTC'] and refreshes choices.
+    // Incrementing catalog_revision while collapsed causes zero /api/soundtrack or /api/soundtrack/choices refetches.
     currentStamp = { ...currentStamp, catalog_revision: 2 };
-    currentBounds = {
-      ...currentBounds,
-      genres: [...currentBounds.genres, 'synthwave'],
+    await act(async () => {
+      await api('/api/analytics/revision?timezone=UTC');
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    expect(soundtrackCalls).toBe(1);
+    expect(choicesCalls).toBe(0);
+
+    // Expanding More video options fetches /api/soundtrack/choices once.
+    fireEvent.click(screen.getByText('More video options'));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    expect(soundtrackCalls).toBe(1);
+    expect(choicesCalls).toBe(1);
+
+    // Incrementing catalog_revision while open refreshes ONLY /api/soundtrack/choices.
+    currentStamp = { ...currentStamp, catalog_revision: 3 };
+    currentChoices = {
+      genres: [...currentChoices.genres, 'synthwave'],
       artists: [
-        ...currentBounds.artists,
+        ...currentChoices.artists,
         { key: 'new-artist', name: 'New Artist' },
       ],
     };
@@ -1224,22 +1276,24 @@ it('registers /api/soundtrack under the soundtrack policy, stops idle polling, a
       await api('/api/analytics/revision?timezone=UTC');
       await vi.advanceTimersByTimeAsync(100);
     });
-    expect(soundtrackCalls).toBe(2);
+    expect(soundtrackCalls).toBe(1);
+    expect(choicesCalls).toBe(2);
     expect(
-      client.getQueryData<typeof bounds>(['soundtrack', 'UTC'])?.genres,
+      client.getQueryData<typeof choices>(['soundtrack-choices'])?.genres,
     ).toContain('synthwave');
     expect(
-      client.getQueryData<typeof bounds>(['soundtrack', 'UTC'])?.artists,
+      client.getQueryData<typeof choices>(['soundtrack-choices'])?.artists,
     ).toContainEqual({ key: 'new-artist', name: 'New Artist' });
 
-    // Incrementing archive revision also invalidates ['soundtrack', 'UTC'] and refreshes bounds.
+    // Incrementing archive revision invalidates both ['soundtrack', 'UTC'] and ['soundtrack-choices'].
     currentStamp = { ...currentStamp, revision: 3 };
     currentBounds = { ...currentBounds, revision: 3, to: '2026-10-05' };
     await act(async () => {
       await api('/api/analytics/revision?timezone=UTC');
       await vi.advanceTimersByTimeAsync(100);
     });
-    expect(soundtrackCalls).toBe(3);
+    expect(soundtrackCalls).toBe(2);
+    expect(choicesCalls).toBe(3);
     expect(screen.getByLabelText('Video ends')).toHaveValue('2026-10-05');
   } finally {
     stop();
@@ -1401,6 +1455,7 @@ it('gates collapsed exclusion pickers and avoids re-lowercasing or resorting dur
     'fetch',
     vi.fn(async (url: string) => {
       if (url.startsWith('/api/soundtrack?')) return json(bounds);
+      if (url === '/api/soundtrack/choices') return json(choices);
       return json({ jobs: [] });
     }),
   );
@@ -1428,6 +1483,7 @@ it('gates collapsed exclusion pickers and avoids re-lowercasing or resorting dur
     screen.getByRole('combobox', { name: 'Exclude artists' }),
   ).toBeInTheDocument();
   expect(container.querySelectorAll('input[role="combobox"]')).toHaveLength(2);
+  await waitFor(() => expect(genres).toBeEnabled());
 
   await user.type(genres, 'ro');
   const listbox = screen.getByRole('listbox', { name: 'Matching genres' });
@@ -1484,6 +1540,7 @@ it('shows inline override badge and summary text on More video options and reset
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
       if (url.startsWith('/api/soundtrack?')) return json(bounds);
+      if (url === '/api/soundtrack/choices') return json(choices);
       if (url === '/api/soundtrack/jobs' && !init?.method)
         return json({ jobs: [] });
       return json({
@@ -1520,6 +1577,7 @@ it('shows inline override badge and summary text on More video options and reset
   await user.clear(duration);
   await user.type(duration, '30');
   const genres = screen.getByRole('combobox', { name: 'Exclude genres' });
+  await waitFor(() => expect(genres).toBeEnabled());
   await user.type(genres, 'jazz{Enter}');
   await user.type(genres, 'tango{Enter}');
 
@@ -2611,4 +2669,83 @@ it('shows Refresh video status when a rendering status poll fails and recovers o
     client.getQueryData<{ jobs: (typeof serverJob)[] }>(['soundtrack-jobs'])
       ?.jobs[0],
   ).toMatchObject({ id: 'job-retry', status: 'done', progress: 1 });
+});
+
+it('lazy-loads /api/soundtrack/choices only when More video options opens, shows non-blocking loading and retry states, and filters locally afterward', async () => {
+  const user = userEvent.setup();
+  let resolveChoices: ((res: Response) => void) | undefined;
+  let choicesCalls = 0;
+  let shouldFail = true;
+
+  const fetcher = vi.fn((url: string) => {
+    if (url.startsWith('/api/soundtrack?'))
+      return Promise.resolve(json(bounds));
+    if (url === '/api/soundtrack/jobs')
+      return Promise.resolve(json({ jobs: [] }));
+    if (url === '/api/soundtrack/choices') {
+      choicesCalls++;
+      return new Promise<Response>((resolve) => {
+        resolveChoices = resolve;
+      });
+    }
+    return Promise.resolve(json({}));
+  });
+  vi.stubGlobal('fetch', fetcher);
+
+  await mount();
+  await screen.findByLabelText('Video starts');
+
+  // Opening the Video tab fetches bounds only and zero requests to /api/soundtrack/choices.
+  expect(choicesCalls).toBe(0);
+  expect(
+    fetcher.mock.calls.filter(([url]) => url === '/api/soundtrack/choices'),
+  ).toHaveLength(0);
+
+  // Expanding More video options triggers one /api/soundtrack/choices request
+  // and keeps other secondary fields interactive while choices load.
+  await user.click(screen.getByText('More video options'));
+  expect(choicesCalls).toBe(1);
+  const genres = screen.getByRole('combobox', { name: 'Exclude genres' });
+  const artists = screen.getByRole('combobox', { name: 'Exclude artists' });
+  expect(genres).toBeDisabled();
+  expect(artists).toBeDisabled();
+  expect(genres).toHaveAttribute('placeholder', 'Loading genres…');
+  expect(artists).toHaveAttribute('placeholder', 'Loading artists…');
+  expect(screen.getByLabelText('Artists shown')).toBeEnabled();
+  expect(screen.getByLabelText('Video theme')).toBeEnabled();
+
+  // Fail the first load -> shows inline retry without blocking other fields.
+  await act(async () => {
+    resolveChoices!(json({ error: 'Choices temporarily unavailable.' }, 503));
+  });
+  expect(
+    await screen.findByText("Couldn't load exclusion choices."),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText('Choices temporarily unavailable.'),
+  ).toBeInTheDocument();
+  expect(genres).toBeDisabled();
+  expect(genres).toHaveAttribute('placeholder', "Couldn't load genres");
+  expect(screen.getByLabelText('Video theme')).toBeEnabled();
+
+  // Retry succeeds -> enables both comboboxes and filters locally with zero extra fetches.
+  shouldFail = false;
+  await user.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(choicesCalls).toBe(2);
+  await act(async () => {
+    resolveChoices!(shouldFail ? json({}, 500) : json(choices));
+  });
+  await waitFor(() => expect(genres).toBeEnabled());
+  expect(artists).toBeEnabled();
+  expect(
+    screen.queryByText("Couldn't load exclusion choices."),
+  ).not.toBeInTheDocument();
+
+  await user.type(genres, 'ro');
+  expect(
+    within(screen.getByRole('listbox', { name: 'Matching genres' }))
+      .getAllByRole('option')
+      .map((option) => option.textContent),
+  ).toEqual(['rock', 'rock argentino', 'indie rock']);
+  expect(choicesCalls).toBe(2);
 });

@@ -21,7 +21,7 @@ export function useArchive() {
     refetch,
   } = useQuery({
     queryKey: ['archive'],
-    queryFn: () => api<ArchiveData>('/api/archive'),
+    queryFn: ({ signal }) => api<ArchiveData>('/api/archive', { signal }),
     refetchInterval: (current) =>
       current.state.data?.spotify?.syncing ? 2000 : false,
   });

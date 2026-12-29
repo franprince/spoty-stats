@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { list, parse } from 'postcss';
 import ts from 'typescript';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, screen, waitFor, within } from '@testing-library/react';
@@ -65,6 +66,21 @@ const report = {
 };
 function mount(element: React.ReactNode) {
   return renderWithQuery(element).client;
+}
+function expectFullWidthLoadingPanel(status: Element | null) {
+  expect(status).not.toBeNull();
+  expect(status).toHaveClass('ui-panel');
+  const group = status?.parentElement;
+  expect(group).toHaveClass('archive-group');
+  const layout = group?.parentElement;
+  expect(layout).toHaveClass('archive-layout');
+  for (const el of [status, group, layout]) {
+    const style = (el as HTMLElement).style;
+    expect(style.width).toBe('');
+    expect(style.maxWidth).toBe('');
+    expect(style.gridColumn).toBe('');
+    expect(style.justifySelf).toBe('');
+  }
 }
 function mockApi(handler?: (url: string, init?: RequestInit) => unknown) {
   const mock = vi.fn(async (input: string, init?: RequestInit) => {
@@ -371,6 +387,37 @@ describe('offline app', () => {
           /Spotify connection has not been configured by this server/,
         ),
       ).not.toBeInTheDocument();
+      if (section === 'import') {
+        expect(
+          screen.getByRole('heading', { name: 'Scheduled backups' }),
+        ).toBeInTheDocument();
+        expect(
+          screen.getByRole('heading', { name: 'Import history' }),
+        ).toBeInTheDocument();
+        expect(
+          await screen.findByText(/Scheduled backups are off/),
+        ).toBeInTheDocument();
+      } else if (section === 'library') {
+        expect(
+          screen.getByRole('heading', { name: 'Exclusions' }),
+        ).toBeInTheDocument();
+        expect(
+          screen.getByRole('heading', { name: 'Duplicate songs' }),
+        ).toBeInTheDocument();
+        expect(
+          screen.getByRole('button', { name: 'Review duplicate songs' }),
+        ).toBeEnabled();
+        expect(
+          await screen.findByText('No songs or artists excluded.'),
+        ).toBeInTheDocument();
+      } else {
+        expect(
+          screen.getByRole('heading', { name: 'Complete missing metadata' }),
+        ).toBeInTheDocument();
+        expect(
+          await screen.findByText('Spotify track IDs with a saved artwork URL'),
+        ).toBeInTheDocument();
+      }
       failArchive = false;
       await user.click(
         within(alert).getByRole('button', { name: 'Try again' }),
@@ -391,7 +438,7 @@ describe('offline app', () => {
     },
   );
 
-  it('gates ImportSection behind a loading panel while /api/archive is pending', async () => {
+  it('gates ImportSection archive slot behind a loading panel while /api/archive is pending and loads independent panels in parallel', async () => {
     let resolveArchive!: (response: Response) => void;
     const pendingArchive = new Promise<Response>((resolve) => {
       resolveArchive = resolve;
@@ -404,7 +451,7 @@ describe('offline app', () => {
           : input.startsWith('/api/imports')
             ? { imports: [], total: 0 }
             : input.startsWith('/api/backups')
-              ? { backups: [] }
+              ? { enabled: false, backups: [] }
               : archive;
       return Promise.resolve(
         new Response(JSON.stringify(value), {
@@ -416,15 +463,36 @@ describe('offline app', () => {
     vi.stubGlobal('fetch', fetcher);
     mount(<ImportSection />);
 
-    const status = screen.getByRole('status');
-    expect(status).toHaveTextContent('Loading archive details…');
-    expect(status).toHaveClass('ui-panel', 'archive-wide');
+    const status = screen
+      .getByText('Loading archive details…')
+      .closest('[role="status"]');
+    expectFullWidthLoadingPanel(status);
     expect(
       screen.queryByRole('heading', { name: 'Add your listening history' }),
     ).not.toBeInTheDocument();
+    expect(screen.queryByText('Export a selection')).not.toBeInTheDocument();
     expect(
       screen.queryByRole('heading', { name: 'Export archive data' }),
     ).not.toBeInTheDocument();
+
+    expect(
+      screen.getByRole('heading', { name: 'Scheduled backups' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: 'Import history' }),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(fetcher.mock.calls.some(([url]) => url === '/api/backups')).toBe(
+        true,
+      );
+      expect(
+        fetcher.mock.calls.some(([url]) => url.startsWith('/api/imports')),
+      ).toBe(true);
+    });
+    expect(
+      await screen.findByText(/Scheduled backups are off/),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Loading archive details…')).toBeInTheDocument();
 
     resolveArchive(
       new Response(JSON.stringify(archive), {
@@ -438,12 +506,13 @@ describe('offline app', () => {
         name: 'Add your listening history',
       }),
     ).toBeInTheDocument();
+    expect(screen.getByText('Export a selection')).toBeInTheDocument();
     expect(
       screen.queryByText('Loading archive details…'),
     ).not.toBeInTheDocument();
   });
 
-  it('gates ConnectionsSection behind a loading panel while /api/archive is pending', async () => {
+  it('gates ConnectionsSection archive slot behind a loading panel while /api/archive is pending and loads MetadataPanel in parallel', async () => {
     let resolveArchive!: (response: Response) => void;
     const pendingArchive = new Promise<Response>((resolve) => {
       resolveArchive = resolve;
@@ -492,9 +561,10 @@ describe('offline app', () => {
     vi.stubGlobal('fetch', fetcher);
     mount(<ConnectionsSection />);
 
-    const status = screen.getByRole('status');
-    expect(status).toHaveTextContent('Loading archive details…');
-    expect(status).toHaveClass('ui-panel', 'archive-wide');
+    const status = screen
+      .getByText('Loading archive details…')
+      .closest('[role="status"]');
+    expectFullWidthLoadingPanel(status);
     expect(screen.queryByText('Not connected')).not.toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: 'Connect Spotify' }),
@@ -504,6 +574,19 @@ describe('offline app', () => {
         /Spotify connection has not been configured by this server/,
       ),
     ).not.toBeInTheDocument();
+
+    expect(
+      screen.getByRole('heading', { name: 'Complete missing metadata' }),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(fetcher.mock.calls.some(([url]) => url === '/api/metadata')).toBe(
+        true,
+      ),
+    );
+    expect(
+      await screen.findByText('Spotify track IDs with a saved artwork URL'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Loading archive details…')).toBeInTheDocument();
 
     resolveArchive(
       new Response(JSON.stringify(connectedArchive), {
@@ -521,7 +604,7 @@ describe('offline app', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('gates LibrarySection behind a loading panel while /api/archive is pending and keeps panels mounted on background refetch', async () => {
+  it('gates LibrarySection archive slot behind a loading panel while /api/archive is pending, loads independent panels in parallel, and keeps panels mounted on background refetch', async () => {
     let resolveFirst!: (response: Response) => void;
     let resolveRefetch!: (response: Response) => void;
     let archiveCalls = 0;
@@ -558,12 +641,35 @@ describe('offline app', () => {
     vi.stubGlobal('fetch', fetcher);
     const client = mount(<LibrarySection />);
 
-    expect(screen.getByRole('status')).toHaveTextContent(
-      'Loading archive details…',
-    );
+    const status = screen
+      .getByText('Loading archive details…')
+      .closest('[role="status"]');
+    expectFullWidthLoadingPanel(status);
     expect(
       screen.queryByText(/No catalog cache imported yet/),
     ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: 'Saved artist and album data' }),
+    ).not.toBeInTheDocument();
+
+    expect(
+      screen.getByRole('heading', { name: 'Exclusions' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: 'Duplicate songs' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Review duplicate songs' }),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        fetcher.mock.calls.some(([url]) => url === '/api/exclusions'),
+      ).toBe(true),
+    );
+    expect(
+      await screen.findByText('No songs or artists excluded.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Loading archive details…')).toBeInTheDocument();
 
     resolveFirst(
       new Response(JSON.stringify(populatedArchive), {
@@ -598,6 +704,33 @@ describe('offline app', () => {
       }),
     );
     await refetchPromise;
+  });
+
+  it('aborts an in-flight /api/archive request when the section unmounts', async () => {
+    let archiveSignal: AbortSignal | null | undefined;
+    const fetcher = vi.fn((input: string, init?: RequestInit) => {
+      if (input === '/api/archive') {
+        archiveSignal = init?.signal;
+        return new Promise<Response>(() => {});
+      }
+      const value = input.startsWith('/api/imports')
+        ? { imports: [], total: 0 }
+        : input.startsWith('/api/backups')
+          ? { enabled: false, backups: [] }
+          : {};
+      return Promise.resolve(
+        new Response(JSON.stringify(value), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+    });
+    vi.stubGlobal('fetch', fetcher);
+    const { unmount } = renderWithQuery(<ImportSection />);
+    await waitFor(() => expect(archiveSignal).toBeDefined());
+    expect(archiveSignal?.aborted).toBe(false);
+    unmount();
+    expect(archiveSignal?.aborted).toBe(true);
   });
 
   it('keeps archive details on screen without a banner when a background refetch fails', async () => {
@@ -1626,5 +1759,196 @@ describe('offline app', () => {
       'utf8',
     );
     expect(findSyncAbsenceBeforeAlert(archiveTestSource)).toEqual([]);
+  });
+
+  it('keeps archive loading panels full-width on both desktop and mobile viewports', () => {
+    const normalize = (value: string) => value.trim().replace(/\s+/g, ' ');
+    const mediaMatchesViewport = (params: string, viewportPx: number) => {
+      for (const match of params.matchAll(/max-width:\s*(\d+)px/g)) {
+        if (viewportPx > Number(match[1])) return false;
+      }
+      for (const match of params.matchAll(/min-width:\s*(\d+)px/g)) {
+        if (viewportPx < Number(match[1])) return false;
+      }
+      return true;
+    };
+    const isSingleFullWidthTrack = (value: string) =>
+      value === 'minmax(0, 1fr)' || value === '1fr';
+
+    const findFullWidthViolations = (cssSources: string[]) => {
+      const violations: string[] = [];
+      const viewports = [
+        { name: 'desktop', width: 1280 },
+        { name: 'tablet', width: 750 },
+        { name: 'mobile', width: 390 },
+      ];
+      const targets = [
+        '.archive-layout',
+        '.archive-group',
+        '.archive-group > .ui-panel',
+        '.ui-panel',
+      ];
+
+      for (const viewport of viewports) {
+        const resolved = new Map<string, Record<string, string>>(
+          targets.map((selector) => [selector, {}]),
+        );
+
+        for (const css of cssSources) {
+          const root = parse(css);
+          root.walkDecls((decl) => {
+            const parent = decl.parent;
+            if (!parent || parent.type !== 'rule') return;
+            for (
+              let ancestor = parent.parent;
+              ancestor && ancestor.type !== 'root';
+              ancestor = ancestor.parent
+            ) {
+              if (
+                ancestor.type === 'atrule' &&
+                ancestor.name === 'media' &&
+                !mediaMatchesViewport(ancestor.params, viewport.width)
+              ) {
+                return;
+              }
+            }
+            const prop = decl.prop;
+            const value = normalize(decl.value);
+            for (const selector of list.comma(parent.selector).map(normalize)) {
+              const bucket = resolved.get(selector);
+              if (bucket) {
+                bucket[prop] = value;
+              }
+              if (
+                selector.includes("role='status'") ||
+                selector.includes('role="status"')
+              ) {
+                if (
+                  prop === 'max-width' ||
+                  (prop === 'width' && value !== '100%' && value !== 'auto') ||
+                  (prop === 'justify-self' && value !== 'stretch') ||
+                  (prop === 'grid-column' &&
+                    value !== '1 / -1' &&
+                    value !== 'auto')
+                ) {
+                  violations.push(
+                    `${viewport.name}: ${selector} restricts width via ${prop}: ${value}`,
+                  );
+                }
+              }
+            }
+          });
+        }
+
+        const layout = resolved.get('.archive-layout')!;
+        if (layout.display !== 'grid') {
+          violations.push(
+            `${viewport.name}: .archive-layout display must be grid (got ${layout.display ?? 'unset'})`,
+          );
+        }
+        if (
+          !layout['grid-template-columns'] ||
+          !isSingleFullWidthTrack(layout['grid-template-columns'])
+        ) {
+          violations.push(
+            `${viewport.name}: .archive-layout grid-template-columns must be a single full-width track (got ${layout['grid-template-columns'] ?? 'unset'})`,
+          );
+        }
+
+        const group = resolved.get('.archive-group')!;
+        if (group.display !== 'grid') {
+          violations.push(
+            `${viewport.name}: .archive-group display must be grid (got ${group.display ?? 'unset'})`,
+          );
+        }
+        if (
+          group['grid-template-columns'] &&
+          !isSingleFullWidthTrack(group['grid-template-columns'])
+        ) {
+          violations.push(
+            `${viewport.name}: .archive-group grid-template-columns must not split into multiple columns (got ${group['grid-template-columns']})`,
+          );
+        }
+
+        for (const selector of targets) {
+          const decls = resolved.get(selector)!;
+          if (decls['max-width']) {
+            violations.push(
+              `${viewport.name}: ${selector} sets max-width: ${decls['max-width']}`,
+            );
+          }
+          if (decls.width && decls.width !== '100%' && decls.width !== 'auto') {
+            violations.push(
+              `${viewport.name}: ${selector} sets width: ${decls.width}`,
+            );
+          }
+          if (decls['justify-self'] && decls['justify-self'] !== 'stretch') {
+            violations.push(
+              `${viewport.name}: ${selector} sets justify-self: ${decls['justify-self']}`,
+            );
+          }
+          if (decls['justify-items'] && decls['justify-items'] !== 'stretch') {
+            violations.push(
+              `${viewport.name}: ${selector} sets justify-items: ${decls['justify-items']}`,
+            );
+          }
+          if (
+            decls['grid-column'] &&
+            decls['grid-column'] !== '1 / -1' &&
+            decls['grid-column'] !== 'auto'
+          ) {
+            violations.push(
+              `${viewport.name}: ${selector} sets grid-column: ${decls['grid-column']}`,
+            );
+          }
+        }
+      }
+
+      return violations;
+    };
+
+    // Detects the original desktop 2-column grid without full-width spanning.
+    expect(
+      findFullWidthViolations([
+        `
+        .archive-layout {
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        .archive-group { display: grid; }
+        @media (max-width: 1000px) {
+          .archive-layout { grid-template-columns: 1fr; }
+        }
+        `,
+      ]),
+    ).toEqual([
+      'desktop: .archive-layout grid-template-columns must be a single full-width track (got repeat(2, minmax(0, 1fr)))',
+    ]);
+
+    // Detects a mobile width restriction on archive panels or groups.
+    expect(
+      findFullWidthViolations([
+        `
+        .archive-layout { display: grid; grid-template-columns: minmax(0, 1fr); }
+        .archive-group { display: grid; }
+        @media (max-width: 750px) {
+          .archive-group > .ui-panel { max-width: 320px; }
+        }
+        `,
+      ]),
+    ).toEqual([
+      'tablet: .archive-group > .ui-panel sets max-width: 320px',
+      'mobile: .archive-group > .ui-panel sets max-width: 320px',
+    ]);
+
+    const archiveCss = readFileSync(
+      join(__dirname, '../../src/components/archive/archive.css'),
+      'utf8',
+    );
+    const panelCss = readFileSync(
+      join(__dirname, '../../src/components/ui/panel.css'),
+      'utf8',
+    );
+    expect(findFullWidthViolations([panelCss, archiveCss])).toEqual([]);
   });
 });

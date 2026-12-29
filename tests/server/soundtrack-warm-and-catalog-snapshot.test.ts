@@ -11,14 +11,18 @@ import {
   genreAllocator,
   unknownGenre,
 } from '../../src/server/genre-attribution';
-import { soundtrackSetup } from '../../src/server/soundtrack';
+import {
+  soundtrackBounds,
+  soundtrackChoices,
+  soundtrackSetup,
+} from '../../src/server/soundtrack';
 import type { CatalogItem, CatalogKind } from '../../src/shared/types';
 import { uri as trackUri } from './fixtures/database';
 import { instrumentQueries } from './fixtures/instrumentation';
 
 const spotifyId = (n: number) => String(n).padStart(22, '0');
 
-test('createCalculator /api/soundtrack reuses warm statisticalEvents with zero effective_events queries', async () => {
+test('createCalculator /api/soundtrack and /api/soundtrack/choices reuse warm statisticalEvents with zero effective_events queries', async () => {
   const db = openDatabase(':memory:');
   try {
     importHistory(db, 'warm.json', [
@@ -73,9 +77,23 @@ test('createCalculator /api/soundtrack reuses warm statisticalEvents with zero e
         expect(result.status).toBe(200);
         expect(queries.counts.effectiveEvents).toBe(0);
 
-        const expected = JSON.stringify(soundtrackSetup(db, tz));
+        const expected = JSON.stringify(soundtrackBounds(db, tz));
         expect(new TextDecoder().decode(result.bytes)).toBe(expected);
       }
+      queries.reset();
+      const choicesResult = await calc(
+        {
+          kind: '/api/soundtrack/choices',
+          query: '',
+          clock: false,
+        },
+        Date.now(),
+      );
+      expect(choicesResult.status).toBe(200);
+      expect(queries.counts.effectiveEvents).toBe(0);
+      expect(new TextDecoder().decode(choicesResult.bytes)).toBe(
+        JSON.stringify(soundtrackChoices(db)),
+      );
     } finally {
       queries.restore();
     }
@@ -411,7 +429,7 @@ test('genreAllocator remains backward compatible with minimal { find, artistById
   expect(artistFinds).toBe(1);
 });
 
-test('mergeCatalog immediately reflects in /api/soundtrack, Listening Stories, and Metadata Rankings', async () => {
+test('mergeCatalog immediately reflects in /api/soundtrack/choices, Listening Stories, and Metadata Rankings', async () => {
   const db = openDatabase(':memory:');
   try {
     importHistory(db, 'invalidation.json', [
@@ -440,7 +458,7 @@ test('mergeCatalog immediately reflects in /api/soundtrack, Listening Stories, a
       return JSON.parse(new TextDecoder().decode(res.bytes));
     };
 
-    const beforeSetup = await readJson('/api/soundtrack', 'timezone=UTC');
+    const beforeChoices = await readJson('/api/soundtrack/choices', '');
     const beforeStories = await readJson(
       '/api/listening-stories',
       'range=all&timezone=UTC',
@@ -449,7 +467,7 @@ test('mergeCatalog immediately reflects in /api/soundtrack, Listening Stories, a
       '/api/rankings',
       'kind=genres&range=all&timezone=UTC',
     );
-    expect(beforeSetup.genres).toEqual([]);
+    expect(beforeChoices.genres).toEqual([]);
     expect(
       beforeStories.months.flatMap((m: { genres: { key: string }[] }) =>
         m.genres.map((g) => g.key),
@@ -465,7 +483,7 @@ test('mergeCatalog immediately reflects in /api/soundtrack, Listening Stories, a
       'spotify-api',
     );
 
-    const afterSetup = await readJson('/api/soundtrack', 'timezone=UTC');
+    const afterChoices = await readJson('/api/soundtrack/choices', '');
     const afterStories = await readJson(
       '/api/listening-stories',
       'range=all&timezone=UTC',
@@ -474,7 +492,7 @@ test('mergeCatalog immediately reflects in /api/soundtrack, Listening Stories, a
       '/api/rankings',
       'kind=genres&range=all&timezone=UTC',
     );
-    expect(afterSetup.genres).toEqual(['post-rock']);
+    expect(afterChoices.genres).toEqual(['post-rock']);
     expect(
       afterStories.months.flatMap((m: { genres: { key: string }[] }) =>
         m.genres.map((g) => g.key),

@@ -498,7 +498,7 @@ describe('metadata indexes, coverage cache, and batched backlog writes', () => {
     };
   }
 
-  function connectedSpotify(db: Database) {
+  function connectedSpotify(db: Database, fetcher?: typeof fetch) {
     writeState(
       db,
       'spotify_tokens',
@@ -511,6 +511,7 @@ describe('metadata indexes, coverage cache, and batched backlog writes', () => {
     return createSpotify(db, {
       clientId: 'test',
       redirectUri: 'http://127.0.0.1:3005/api/spotify/callback',
+      ...(fetcher ? { fetch: fetcher } : {}),
     });
   }
 
@@ -528,19 +529,20 @@ describe('metadata indexes, coverage cache, and batched backlog writes', () => {
       DROP INDEX observations_content_uri_id;
       CREATE INDEX observations_content_uri ON observations(content_type, uri) WHERE uri IS NOT NULL;
       DROP INDEX metadata_jobs_recent;
-      DROP INDEX metadata_jobs_tick;
+      DROP INDEX metadata_jobs_tick_priority;
+      CREATE INDEX metadata_jobs_tick ON metadata_jobs(provider, status, next_attempt, priority DESC, updated_at);
     `);
     first.close();
 
     const reopened = trackDatabase(openDatabase(dbPath));
     const indexes = reopened
       .query<{ name: string; sql: string | null }, []>(
-        "SELECT name, sql FROM sqlite_master WHERE type='index' AND name IN ('observations_uri','observations_content_uri','observations_content_uri_id','metadata_jobs_recent','metadata_jobs_tick')",
+        "SELECT name, sql FROM sqlite_master WHERE type='index' AND name IN ('observations_uri','observations_content_uri','observations_content_uri_id','metadata_jobs_recent','metadata_jobs_tick','metadata_jobs_tick_priority')",
       )
       .all();
     expect(indexes.map((row) => row.name).sort()).toEqual([
       'metadata_jobs_recent',
-      'metadata_jobs_tick',
+      'metadata_jobs_tick_priority',
       'observations_content_uri_id',
       'observations_uri',
     ]);
@@ -553,26 +555,42 @@ describe('metadata indexes, coverage cache, and batched backlog writes', () => {
       'observations(content_type, uri, id)',
     );
     expect(contentUriIndex?.sql).toContain('WHERE uri IS NOT NULL');
+    const tickPriorityIndex = indexes.find(
+      (row) => row.name === 'metadata_jobs_tick_priority',
+    );
+    expect(tickPriorityIndex?.sql).toContain(
+      'metadata_jobs(provider, status, priority DESC, updated_at, next_attempt)',
+    );
     expect(
       reopened
         .query<{ version: number }, []>('SELECT version FROM schema_info')
         .all(),
     ).toEqual([{ version: 2 }]);
 
-    // Reopening is idempotent and keeps the covering index without recreating the legacy index.
+    // Reopening is idempotent and keeps the upgraded indexes without recreating legacy indexes.
     const reopenedAgain = trackDatabase(openDatabase(dbPath));
     const reopenedAgainIndexes = reopenedAgain
       .query<{ name: string; sql: string | null }, []>(
-        "SELECT name, sql FROM sqlite_master WHERE type='index' AND name IN ('observations_content_uri','observations_content_uri_id')",
+        "SELECT name, sql FROM sqlite_master WHERE type='index' AND name IN ('observations_content_uri','observations_content_uri_id','metadata_jobs_tick','metadata_jobs_tick_priority')",
       )
       .all();
-    expect(reopenedAgainIndexes.map((row) => row.name)).toEqual([
+    expect(reopenedAgainIndexes.map((row) => row.name).sort()).toEqual([
+      'metadata_jobs_tick_priority',
       'observations_content_uri_id',
     ]);
-    expect(reopenedAgainIndexes[0]?.sql).toContain(
+    const reopenedContentUri = reopenedAgainIndexes.find(
+      (row) => row.name === 'observations_content_uri_id',
+    );
+    expect(reopenedContentUri?.sql).toContain(
       'observations(content_type, uri, id)',
     );
-    expect(reopenedAgainIndexes[0]?.sql).toContain('WHERE uri IS NOT NULL');
+    expect(reopenedContentUri?.sql).toContain('WHERE uri IS NOT NULL');
+    const reopenedTickPriority = reopenedAgainIndexes.find(
+      (row) => row.name === 'metadata_jobs_tick_priority',
+    );
+    expect(reopenedTickPriority?.sql).toContain(
+      'metadata_jobs(provider, status, priority DESC, updated_at, next_attempt)',
+    );
     expect(
       reopenedAgain
         .query<{ version: number }, []>('SELECT version FROM schema_info')
@@ -663,17 +681,174 @@ describe('metadata indexes, coverage cache, and batched backlog writes', () => {
       false,
     );
 
-    const tickPlan = planDetails(
+    const tickQueuedPlan = planDetails(
       db,
-      "SELECT * FROM metadata_jobs WHERE provider='spotify-api' AND (status='queued' OR (status='running' AND lease_until<=?)) AND next_attempt<=? ORDER BY priority DESC,updated_at LIMIT 1",
-      [1000, 1000],
+      "SELECT * FROM metadata_jobs WHERE provider='spotify-api' AND status='queued' AND next_attempt<=? ORDER BY priority DESC, updated_at LIMIT 1",
+      [1000],
     );
-    expect(hasFullTableScan(tickPlan, 'metadata_jobs')).toBe(false);
+    expect(hasFullTableScan(tickQueuedPlan, 'metadata_jobs')).toBe(false);
     expect(
-      tickPlan.some((detail) =>
-        detail.includes('SEARCH metadata_jobs USING INDEX metadata_jobs_tick'),
+      tickQueuedPlan.some((detail) =>
+        detail.includes(
+          'SEARCH metadata_jobs USING INDEX metadata_jobs_tick_priority',
+        ),
       ),
     ).toBe(true);
+    expect(
+      tickQueuedPlan.some((detail) => detail.includes('TEMP B-TREE')),
+    ).toBe(false);
+    expect(
+      tickQueuedPlan.some((detail) => detail.includes('MULTI-INDEX OR')),
+    ).toBe(false);
+
+    const tickRunningPlan = planDetails(
+      db,
+      "SELECT * FROM metadata_jobs WHERE provider='spotify-api' AND status='running' AND lease_until<=? AND next_attempt<=? ORDER BY priority DESC, updated_at LIMIT 1",
+      [1000, 1000],
+    );
+    expect(hasFullTableScan(tickRunningPlan, 'metadata_jobs')).toBe(false);
+    expect(
+      tickRunningPlan.some((detail) =>
+        detail.includes(
+          'SEARCH metadata_jobs USING INDEX metadata_jobs_tick_priority',
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      tickRunningPlan.some((detail) => detail.includes('TEMP B-TREE')),
+    ).toBe(false);
+    expect(
+      tickRunningPlan.some((detail) => detail.includes('MULTI-INDEX OR')),
+    ).toBe(false);
+  });
+
+  test('tick() selects highest-priority runnable job across queued and expired running rows, breaks ties by updated_at, and skips backed-off rows', async () => {
+    const db = memory();
+    const clock = Date.parse('2026-06-01T12:00:00.000Z');
+    const fetched: string[] = [];
+    const spotify = connectedSpotify(db, (async (input) => {
+      const target = String(input).split('/').at(-1) ?? '';
+      fetched.push(target);
+      return new Response(
+        JSON.stringify({ id: target, name: `Track ${target}`, artists: [] }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }) as typeof fetch);
+    const metadata = createMetadata(db, spotify, { now: () => clock });
+    metadata.configure(true, 10);
+
+    const insertJob = db.query(
+      `INSERT INTO metadata_jobs (job_key, kind, entity_id, provider, status, priority, attempts, next_attempt, lease_until, error, updated_at)
+       VALUES (?, 'track', ?, ?, ?, ?, 0, ?, ?, NULL, ?)`,
+    );
+
+    const backedOffHigh = trackId(1);
+    const activeRunningHigh = trackId(2);
+    const expiredRunningHigh = trackId(3);
+    const queuedTieEarlier = trackId(4);
+    const expiredRunningTieLater = trackId(5);
+    const expiredRunningTieEarlier = trackId(6);
+    const queuedTieLater = trackId(7);
+    const otherProviderHigh = trackId(8);
+
+    // Highest priority but backed off (next_attempt > clock): must be skipped.
+    insertJob.run(
+      `spotify-api:track:${backedOffHigh}`,
+      backedOffHigh,
+      'spotify-api',
+      'queued',
+      100,
+      clock + 60_000,
+      0,
+      '2026-06-01T10:00:00.000Z',
+    );
+    // High priority running with active lease (lease_until > clock): must be skipped.
+    insertJob.run(
+      `spotify-api:track:${activeRunningHigh}`,
+      activeRunningHigh,
+      'spotify-api',
+      'running',
+      90,
+      0,
+      clock + 60_000,
+      '2026-06-01T10:00:00.000Z',
+    );
+    // Different provider with high priority: must be ignored.
+    insertJob.run(
+      `spotify-oembed:track:${otherProviderHigh}`,
+      otherProviderHigh,
+      'spotify-oembed',
+      'queued',
+      200,
+      0,
+      0,
+      '2026-06-01T09:00:00.000Z',
+    );
+    // 1st pick: expired running job with highest runnable priority (50).
+    insertJob.run(
+      `spotify-api:track:${expiredRunningHigh}`,
+      expiredRunningHigh,
+      'spotify-api',
+      'running',
+      50,
+      clock - 1000,
+      clock - 1000,
+      '2026-06-01T11:30:00.000Z',
+    );
+    // Priority 30 tie: queued updated earlier beats expired running updated later.
+    insertJob.run(
+      `spotify-api:track:${queuedTieEarlier}`,
+      queuedTieEarlier,
+      'spotify-api',
+      'queued',
+      30,
+      0,
+      0,
+      '2026-06-01T11:00:00.000Z',
+    );
+    insertJob.run(
+      `spotify-api:track:${expiredRunningTieLater}`,
+      expiredRunningTieLater,
+      'spotify-api',
+      'running',
+      30,
+      0,
+      clock,
+      '2026-06-01T11:05:00.000Z',
+    );
+    // Priority 20 tie: expired running updated earlier beats queued updated later.
+    insertJob.run(
+      `spotify-api:track:${expiredRunningTieEarlier}`,
+      expiredRunningTieEarlier,
+      'spotify-api',
+      'running',
+      20,
+      0,
+      clock - 500,
+      '2026-06-01T10:15:00.000Z',
+    );
+    insertJob.run(
+      `spotify-api:track:${queuedTieLater}`,
+      queuedTieLater,
+      'spotify-api',
+      'queued',
+      20,
+      0,
+      0,
+      '2026-06-01T10:45:00.000Z',
+    );
+
+    for (let i = 0; i < 6; i++) {
+      await metadata.tick();
+    }
+
+    expect(fetched).toEqual([
+      expiredRunningHigh,
+      queuedTieEarlier,
+      expiredRunningTieLater,
+      expiredRunningTieEarlier,
+      queuedTieLater,
+    ]);
   });
 
   test('status().coverage caches by archive and catalog revisions/lineages while keeping dynamic fields live', () => {

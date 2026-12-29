@@ -20,6 +20,7 @@ import {
   createListeningStoriesOrigins,
 } from '../../src/server/listening-stories';
 import { saveArtistOrigin } from '../../src/server/listening-stories-origins';
+import { createStoryArtwork } from '../../src/server/story-artwork';
 import { seedArtworkEdgeCases } from './fixtures/artwork-dataset';
 import { filters, uri } from './fixtures/database';
 import { createCountingCatalog } from './fixtures/instrumentation';
@@ -237,6 +238,56 @@ test('catalog.find is called only for displayed mediaKeys rather than every albu
     expect(storyDisplayedAlbums).toBe(6);
     expect(storyCat.counts.album).toBe(storyDisplayedAlbums);
     expect(storyCat.counts.album).toBeLessThan(25);
+  } finally {
+    db.close();
+  }
+});
+
+test('createStoryArtwork caches album catalog lookups across repeated resolutions of the same key', () => {
+  const db = openDatabase(':memory:');
+  try {
+    mergeCatalog(
+      db,
+      'album',
+      id(1),
+      {
+        name: 'Café',
+        artist: 'Résumé',
+        image: 'https://i.scdn.co/image/cafe1',
+      },
+      'spotify-api',
+    );
+    mergeCatalog(
+      db,
+      'track',
+      id(2),
+      {
+        name: 'Track 1',
+        artist: 'Résumé',
+        album: 'Café',
+        album_id: id(1),
+      },
+      'spotify-api',
+    );
+    const { catalog, counts } = createCountingCatalog(db);
+    const art = createStoryArtwork(catalog, new Map());
+    const albumKey = `${normalize('Résumé')}:${normalize('Café')}`;
+    const mediaKey = 'album:' + albumKey;
+    const labels = {
+      albums: new Map([[albumKey, { name: 'Café', artist: 'Résumé' }]]),
+    };
+    const first = art.resolveKeys([mediaKey], labels);
+    const second = art.resolveKeys([mediaKey], labels);
+    const expected = {
+      kind: 'album',
+      name: 'Café',
+      artist: 'Résumé',
+      image: 'https://i.scdn.co/image/cafe1',
+      artwork_kind: 'album',
+    };
+    expect(first[mediaKey]).toEqual(expected);
+    expect(second[mediaKey]).toEqual(expected);
+    expect(counts.album).toBe(1);
   } finally {
     db.close();
   }

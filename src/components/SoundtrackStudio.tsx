@@ -96,6 +96,9 @@ export function SoundtrackStudio({
     },
   );
   const [secondsDraft, setSecondsDraft] = useState('45');
+  const [selectedChapterId, setSelectedChapterId] = useState<string | null>(
+    null,
+  );
   const [moreOpen, setMoreOpen] = useState(false);
   // Field errors stay quiet while typing: a field shows its error once it has
   // been left, or once a preview was asked for with invalid settings.
@@ -209,6 +212,7 @@ export function SoundtrackStudio({
     availableChapters,
     boundsFrom,
     boundsTo,
+    selectedChapterId,
   );
   const matchedYear = matchedPreset.kind === 'year' ? matchedPreset.year : null;
   const matchedChapter =
@@ -361,6 +365,7 @@ export function SoundtrackStudio({
     key: K,
     value: (typeof settings)[K],
   ) {
+    if (key === 'from' || key === 'to') setSelectedChapterId(null);
     setSettings((old) => ({ ...old, [key]: value }));
   }
   async function action(fn: () => Promise<void>) {
@@ -463,14 +468,15 @@ export function SoundtrackStudio({
               <div className="ui-chips is-segmented soundtrack-preset-chips">
                 <Chip
                   selected={settings.period === 'full'}
-                  onClick={() =>
+                  onClick={() => {
+                    setSelectedChapterId(null);
                     setSettings((old) => ({
                       ...old,
                       period: 'full',
                       from: boundsFrom,
                       to: boundsTo,
-                    }))
-                  }
+                    }));
+                  }}
                 >
                   Full history
                 </Chip>
@@ -478,6 +484,7 @@ export function SoundtrackStudio({
                   selected={matchedPreset.kind === 'custom'}
                   onClick={() => {
                     if (settings.period === 'full') {
+                      setSelectedChapterId(null);
                       setSettings((old) => ({
                         ...old,
                         period: 'custom',
@@ -504,6 +511,7 @@ export function SoundtrackStudio({
                     boundsTo,
                   );
                   if (!range) return;
+                  setSelectedChapterId(null);
                   setSettings((old) => ({
                     ...old,
                     period: 'custom',
@@ -538,6 +546,7 @@ export function SoundtrackStudio({
                       boundsTo,
                     );
                     if (!range) return;
+                    setSelectedChapterId(picked.id);
                     setSettings((old) => ({
                       ...old,
                       period: 'custom',
@@ -562,14 +571,15 @@ export function SoundtrackStudio({
                   variant="quiet"
                   size="compact"
                   className="soundtrack-dashboard-shortcut"
-                  onClick={() =>
+                  onClick={() => {
+                    setSelectedChapterId(null);
                     setSettings((old) => ({
                       ...old,
                       period: 'custom',
                       from: dashboardPeriod.from,
                       to: dashboardPeriod.to,
-                    }))
-                  }
+                    }));
+                  }}
                 >
                   Use dashboard period ({dashboardPeriod.label})
                 </Button>
@@ -611,13 +621,14 @@ export function SoundtrackStudio({
                     className="soundtrack-date-swap"
                     title="Swap start and end dates"
                     focusTargetRef={fromInputRef}
-                    onSwap={() =>
+                    onSwap={() => {
+                      setSelectedChapterId(null);
                       setSettings((old) => ({
                         ...old,
                         from: options.to,
                         to: options.from,
-                      }))
-                    }
+                      }));
+                    }}
                   >
                     <ArrowLeftRight size={14} aria-hidden="true" />
                     Swap

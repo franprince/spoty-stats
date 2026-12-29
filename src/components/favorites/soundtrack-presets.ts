@@ -138,6 +138,25 @@ export function resolveDashboardPeriod(
   return { ...clamped, label };
 }
 
+function chapterMatchesRange(
+  chapter: ParsedChapter,
+  from: string,
+  to: string,
+  boundsFrom: string,
+  boundsTo: string,
+): boolean {
+  const clamped = clampDateRange(
+    chapter.from_day,
+    chapter.to_day,
+    boundsFrom,
+    boundsTo,
+  );
+  return (
+    (from === chapter.from_day && to === chapter.to_day) ||
+    (clamped !== null && from === clamped.from && to === clamped.to)
+  );
+}
+
 /** Match custom soundtrack dates against saved chapters or recorded calendar years. */
 export function matchSoundtrackPreset(
   period: 'full' | 'custom',
@@ -147,20 +166,24 @@ export function matchSoundtrackPreset(
   chapters: readonly ParsedChapter[],
   boundsFrom: string,
   boundsTo: string,
+  preferredChapterId?: string | null,
 ): SoundtrackPresetMatch {
   if (period === 'full') return { kind: 'full' };
 
-  for (const chapter of chapters) {
-    const clamped = clampDateRange(
-      chapter.from_day,
-      chapter.to_day,
-      boundsFrom,
-      boundsTo,
+  if (preferredChapterId) {
+    const preferred = chapters.find(
+      (chapter) => chapter.id === preferredChapterId,
     );
     if (
-      (from === chapter.from_day && to === chapter.to_day) ||
-      (clamped !== null && from === clamped.from && to === clamped.to)
+      preferred &&
+      chapterMatchesRange(preferred, from, to, boundsFrom, boundsTo)
     ) {
+      return { kind: 'chapter', chapter: preferred };
+    }
+  }
+
+  for (const chapter of chapters) {
+    if (chapterMatchesRange(chapter, from, to, boundsFrom, boundsTo)) {
       return { kind: 'chapter', chapter };
     }
   }

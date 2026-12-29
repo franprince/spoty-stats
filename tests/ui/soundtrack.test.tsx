@@ -2083,3 +2083,74 @@ it('shows Use dashboard period only for narrowed filters, copies the range once,
     screen.getByRole('button', { name: 'Use dashboard period (Last 28 days)' }),
   ).toBeInTheDocument();
 });
+
+it('keeps the selected life chapter marked when two chapters clamp to the same history dates', async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (url.startsWith('/api/soundtrack?')) return json(bounds);
+      if (url === '/api/chapters') {
+        return json({
+          chapters: [
+            {
+              id: 'early-winter',
+              title: 'Winter start',
+              note: '',
+              from_day: '2015-01-01',
+              to_day: '2016-06-30',
+            },
+            {
+              id: 'early-spring',
+              title: 'Spring move',
+              note: '',
+              from_day: '2015-06-01',
+              to_day: '2016-06-30',
+            },
+          ],
+        });
+      }
+      return json({ jobs: [] });
+    }),
+  );
+  await mount();
+
+  const chapterSelect = await screen.findByLabelText('Life chapter');
+  const customChip = screen.getByRole('button', { name: 'Custom dates' });
+  const start = screen.getByLabelText('Video starts');
+  const end = screen.getByLabelText('Video ends');
+
+  // Both chapters clamp to 2015-09-06..2016-06-30; Spring move is ordered first, Winter start second.
+  const chapterOptions = within(chapterSelect)
+    .getAllByRole('option')
+    .map((option) => option.textContent);
+  expect(chapterOptions).toEqual(['Chapter', 'Spring move', 'Winter start']);
+
+  // Selecting the second chapter must keep the second chapter marked.
+  await user.selectOptions(chapterSelect, 'early-winter');
+  expect(chapterSelect).toHaveValue('early-winter');
+  expect(chapterSelect).toHaveClass('is-chosen');
+  expect(customChip).toHaveAttribute('aria-pressed', 'false');
+  expect(start).toHaveValue('2015-09-06');
+  expect(end).toHaveValue('2016-06-30');
+
+  // Changing an unrelated setting preserves the chosen chapter while dates match.
+  await user.selectOptions(screen.getByLabelText('Ranking window'), 'year');
+  expect(chapterSelect).toHaveValue('early-winter');
+  expect(chapterSelect).toHaveClass('is-chosen');
+
+  // Switching to the first colliding chapter selects it cleanly.
+  await user.selectOptions(chapterSelect, 'early-spring');
+  expect(chapterSelect).toHaveValue('early-spring');
+  expect(chapterSelect).toHaveClass('is-chosen');
+
+  // Switching back to the second chapter keeps it marked until dates diverge.
+  await user.selectOptions(chapterSelect, 'early-winter');
+  expect(chapterSelect).toHaveValue('early-winter');
+
+  await user.clear(end);
+  await user.type(end, '2016-07-15');
+  expect(chapterSelect).toHaveValue('');
+  expect(chapterSelect).not.toHaveClass('is-chosen');
+  expect(customChip).toHaveAttribute('aria-pressed', 'true');
+});

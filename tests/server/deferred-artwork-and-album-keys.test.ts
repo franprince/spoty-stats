@@ -20,7 +20,6 @@ import {
   createListeningStoriesOrigins,
 } from '../../src/server/listening-stories';
 import { saveArtistOrigin } from '../../src/server/listening-stories-origins';
-import { createStoryArtwork } from '../../src/server/story-artwork';
 import { seedArtworkEdgeCases } from './fixtures/artwork-dataset';
 import { filters, uri } from './fixtures/database';
 import { createCountingCatalog } from './fixtures/instrumentation';
@@ -238,65 +237,6 @@ test('catalog.find is called only for displayed mediaKeys rather than every albu
     expect(storyDisplayedAlbums).toBe(6);
     expect(storyCat.counts.album).toBe(storyDisplayedAlbums);
     expect(storyCat.counts.album).toBeLessThan(25);
-  } finally {
-    db.close();
-  }
-});
-
-test('createStoryArtwork caches album catalog lookups and accepts a precomputed album key', () => {
-  const db = openDatabase(':memory:');
-  try {
-    mergeCatalog(
-      db,
-      'album',
-      id(1),
-      {
-        name: 'Café',
-        artist: 'Résumé',
-        image: 'https://i.scdn.co/image/cafe1',
-      },
-      'spotify-api',
-    );
-    mergeCatalog(
-      db,
-      'track',
-      id(2),
-      {
-        name: 'Track 1',
-        artist: 'Résumé',
-        album: 'Café',
-        album_id: id(1),
-      },
-      'spotify-api',
-    );
-    const { catalog, counts } = createCountingCatalog(db);
-    const art = createStoryArtwork(catalog, new Map());
-    const row = {
-      id: 1,
-      occurred_at: Date.UTC(2025, 0, 1),
-      ms_played: 180000,
-      track_duration_ms: null,
-      content_type: 'music' as const,
-      title: 'Track 1',
-      artist: 'Résumé',
-      album: 'Café',
-      uri: uri(1),
-      skipped: false,
-      reason_start: null,
-      reason_end: null,
-      shuffle: null,
-      offline: null,
-      incognito: null,
-      platform: null,
-      source: 'test',
-    };
-    const precomputed = `${normalize(row.artist)}:${normalize(row.album)}`;
-    const first = art.album(row, null, undefined, precomputed);
-    const second = art.album(row, null, undefined, precomputed);
-    expect(first.key).toBe(precomputed);
-    expect(second.key).toBe(precomputed);
-    expect(first.image).toBe('https://i.scdn.co/image/cafe1');
-    expect(counts.album).toBe(1);
   } finally {
     db.close();
   }

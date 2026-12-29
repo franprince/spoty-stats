@@ -5,15 +5,15 @@ import { ExclusionsPanel } from './ExclusionsPanel';
 
 export function LibrarySection() {
   return (
-    <ArchiveSectionShell>
-      {({ data }) => (
-        <section className="archive-group archive-wide" id="archive-library">
-          <h2 className="sr-only">Library management</h2>
-          <ExclusionsPanel />
-          <TrackGrouping />
-          <CatalogSummary catalog={data.catalog} />
-        </section>
-      )}
-    </ArchiveSectionShell>
+    <div className="archive-layout">
+      <section className="archive-group archive-wide" id="archive-library">
+        <h2 className="sr-only">Library management</h2>
+        <ExclusionsPanel />
+        <TrackGrouping />
+        <ArchiveSectionShell>
+          {({ data }) => <CatalogSummary catalog={data.catalog} />}
+        </ArchiveSectionShell>
+      </section>
+    </div>
   );
 }

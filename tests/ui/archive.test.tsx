@@ -371,6 +371,37 @@ describe('offline app', () => {
           /Spotify connection has not been configured by this server/,
         ),
       ).not.toBeInTheDocument();
+      if (section === 'import') {
+        expect(
+          screen.getByRole('heading', { name: 'Scheduled backups' }),
+        ).toBeInTheDocument();
+        expect(
+          screen.getByRole('heading', { name: 'Import history' }),
+        ).toBeInTheDocument();
+        expect(
+          await screen.findByText(/Scheduled backups are off/),
+        ).toBeInTheDocument();
+      } else if (section === 'library') {
+        expect(
+          screen.getByRole('heading', { name: 'Exclusions' }),
+        ).toBeInTheDocument();
+        expect(
+          screen.getByRole('heading', { name: 'Duplicate songs' }),
+        ).toBeInTheDocument();
+        expect(
+          screen.getByRole('button', { name: 'Review duplicate songs' }),
+        ).toBeEnabled();
+        expect(
+          await screen.findByText('No songs or artists excluded.'),
+        ).toBeInTheDocument();
+      } else {
+        expect(
+          screen.getByRole('heading', { name: 'Complete missing metadata' }),
+        ).toBeInTheDocument();
+        expect(
+          await screen.findByText('Spotify track IDs with a saved artwork URL'),
+        ).toBeInTheDocument();
+      }
       failArchive = false;
       await user.click(
         within(alert).getByRole('button', { name: 'Try again' }),
@@ -391,7 +422,7 @@ describe('offline app', () => {
     },
   );
 
-  it('gates ImportSection behind a loading panel while /api/archive is pending', async () => {
+  it('gates ImportSection archive slot behind a loading panel while /api/archive is pending and loads independent panels in parallel', async () => {
     let resolveArchive!: (response: Response) => void;
     const pendingArchive = new Promise<Response>((resolve) => {
       resolveArchive = resolve;
@@ -404,7 +435,7 @@ describe('offline app', () => {
           : input.startsWith('/api/imports')
             ? { imports: [], total: 0 }
             : input.startsWith('/api/backups')
-              ? { backups: [] }
+              ? { enabled: false, backups: [] }
               : archive;
       return Promise.resolve(
         new Response(JSON.stringify(value), {
@@ -416,15 +447,36 @@ describe('offline app', () => {
     vi.stubGlobal('fetch', fetcher);
     mount(<ImportSection />);
 
-    const status = screen.getByRole('status');
-    expect(status).toHaveTextContent('Loading archive details…');
+    const status = screen
+      .getByText('Loading archive details…')
+      .closest('[role="status"]');
     expect(status).toHaveClass('ui-panel', 'archive-wide');
     expect(
       screen.queryByRole('heading', { name: 'Add your listening history' }),
     ).not.toBeInTheDocument();
+    expect(screen.queryByText('Export a selection')).not.toBeInTheDocument();
     expect(
       screen.queryByRole('heading', { name: 'Export archive data' }),
     ).not.toBeInTheDocument();
+
+    expect(
+      screen.getByRole('heading', { name: 'Scheduled backups' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: 'Import history' }),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(fetcher.mock.calls.some(([url]) => url === '/api/backups')).toBe(
+        true,
+      );
+      expect(
+        fetcher.mock.calls.some(([url]) => url.startsWith('/api/imports')),
+      ).toBe(true);
+    });
+    expect(
+      await screen.findByText(/Scheduled backups are off/),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Loading archive details…')).toBeInTheDocument();
 
     resolveArchive(
       new Response(JSON.stringify(archive), {
@@ -438,12 +490,13 @@ describe('offline app', () => {
         name: 'Add your listening history',
       }),
     ).toBeInTheDocument();
+    expect(screen.getByText('Export a selection')).toBeInTheDocument();
     expect(
       screen.queryByText('Loading archive details…'),
     ).not.toBeInTheDocument();
   });
 
-  it('gates ConnectionsSection behind a loading panel while /api/archive is pending', async () => {
+  it('gates ConnectionsSection archive slot behind a loading panel while /api/archive is pending and loads MetadataPanel in parallel', async () => {
     let resolveArchive!: (response: Response) => void;
     const pendingArchive = new Promise<Response>((resolve) => {
       resolveArchive = resolve;
@@ -492,8 +545,9 @@ describe('offline app', () => {
     vi.stubGlobal('fetch', fetcher);
     mount(<ConnectionsSection />);
 
-    const status = screen.getByRole('status');
-    expect(status).toHaveTextContent('Loading archive details…');
+    const status = screen
+      .getByText('Loading archive details…')
+      .closest('[role="status"]');
     expect(status).toHaveClass('ui-panel', 'archive-wide');
     expect(screen.queryByText('Not connected')).not.toBeInTheDocument();
     expect(
@@ -504,6 +558,19 @@ describe('offline app', () => {
         /Spotify connection has not been configured by this server/,
       ),
     ).not.toBeInTheDocument();
+
+    expect(
+      screen.getByRole('heading', { name: 'Complete missing metadata' }),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(fetcher.mock.calls.some(([url]) => url === '/api/metadata')).toBe(
+        true,
+      ),
+    );
+    expect(
+      await screen.findByText('Spotify track IDs with a saved artwork URL'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Loading archive details…')).toBeInTheDocument();
 
     resolveArchive(
       new Response(JSON.stringify(connectedArchive), {
@@ -521,7 +588,7 @@ describe('offline app', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('gates LibrarySection behind a loading panel while /api/archive is pending and keeps panels mounted on background refetch', async () => {
+  it('gates LibrarySection archive slot behind a loading panel while /api/archive is pending, loads independent panels in parallel, and keeps panels mounted on background refetch', async () => {
     let resolveFirst!: (response: Response) => void;
     let resolveRefetch!: (response: Response) => void;
     let archiveCalls = 0;
@@ -558,12 +625,35 @@ describe('offline app', () => {
     vi.stubGlobal('fetch', fetcher);
     const client = mount(<LibrarySection />);
 
-    expect(screen.getByRole('status')).toHaveTextContent(
-      'Loading archive details…',
-    );
+    const status = screen
+      .getByText('Loading archive details…')
+      .closest('[role="status"]');
+    expect(status).toHaveClass('ui-panel', 'archive-wide');
     expect(
       screen.queryByText(/No catalog cache imported yet/),
     ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: 'Saved artist and album data' }),
+    ).not.toBeInTheDocument();
+
+    expect(
+      screen.getByRole('heading', { name: 'Exclusions' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: 'Duplicate songs' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Review duplicate songs' }),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        fetcher.mock.calls.some(([url]) => url === '/api/exclusions'),
+      ).toBe(true),
+    );
+    expect(
+      await screen.findByText('No songs or artists excluded.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Loading archive details…')).toBeInTheDocument();
 
     resolveFirst(
       new Response(JSON.stringify(populatedArchive), {
@@ -598,6 +688,33 @@ describe('offline app', () => {
       }),
     );
     await refetchPromise;
+  });
+
+  it('aborts an in-flight /api/archive request when the section unmounts', async () => {
+    let archiveSignal: AbortSignal | null | undefined;
+    const fetcher = vi.fn((input: string, init?: RequestInit) => {
+      if (input === '/api/archive') {
+        archiveSignal = init?.signal;
+        return new Promise<Response>(() => {});
+      }
+      const value = input.startsWith('/api/imports')
+        ? { imports: [], total: 0 }
+        : input.startsWith('/api/backups')
+          ? { enabled: false, backups: [] }
+          : {};
+      return Promise.resolve(
+        new Response(JSON.stringify(value), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+    });
+    vi.stubGlobal('fetch', fetcher);
+    const { unmount } = renderWithQuery(<ImportSection />);
+    await waitFor(() => expect(archiveSignal).toBeDefined());
+    expect(archiveSignal?.aborted).toBe(false);
+    unmount();
+    expect(archiveSignal?.aborted).toBe(true);
   });
 
   it('keeps archive details on screen without a banner when a background refetch fails', async () => {

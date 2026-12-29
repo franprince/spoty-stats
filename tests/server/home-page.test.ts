@@ -267,6 +267,7 @@ async function instrumentedFixture(
       ...options.cache,
       compress: async (input) => {
         counts.compress++;
+        if (options.cache?.compress) return options.cache.compress(input);
         const zipped = gzipSync(input, { level: 4 });
         return new Uint8Array(
           zipped.buffer,
@@ -539,4 +540,38 @@ test('mid-flight logout does not populate the SSR cache for subsequent sessions'
   const freshCookie = await login();
   expect((await load('/', { cookie: freshCookie }))?.status).toBe(200);
   expect(counts.template).toBe(2);
+});
+
+test('compression failure preserves uncompressed HTML response and caches it safely', async () => {
+  const { cookie, load, counts } = await instrumentedFixture({
+    cache: {
+      compress: async () => {
+        throw new Error('forced gzip failure');
+      },
+    },
+  });
+
+  const plain = await load('/', { cookie });
+  expect(plain?.status).toBe(200);
+  expect(plain?.headers.get('Content-Type')).toBe('text/html; charset=utf-8');
+  expect(plain?.headers.get('Cache-Control')).toBe('private, no-store');
+  expect(plain?.headers.get('Vary')).toBe('Cookie, Accept-Encoding');
+  expect(plain?.headers.get('X-Content-Type-Options')).toBe('nosniff');
+  expect(plain?.headers.get('Content-Encoding')).toBeNull();
+  const html = await plain!.text();
+  expect(html).toContain('<p>1:default:</p>');
+  expect(html).toContain('id="home-bootstrap"');
+  expect(counts).toEqual({ analyticsHandle: 1, template: 1, compress: 1 });
+
+  // Subsequent non-gzip and gzip-accepting requests serve cached uncompressed HTML
+  const cachedPlain = await load('/index.html', { cookie });
+  expect(cachedPlain?.status).toBe(200);
+  expect(cachedPlain?.headers.get('Content-Encoding')).toBeNull();
+  expect(await cachedPlain!.text()).toBe(html);
+
+  const gzipFallback = await load('/', { cookie, 'Accept-Encoding': 'gzip' });
+  expect(gzipFallback?.status).toBe(200);
+  expect(gzipFallback?.headers.get('Content-Encoding')).toBeNull();
+  expect(await gzipFallback!.text()).toBe(html);
+  expect(counts).toEqual({ analyticsHandle: 1, template: 1, compress: 1 });
 });

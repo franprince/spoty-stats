@@ -127,7 +127,7 @@ export async function loadPublicTemplate() {
 
 interface CachedHomePage {
   html: Uint8Array;
-  gzip: Uint8Array;
+  gzip: Uint8Array | null;
 }
 
 interface HomeFlight {
@@ -170,14 +170,15 @@ function homeCacheKey(
 }
 
 function respondHomePage(entry: CachedHomePage, gzip: boolean) {
-  const body = gzip ? entry.gzip : entry.html;
+  const compressed = gzip ? entry.gzip : null;
+  const body = compressed ?? entry.html;
   return new Response(body as BodyInit, {
     headers: {
       'Content-Type': 'text/html; charset=utf-8',
       'Cache-Control': 'private, no-store',
       Vary: 'Cookie, Accept-Encoding',
       'X-Content-Type-Options': 'nosniff',
-      ...(gzip && { 'Content-Encoding': 'gzip' }),
+      ...(compressed && { 'Content-Encoding': 'gzip' }),
     },
   });
 }
@@ -279,7 +280,12 @@ export function createHomePage(
           ...(month && { month }),
         });
         const html = encoder.encode(rendered);
-        const gzipped = await encodeGzip(html);
+        let gzipped: Uint8Array | null = null;
+        try {
+          gzipped = await encodeGzip(html);
+        } catch {
+          gzipped = null;
+        }
         return { html, gzip: gzipped };
       })().finally(() => {
         inFlight.delete(cacheKey);
@@ -298,7 +304,11 @@ export function createHomePage(
       return null;
     if (!flight.stored) {
       flight.stored = true;
-      cache.set(cacheKey, entry, entry.html.byteLength + entry.gzip.byteLength);
+      cache.set(
+        cacheKey,
+        entry,
+        entry.html.byteLength + (entry.gzip?.byteLength ?? 0),
+      );
     }
     return respondHomePage(entry, gzipRequested);
   };

@@ -495,12 +495,15 @@ export function ImportControls({
   }
 
   function removeQueued(id: string) {
+    const previousLength = queueRef.current.length;
     const next = setQueueItems((previous) =>
       previous.filter((item) => !(item.id === id && item.status === 'waiting')),
     );
+    if (next.length !== previousLength) {
+      setQueueNotice('');
+    }
     if (!next.length) {
       setShowQueue(false);
-      setQueueNotice('');
     }
   }
 

@@ -1366,6 +1366,66 @@ describe('background import controls', () => {
     ).not.toBeInTheDocument();
   });
 
+  it('clears the paused-append notice when removing the last waiting file from a failed queue', async () => {
+    const user = userEvent.setup({ delay: null });
+    const first = file('Streaming_History_Audio_0.json');
+    const second = file('Streaming_History_Audio_1.json');
+    const added = file('Streaming_History_Audio_2.json');
+    const jobs: ImportJob[] = [];
+    mockApi((url, init) => {
+      if (url === '/api/import-jobs') return { jobs };
+      if (init.method === 'POST') {
+        const uploaded = init.body as File;
+        if (uploaded.name === first.value.name) {
+          return json({ error: 'Upload failed.' }, 503);
+        }
+        const accepted = job({
+          id: `job-${jobs.length + 1}`,
+          name: uploaded.name,
+        });
+        jobs.push(accepted);
+        return json(accepted, 202);
+      }
+      return jobs.find((item) => url.endsWith('/' + item.id));
+    });
+    await mount();
+    await select([first.value, second.value]);
+
+    const queue = screen.getByRole('region', { name: 'Import queue' });
+    await select([added.value]);
+
+    expect(
+      within(queue).getByText(
+        'Added 1 file to the paused queue. Retry failed files or click Continue remaining to upload.',
+      ),
+    ).toHaveAttribute('role', 'status');
+
+    await user.click(
+      within(queue).getByRole('button', {
+        name: `Remove ${second.value.name}`,
+      }),
+    );
+    await user.click(
+      within(queue).getByRole('button', { name: `Remove ${added.value.name}` }),
+    );
+
+    expect(
+      within(queue).getByText('Paused on 1 failed file · 0 waiting'),
+    ).toBeInTheDocument();
+    expect(
+      within(queue).queryByRole('button', { name: 'Continue remaining' }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(queue).queryByText(/Continue remaining/i),
+    ).not.toBeInTheDocument();
+    expect(
+      within(queue).queryByText(/Added 1 file to the paused queue/),
+    ).not.toBeInTheDocument();
+    expect(
+      within(queue).getByRole('button', { name: 'Retry' }),
+    ).toBeInTheDocument();
+  });
+
   it('finishes a standalone server job retry without opening the import queue card', async () => {
     const user = userEvent.setup({ delay: null });
     const jobs: ImportJob[] = [

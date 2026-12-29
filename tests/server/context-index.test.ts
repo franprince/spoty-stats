@@ -272,6 +272,8 @@ test('discards the partial cache mid-scan when dictionary strings exceed limit w
   });
   expect(seen).toHaveLength(5);
   expect(seen[4]).toContain('Unique Platform Name Number 4');
+  expect(index.retained()).toBe(false);
+  expect(index.bytes()).toBe(0);
 });
 
 test('widens a column from Uint16Array to Uint32Array when unique labels exceed 65,535', () => {
@@ -333,6 +335,8 @@ test('widens a column from Uint16Array to Uint32Array when unique labels exceed 
     tightCount++;
   });
   expect(tightCount).toBe(total);
+  expect(tight.retained()).toBe(false);
+  expect(tight.bytes()).toBe(0);
 }, 20_000);
 
 test('observation_context stays in sync across imports, reopen backfill, direct SQL inserts, and raw_json updates', () => {

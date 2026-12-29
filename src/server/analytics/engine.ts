@@ -313,22 +313,135 @@ export function createAnalytics(db: Database, clock = Date.now) {
     } else {
       let lo = 0;
       let hi = contentRows.length;
+      let innerLo = 0;
+      let innerHi = contentRows.length;
       const fromMs = from ? Date.parse(from + 'T00:00:00Z') : Number.NaN;
       const toMs = to ? Date.parse(to + 'T00:00:00Z') : Number.NaN;
-      if ((!from || !Number.isNaN(fromMs)) && (!to || !Number.isNaN(toMs))) {
-        if (from) lo = lowerBound(contentRows, fromMs - MS_PER_DAY);
-        if (to) hi = upperBound(contentRows, toMs + 2 * MS_PER_DAY);
+      const validBounds =
+        (!from || !Number.isNaN(fromMs)) && (!to || !Number.isNaN(toMs));
+      if (validBounds) {
+        if (from) {
+          lo = lowerBound(contentRows, fromMs - MS_PER_DAY);
+          innerLo = lowerBound(contentRows, fromMs + MS_PER_DAY);
+        }
+        if (to) {
+          innerHi = lowerBound(contentRows, toMs);
+          hi = upperBound(contentRows, toMs + 2 * MS_PER_DAY);
+        }
       }
-      rows = [];
-      for (let i = lo; i < hi; i++) {
-        const row = contentRows[i];
-        if (
-          filters.minimum_ms !== 0 &&
-          (row.ms_played === null || row.ms_played < filters.minimum_ms)
-        )
-          continue;
-        const day = local(row.occurred_at).day;
-        if ((!from || day >= from) && (!to || day <= to)) rows.push(row);
+      if (!validBounds || innerLo >= innerHi) {
+        rows = [];
+        for (let i = lo; i < hi; i++) {
+          const row = contentRows[i];
+          if (
+            filters.minimum_ms !== 0 &&
+            (row.ms_played === null || row.ms_played < filters.minimum_ms)
+          )
+            continue;
+          const day = local(row.occurred_at).day;
+          if ((!from || day >= from) && (!to || day <= to)) rows.push(row);
+        }
+      } else if (filters.minimum_ms === 0) {
+        let sliceStart = innerLo;
+        let leftMatches: Observation[] | null = null;
+        if (from) {
+          for (let i = lo; i < innerLo; i++) {
+            const row = contentRows[i];
+            if (local(row.occurred_at).day >= from) {
+              if (leftMatches !== null) leftMatches.push(row);
+              else if (sliceStart === innerLo) sliceStart = i;
+            } else if (sliceStart !== innerLo && leftMatches === null) {
+              leftMatches = contentRows.slice(sliceStart, i);
+            }
+          }
+        }
+        let rightEnd = innerHi;
+        let rightEnded = false;
+        let rightMatches: Observation[] | null = null;
+        if (to) {
+          for (let i = innerHi; i < hi; i++) {
+            const row = contentRows[i];
+            if (local(row.occurred_at).day <= to) {
+              if (rightMatches !== null) {
+                rightMatches.push(row);
+              } else if (!rightEnded) {
+                rightEnd = i + 1;
+              } else {
+                rightMatches = contentRows.slice(innerHi, rightEnd);
+                rightMatches.push(row);
+              }
+            } else {
+              rightEnded = true;
+            }
+          }
+        }
+        if (leftMatches === null && rightMatches === null) {
+          rows = contentRows.slice(sliceStart, rightEnd);
+        } else {
+          const leftCount = leftMatches
+            ? leftMatches.length
+            : innerLo - sliceStart;
+          const innerCount = innerHi - innerLo;
+          const rightCount = rightMatches
+            ? rightMatches.length
+            : rightEnd - innerHi;
+          rows = new Array<Observation>(leftCount + innerCount + rightCount);
+          let out = 0;
+          if (leftMatches) {
+            for (let i = 0; i < leftMatches.length; i++) {
+              rows[out++] = leftMatches[i];
+            }
+          } else {
+            for (let i = sliceStart; i < innerLo; i++) {
+              rows[out++] = contentRows[i];
+            }
+          }
+          for (let i = innerLo; i < innerHi; i++) {
+            rows[out++] = contentRows[i];
+          }
+          if (rightMatches) {
+            for (let i = 0; i < rightMatches.length; i++) {
+              rows[out++] = rightMatches[i];
+            }
+          } else {
+            for (let i = innerHi; i < rightEnd; i++) {
+              rows[out++] = contentRows[i];
+            }
+          }
+        }
+      } else {
+        const minMs = filters.minimum_ms;
+        rows = [];
+        if (from) {
+          for (let i = lo; i < innerLo; i++) {
+            const row = contentRows[i];
+            if (
+              row.ms_played !== null &&
+              row.ms_played >= minMs &&
+              local(row.occurred_at).day >= from
+            ) {
+              rows.push(row);
+            }
+          }
+        }
+        for (let i = innerLo; i < innerHi; i++) {
+          const row = contentRows[i];
+          if (row.ms_played !== null && row.ms_played >= minMs) {
+            rows.push(row);
+          }
+        }
+        if (to) {
+          for (let i = innerHi; i < hi; i++) {
+            const row = contentRows[i];
+            if (
+              row.ms_played !== null &&
+              row.ms_played >= minMs &&
+              local(row.occurred_at).day <= to
+            ) {
+              rows.push(row);
+            }
+          }
+        }
       }
     }
     const result = { rows, contentRows, from, to };

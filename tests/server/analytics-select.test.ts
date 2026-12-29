@@ -2,12 +2,14 @@ import { Database } from 'bun:sqlite';
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import * as calendarModule from '../../src/server/analytics/calendar';
 import {
+  MS_PER_DAY,
   calendar,
   monthsBefore,
   shiftDay,
   sixMonthsBefore,
 } from '../../src/server/analytics/calendar';
 import { createAnalytics } from '../../src/server/analytics/engine';
+import { lowerBound, upperBound } from '../../src/server/observation-bounds';
 import { rankSelection } from '../../src/server/analytics/rankings';
 import { buildHabitsSummary } from '../../src/server/analytics/report';
 import { artistResolver, createArtists } from '../../src/server/artists';
@@ -506,11 +508,12 @@ describe('analytics select() binary search and cached content slices', () => {
       };
 
       const selected28d = analytics.exploreData(base);
-      // 28 days out of 10 years (~3652 days) is ~31 rows + ~3 days of UTC padding.
+      // 28 days out of 10 years (~3652 days) is ~31 rows; boundary-strip
+      // filtering only calls local() for today, last, and the two boundary strips.
       expect(selected28d.rows.length).toBeGreaterThan(20);
       expect(selected28d.rows.length).toBeLessThan(60);
-      expect(localCalls).toBeGreaterThan(selected28d.rows.length);
-      expect(localCalls).toBeLessThan(100);
+      expect(localCalls).toBeGreaterThan(0);
+      expect(localCalls).toBeLessThan(selected28d.rows.length);
 
       // range: 'all' should skip per-row local() calls completely (only today + last).
       localCalls = 0;
@@ -902,6 +905,349 @@ describe('analytics select() binary search and cached content slices', () => {
       // Without cached firstArtistTimestamps, this would scan all 4000 rows;
       // with the cache, local() is only called for selected rows + unique artists (< 200).
       expect(localCalls).toBeLessThan(200);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  test('matches referenceSelect across 8 IANA timezones including midnight DST, short windows, open-ended ranges, and minimum_ms=30000', () => {
+    const db = createDb();
+    const records: Record<string, unknown>[] = [];
+    let idx = 0;
+
+    // Dense 30-minute samples across spring-forward, fall-back, and midnight DST
+    // transitions (New York, Havana, Santiago) plus a multi-month interior span.
+    const windows = [
+      [Date.UTC(2024, 2, 8, 0, 0), Date.UTC(2024, 2, 13, 0, 0), 30 * 60_000],
+      [Date.UTC(2024, 3, 5, 0, 0), Date.UTC(2024, 3, 10, 0, 0), 30 * 60_000],
+      [Date.UTC(2024, 4, 1, 0, 0), Date.UTC(2024, 7, 31, 0, 0), 12 * 3_600_000],
+      [Date.UTC(2024, 8, 6, 0, 0), Date.UTC(2024, 8, 11, 0, 0), 30 * 60_000],
+      [Date.UTC(2024, 10, 1, 0, 0), Date.UTC(2024, 10, 6, 0, 0), 30 * 60_000],
+    ] as const;
+
+    for (const [startMs, endMs, stepMs] of windows) {
+      for (let t = startMs; t <= endMs; t += stepMs) {
+        const msPlayed = idx % 7 === 0 ? 15_000 : 120_000 + (idx % 5) * 30_000;
+        records.push(musicRecord(t, idx, { ms_played: msPlayed }));
+        idx++;
+      }
+    }
+
+    importHistory(db, 'dst-eight-zones.json', records);
+
+    // Insert null ms_played rows in boundary strips and interior to verify minimum_ms parity
+    const nullTimestamps = [
+      Date.UTC(2024, 2, 10, 4, 15),
+      Date.UTC(2024, 5, 15, 12, 0),
+      Date.UTC(2024, 10, 3, 4, 45),
+    ];
+    for (let i = 0; i < nullTimestamps.length; i++) {
+      db.query(
+        `INSERT INTO observations
+          (id, source, content_type, occurred_at, timestamp_kind, precision, title, artist, album, uri, ms_played, track_duration_ms, skipped, reason_end, match_key, identity_key, occurrence, raw_json)
+         VALUES
+          (?, 'recent', 'music', ?, 'reported', 'millisecond', 'Null Track', 'Null Artist', 'Null Album', 'spotify:track:0000000000000000000099', NULL, 180000, NULL, NULL, ?, ?, 1, '{}')`,
+      ).run(`null-dst-${i}`, nullTimestamps[i], `mk-null-${i}`, `ik-null-${i}`);
+    }
+    db.query(
+      `UPDATE state SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT) WHERE key = 'revision'`,
+    ).run();
+
+    const fixedNow = Date.UTC(2024, 10, 10, 12, 0, 0);
+    const analytics = createAnalytics(db, () => fixedNow);
+    const statisticalAll = analytics.statisticalEvents();
+
+    const timezones = [
+      'UTC',
+      'America/New_York',
+      'America/Havana',
+      'America/Santiago',
+      'Pacific/Kiritimati',
+      'Pacific/Pago_Pago',
+      'Etc/GMT+12',
+      'Asia/Kathmandu',
+    ];
+
+    const variants: Omit<Filters, 'timezone'>[] = [
+      // Single-day windows on DST transition dates
+      {
+        range: 'custom',
+        anchor: 'latest',
+        from: '2024-03-10',
+        to: '2024-03-10',
+        content: 'all',
+        minimum_ms: 0,
+      },
+      {
+        range: 'custom',
+        anchor: 'latest',
+        from: '2024-04-06',
+        to: '2024-04-06',
+        content: 'all',
+        minimum_ms: 0,
+      },
+      {
+        range: 'custom',
+        anchor: 'latest',
+        from: '2024-11-03',
+        to: '2024-11-03',
+        content: 'all',
+        minimum_ms: 30_000,
+      },
+      // 2-day windows (innerLo >= innerHi fallback)
+      {
+        range: 'custom',
+        anchor: 'latest',
+        from: '2024-03-10',
+        to: '2024-03-11',
+        content: 'all',
+        minimum_ms: 0,
+      },
+      {
+        range: 'custom',
+        anchor: 'latest',
+        from: '2024-04-06',
+        to: '2024-04-07',
+        content: 'all',
+        minimum_ms: 0,
+      },
+      // 3-day windows (minimal interior)
+      {
+        range: 'custom',
+        anchor: 'latest',
+        from: '2024-03-09',
+        to: '2024-03-11',
+        content: 'all',
+        minimum_ms: 0,
+      },
+      {
+        range: 'custom',
+        anchor: 'latest',
+        from: '2024-04-05',
+        to: '2024-04-07',
+        content: 'all',
+        minimum_ms: 0,
+      },
+      {
+        range: 'custom',
+        anchor: 'latest',
+        from: '2024-09-07',
+        to: '2024-09-09',
+        content: 'all',
+        minimum_ms: 30_000,
+      },
+      {
+        range: 'custom',
+        anchor: 'latest',
+        from: '2024-11-02',
+        to: '2024-11-04',
+        content: 'all',
+        minimum_ms: 0,
+      },
+      // Multi-month windows with minimum_ms = 0 and minimum_ms = 30000
+      {
+        range: 'custom',
+        anchor: 'latest',
+        from: '2024-03-09',
+        to: '2024-11-04',
+        content: 'all',
+        minimum_ms: 0,
+      },
+      {
+        range: 'custom',
+        anchor: 'latest',
+        from: '2024-03-09',
+        to: '2024-11-04',
+        content: 'all',
+        minimum_ms: 30_000,
+      },
+      // Open-ended from (to only)
+      {
+        range: 'custom',
+        anchor: 'latest',
+        from: '',
+        to: '2024-09-08',
+        content: 'all',
+        minimum_ms: 0,
+      },
+      {
+        range: 'custom',
+        anchor: 'latest',
+        from: '',
+        to: '2024-09-08',
+        content: 'all',
+        minimum_ms: 30_000,
+      },
+      // Open-ended to (from only)
+      {
+        range: 'custom',
+        anchor: 'latest',
+        from: '2024-04-06',
+        to: '',
+        content: 'all',
+        minimum_ms: 0,
+      },
+      {
+        range: 'custom',
+        anchor: 'latest',
+        from: '2024-04-06',
+        to: '',
+        content: 'all',
+        minimum_ms: 30_000,
+      },
+      // Inverted range
+      {
+        range: 'custom',
+        anchor: 'latest',
+        from: '2024-11-04',
+        to: '2024-03-09',
+        content: 'all',
+        minimum_ms: 0,
+      },
+    ];
+
+    for (const timezone of timezones) {
+      for (const variant of variants) {
+        const filters: Filters = { timezone, ...variant };
+        const actual = analytics.exploreData(filters);
+        const expected = referenceSelect(statisticalAll, filters, fixedNow);
+        expect(actual.from).toBe(expected.from);
+        expect(actual.to).toBe(expected.to);
+        expect(actual.rows.map((r) => r.id)).toEqual(
+          expected.rows.map((r) => r.id),
+        );
+      }
+    }
+  });
+
+  test('preserves exact order when non-monotonic midnight DST boundary strips are not contiguous with the interior', () => {
+    const db = createDb();
+    const start = Date.UTC(2024, 3, 1, 0, 0);
+    const end = Date.UTC(2024, 3, 10, 23, 0);
+    const records: Record<string, unknown>[] = [];
+    let idx = 0;
+    for (let t = start; t <= end; t += 3_600_000) {
+      records.push(musicRecord(t, idx++));
+    }
+    importHistory(db, 'non-monotonic.json', records);
+
+    // Simulate non-monotonic midnight fall-back transitions on both left (2024-04-03)
+    // and right (2024-04-08) boundary strips.
+    const overrides = new Map<number, string>([
+      [Date.UTC(2024, 3, 3, 0, 0), '2024-04-03'],
+      [Date.UTC(2024, 3, 3, 1, 0), '2024-04-02'],
+      [Date.UTC(2024, 3, 3, 2, 0), '2024-04-03'],
+      [Date.UTC(2024, 3, 8, 21, 0), '2024-04-08'],
+      [Date.UTC(2024, 3, 8, 22, 0), '2024-04-09'],
+      [Date.UTC(2024, 3, 8, 23, 0), '2024-04-08'],
+    ]);
+    const realCalendar = calendarModule.calendar;
+    const makeLocal = (tz: string, maxEntries?: number) => {
+      const fn = realCalendar(tz, maxEntries);
+      return (timestamp: number) => {
+        const override = overrides.get(timestamp);
+        if (override !== undefined) return { day: override, hour: 0 };
+        return fn(timestamp);
+      };
+    };
+    const spy = spyOn(calendarModule, 'calendar').mockImplementation(makeLocal);
+
+    try {
+      const fixedNow = Date.UTC(2024, 3, 12, 12, 0, 0);
+      const analytics = createAnalytics(db, () => fixedNow);
+      const allRows = analytics.statisticalEvents();
+      const nonMonotonicLocal = makeLocal('UTC');
+
+      const windows = [
+        { from: '2024-04-03', to: '2024-04-07' }, // left strip non-contiguous only
+        { from: '2024-04-04', to: '2024-04-08' }, // right strip non-contiguous only
+        { from: '2024-04-03', to: '2024-04-08' }, // both strips non-contiguous
+      ];
+
+      for (const { from, to } of windows) {
+        const filters: Filters = {
+          timezone: 'UTC',
+          range: 'custom',
+          anchor: 'latest',
+          from,
+          to,
+          content: 'all',
+          minimum_ms: 0,
+        };
+        const actual = analytics.exploreData(filters);
+        const expected = allRows.filter((row) => {
+          const day = nonMonotonicLocal(row.occurred_at).day;
+          return day >= from && day <= to;
+        });
+        expect(actual.rows.map((r) => r.id)).toEqual(expected.map((r) => r.id));
+      }
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  test('regression: multi-month select() calls local() only for boundary-strip rows', () => {
+    const db = createDb();
+    const count = 5000;
+    const start = Date.UTC(2023, 0, 1);
+    const span = Date.UTC(2025, 0, 1) - start;
+    importHistory(
+      db,
+      'two-years.json',
+      Array.from({ length: count }, (_, i) =>
+        musicRecord(start + Math.floor((i * span) / count), i, {
+          ms_played: i % 5 === 0 ? 10_000 : 180_000,
+        }),
+      ),
+    );
+
+    let localCalls = 0;
+    const realCalendar = calendarModule.calendar;
+    const spy = spyOn(calendarModule, 'calendar').mockImplementation(
+      (tz: string, maxEntries?: number) => {
+        const fn = realCalendar(tz, maxEntries);
+        return (timestamp: number) => {
+          localCalls++;
+          return fn(timestamp);
+        };
+      },
+    );
+
+    try {
+      const fixedNow = Date.UTC(2025, 0, 2, 12, 0, 0);
+      const analytics = createAnalytics(db, () => fixedNow);
+      const allRows = analytics.statisticalEvents();
+
+      const cases = [
+        { from: '2023-06-01', to: '2024-06-01', minimum_ms: 0 },
+        { from: '2023-06-02', to: '2024-06-02', minimum_ms: 30_000 },
+      ];
+
+      for (const { from, to, minimum_ms } of cases) {
+        const fromMs = Date.parse(from + 'T00:00:00Z');
+        const toMs = Date.parse(to + 'T00:00:00Z');
+        const lo = lowerBound(allRows, fromMs - MS_PER_DAY);
+        const innerLo = lowerBound(allRows, fromMs + MS_PER_DAY);
+        const innerHi = lowerBound(allRows, toMs);
+        const hi = upperBound(allRows, toMs + 2 * MS_PER_DAY);
+        const boundaryStripRows = innerLo - lo + (hi - innerHi);
+
+        localCalls = 0;
+        const selected = analytics.exploreData({
+          timezone: 'America/New_York',
+          range: 'custom',
+          anchor: 'latest',
+          from,
+          to,
+          content: 'all',
+          minimum_ms,
+        });
+        expect(selected.rows.length).toBeGreaterThan(1500);
+        // Only boundary-strip rows plus today & last may call local().
+        expect(localCalls).toBeGreaterThan(0);
+        expect(localCalls).toBeLessThanOrEqual(boundaryStripRows + 2);
+        expect(localCalls).toBeLessThan(selected.rows.length * 0.05);
+      }
     } finally {
       spy.mockRestore();
     }

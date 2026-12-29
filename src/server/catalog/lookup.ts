@@ -815,16 +815,17 @@ export function createCatalog(db: Database) {
       artist,
     );
     const covers = new Map<string, { count: number; track: string }>();
-    if (!album?.image && !isImageHidden(album)) {
+    if (!safeImage(album?.image) && !isImageHidden(album)) {
       for (const track of loadedAlbumTracks.get(key) ?? []) {
         if (album && track.album_id !== album.id) continue;
         // A track-specific manual image must not become an album-wide override.
-        if (track.overrides?.image !== undefined) continue;
+        if (isImageHidden(track) || safeImage(track.overrides?.image) !== null)
+          continue;
         const saved = track.album_id
           ? loadedById.get('album:' + track.album_id)
           : null;
         if (isImageHidden(saved)) continue;
-        const image = saved?.image ?? track.image;
+        const image = safeImage(saved?.image) ?? safeImage(track.image);
         if (!image) continue;
         const cover = covers.get(image) ?? { count: 0, track: track.id };
         cover.count++;

@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from 'bun:test';
+import { afterEach, expect, spyOn, test } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -18,6 +18,7 @@ import {
   normalize,
   validate,
 } from '../../src/server/catalog/validation';
+import * as catalogStorage from '../../src/server/catalog/storage';
 import { importHistory, exportBackup } from '../../src/server/importer';
 import {
   createAnalytics,
@@ -1844,4 +1845,119 @@ test('rejected artwork URLs do not block album cover recovery or count as artwor
     );
   expect(hiddenTrack?.id).toBe(validTrackId);
   expect(hiddenTrack?.overrides).toEqual({ image: null });
+});
+
+test('lookup rejects unsanitized invalid artwork URLs and recovers album covers unless explicitly hidden', () => {
+  const rejectedUrl = 'https://evil.example/cover.png';
+  const validCover = 'https://i.scdn.co/image/validcover456';
+  const rejectedOnlyTrackId = '6'.repeat(22);
+  const rejectedAlbumId = '7'.repeat(22);
+  const validTrackId = '8'.repeat(22);
+  const hiddenAlbumId = '9'.repeat(22);
+  const hiddenAlbumTrackId = 'a'.repeat(22);
+  const hiddenTrackId = 'b'.repeat(22);
+
+  // Bypass validate() by stubbing exportCatalog so lookup receives unsanitized rejected URLs directly.
+  const rejectedOnlyDb = memory();
+  const rejectedOnlySpy = spyOn(
+    catalogStorage,
+    'exportCatalog',
+  ).mockReturnValue([
+    cached('track', {
+      id: rejectedOnlyTrackId,
+      name: 'Unsanitized Rejected Track',
+      artist: 'Unsanitized Artist',
+      album: 'Unsanitized Rejected Album',
+      album_id: null,
+      image: rejectedUrl,
+    }),
+  ]);
+  try {
+    const rejectedOnlyCatalog = createCatalog(rejectedOnlyDb);
+    expect(rejectedOnlyCatalog.trackArtworkIndex().hasTrackArtwork).toBe(false);
+    expect(
+      rejectedOnlyCatalog
+        .trackArtworkIndex()
+        .trackWithArtwork(
+          'Unsanitized Rejected Track',
+          'Unsanitized Artist',
+          `spotify:track:${rejectedOnlyTrackId}`,
+        ),
+    ).toBeNull();
+    expect(
+      rejectedOnlyCatalog.albumArtwork(
+        'Unsanitized Rejected Album',
+        'Unsanitized Artist',
+      ),
+    ).toBeNull();
+  } finally {
+    rejectedOnlySpy.mockRestore();
+  }
+
+  // Album carrying an unsanitized rejected URL must still recover its cover from a saved track,
+  // unless the album is explicitly hidden via overrides: { image: null }.
+  const db = memory();
+  const recoverySpy = spyOn(catalogStorage, 'exportCatalog').mockReturnValue([
+    cached('album', {
+      id: rejectedAlbumId,
+      name: 'Unsanitized Recovered Album',
+      artist: 'Artist One',
+      image: rejectedUrl,
+    }),
+    cached('track', {
+      id: validTrackId,
+      name: 'Track One',
+      artist: 'Artist One',
+      album: 'Unsanitized Recovered Album',
+      album_id: rejectedAlbumId,
+      image: validCover,
+    }),
+    cached('album', {
+      id: hiddenAlbumId,
+      name: 'Unsanitized Hidden Album',
+      artist: 'Artist Two',
+      image: rejectedUrl,
+      overrides: { image: null },
+    }),
+    cached('track', {
+      id: hiddenAlbumTrackId,
+      name: 'Track Two',
+      artist: 'Artist Two',
+      album: 'Unsanitized Hidden Album',
+      album_id: hiddenAlbumId,
+      image: validCover,
+    }),
+    cached('track', {
+      id: hiddenTrackId,
+      name: 'Explicitly Hidden Track',
+      artist: 'Artist Three',
+      album: 'Hidden Track Album',
+      album_id: null,
+      image: rejectedUrl,
+      overrides: { image: null },
+    }),
+  ]);
+  try {
+    const catalog = createCatalog(db);
+    expect(
+      catalog.albumArtwork('Unsanitized Recovered Album', 'Artist One'),
+    ).toEqual({
+      image: validCover,
+      source_track_id: validTrackId,
+    });
+    expect(
+      catalog.albumArtwork('Unsanitized Hidden Album', 'Artist Two'),
+    ).toBeNull();
+    expect(
+      catalog
+        .trackArtworkIndex()
+        .trackWithArtwork(
+          'Explicitly Hidden Track',
+          'Artist Three',
+          `spotify:track:${hiddenTrackId}`,
+        )?.overrides,
+    ).toEqual({ image: null });
+  } finally {
+    recoverySpy.mockRestore();
+  }
 });

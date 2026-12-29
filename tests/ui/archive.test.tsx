@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { list, parse } from 'postcss';
 import ts from 'typescript';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, screen, waitFor, within } from '@testing-library/react';
@@ -65,6 +66,21 @@ const report = {
 };
 function mount(element: React.ReactNode) {
   return renderWithQuery(element).client;
+}
+function expectFullWidthLoadingPanel(status: Element | null) {
+  expect(status).not.toBeNull();
+  expect(status).toHaveClass('ui-panel');
+  const group = status?.parentElement;
+  expect(group).toHaveClass('archive-group');
+  const layout = group?.parentElement;
+  expect(layout).toHaveClass('archive-layout');
+  for (const el of [status, group, layout]) {
+    const style = (el as HTMLElement).style;
+    expect(style.width).toBe('');
+    expect(style.maxWidth).toBe('');
+    expect(style.gridColumn).toBe('');
+    expect(style.justifySelf).toBe('');
+  }
 }
 function mockApi(handler?: (url: string, init?: RequestInit) => unknown) {
   const mock = vi.fn(async (input: string, init?: RequestInit) => {
@@ -450,7 +466,7 @@ describe('offline app', () => {
     const status = screen
       .getByText('Loading archive details…')
       .closest('[role="status"]');
-    expect(status).toHaveClass('ui-panel');
+    expectFullWidthLoadingPanel(status);
     expect(
       screen.queryByRole('heading', { name: 'Add your listening history' }),
     ).not.toBeInTheDocument();
@@ -548,7 +564,7 @@ describe('offline app', () => {
     const status = screen
       .getByText('Loading archive details…')
       .closest('[role="status"]');
-    expect(status).toHaveClass('ui-panel');
+    expectFullWidthLoadingPanel(status);
     expect(screen.queryByText('Not connected')).not.toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: 'Connect Spotify' }),
@@ -628,7 +644,7 @@ describe('offline app', () => {
     const status = screen
       .getByText('Loading archive details…')
       .closest('[role="status"]');
-    expect(status).toHaveClass('ui-panel');
+    expectFullWidthLoadingPanel(status);
     expect(
       screen.queryByText(/No catalog cache imported yet/),
     ).not.toBeInTheDocument();
@@ -1743,5 +1759,196 @@ describe('offline app', () => {
       'utf8',
     );
     expect(findSyncAbsenceBeforeAlert(archiveTestSource)).toEqual([]);
+  });
+
+  it('keeps archive loading panels full-width on both desktop and mobile viewports', () => {
+    const normalize = (value: string) => value.trim().replace(/\s+/g, ' ');
+    const mediaMatchesViewport = (params: string, viewportPx: number) => {
+      for (const match of params.matchAll(/max-width:\s*(\d+)px/g)) {
+        if (viewportPx > Number(match[1])) return false;
+      }
+      for (const match of params.matchAll(/min-width:\s*(\d+)px/g)) {
+        if (viewportPx < Number(match[1])) return false;
+      }
+      return true;
+    };
+    const isSingleFullWidthTrack = (value: string) =>
+      value === 'minmax(0, 1fr)' || value === '1fr';
+
+    const findFullWidthViolations = (cssSources: string[]) => {
+      const violations: string[] = [];
+      const viewports = [
+        { name: 'desktop', width: 1280 },
+        { name: 'tablet', width: 750 },
+        { name: 'mobile', width: 390 },
+      ];
+      const targets = [
+        '.archive-layout',
+        '.archive-group',
+        '.archive-group > .ui-panel',
+        '.ui-panel',
+      ];
+
+      for (const viewport of viewports) {
+        const resolved = new Map<string, Record<string, string>>(
+          targets.map((selector) => [selector, {}]),
+        );
+
+        for (const css of cssSources) {
+          const root = parse(css);
+          root.walkDecls((decl) => {
+            const parent = decl.parent;
+            if (!parent || parent.type !== 'rule') return;
+            for (
+              let ancestor = parent.parent;
+              ancestor && ancestor.type !== 'root';
+              ancestor = ancestor.parent
+            ) {
+              if (
+                ancestor.type === 'atrule' &&
+                ancestor.name === 'media' &&
+                !mediaMatchesViewport(ancestor.params, viewport.width)
+              ) {
+                return;
+              }
+            }
+            const prop = decl.prop;
+            const value = normalize(decl.value);
+            for (const selector of list.comma(parent.selector).map(normalize)) {
+              const bucket = resolved.get(selector);
+              if (bucket) {
+                bucket[prop] = value;
+              }
+              if (
+                selector.includes("role='status'") ||
+                selector.includes('role="status"')
+              ) {
+                if (
+                  prop === 'max-width' ||
+                  (prop === 'width' && value !== '100%' && value !== 'auto') ||
+                  (prop === 'justify-self' && value !== 'stretch') ||
+                  (prop === 'grid-column' &&
+                    value !== '1 / -1' &&
+                    value !== 'auto')
+                ) {
+                  violations.push(
+                    `${viewport.name}: ${selector} restricts width via ${prop}: ${value}`,
+                  );
+                }
+              }
+            }
+          });
+        }
+
+        const layout = resolved.get('.archive-layout')!;
+        if (layout.display !== 'grid') {
+          violations.push(
+            `${viewport.name}: .archive-layout display must be grid (got ${layout.display ?? 'unset'})`,
+          );
+        }
+        if (
+          !layout['grid-template-columns'] ||
+          !isSingleFullWidthTrack(layout['grid-template-columns'])
+        ) {
+          violations.push(
+            `${viewport.name}: .archive-layout grid-template-columns must be a single full-width track (got ${layout['grid-template-columns'] ?? 'unset'})`,
+          );
+        }
+
+        const group = resolved.get('.archive-group')!;
+        if (group.display !== 'grid') {
+          violations.push(
+            `${viewport.name}: .archive-group display must be grid (got ${group.display ?? 'unset'})`,
+          );
+        }
+        if (
+          group['grid-template-columns'] &&
+          !isSingleFullWidthTrack(group['grid-template-columns'])
+        ) {
+          violations.push(
+            `${viewport.name}: .archive-group grid-template-columns must not split into multiple columns (got ${group['grid-template-columns']})`,
+          );
+        }
+
+        for (const selector of targets) {
+          const decls = resolved.get(selector)!;
+          if (decls['max-width']) {
+            violations.push(
+              `${viewport.name}: ${selector} sets max-width: ${decls['max-width']}`,
+            );
+          }
+          if (decls.width && decls.width !== '100%' && decls.width !== 'auto') {
+            violations.push(
+              `${viewport.name}: ${selector} sets width: ${decls.width}`,
+            );
+          }
+          if (decls['justify-self'] && decls['justify-self'] !== 'stretch') {
+            violations.push(
+              `${viewport.name}: ${selector} sets justify-self: ${decls['justify-self']}`,
+            );
+          }
+          if (decls['justify-items'] && decls['justify-items'] !== 'stretch') {
+            violations.push(
+              `${viewport.name}: ${selector} sets justify-items: ${decls['justify-items']}`,
+            );
+          }
+          if (
+            decls['grid-column'] &&
+            decls['grid-column'] !== '1 / -1' &&
+            decls['grid-column'] !== 'auto'
+          ) {
+            violations.push(
+              `${viewport.name}: ${selector} sets grid-column: ${decls['grid-column']}`,
+            );
+          }
+        }
+      }
+
+      return violations;
+    };
+
+    // Detects the original desktop 2-column grid without full-width spanning.
+    expect(
+      findFullWidthViolations([
+        `
+        .archive-layout {
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        .archive-group { display: grid; }
+        @media (max-width: 1000px) {
+          .archive-layout { grid-template-columns: 1fr; }
+        }
+        `,
+      ]),
+    ).toEqual([
+      'desktop: .archive-layout grid-template-columns must be a single full-width track (got repeat(2, minmax(0, 1fr)))',
+    ]);
+
+    // Detects a mobile width restriction on archive panels or groups.
+    expect(
+      findFullWidthViolations([
+        `
+        .archive-layout { display: grid; grid-template-columns: minmax(0, 1fr); }
+        .archive-group { display: grid; }
+        @media (max-width: 750px) {
+          .archive-group > .ui-panel { max-width: 320px; }
+        }
+        `,
+      ]),
+    ).toEqual([
+      'tablet: .archive-group > .ui-panel sets max-width: 320px',
+      'mobile: .archive-group > .ui-panel sets max-width: 320px',
+    ]);
+
+    const archiveCss = readFileSync(
+      join(__dirname, '../../src/components/archive/archive.css'),
+      'utf8',
+    );
+    const panelCss = readFileSync(
+      join(__dirname, '../../src/components/ui/panel.css'),
+      'utf8',
+    );
+    expect(findFullWidthViolations([panelCss, archiveCss])).toEqual([]);
   });
 });

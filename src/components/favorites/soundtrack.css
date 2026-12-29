@@ -140,6 +140,9 @@
   .soundtrack-exclusions p {
     margin: 0;
   }
+  .soundtrack-exclusions-error {
+    grid-column: 1 / -1;
+  }
   .soundtrack-player {
     overflow: hidden;
     border-radius: var(--radius-card);

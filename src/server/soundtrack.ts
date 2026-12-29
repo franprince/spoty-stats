@@ -5,6 +5,7 @@ import type { Database } from 'bun:sqlite';
 import type {
   SoundtrackArtist,
   SoundtrackBounds,
+  SoundtrackChoices,
   SoundtrackData,
   SoundtrackOptions,
   SoundtrackSetup,
@@ -43,6 +44,13 @@ type PreviewMusicEvent = Pick<
   Observation,
   'content_type' | 'occurred_at' | 'title' | 'artist' | 'uri' | 'ms_played'
 >;
+
+export type SoundtrackBoundsOptions = {
+  statisticalEvents?: () => readonly Pick<
+    Observation,
+    'content_type' | 'occurred_at'
+  >[];
+};
 
 export type SoundtrackSetupOptions = {
   statisticalEvents?: () => readonly SoundtrackEvent[];
@@ -239,19 +247,20 @@ export function soundtrackOptions(
     exclude_artists: [...new Set(excludedArtists as string[])].sort(),
   };
 }
-type Choices = Pick<SoundtrackSetup, 'genres' | 'artists'>;
-const choiceLists = new WeakMap<Database, { stamp: string } & Choices>();
+const choiceLists = new WeakMap<
+  Database,
+  { stamp: string } & SoundtrackChoices
+>();
 /**
  * What the studio offers to exclude: every known genre among the counted
  * music listens, in alphabetical order, and the 500 most played artists.
- * The studio asks on every poll, so the lists are kept until the archive or
- * the catalog changes.
+ * Kept in memory until the archive or catalog changes.
  */
 function choicesFromMusic(
   db: Database,
   events: readonly SoundtrackEvent[],
   catalog?: ReturnType<typeof createCatalog>,
-): Choices {
+): SoundtrackChoices {
   const stamp = readArchiveCatalogStamp(db);
   const kept = choiceLists.get(db);
   if (kept?.stamp === stamp)
@@ -296,6 +305,32 @@ function choicesFromMusic(
   };
   choiceLists.set(db, { stamp, ...choices });
   return choices;
+}
+/** Compute date bounds for the studio without scanning genre or artist choices. */
+export function soundtrackBounds(
+  db: Database,
+  zone: unknown,
+  options: SoundtrackBoundsOptions = {},
+): SoundtrackBounds {
+  const tz = timezone(zone);
+  const loadStatisticalEvents =
+    options.statisticalEvents ?? (() => statisticalEvents(db));
+  const events = loadStatisticalEvents();
+  const { first, last } = musicTimestampRange(events);
+  return boundsFromTimestamps(db, tz, first, last);
+}
+/** Compute timezone-independent exclusion choices (known genres and top 500 artists). */
+export function soundtrackChoices(
+  db: Database,
+  options: SoundtrackSetupOptions = {},
+): SoundtrackChoices {
+  const stamp = readArchiveCatalogStamp(db);
+  const kept = choiceLists.get(db);
+  if (kept?.stamp === stamp)
+    return { genres: kept.genres, artists: kept.artists };
+  const loadStatisticalEvents =
+    options.statisticalEvents ?? (() => statisticalEvents(db));
+  return choicesFromMusic(db, loadStatisticalEvents(), options.catalog);
 }
 /** Compute both bounds and choice lists from a single statisticalEvents pass. */
 export function soundtrackSetup(

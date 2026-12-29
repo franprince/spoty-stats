@@ -1,8 +1,12 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import type { Database } from 'bun:sqlite';
 import { join } from 'node:path';
-import { getCatalog } from '../../src/server/catalog';
+import { getCatalog, mergeCatalog } from '../../src/server/catalog';
 import { openDatabase, readState } from '../../src/server/database';
+import { readBackupMarker } from '../../src/server/backups/marker';
+import { createAnalyticsService } from '../../src/server/analytics-cache/service';
+import { createMetadata } from '../../src/server/metadata';
+import { createSpotify } from '../../src/server/spotify';
 import {
   exportBackup,
   importHistory,
@@ -10,6 +14,7 @@ import {
   reconcileRecent,
 } from '../../src/server/importer';
 import { closeDatabases, memory, trackDatabase } from './fixtures/database';
+import { instrumentQueries } from './fixtures/instrumentation';
 import { createTempDir, removeTempDirs } from './fixtures/temp-dir';
 
 afterEach(closeDatabases);
@@ -382,7 +387,18 @@ describe('incremental reconciliation for recent Spotify syncs', () => {
     });
     expect(Number(readState(db, 'revision'))).toBe(rev1);
 
-    // Different payload containing only already-seen recent observations still bumps revision.
+    // Different payload containing only already-seen recent observations and unchanged catalog
+    // metadata leaves revision, catalog_revision, and backup marker unchanged while still
+    // recording audit entries.
+    const catRevBeforeSubset = Number(readState(db, 'catalog_revision'));
+    const markerBeforeSubset = readBackupMarker(db).marker;
+    const importsBeforeSubset = db
+      .query<{ n: number }, []>('SELECT COUNT(*) AS n FROM imports')
+      .get()!.n;
+    const sourceRecordsBeforeSubset = db
+      .query<{ n: number }, []>('SELECT COUNT(*) AS n FROM source_records')
+      .get()!.n;
+
     const subset = importHistory(
       db,
       'Spotify recent activity',
@@ -397,12 +413,22 @@ describe('incremental reconciliation for recent Spotify syncs', () => {
       rejected: 0,
       already_imported: false,
     });
-    expect(Number(readState(db, 'revision'))).toBe(rev1 + 1);
+    expect(Number(readState(db, 'revision'))).toBe(rev1);
+    expect(Number(readState(db, 'catalog_revision'))).toBe(catRevBeforeSubset);
+    expect(readBackupMarker(db).marker).toBe(markerBeforeSubset);
+    expect(
+      db.query<{ n: number }, []>('SELECT COUNT(*) AS n FROM imports').get()!.n,
+    ).toBe(importsBeforeSubset + 1);
+    expect(
+      db
+        .query<{ n: number }, []>('SELECT COUNT(*) AS n FROM source_records')
+        .get()!.n,
+    ).toBe(sourceRecordsBeforeSubset + 1);
 
-    // reconcileRecent with empty IDs still bumps revision and ignores non-recent IDs.
+    // reconcileRecent with empty IDs leaves revision unchanged.
     const revBeforeEmpty = Number(readState(db, 'revision'));
     reconcileRecent(db, []);
-    expect(Number(readState(db, 'revision'))).toBe(revBeforeEmpty + 1);
+    expect(Number(readState(db, 'revision'))).toBe(revBeforeEmpty);
 
     // Backup restore continues to run full reconcile.
     const backup = exportBackup(db);
@@ -411,5 +437,375 @@ describe('incremental reconciliation for recent Spotify syncs', () => {
     expect(snapshotReconciliation(restored)).toEqual(
       snapshotReconciliation(db),
     );
+  });
+
+  test('mergeCatalog skips unchanged recent-api writes while preserving mutations, upgrades, stale refreshes, and spotify-api refreshes', () => {
+    const db = memory();
+    const trackId = '1'.padStart(22, 'e');
+    const img1 =
+      'https://i.scdn.co/image/ab67616d0000b273000000000000000000000010';
+    const img2 =
+      'https://i.scdn.co/image/ab67616d0000b273000000000000000000000020';
+
+    // 1. New recent-api item writes row and bumps catalog_revision.
+    const catRev0 = Number(readState(db, 'catalog_revision'));
+    expect(
+      mergeCatalog(
+        db,
+        'track',
+        trackId,
+        { name: 'Song A', artist: 'Artist A', album: 'Album A', image: img1 },
+        'recent-api',
+        '2026-03-01T10:00:00.000Z',
+      ),
+    ).toBe(1);
+    const catRev1 = Number(readState(db, 'catalog_revision'));
+    expect(catRev1).toBe(catRev0 + 1);
+
+    // 2. Identical recent-api update skips write and leaves catalog_revision & fetched_at unchanged.
+    expect(
+      mergeCatalog(
+        db,
+        'track',
+        trackId,
+        { name: 'Song A', artist: 'Artist A', album: 'Album A', image: img1 },
+        'recent-api',
+        '2026-03-01T10:15:00.000Z',
+      ),
+    ).toBe(0);
+    expect(Number(readState(db, 'catalog_revision'))).toBe(catRev1);
+    expect(getCatalog(db, 'track', trackId)?.fetched_at).toBe(
+      '2026-03-01T10:00:00.000Z',
+    );
+
+    // 3. Changed field value from recent-api writes row and advances catalog_revision.
+    expect(
+      mergeCatalog(
+        db,
+        'track',
+        trackId,
+        { name: 'Song A (Remastered)', image: img2 },
+        'recent-api',
+        '2026-03-01T10:30:00.000Z',
+      ),
+    ).toBe(1);
+    const catRev2 = Number(readState(db, 'catalog_revision'));
+    expect(catRev2).toBe(catRev1 + 1);
+    expect(getCatalog(db, 'track', trackId)?.name).toBe('Song A (Remastered)');
+    expect(getCatalog(db, 'track', trackId)?.image).toBe(img2);
+
+    // 4. Stale field refreshed by recent-api with the same value still writes and clears stale status.
+    expect(
+      mergeCatalog(
+        db,
+        'track',
+        trackId,
+        { image: null },
+        'recent-api',
+        '2026-03-01T10:45:00.000Z',
+      ),
+    ).toBe(1);
+    expect(getCatalog(db, 'track', trackId)?.fields?.image?.status).toBe(
+      'stale',
+    );
+    const catRevStale = Number(readState(db, 'catalog_revision'));
+    expect(
+      mergeCatalog(
+        db,
+        'track',
+        trackId,
+        { image: img2 },
+        'recent-api',
+        '2026-03-01T11:00:00.000Z',
+      ),
+    ).toBe(1);
+    expect(Number(readState(db, 'catalog_revision'))).toBe(catRevStale + 1);
+    expect(getCatalog(db, 'track', trackId)?.fields?.image?.status).toBe(
+      'supplied',
+    );
+
+    // 5. Explicit spotify-api refresh updates fetched_at, provenance, and catalog_revision even when values match.
+    const catRevBeforeSpotifyApi = Number(readState(db, 'catalog_revision'));
+    expect(
+      mergeCatalog(
+        db,
+        'track',
+        trackId,
+        { name: 'Song A (Remastered)', image: img2 },
+        'spotify-api',
+        '2026-03-01T11:15:00.000Z',
+      ),
+    ).toBe(1);
+    const catRevAfterSpotifyApi = Number(readState(db, 'catalog_revision'));
+    expect(catRevAfterSpotifyApi).toBe(catRevBeforeSpotifyApi + 1);
+    expect(getCatalog(db, 'track', trackId)?.source).toBe('spotify-api');
+    expect(getCatalog(db, 'track', trackId)?.fetched_at).toBe(
+      '2026-03-01T11:15:00.000Z',
+    );
+
+    // 6. Unchanged recent-api update against higher-priority spotify-api skips write.
+    expect(
+      mergeCatalog(
+        db,
+        'track',
+        trackId,
+        { name: 'Song A (Remastered)', image: img2 },
+        'recent-api',
+        '2026-03-01T11:30:00.000Z',
+      ),
+    ).toBe(0);
+    expect(Number(readState(db, 'catalog_revision'))).toBe(
+      catRevAfterSpotifyApi,
+    );
+    expect(getCatalog(db, 'track', trackId)?.source).toBe('spotify-api');
+
+    // 7. Provenance upgrade from legacy-cache or spotify-oembed to recent-api writes even with identical values.
+    const legacyTrackId = '2'.padStart(22, 'e');
+    mergeCatalog(
+      db,
+      'track',
+      legacyTrackId,
+      { name: 'Legacy Song', artist: 'Legacy Artist', image: img1 },
+      'legacy-cache',
+      '2026-03-01T09:00:00.000Z',
+    );
+    const catRevLegacy = Number(readState(db, 'catalog_revision'));
+    expect(
+      mergeCatalog(
+        db,
+        'track',
+        legacyTrackId,
+        { name: 'Legacy Song', artist: 'Legacy Artist', image: img1 },
+        'recent-api',
+        '2026-03-01T12:00:00.000Z',
+      ),
+    ).toBe(1);
+    expect(Number(readState(db, 'catalog_revision'))).toBe(catRevLegacy + 1);
+    expect(getCatalog(db, 'track', legacyTrackId)?.source).toBe('recent-api');
+
+    const oembedTrackId = '3'.padStart(22, 'e');
+    mergeCatalog(
+      db,
+      'track',
+      oembedTrackId,
+      { name: 'OEmbed Song', image: img1 },
+      'spotify-oembed',
+      '2026-03-01T09:00:00.000Z',
+    );
+    const catRevOembed = Number(readState(db, 'catalog_revision'));
+    expect(
+      mergeCatalog(
+        db,
+        'track',
+        oembedTrackId,
+        { name: 'OEmbed Song', image: img1 },
+        'recent-api',
+        '2026-03-01T12:05:00.000Z',
+      ),
+    ).toBe(1);
+    expect(Number(readState(db, 'catalog_revision'))).toBe(catRevOembed + 1);
+    expect(getCatalog(db, 'track', oembedTrackId)?.source).toBe('recent-api');
+  });
+
+  test('shifted-overlap no-op recent sync keeps warm analytics and metadata caches hot, while real mutations advance revisions', async () => {
+    const db = memory();
+    const base = 'http://127.0.0.1:3005';
+
+    // Seed an extended export so we can also verify reconciliation on newly inserted recent plays.
+    importHistory(
+      db,
+      'extended.json',
+      [
+        makeExtended(
+          '2026-04-01T10:00:00Z',
+          'Old Song',
+          'Old Artist',
+          180000,
+          '1',
+        ),
+        makeExtended(
+          '2026-04-05T10:00:00Z',
+          'Span End',
+          'Old Artist',
+          180000,
+          '2',
+        ),
+      ],
+      'extended',
+    );
+
+    const play1 = makeRecent(
+      '2026-04-10T12:00:00.000Z',
+      'Recent One',
+      'Artist One',
+      21,
+    );
+    const play2 = makeRecent(
+      '2026-04-10T12:05:00.000Z',
+      'Recent Two',
+      'Artist Two',
+      22,
+    );
+    const play3 = makeRecent(
+      '2026-04-10T12:10:00.000Z',
+      'Recent Three',
+      'Artist Three',
+      23,
+    );
+
+    importHistory(
+      db,
+      'Spotify recent activity',
+      [play1, play2, play3],
+      'recent',
+    );
+
+    const analyticsService = createAnalyticsService(db);
+    const spotify = createSpotify(db, { publicUrl: base });
+    const metadata = createMetadata(db, spotify);
+
+    try {
+      const fetchAnalytical = async (path: string) => {
+        const url = new URL(path, base);
+        const res = await analyticsService.handle(new Request(url), url);
+        expect(res?.status).toBe(200);
+        return res!.json();
+      };
+
+      // Warm /api/home-timeline, /api/report, and metadata.status().
+      await fetchAnalytical('/api/home-timeline');
+      await fetchAnalytical('/api/report');
+      metadata.status();
+
+      const statsAfterWarm = { ...analyticsService.stats };
+      const revBeforeNoop = Number(readState(db, 'revision'));
+      const catRevBeforeNoop = Number(readState(db, 'catalog_revision'));
+      const markerBeforeNoop = readBackupMarker(db).marker;
+      const importsBeforeNoop = db
+        .query<{ n: number }, []>('SELECT COUNT(*) AS n FROM imports')
+        .get()!.n;
+      const linksBeforeNoop = db
+        .query<{ n: number }, []>(
+          'SELECT COUNT(*) AS n FROM import_observations',
+        )
+        .get()!.n;
+      const sourceRecordsBeforeNoop = db
+        .query<{ n: number }, []>('SELECT COUNT(*) AS n FROM source_records')
+        .get()!.n;
+
+      // Shifted-overlap no-op poll: older play1 aged out of the 10-minute window, only [play2, play3] returned.
+      const noopResult = importHistory(
+        db,
+        'Spotify recent activity',
+        [play2, play3],
+        'recent',
+      );
+      expect(noopResult).toEqual({
+        name: 'Spotify recent activity',
+        source: 'recent',
+        records: 2,
+        inserted: 0,
+        rejected: 0,
+        already_imported: false,
+      });
+
+      // Revisions and backup marker did not move, while audit rows were still recorded.
+      expect(Number(readState(db, 'revision'))).toBe(revBeforeNoop);
+      expect(Number(readState(db, 'catalog_revision'))).toBe(catRevBeforeNoop);
+      expect(readBackupMarker(db).marker).toBe(markerBeforeNoop);
+      expect(
+        db.query<{ n: number }, []>('SELECT COUNT(*) AS n FROM imports').get()!
+          .n,
+      ).toBe(importsBeforeNoop + 1);
+      expect(
+        db
+          .query<{ n: number }, []>(
+            'SELECT COUNT(*) AS n FROM import_observations',
+          )
+          .get()!.n,
+      ).toBe(linksBeforeNoop + 2);
+      expect(
+        db
+          .query<{ n: number }, []>('SELECT COUNT(*) AS n FROM source_records')
+          .get()!.n,
+      ).toBe(sourceRecordsBeforeNoop + 2);
+
+      // Warm /api/home-timeline, /api/report, and metadata.status() remain 100% cache hits.
+      const queries = instrumentQueries(db, {
+        predicates: {
+          effectiveEvents: (sql) => sql.includes('effective_events'),
+          catalogArtwork: (sql) =>
+            sql.includes("FROM catalog WHERE kind='track' AND has_image=1"),
+        },
+      });
+      try {
+        await fetchAnalytical('/api/home-timeline');
+        await fetchAnalytical('/api/report');
+        metadata.status();
+        expect(queries.counts.effectiveEvents).toBe(0);
+        expect(queries.counts.catalogArtwork).toBe(0);
+      } finally {
+        queries.restore();
+      }
+      const statsAfterNoop = analyticsService.stats;
+      expect(statsAfterNoop.computations).toBe(statsAfterWarm.computations);
+      expect(statsAfterNoop.hits).toBe(statsAfterWarm.hits + 2);
+
+      // A recent batch where an existing track changes a catalog field (e.g. album artwork)
+      // advances catalog_revision and persists the updated row without bumping archive revision.
+      const updatedImage =
+        'https://i.scdn.co/image/ab67616d0000b273000000000000000000000099';
+      const updatedPlay2 = {
+        ...play2,
+        track: {
+          ...play2.track,
+          album: {
+            ...play2.track.album,
+            images: [{ url: updatedImage }],
+          },
+        },
+      };
+      const metadataUpdateResult = importHistory(
+        db,
+        'Spotify recent activity',
+        [updatedPlay2],
+        'recent',
+      );
+      expect(metadataUpdateResult.inserted).toBe(0);
+      expect(Number(readState(db, 'revision'))).toBe(revBeforeNoop);
+      expect(Number(readState(db, 'catalog_revision'))).toBeGreaterThan(
+        catRevBeforeNoop,
+      );
+      expect(getCatalog(db, 'track', play2.track.id)?.image).toBe(updatedImage);
+      expect(getCatalog(db, 'album', play2.track.album.id)?.image).toBe(
+        updatedImage,
+      );
+
+      // A recent batch with a new play inside the extended interval advances revision by 1
+      // and reconciles the new observation as covered.
+      const revBeforeNewPlay = Number(readState(db, 'revision'));
+      const coveredPlay = makeRecent(
+        '2026-04-03T12:00:00.000Z',
+        'Covered Play',
+        'Artist Four',
+        24,
+      );
+      const newPlayResult = importHistory(
+        db,
+        'Spotify recent activity',
+        [play3, coveredPlay],
+        'recent',
+      );
+      expect(newPlayResult.inserted).toBe(1);
+      expect(Number(readState(db, 'revision'))).toBe(revBeforeNewPlay + 1);
+      const coveredCount = db
+        .query<{ n: number }, []>(
+          "SELECT COUNT(*) AS n FROM reconciliation WHERE status='covered'",
+        )
+        .get()!.n;
+      expect(coveredCount).toBe(1);
+    } finally {
+      analyticsService.close();
+    }
   });
 });

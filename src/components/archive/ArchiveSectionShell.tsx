@@ -17,7 +17,7 @@ export function ArchiveSectionShell({
   const archive = useArchive();
   const { data } = archive;
   return (
-    <div className="archive-layout">
+    <>
       {archive.isPending && (
         <Panel className="archive-wide" role="status">
           <p className="ui-muted">Loading archive details…</p>
@@ -35,6 +35,6 @@ export function ArchiveSectionShell({
         />
       )}
       {data && children({ ...archive, data })}
-    </div>
+    </>
   );
 }

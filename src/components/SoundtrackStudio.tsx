@@ -24,12 +24,22 @@ import {
   soundtrackModeLabels,
   soundtrackThemes,
 } from '../shared/soundtrack';
+import { parseChapters } from '../shared/chapters';
 import { counted } from '../shared/labels';
+import type { Filters } from '../shared/types';
+import { orderPeriodChapters } from './filters/period-chapters';
+import { yearChoices, type RecordedSpan } from './filters/period-years';
+import {
+  clampDateRange,
+  clampYearRange,
+  matchSoundtrackPreset,
+  resolveDashboardPeriod,
+} from './favorites/soundtrack-presets';
 import { SoundtrackExclusions } from './SoundtrackExclusions';
 import {
   Button,
   ButtonLink,
-  Checkbox,
+  Chip,
   DateSwapButton,
   DisclosureOverrideBadge,
   DisclosureResetFooter,
@@ -59,10 +69,14 @@ function parseDurationSeconds(value: string): number | null {
 export function SoundtrackStudio({
   timezone,
   active = true,
+  filters,
+  archive,
 }: {
   timezone: string;
   revision?: number;
   active?: boolean;
+  filters?: Filters;
+  archive?: RecordedSpan;
 }) {
   const fieldId = useId();
   const [settings, setSettings] = useState<Omit<SoundtrackOptions, 'timezone'>>(
@@ -108,6 +122,11 @@ export function SoundtrackStudio({
       ),
     enabled: active,
   });
+  const chaptersQuery = useQuery({
+    queryKey: ['chapters'],
+    queryFn: () => api<unknown>('/api/chapters'),
+    enabled: active,
+  });
   const previous = useQuery({
     queryKey: ['soundtrack-jobs'],
     queryFn: () => api<{ jobs: SoundtrackJob[] }>('/api/soundtrack/jobs'),
@@ -150,6 +169,58 @@ export function SoundtrackStudio({
   const expired = preview && Date.parse(preview.expires_at) <= Date.now();
   const boundsFrom = bounds.data?.from ?? '';
   const boundsTo = bounds.data?.to ?? '';
+  const orderedChapters = useMemo(
+    () => orderPeriodChapters(parseChapters(chaptersQuery.data)),
+    [chaptersQuery.data],
+  );
+  const availableChapters = useMemo(
+    () =>
+      boundsFrom && boundsTo
+        ? orderedChapters.filter(
+            (chapter) =>
+              clampDateRange(
+                chapter.from_day,
+                chapter.to_day,
+                boundsFrom,
+                boundsTo,
+              ) !== null,
+          )
+        : [],
+    [orderedChapters, boundsFrom, boundsTo],
+  );
+  const years = useMemo(
+    () =>
+      yearChoices(
+        boundsFrom && boundsTo
+          ? {
+              first_day: boundsFrom,
+              last_day: boundsTo,
+              day: archive?.day,
+            }
+          : undefined,
+      ),
+    [boundsFrom, boundsTo, archive?.day],
+  );
+  const matchedPreset = matchSoundtrackPreset(
+    settings.period,
+    options.from,
+    options.to,
+    years,
+    availableChapters,
+    boundsFrom,
+    boundsTo,
+  );
+  const matchedYear = matchedPreset.kind === 'year' ? matchedPreset.year : null;
+  const matchedChapter =
+    matchedPreset.kind === 'chapter' ? matchedPreset.chapter : null;
+  const dashboardPeriod = resolveDashboardPeriod(
+    filters,
+    archive,
+    boundsFrom,
+    boundsTo,
+    timezone,
+    orderedChapters,
+  );
   const fromError =
     settings.period === 'custom' && boundsFrom && boundsTo
       ? !options.from
@@ -384,18 +455,126 @@ export function SoundtrackStudio({
               requestPreview();
             }}
           >
-            <Checkbox
-              label="Full history — first to latest recorded song"
-              checked={settings.period === 'full'}
-              onChange={(event) =>
-                setSettings((old) => ({
-                  ...old,
-                  period: event.target.checked ? 'full' : 'custom',
-                  from: options.from,
-                  to: options.to,
-                }))
-              }
-            />
+            <div
+              className="soundtrack-presets"
+              role="group"
+              aria-label="Period presets"
+            >
+              <div className="ui-chips is-segmented soundtrack-preset-chips">
+                <Chip
+                  selected={settings.period === 'full'}
+                  onClick={() =>
+                    setSettings((old) => ({
+                      ...old,
+                      period: 'full',
+                      from: boundsFrom,
+                      to: boundsTo,
+                    }))
+                  }
+                >
+                  Full history
+                </Chip>
+                <Chip
+                  selected={matchedPreset.kind === 'custom'}
+                  onClick={() => {
+                    if (settings.period === 'full') {
+                      setSettings((old) => ({
+                        ...old,
+                        period: 'custom',
+                        from: boundsFrom,
+                        to: boundsTo,
+                      }));
+                    } else {
+                      fromInputRef.current?.focus();
+                    }
+                  }}
+                >
+                  Custom dates
+                </Chip>
+              </div>
+              <Select
+                className={`is-compact${matchedYear === null ? '' : ' is-chosen'}`}
+                aria-label="Calendar year"
+                value={matchedYear === null ? '' : String(matchedYear)}
+                disabled={years.length === 0}
+                onChange={(event) => {
+                  const range = clampYearRange(
+                    Number(event.target.value),
+                    boundsFrom,
+                    boundsTo,
+                  );
+                  if (!range) return;
+                  setSettings((old) => ({
+                    ...old,
+                    period: 'custom',
+                    from: range.from,
+                    to: range.to,
+                  }));
+                }}
+              >
+                <option value="" disabled>
+                  Year
+                </option>
+                {years.map((choice) => (
+                  <option key={choice.year} value={choice.year}>
+                    {choice.label}
+                  </option>
+                ))}
+              </Select>
+              {availableChapters.length > 0 && (
+                <Select
+                  className={`is-compact${matchedChapter === null ? '' : ' is-chosen'}`}
+                  aria-label="Life chapter"
+                  value={matchedChapter?.id ?? ''}
+                  onChange={(event) => {
+                    const picked = availableChapters.find(
+                      (item) => item.id === event.target.value,
+                    );
+                    if (!picked) return;
+                    const range = clampDateRange(
+                      picked.from_day,
+                      picked.to_day,
+                      boundsFrom,
+                      boundsTo,
+                    );
+                    if (!range) return;
+                    setSettings((old) => ({
+                      ...old,
+                      period: 'custom',
+                      from: range.from,
+                      to: range.to,
+                    }));
+                  }}
+                >
+                  <option value="" disabled>
+                    Chapter
+                  </option>
+                  {availableChapters.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.title}
+                    </option>
+                  ))}
+                </Select>
+              )}
+              {dashboardPeriod && (
+                <Button
+                  type="button"
+                  variant="quiet"
+                  size="compact"
+                  className="soundtrack-dashboard-shortcut"
+                  onClick={() =>
+                    setSettings((old) => ({
+                      ...old,
+                      period: 'custom',
+                      from: dashboardPeriod.from,
+                      to: dashboardPeriod.to,
+                    }))
+                  }
+                >
+                  Use dashboard period ({dashboardPeriod.label})
+                </Button>
+              )}
+            </div>
             <div className="soundtrack-fields">
               <div
                 className={

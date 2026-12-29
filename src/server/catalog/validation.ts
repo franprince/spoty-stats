@@ -80,6 +80,14 @@ export function safeImage(value: unknown): string | null {
 export const isImageHidden = (
   item: Pick<CatalogItem, 'overrides'> | null | undefined,
 ): boolean => item?.overrides?.image === null;
+function validateOverrides(
+  value: unknown,
+): { image: string | null } | undefined {
+  if (!isRecord(value) || !('image' in value)) return undefined;
+  if (value.image === null) return { image: null };
+  const image = safeImage(value.image);
+  return image !== null ? { image } : undefined;
+}
 export function validate(value: unknown): CatalogItem {
   if (
     !isRecord(value) ||
@@ -96,6 +104,7 @@ export function validate(value: unknown): CatalogItem {
     !isValidTimestamp(value.recovered_at)
   )
     throw new Error('Invalid catalog record.');
+  const overrides = validateOverrides(value.overrides);
   return {
     kind: value.kind as CatalogKind,
     id: value.id,
@@ -143,9 +152,7 @@ export function validate(value: unknown): CatalogItem {
       : {}),
     ...(value.isrc !== undefined ? { isrc: str(value.isrc) || null } : {}),
     ...(isRecord(value.fields) ? { fields: validateFields(value.fields) } : {}),
-    ...(isRecord(value.overrides) && 'image' in value.overrides
-      ? { overrides: { image: safeImage(value.overrides.image) } }
-      : {}),
+    ...(overrides ? { overrides } : {}),
   };
 }
 export const fieldNames = [

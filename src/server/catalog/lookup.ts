@@ -18,6 +18,7 @@ import {
   candidateName,
   isImageHidden,
   normalize,
+  safeImage,
   validId,
   validate,
 } from './validation';
@@ -130,7 +131,7 @@ export function createCatalog(db: Database) {
   let associationsByTrackId = new Map<string, Set<string>>();
 
   const hasTrackArtworkOrOverride = (item: CatalogItem) =>
-    item.image !== null || isImageHidden(item);
+    safeImage(item.image) !== null || isImageHidden(item);
   const albumKey = (name: string, artist: string) =>
     JSON.stringify([normalize(artist), normalize(name)]);
   const associationKey = (name: string, artist: string) =>

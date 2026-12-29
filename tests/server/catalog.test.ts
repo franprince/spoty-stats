@@ -1718,3 +1718,130 @@ test('stored artists keep album/track credit aliases and clear stale contributor
   expect(catalog.find('artist', 'Delayed Canonical', '')).toEqual(resolved);
   expect(catalog.find('artist', 'Delayed Credit Name', '')).toBeNull();
 });
+
+test('rejected artwork URLs do not block album cover recovery or count as artwork, while explicit hiding is respected', () => {
+  const rejectedUrl = 'https://evil.example/cover.png';
+  const validCover = 'https://i.scdn.co/image/validcover123';
+  const rejectedAlbumId = '1'.repeat(22);
+  const validTrackId = '2'.repeat(22);
+  const rejectedTrackId = '3'.repeat(22);
+  const hiddenAlbumId = '4'.repeat(22);
+  const hiddenAlbumTrackId = '5'.repeat(22);
+
+  // validate() drops rejected overrides.image instead of turning it into explicit hiding,
+  // while preserving explicit null hiding and valid Spotify CDN overrides.
+  const rejectedOverrideItem = validate(
+    cached('album', {
+      id: rejectedAlbumId,
+      image: rejectedUrl,
+      overrides: { image: rejectedUrl },
+    }),
+  );
+  expect(rejectedOverrideItem.image).toBeNull();
+  expect(rejectedOverrideItem.overrides).toBeUndefined();
+
+  const explicitHiddenItem = validate(
+    cached('album', {
+      id: hiddenAlbumId,
+      image: validCover,
+      overrides: { image: null },
+    }),
+  );
+  expect(explicitHiddenItem.overrides).toEqual({ image: null });
+
+  const validOverrideItem = validate(
+    cached('album', {
+      id: rejectedAlbumId,
+      image: null,
+      overrides: { image: 'https://I.SCDN.CO/image/ManualCover1?size=lg' },
+    }),
+  );
+  expect(validOverrideItem.overrides).toEqual({
+    image: 'https://i.scdn.co/image/ManualCover1',
+  });
+
+  // Track with only a rejected image/override must not activate trackArtworkIndex.
+  const rejectedOnlyDb = memory();
+  restoreCatalog(rejectedOnlyDb, [
+    cached('track', {
+      id: rejectedTrackId,
+      name: 'Rejected Song',
+      artist: 'Rejected Artist',
+      album: 'Rejected Album',
+      album_id: null,
+      image: rejectedUrl,
+      overrides: { image: rejectedUrl },
+    }),
+  ]);
+  const rejectedOnlyCatalog = createCatalog(rejectedOnlyDb);
+  expect(rejectedOnlyCatalog.trackArtworkIndex().hasTrackArtwork).toBe(false);
+  expect(
+    rejectedOnlyCatalog
+      .trackArtworkIndex()
+      .trackWithArtwork(
+        'Rejected Song',
+        'Rejected Artist',
+        `spotify:track:${rejectedTrackId}`,
+      ),
+  ).toBeNull();
+
+  // An album with a rejected image/override still recovers its cover from a saved track
+  // (even if that track also carried a rejected override), while explicit hiding blocks recovery.
+  const db = memory();
+  restoreCatalog(db, [
+    cached('album', {
+      id: rejectedAlbumId,
+      name: 'Recovered Album',
+      artist: 'Artist One',
+      image: rejectedUrl,
+      overrides: { image: rejectedUrl },
+    }),
+    cached('track', {
+      id: validTrackId,
+      name: 'Track One',
+      artist: 'Artist One',
+      album: 'Recovered Album',
+      album_id: rejectedAlbumId,
+      image: validCover,
+      overrides: { image: rejectedUrl },
+    }),
+    cached('album', {
+      id: hiddenAlbumId,
+      name: 'Hidden Album',
+      artist: 'Artist Two',
+      image: null,
+      overrides: { image: null },
+    }),
+    cached('track', {
+      id: hiddenAlbumTrackId,
+      name: 'Track Two',
+      artist: 'Artist Two',
+      album: 'Hidden Album',
+      album_id: hiddenAlbumId,
+      image: validCover,
+    }),
+  ]);
+
+  const catalog = createCatalog(db);
+  expect(catalog.albumArtwork('Recovered Album', 'Artist One')).toEqual({
+    image: validCover,
+    source_track_id: validTrackId,
+  });
+  expect(catalog.albumArtwork('Hidden Album', 'Artist Two')).toBeNull();
+
+  // Explicit hiding applied via setImageOverride blocks album cover recovery and
+  // indexes the explicitly hidden track override.
+  setImageOverride(db, 'album', rejectedAlbumId, null);
+  expect(catalog.albumArtwork('Recovered Album', 'Artist One')).toBeNull();
+
+  setImageOverride(db, 'track', validTrackId, null);
+  const hiddenTrack = catalog
+    .trackArtworkIndex()
+    .trackWithArtwork(
+      'Track One',
+      'Artist One',
+      `spotify:track:${validTrackId}`,
+    );
+  expect(hiddenTrack?.id).toBe(validTrackId);
+  expect(hiddenTrack?.overrides).toEqual({ image: null });
+});

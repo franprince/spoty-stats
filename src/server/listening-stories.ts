@@ -578,10 +578,7 @@ export function createListeningStories(
           );
         }
         if (art.canFallback)
-          art.captureCandidate(row, {
-            artistKey: artist.key,
-            albumKey: rowAlbumKey,
-          });
+          art.captureCandidate(row, artist.key, undefined, rowAlbumKey);
       }
       let bucket = monthData.get(month);
       if (!bucket) {
@@ -1280,11 +1277,7 @@ export function createListeningStoriesGenreArtists(
       if (row.content_type === 'music') {
         if (!musicArtists.has(artist.key))
           musicArtists.set(artist.key, artist.name);
-        if (art.canFallback)
-          art.captureCandidate(row, {
-            artistKey: artist.key,
-            albumKey: null,
-          });
+        if (art.canFallback) art.captureCandidate(row, artist.key);
       }
       const allocations = allocate(row, artist);
       if (isOther) {

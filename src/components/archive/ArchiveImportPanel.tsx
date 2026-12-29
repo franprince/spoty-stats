@@ -15,11 +15,14 @@ const ImportSummary = lazyWithRetry(() => import('./ImportSummary'), {
 export function ArchiveImportPanel({
   query = '',
   coverage,
+  onOpenMilestones,
 }: {
   /** The app's filters, for the summary's milestones. */
   query?: string;
   /** The archive's coverage, compared before and after an import. */
   coverage?: Coverage;
+  /** Opens Moments -> Milestones via in-app navigation. */
+  onOpenMilestones?: () => void;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   // The latest finished import, kept until Done puts it away.
@@ -72,6 +75,7 @@ export function ArchiveImportPanel({
                 change((s) => ({ ...s, dismissed: true }));
                 heading.current?.focus();
               }}
+              onOpenMilestones={onOpenMilestones}
             />
           </Suspense>
         </ErrorBoundary>

@@ -12,7 +12,13 @@ const ExportControls = lazyWithRetry(
   { key: 'data-import-export' },
 );
 
-export function ImportSection({ query = '' }: { query?: string }) {
+export function ImportSection({
+  query = '',
+  onOpenMilestones,
+}: {
+  query?: string;
+  onOpenMilestones?: () => void;
+}) {
   const [exportOpen, setExportOpen] = useState(false);
   return (
     <div className="archive-layout">
@@ -21,7 +27,11 @@ export function ImportSection({ query = '' }: { query?: string }) {
         <ArchiveSectionShell>
           {({ data }) => (
             <>
-              <ArchiveImportPanel query={query} coverage={data.coverage} />
+              <ArchiveImportPanel
+                query={query}
+                coverage={data.coverage}
+                onOpenMilestones={onOpenMilestones}
+              />
               <section
                 className="ui-panel"
                 aria-labelledby="selective-export-title"

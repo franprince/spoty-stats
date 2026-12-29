@@ -58,6 +58,9 @@ const SoundtrackPlayer = lazyWithRetry(() => import('./SoundtrackPlayer'), {
   key: 'soundtrack-player',
 });
 
+const STATUS_POLL_INTERVAL_MS = 1000;
+const MAX_TIMEOUT_MS = 2_147_483_647;
+
 function parseDurationSeconds(value: string): number | null {
   const trimmed = value.trim();
   if (!/^\d+$/.test(trimmed)) return null;
@@ -113,10 +116,33 @@ export function SoundtrackStudio({
   const secondsInputRef = useRef<HTMLInputElement>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState<SoundtrackPreview | null>(null);
-  const [job, setJob] = useState<SoundtrackJob | null>(null);
+  const [jobState, setJobState] = useState<{
+    job: SoundtrackJob;
+    updatedAt: number;
+  } | null>(null);
+  const [expirationTick, setExpirationTick] = useState(0);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const client = useQueryClient();
+  const job = jobState?.job ?? null;
+  const syncRecentJob = useCallback(
+    (updated: SoundtrackJob) => {
+      client.setQueryData<{ jobs: SoundtrackJob[] }>(
+        ['soundtrack-jobs'],
+        (old) => {
+          const existing = old?.jobs ?? [];
+          const index = existing.findIndex((item) => item.id === updated.id);
+          if (index === -1) {
+            return { jobs: [updated, ...existing] };
+          }
+          const next = [...existing];
+          next[index] = updated;
+          return { jobs: next };
+        },
+      );
+    },
+    [client],
+  );
   const bounds = useQuery({
     queryKey: ['soundtrack', timezone],
     queryFn: () =>
@@ -137,15 +163,31 @@ export function SoundtrackStudio({
     staleTime: 0,
   });
   const activeJob = job ?? previous.data?.jobs?.[0] ?? null;
+  const activeJobUpdatedAt = jobState
+    ? jobState.updatedAt
+    : previous.dataUpdatedAt;
+  const cachedStatus = activeJob
+    ? client.getQueryData<SoundtrackJob>(['soundtrack-job', activeJob.id])
+    : undefined;
+  const effectiveStatus = (cachedStatus ?? activeJob)?.status;
   const status = useQuery({
     queryKey: ['soundtrack-job', activeJob?.id],
-    queryFn: () => api<SoundtrackJob>('/api/soundtrack/jobs/' + activeJob!.id),
-    enabled: active && Boolean(activeJob),
+    queryFn: async () => {
+      const next = await api<SoundtrackJob>(
+        '/api/soundtrack/jobs/' + activeJob!.id,
+      );
+      syncRecentJob(next);
+      return next;
+    },
+    enabled: active && effectiveStatus === 'rendering',
+    initialData: activeJob ?? undefined,
+    initialDataUpdatedAt: activeJob ? activeJobUpdatedAt : undefined,
+    staleTime: STATUS_POLL_INTERVAL_MS,
     refetchInterval: (query) =>
       active &&
       (query.state.data?.status ?? activeJob?.status) === 'rendering' &&
       !query.state.error
-        ? 1000
+        ? STATUS_POLL_INTERVAL_MS
         : false,
   });
   const currentJob = status.data ?? activeJob;
@@ -350,9 +392,24 @@ export function SoundtrackStudio({
       setMoreOpen(true);
     }
   }, [hasCollapsedError]);
+  const jobExpiresAt =
+    currentJob?.status === 'done' ? Date.parse(currentJob.expires_at) : NaN;
+  const jobExpired =
+    Number.isFinite(jobExpiresAt) && jobExpiresAt <= Date.now();
+  useEffect(() => {
+    if (!active || !Number.isFinite(jobExpiresAt)) return;
+    const remaining = jobExpiresAt - Date.now();
+    if (remaining <= 0) return;
+    const timer = setTimeout(
+      () => setExpirationTick((tick) => tick + 1),
+      Math.min(remaining, MAX_TIMEOUT_MS),
+    );
+    return () => clearTimeout(timer);
+  }, [active, jobExpiresAt, expirationTick]);
   const rendering = currentJob?.status === 'rendering' && !status.error;
   const previewReady = Boolean(preview && same && !stale && !expired);
-  const downloadReady = currentJob?.status === 'done' && !status.error;
+  const downloadReady =
+    currentJob?.status === 'done' && !jobExpired && !status.error;
   const downloadMatchesPreview = Boolean(
     previewReady && downloadReady && currentJob?.preview_id === preview?.id,
   );
@@ -909,14 +966,23 @@ export function SoundtrackStudio({
                   variant={exportButtonVariant}
                   disabled={exportDisabled}
                   onClick={() =>
-                    void action(async () =>
-                      setJob(
-                        await api<SoundtrackJob>('/api/soundtrack/jobs', {
+                    void action(async () => {
+                      const created = await api<SoundtrackJob>(
+                        '/api/soundtrack/jobs',
+                        {
                           method: 'POST',
                           body: JSON.stringify({ preview_id: preview.id }),
-                        }),
-                      ),
-                    )
+                        },
+                      );
+                      const updatedAt = Date.now();
+                      client.setQueryData(
+                        ['soundtrack-job', created.id],
+                        created,
+                        { updatedAt },
+                      );
+                      syncRecentJob(created);
+                      setJobState({ job: created, updatedAt });
+                    })
                   }
                 >
                   Export MP4
@@ -949,11 +1015,14 @@ export function SoundtrackStudio({
                         '/api/soundtrack/jobs/' + currentJob.id,
                         { method: 'DELETE' },
                       );
+                      const updatedAt = Date.now();
                       client.setQueryData(
                         ['soundtrack-job', currentJob.id],
                         cancelled,
+                        { updatedAt },
                       );
-                      setJob(cancelled);
+                      syncRecentJob(cancelled);
+                      setJobState({ job: cancelled, updatedAt });
                     })
                   }
                 >

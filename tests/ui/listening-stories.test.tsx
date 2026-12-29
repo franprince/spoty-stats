@@ -1568,7 +1568,7 @@ it('keeps Origins state when the world panel is collapsed and reopened', async (
   expect(screen.getByLabelText('Country measure')).toHaveValue('artists');
 });
 
-it('reads every month of a genre from one request and keeps the chips while another genre loads', async () => {
+it('reads every month of a genre from one request and clears previous chips while another genre loads', async () => {
   const user = userEvent.setup();
   const both = [value('Rock', 0.5), value('Jazz', 0.5)];
   const chip = (key: string) => ({ key, name: key, events: 3 });
@@ -1631,18 +1631,193 @@ it('reads every month of a genre from one request and keeps the chips while anot
   expect(chips).not.toHaveTextContent('Rock one');
   expect(genreCalls()).toHaveLength(1);
 
-  // The row keeps its chips while the next genre loads.
+  // Switching to Jazz clears Rock's chips and shows loading status until Jazz resolves.
   await user.click(
     within(genre).getAllByRole('button', { name: /Jazz/, pressed: false })[0],
   );
   await waitFor(() => expect(genreCalls()).toHaveLength(2));
-  expect(chips.isConnected).toBe(true);
-  expect(chips).toHaveTextContent('Rock three');
+  expect(within(genre).queryByText('Rock three')).not.toBeInTheDocument();
+  expect(within(genre).getByRole('status')).toHaveTextContent(
+    'Loading artists for Jazz…',
+  );
   await act(async () => releaseJazz());
-  await waitFor(() => expect(chips).toHaveTextContent('Jazz two'));
+  const jazzChips = await waitFor(() => {
+    const row = genre.querySelector('.genre-contributor-chips')!;
+    expect(row).toHaveTextContent('Jazz two');
+    return row;
+  });
+  expect(within(genre).queryByRole('status')).not.toBeInTheDocument();
   await user.click(timeline().getByRole('button', { name: 'Previous step' }));
-  expect(chips).toHaveTextContent('Jazz one');
+  expect(jazzChips).toHaveTextContent('Jazz one');
   expect(genreCalls()).toHaveLength(2);
+});
+
+it('shows retryable inline error when genre-artists fails for a non-top genre and recovers on retry', async () => {
+  const user = userEvent.setup();
+  const chip = (key: string) => ({
+    key,
+    name: key,
+    events: 5,
+    measured_ms: 180000,
+    share: 0.2,
+  });
+  let failJazz = true;
+  const calls = mount(async (url) => {
+    if (!url.startsWith(genreArtistsUrl))
+      return new Response(
+        JSON.stringify({
+          ...data,
+          months: [
+            month('2025-01', 100, [
+              value('Rock', 0.4),
+              value('Pop', 0.3),
+              value('Indie', 0.2),
+              value('Jazz', 0.1),
+            ]),
+          ],
+          genre_categories: [
+            value('Rock', 0.4),
+            value('Pop', 0.3),
+            value('Indie', 0.2),
+            value('Jazz', 0.1),
+          ],
+        }),
+      );
+    if (failJazz)
+      return new Response(JSON.stringify({ error: 'Archive offline' }), {
+        status: 503,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    return new Response(
+      JSON.stringify({
+        genre: 'Jazz',
+        months: { '2025-01': [chip('Miles Davis')] },
+        media: {},
+      }),
+    );
+  });
+  await screen.findByRole('heading', { name: /Your soundtrack/ });
+  const genre = screen
+    .getByRole('heading', { name: 'Genre landscape' })
+    .closest('section')!;
+  const genreCalls = () =>
+    calls.filter((call) => call.url.startsWith(genreArtistsUrl));
+
+  await user.click(within(genre).getByRole('button', { name: /Jazz/ }));
+  const alert = await within(genre).findByRole('alert');
+  expect(alert).toHaveTextContent("Couldn't load artists for Jazz.");
+  expect(alert).toHaveTextContent('Archive offline');
+  expect(genre.querySelector('.genre-contributor-chips')).toBeNull();
+  expect(genreCalls()).toHaveLength(1);
+
+  failJazz = false;
+  await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+  await waitFor(() => {
+    const row = genre.querySelector('.genre-contributor-chips');
+    expect(row).toHaveTextContent('Miles Davis');
+  });
+  expect(within(genre).queryByRole('alert')).not.toBeInTheDocument();
+  expect(genreCalls()).toHaveLength(2);
+});
+
+it('keeps pre-bundled top-3 genre chips alongside inline error on failure and upgrades on retry', async () => {
+  const user = userEvent.setup();
+  const chip = (key: string) => ({
+    key,
+    name: key,
+    events: 10,
+    measured_ms: 360000,
+    share: 0.4,
+  });
+  let failRock = true;
+  const rockMonth = {
+    ...month('2025-01', 100, [value('Rock', 0.6), value('Jazz', 0.4)]),
+    genre_artists: {
+      Rock: [chip('Bundled Rock')],
+    },
+  };
+  const calls = mount(async (url) => {
+    if (!url.startsWith(genreArtistsUrl))
+      return new Response(JSON.stringify({ ...data, months: [rockMonth] }));
+    if (failRock)
+      return new Response(
+        JSON.stringify({ error: 'Temporary genre failure' }),
+        {
+          status: 500,
+          headers: { 'Content-Type': 'application/json' },
+        },
+      );
+    return new Response(
+      JSON.stringify({
+        genre: 'Rock',
+        months: {
+          '2025-01': [chip('Bundled Rock'), chip('Expanded Rock')],
+        },
+        media: {},
+      }),
+    );
+  });
+  await screen.findByRole('heading', { name: /Your soundtrack/ });
+  const genre = screen
+    .getByRole('heading', { name: 'Genre landscape' })
+    .closest('section')!;
+  const genreCalls = () =>
+    calls.filter((call) => call.url.startsWith(genreArtistsUrl));
+
+  await user.click(
+    within(genre).getAllByRole('button', { name: /Rock/, pressed: false })[0],
+  );
+  const alert = await within(genre).findByRole('alert');
+  expect(alert).toHaveTextContent("Couldn't load artists for Rock.");
+  expect(alert).toHaveTextContent('Temporary genre failure');
+  expect(genre.querySelector('.genre-contributor-chips')).toHaveTextContent(
+    'Bundled Rock',
+  );
+  expect(genreCalls()).toHaveLength(1);
+
+  failRock = false;
+  await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+  await waitFor(() =>
+    expect(genre.querySelector('.genre-contributor-chips')).toHaveTextContent(
+      'Expanded Rock',
+    ),
+  );
+  expect(within(genre).queryByRole('alert')).not.toBeInTheDocument();
+  expect(genreCalls()).toHaveLength(2);
+});
+
+it('renders a quiet empty note when genre-artists succeeds with zero artists for the selected month', async () => {
+  const user = userEvent.setup();
+  mount(async (url) => {
+    if (!url.startsWith(genreArtistsUrl))
+      return new Response(
+        JSON.stringify({
+          ...data,
+          months: [month('2025-01', 100, [value('Rock', 1)])],
+        }),
+      );
+    return new Response(
+      JSON.stringify({
+        genre: 'Rock',
+        months: { '2025-01': [] },
+        media: {},
+      }),
+    );
+  });
+  await screen.findByRole('heading', { name: /Your soundtrack/ });
+  const genre = screen
+    .getByRole('heading', { name: 'Genre landscape' })
+    .closest('section')!;
+
+  await user.click(
+    within(genre).getAllByRole('button', { name: /Rock/, pressed: false })[0],
+  );
+  await waitFor(() =>
+    expect(
+      within(genre).getByText('No recorded artists for Rock in Jan 2025.'),
+    ).toBeInTheDocument(),
+  );
+  expect(genre.querySelector('.genre-contributor-chips')).toBeNull();
 });
 
 it('keeps the world panel free of update lines while saved geography refreshes', async () => {

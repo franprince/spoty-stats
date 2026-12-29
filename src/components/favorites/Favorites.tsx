@@ -15,28 +15,23 @@ import { Rankings } from '../Rankings';
 import './favorites.css';
 
 const OnRepeatSection = lazyWithRetry(
-  () =>
-    import('./OnRepeatSection').then((m) => ({
-      default: m.OnRepeatSection,
-    })),
+  () => import('./OnRepeatSection'),
+  'OnRepeatSection',
   { key: 'favorites-on-repeat' },
 );
 const SoundtrackStudio = lazyWithRetry(
-  () =>
-    import('../SoundtrackStudio').then((m) => ({
-      default: m.SoundtrackStudio,
-    })),
+  () => import('../SoundtrackStudio'),
+  'SoundtrackStudio',
   { key: 'favorites-soundtrack' },
 );
 const WeeklyFavoritesSection = lazyWithRetry(
-  () =>
-    import('./WeeklyFavoritesSection').then((m) => ({
-      default: m.WeeklyFavoritesSection,
-    })),
+  () => import('./WeeklyFavoritesSection'),
+  'WeeklyFavoritesSection',
   { key: 'favorites-weekly' },
 );
 const SpokenContent = lazyWithRetry(
-  () => import('./SpokenContent').then((m) => ({ default: m.SpokenContent })),
+  () => import('./SpokenContent'),
+  'SpokenContent',
   { key: 'favorites-spoken' },
 );
 const sections = navigation.find((n) => n.id === 'favorites')!.sections;

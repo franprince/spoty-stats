@@ -10,6 +10,7 @@ import {
   hasAnyFilter,
   type FilterCapabilities,
 } from '../../navigation';
+import type { ParsedChapter } from '../../shared/chapters';
 import type { Filters } from '../../shared/types';
 import {
   MoreFilters,
@@ -17,6 +18,7 @@ import {
   hasActiveFilters,
 } from './MoreFilters';
 import { PeriodPicker, type CustomDateDraftSeed } from './PeriodPicker';
+import { selectedChapter } from './period-chapters';
 import type { RecordedSpan } from './period-years';
 import { datedPeriod } from './selection-label';
 import { Button, useControllableOpen, usePopoverDismiss } from '../ui';
@@ -44,10 +46,15 @@ const contents: Record<Filters['content'], string> = {
 export function periodSummary(
   filters: Filters,
   capabilities: FilterCapabilities = allFilters,
+  chapters: readonly ParsedChapter[] = [],
 ) {
   const parts: string[] = [];
   if (capabilities.period)
-    parts.push(datedPeriod(filters) ?? ranges[filters.range]);
+    parts.push(
+      selectedChapter(filters, chapters)?.title ??
+        datedPeriod(filters) ??
+        ranges[filters.range],
+    );
   if (capabilities.content) parts.push(contents[filters.content]);
   if (parts.length > 0) return parts.join(' · ');
   if (capabilities.timezone) return filters.timezone;
@@ -66,6 +73,7 @@ export function PeriodControl({
   onReset,
   initialDraft,
   archive,
+  chapters = [],
   capabilities = allFilters,
   open: controlledOpen,
   onOpenChange,
@@ -77,6 +85,7 @@ export function PeriodControl({
   onReset?: () => void;
   initialDraft?: CustomDateDraftSeed | null;
   archive?: RecordedSpan;
+  chapters?: readonly ParsedChapter[];
   capabilities?: FilterCapabilities;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -127,7 +136,7 @@ export function PeriodControl({
         )}
         <span className="sr-only">{label}:</span>{' '}
         <span className="period-toggle-label">
-          {periodSummary(filters, capabilities)}
+          {periodSummary(filters, capabilities, chapters)}
         </span>
         {others > 0 && (
           <span className="filter-badge">
@@ -154,6 +163,7 @@ export function PeriodControl({
             onClose={close}
             initialDraft={initialDraft}
             archive={archive}
+            chapters={chapters}
             open={open}
           />
         )}

@@ -172,7 +172,11 @@ export function ImportControls({
     },
     retry: false,
     refetchInterval: (query) =>
-      query.state.data?.jobs.some((job) => !terminalImport(job)) ? 1000 : 30000,
+      phase !== 'idle' || phaseRef.current !== 'idle'
+        ? false
+        : query.state.data?.jobs.some((job) => !terminalImport(job))
+          ? 1000
+          : 30000,
   });
   const jobs = jobsQuery.data?.jobs;
   const active = jobs?.some((job) => !terminalImport(job)) ?? false;

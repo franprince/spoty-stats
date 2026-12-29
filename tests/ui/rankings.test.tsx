@@ -712,3 +712,171 @@ it('degrades safely when ResizeObserver is unavailable for the category switcher
   expect(frame).not.toHaveAttribute('data-more-start');
   expect(frame).not.toHaveAttribute('data-more-end');
 });
+
+const setTopUrl = (kind = 'tracks') =>
+  window.history.replaceState(
+    null,
+    '',
+    `/?tab=favorites&section=top&kind=${kind}`,
+  );
+const heading = (name: string) => screen.getByRole('heading', { name });
+const measureBtn = (name: string) =>
+  within(screen.getByRole('group', { name: 'Rank by' })).getByRole('button', {
+    name,
+  });
+
+function measureSwitchLists(): Record<RankingKind, Ranking[]> {
+  const row = (
+    key: string,
+    name: string,
+    artist: string,
+    count: number,
+    hours: number,
+  ): Ranking => ({
+    ...track,
+    key,
+    name,
+    artist,
+    count,
+    measured_ms: hours * 3600000,
+    measured_events: count,
+  });
+  const shortTrack = row('track-short', 'Short Hit', 'Artist Short', 298, 18.6);
+  const longTrack = row('track-long', 'Jóga', 'Björk', 280, 23.7);
+  return {
+    tracks: [shortTrack, longTrack],
+    artists: [
+      { ...shortTrack, key: 'artist-short', name: 'Artist Short' },
+      { ...longTrack, key: 'artist-long', name: 'Björk' },
+    ],
+    albums: [],
+    genres: [],
+    decades: [],
+  };
+}
+
+function serveSortable(
+  lists: Record<RankingKind, Ranking[]>,
+  holdMeasured?: Promise<void>,
+) {
+  return serve(lists, async (url) => {
+    const kind = url.searchParams.get('kind') as RankingKind;
+    const sort = url.searchParams.get('sort') || 'events';
+    const q = (url.searchParams.get('search') || '').trim().toLowerCase();
+    const base = [...(lists[kind] ?? [])];
+    if (sort === 'measured_time') {
+      if (holdMeasured) await holdMeasured;
+      base.sort((a, b) => b.measured_ms - a.measured_ms || b.count - a.count);
+    }
+    const items = base
+      .map((item, i) => ({ ...item, rank: i + 1 }))
+      .filter((i) => `${i.name} ${i.artist ?? ''}`.toLowerCase().includes(q));
+    return Response.json({
+      kind,
+      total: items.length,
+      offset: 0,
+      limit: 50,
+      items,
+    });
+  });
+}
+
+it('switches between Listens and Measured time across heading, spotlight, countdown, table, and URL', async () => {
+  setTopUrl('tracks');
+  const user = userEvent.setup();
+  const lists = measureSwitchLists();
+  const mock = serveSortable(lists);
+  const col = (name: string) => screen.getByRole('columnheader', { name });
+  const spot = () =>
+    screen.getByRole('region', { name: 'Number one spotlight' });
+
+  try {
+    mount(lists);
+    expect(heading('Your most recorded tracks')).toBeInTheDocument();
+    expect(col('Events')).toHaveAttribute('aria-sort', 'descending');
+    expect(col('Time listened')).not.toHaveAttribute('aria-sort');
+    expect(within(spot()).getByText('Short Hit')).toBeInTheDocument();
+
+    await user.click(measureBtn('Measured time'));
+
+    expect(heading('Your most listened tracks')).toBeInTheDocument();
+    expect(window.location.search).toContain('sort=measured_time');
+    await waitFor(() =>
+      expect(within(spot()).getByText('Jóga')).toBeInTheDocument(),
+    );
+    expect(col('Time listened')).toHaveAttribute('aria-sort', 'descending');
+    expect(col('Events')).not.toHaveAttribute('aria-sort');
+    expect(spot()).toHaveTextContent('Measured time');
+    expect(spot()).toHaveTextContent('23.7 h measured · 280 listens');
+    const rows = screen.getAllByRole('row');
+    expect(rows[1]).toHaveTextContent('Jóga');
+    expect(rows[2]).toHaveTextContent('Short Hit');
+    expect(
+      requests(mock).some(
+        (p) => p.get('kind') === 'tracks' && p.get('sort') === 'measured_time',
+      ),
+    ).toBe(true);
+
+    // Countdown modal uses measured-time leaders and copy.
+    await user.click(
+      within(spot()).getByRole('button', { name: 'Play countdown' }),
+    );
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('most-listened tracks by measured time');
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Close countdown' }),
+    );
+
+    // Switching category preserves Measured time; popstate restores Listens.
+    await user.click(
+      screen.getByRole('button', { name: 'artists', exact: true }),
+    );
+    expect(heading('Your most listened artists')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(within(spot()).getByText('Björk')).toBeInTheDocument(),
+    );
+
+    setTopUrl('artists');
+    fireEvent(window, new PopStateEvent('popstate'));
+    await waitFor(() =>
+      expect(heading('Your most recorded artists')).toBeInTheDocument(),
+    );
+  } finally {
+    window.history.replaceState(null, '', '/');
+  }
+});
+
+it('does not display rows from the previous measure under the new heading while a measure switch is loading', async () => {
+  setTopUrl('tracks');
+  const user = userEvent.setup();
+  const lists = measureSwitchLists();
+  let releaseMeasured = () => {};
+  const holdMeasured = new Promise<void>((r) => (releaseMeasured = r));
+  const fetcher = serveSortable(lists, holdMeasured);
+
+  try {
+    mount(lists);
+    // Search forces an /api/rankings fetch under the default events measure so the query has cached previous data.
+    await user.type(search(), 'Short');
+    expect(await screen.findByText('1 result for “Short”')).toBeInTheDocument();
+    expect(requests(fetcher).length).toBeGreaterThan(0);
+
+    await user.click(measureBtn('Measured time'));
+
+    // Heading immediately announces the new measure, so rows from the previous measure must not remain visible.
+    expect(heading('Your most listened tracks')).toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(screen.queryByText('Short Hit')).not.toBeInTheDocument();
+    expect(screen.getByText('Loading rankings…')).toBeInTheDocument();
+
+    releaseMeasured();
+    const table = await screen.findByRole('table');
+    expect(
+      within(table).getByRole('columnheader', { name: 'Time listened' }),
+    ).toHaveAttribute('aria-sort', 'descending');
+    expect(within(table).getAllByRole('row')[1]).toHaveTextContent('Short Hit');
+  } finally {
+    releaseMeasured();
+    window.history.replaceState(null, '', '/');
+  }
+});

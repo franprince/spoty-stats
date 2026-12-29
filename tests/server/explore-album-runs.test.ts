@@ -1,8 +1,14 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { afterEach, expect, test } from 'bun:test';
+import ts from 'typescript';
+import type { Observation } from '../../src/shared/types';
 import type { openDatabase } from '../../src/server/database';
 import { createAnalytics } from '../../src/server/analytics';
 import { createExplore } from '../../src/server/explore';
-import { importHistory } from '../../src/server/importer';
+import { summarizeAlbumRuns } from '../../src/server/explore/album-runs';
+import { estimatedSessions } from '../../src/server/explore/sessions';
+import { importHistory, normalize } from '../../src/server/importer';
 import { addExclusion } from '../../src/server/exclusions';
 import { createArtists } from '../../src/server/artists';
 import { mergeCatalog } from '../../src/server/catalog';
@@ -492,4 +498,365 @@ test('artist and album names containing colons or quotes do not collide', () => 
     ['A', 'B:C', 'a:b:c'],
     ['A:B', 'C', 'a:b:c'],
   ]);
+});
+
+test('multi-album timestamp ties with three or more plays count every named album without short-circuiting', () => {
+  const db = database();
+  const song = (ts: string, name: string | null, title: string) => ({
+    ts,
+    ms_played: 3 * MIN,
+    master_metadata_track_name: title,
+    master_metadata_album_artist_name: 'Alpha',
+    spotify_track_uri: `spotify:track:${title}`,
+    ...(name === null ? {} : { master_metadata_album_album_name: name }),
+  });
+  importHistory(db, 'history', [
+    // Three different albums sharing one timestamp: all three count.
+    song('2026-01-01T12:03:00Z', 'LP', 'a1'),
+    song('2026-01-01T12:06:00Z', 'LP', 'a2'),
+    song('2026-01-01T12:09:00Z', 'LP', 't1'),
+    song('2026-01-01T12:09:00Z', 'Other', 't2'),
+    song('2026-01-01T12:09:00Z', 'Third', 't3'),
+    // Four tied plays starting with an album-less play followed by three named albums.
+    song('2026-01-01T12:12:00Z', null, 'u1'),
+    song('2026-01-01T12:12:00Z', 'LP', 't4'),
+    song('2026-01-01T12:12:00Z', 'Other', 't5'),
+    song('2026-01-01T12:12:00Z', 'Third', 't6'),
+    // Four tied plays where the mismatch happens at index 1, followed by album-less and named plays.
+    song('2026-01-01T12:15:00Z', 'LP', 't7'),
+    song('2026-01-01T12:15:00Z', 'Other', 't8'),
+    song('2026-01-01T12:15:00Z', null, 'u2'),
+    song('2026-01-01T12:15:00Z', 'Third', 't9'),
+    // Clean five-track run afterward still qualifies.
+    ...album('2026-01-01T12:15:00Z', 'LP', ['r1', 'r2', 'r3', 'r4', 'r5']),
+  ]);
+  const result = albumRuns(db);
+  expect(result).toMatchObject({
+    music_events: 18,
+    album_events: 16,
+    runs: 1,
+    albums: 1,
+    years: [{ year: '2026', runs: 1, album_events: 16 }],
+  });
+  expect(result.top[0]).toMatchObject({
+    name: 'LP',
+    runs: 1,
+    longest_run_tracks: 5,
+    last_day: '2026-01-01',
+  });
+});
+
+test('sessions crossing a local year boundary split album_events and keep album-less years visible', () => {
+  const db = database();
+  const song = (
+    ts: string,
+    ms: number,
+    name: string | null,
+    title: string,
+  ) => ({
+    ts,
+    ms_played: ms,
+    master_metadata_track_name: title,
+    master_metadata_album_artist_name: 'Alpha',
+    spotify_track_uri: `spotify:track:${title}`,
+    ...(name === null ? {} : { master_metadata_album_album_name: name }),
+  });
+  importHistory(db, 'history', [
+    // Session 1 crosses 2024-12-31 -> 2025-01-01 in America/New_York (UTC-5):
+    // two album-less plays in 2024, two named plays in 2025.
+    song('2025-01-01T04:50:00Z', 3 * MIN, null, 'ny24-a'),
+    song('2025-01-01T04:55:00Z', 3 * MIN, null, 'ny24-b'),
+    song('2025-01-01T05:03:00Z', 3 * MIN, 'LP', 'ny25-a'),
+    song('2025-01-01T05:06:00Z', 3 * MIN, 'LP', 'ny25-b'),
+    // Session 2 crosses 2025-12-31 -> 2026-01-01 in America/New_York:
+    // one named play and one album-less play in 2025, then a 5-track run in 2026
+    // whose tied opening group has an earliest derived start on 2025-12-31.
+    song('2026-01-01T04:55:00Z', 3 * MIN, 'Other', 'ny25-c'),
+    song('2026-01-01T04:58:00Z', 3 * MIN, null, 'ny25-d'),
+    song('2026-01-01T05:02:00Z', 1 * MIN, 'Midnight LP', 'm1'),
+    song('2026-01-01T05:02:00Z', 5 * MIN, 'Midnight LP', 'm2'),
+    song('2026-01-01T05:05:00Z', 3 * MIN, 'Midnight LP', 'm3'),
+    song('2026-01-01T05:08:00Z', 3 * MIN, 'Midnight LP', 'm4'),
+    song('2026-01-01T05:11:00Z', 3 * MIN, 'Midnight LP', 'm5'),
+    // Session 3 crosses 2026-12-31 -> 2027-01-01 in America/New_York:
+    // named play in 2026 followed by an album-less play in 2027.
+    song('2027-01-01T04:57:00Z', 3 * MIN, 'LP', 'ny26-z'),
+    song('2027-01-01T05:02:00Z', 3 * MIN, null, 'ny27-a'),
+  ]);
+  const result = albumRuns(db, 'timezone=America/New_York');
+  expect(result).toMatchObject({
+    music_events: 13,
+    album_events: 9,
+    runs: 1,
+    albums: 1,
+    years: [
+      { year: '2024', runs: 0, album_events: 0 },
+      { year: '2025', runs: 1, album_events: 3 },
+      { year: '2026', runs: 0, album_events: 6 },
+      { year: '2027', runs: 0, album_events: 0 },
+    ],
+  });
+  expect(result.top[0]).toMatchObject({
+    name: 'Midnight LP',
+    runs: 1,
+    longest_run_tracks: 5,
+    last_day: '2025-12-31',
+  });
+});
+
+test('single-pass summarizeAlbumRuns matches two-pass output and avoids per-row local scans', () => {
+  const db = database();
+  const baseData = createAnalytics(db).exploreData(
+    filters('timezone=America/New_York'),
+  );
+  const rows: Observation[] = [];
+  const totalSessions = 3000;
+  const sessionSize = 10;
+  let ts = Date.parse('2022-12-31T04:50:00Z');
+  for (let s = 0; s < totalSessions; s++) {
+    const isPodcast = s % 25 === 0;
+    const isBoundary = s % 500 === 0;
+    if (isBoundary) {
+      const year = 2023 + Math.floor(s / 500);
+      ts = Date.parse(`${year}-01-01T04:50:00Z`);
+    } else {
+      ts += 45 * MIN;
+    }
+    for (let i = 0; i < sessionSize; i++) {
+      // Create a 3-way multi-album tie in some sessions.
+      const tied = !isPodcast && s % 10 === 1 && (i === 4 || i === 5);
+      if (!tied) ts += 3 * MIN;
+      const albumIndex = tied ? i : s % 15;
+      const hasAlbum = !isPodcast && !(s % 7 === 0 && i < 3);
+      const trackId = `s${s}-t${i}`;
+      rows.push({
+        id: `row-${rows.length + 1}`,
+        source: 'extended',
+        content_type: isPodcast ? 'podcast' : 'music',
+        occurred_at: ts,
+        timestamp_kind: 'end',
+        precision: 'second',
+        title: `Track ${trackId}`,
+        artist: isPodcast ? 'Podcast Host' : `Artist ${s % 5}`,
+        album: hasAlbum ? `Album ${albumIndex}` : null,
+        uri: isPodcast ? null : `spotify:track:${trackId}`,
+        ms_played: 3 * MIN,
+        track_duration_ms: null,
+        skipped: null,
+        reason_end: null,
+        match_key: trackId,
+        identity_key: isPodcast ? trackId : `spotify:track:${trackId}`,
+        occurrence: 0,
+        raw_json: '{}',
+      });
+    }
+  }
+  const groups = estimatedSessions(rows);
+
+  let localCalls = 0;
+  let rowsReads = 0;
+  const trackedData = {
+    ...baseData,
+    get rows() {
+      rowsReads++;
+      return rows;
+    },
+    local: (ms: number) => {
+      localCalls++;
+      return baseData.local(ms);
+    },
+  };
+  const singlePass = summarizeAlbumRuns(trackedData, groups);
+
+  // Compute reference counts with the legacy first pass over data.rows.
+  const refYears = new Map<string, number>();
+  const refNames = new Map<string, string>();
+  let refMusicEvents = 0;
+  let refAlbumEvents = 0;
+  for (const row of rows) {
+    if (row.content_type !== 'music') continue;
+    refMusicEvents++;
+    const y = baseData.local(row.occurred_at).day.slice(0, 4);
+    if (!refYears.has(y)) refYears.set(y, 0);
+    if (!row.album) continue;
+    let normalized = refNames.get(row.album);
+    if (normalized === undefined) {
+      normalized = normalize(row.album);
+      refNames.set(row.album, normalized);
+    }
+    if (!normalized) continue;
+    refAlbumEvents++;
+    refYears.set(y, (refYears.get(y) ?? 0) + 1);
+  }
+  expect(singlePass.music_events).toBe(refMusicEvents);
+  expect(singlePass.album_events).toBe(refAlbumEvents);
+  expect(
+    singlePass.years.map(({ year, album_events }) => ({ year, album_events })),
+  ).toEqual(
+    [...refYears]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([year, album_events]) => ({ year, album_events })),
+  );
+  // Single-pass never rescans data.rows and avoids calling local() per music event.
+  expect(rowsReads).toBe(0);
+  expect(localCalls).toBeLessThan(singlePass.music_events / 3);
+});
+
+test('single-event music sessions resolve local year once and ignore whitespace-only album names', () => {
+  const db = database();
+  const baseData = createAnalytics(db).exploreData(
+    filters('timezone=America/New_York'),
+  );
+  const makeRow = (
+    id: string,
+    ts: string,
+    albumName: string | null,
+  ): Observation => ({
+    id,
+    source: 'extended',
+    content_type: 'music',
+    occurred_at: Date.parse(ts),
+    timestamp_kind: 'end',
+    precision: 'second',
+    title: `Track ${id}`,
+    artist: 'Alpha',
+    album: albumName,
+    uri: `spotify:track:${id}`,
+    ms_played: 3 * MIN,
+    track_duration_ms: null,
+    skipped: null,
+    reason_end: null,
+    match_key: id,
+    identity_key: `spotify:track:${id}`,
+    occurrence: 0,
+    raw_json: '{}',
+  });
+  const rows: Observation[] = [
+    makeRow('r1', '2025-06-01T12:00:00Z', '   '),
+    makeRow('r2', '2026-06-01T12:00:00Z', 'LP'),
+  ];
+  const groups = estimatedSessions(rows);
+  expect(groups.map((group) => group.length)).toEqual([1, 1]);
+
+  let localCalls = 0;
+  let rowsReads = 0;
+  const result = summarizeAlbumRuns(
+    {
+      ...baseData,
+      get rows() {
+        rowsReads++;
+        return rows;
+      },
+      local: (ms: number) => {
+        localCalls++;
+        return baseData.local(ms);
+      },
+    },
+    groups,
+  );
+  expect(result).toMatchObject({
+    music_events: 2,
+    album_events: 1,
+    runs: 0,
+    albums: 0,
+    years: [
+      { year: '2025', runs: 0, album_events: 0 },
+      { year: '2026', runs: 0, album_events: 1 },
+    ],
+  });
+  expect(rowsReads).toBe(0);
+  expect(localCalls).toBe(2);
+});
+
+const FORBIDDEN_TIMING_APIS: ReadonlyMap<string, ReadonlySet<string>> = new Map(
+  [
+    ['performance', new Set(['now'])],
+    ['Date', new Set(['now'])],
+    ['process', new Set(['hrtime'])],
+    ['Bun', new Set(['nanoseconds'])],
+  ],
+);
+
+const findWallClockTimingUsages = (sourceText: string): string[] => {
+  const sourceFile = ts.createSourceFile(
+    'explore-album-runs.test.ts',
+    sourceText,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TS,
+  );
+  const violations: string[] = [];
+  const rootObjectName = (expr: ts.Expression): string | null => {
+    if (ts.isIdentifier(expr)) return expr.text;
+    if (
+      ts.isPropertyAccessExpression(expr) &&
+      ts.isIdentifier(expr.expression) &&
+      expr.expression.text === 'globalThis'
+    ) {
+      return expr.name.text;
+    }
+    return null;
+  };
+  const visit = (node: ts.Node) => {
+    if (ts.isPropertyAccessExpression(node)) {
+      const target = rootObjectName(node.expression);
+      const member = node.name.text;
+      if (target && FORBIDDEN_TIMING_APIS.get(target)?.has(member)) {
+        violations.push(`${target}.${member}`);
+      }
+    } else if (
+      ts.isElementAccessExpression(node) &&
+      ts.isStringLiteralLike(node.argumentExpression)
+    ) {
+      const target = rootObjectName(node.expression);
+      const member = node.argumentExpression.text;
+      if (target && FORBIDDEN_TIMING_APIS.get(target)?.has(member)) {
+        violations.push(`${target}.${member}`);
+      }
+    } else if (
+      ts.isVariableDeclaration(node) &&
+      ts.isObjectBindingPattern(node.name) &&
+      node.initializer
+    ) {
+      const target = rootObjectName(node.initializer);
+      const blocked = target ? FORBIDDEN_TIMING_APIS.get(target) : undefined;
+      if (target && blocked) {
+        for (const el of node.name.elements) {
+          const prop = el.propertyName ?? el.name;
+          const member =
+            ts.isIdentifier(prop) || ts.isStringLiteralLike(prop)
+              ? prop.text
+              : null;
+          if (member && blocked.has(member)) {
+            violations.push(`${target}.${member}`);
+          }
+        }
+      }
+    } else if (
+      ts.isNewExpression(node) &&
+      rootObjectName(node.expression) === 'Date' &&
+      (!node.arguments || node.arguments.length === 0)
+    ) {
+      violations.push('new Date()');
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+  return violations;
+};
+
+test('explore-album-runs.test.ts avoids wall-clock timing APIs in favor of deterministic assertions', () => {
+  const source = readFileSync(fileURLToPath(import.meta.url), 'utf8');
+  expect(findWallClockTimingUsages(source)).toEqual([]);
+  // Guard that the static check itself flags wall-clock timing comparisons.
+  expect(
+    findWallClockTimingUsages(
+      'const t0 = performance.now(); expect(performance.now() - t0).toBeLessThan(10);',
+    ),
+  ).toEqual(['performance.now', 'performance.now']);
+  expect(
+    findWallClockTimingUsages(
+      'const a = Date.now(); const b = process.hrtime.bigint(); const c = Bun.nanoseconds(); const d = new Date();',
+    ),
+  ).toEqual(['Date.now', 'process.hrtime', 'Bun.nanoseconds', 'new Date()']);
 });

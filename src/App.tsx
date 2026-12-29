@@ -1,4 +1,11 @@
-import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { QueryFeedback } from './components/QueryFeedback';
 import { SectionShell } from './components/SectionShell';
 import { refreshDependentAnalytics } from './analytics-queries';
@@ -31,6 +38,7 @@ import {
 } from './components/ui';
 import { lazyWithRetry } from './lib/lazy-recovery';
 import { PeriodControl } from './components/filters/PeriodControl';
+import { orderPeriodChapters } from './components/filters/period-chapters';
 import type { CustomDateDraftSeed } from './components/filters/PeriodPicker';
 import { selectionLabel } from './components/filters/selection-label';
 import { EntityDetailsProvider } from './components/entity-details-context';
@@ -46,6 +54,8 @@ import { useHydrating } from './hydration';
 import { useTheme } from './theme';
 import './sign-in.css';
 import type { SessionStatus } from './shared/auth';
+import { parseChapters } from './shared/chapters';
+import type { LifeChapter } from './shared/explore';
 import type { HomeTimeline } from './shared/home-timeline';
 import type { ListeningStories } from './shared/listening-stories';
 import {
@@ -76,48 +86,30 @@ import {
   viewQuery,
 } from './navigation';
 
-const LazyHome = lazyWithRetry(
-  () =>
-    import('./components/home/Home').then((module) => ({
-      default: module.Home,
-    })),
-  { key: 'route-home' },
-);
+const LazyHome = lazyWithRetry(() => import('./components/home/Home'), 'Home', {
+  key: 'route-home',
+});
 const Moments = lazyWithRetry(
-  () =>
-    import('./components/moments/Moments').then((module) => ({
-      default: module.Moments,
-    })),
+  () => import('./components/moments/Moments'),
+  'Moments',
   { key: 'route-moments' },
 );
 const Favorites = lazyWithRetry(
-  () =>
-    import('./components/favorites/Favorites').then((module) => ({
-      default: module.Favorites,
-    })),
+  () => import('./components/favorites/Favorites'),
+  'Favorites',
   { key: 'route-favorites' },
 );
-const Explore = lazyWithRetry(
-  () =>
-    import('./components/Explore').then((module) => ({
-      default: module.Explore,
-    })),
-  { key: 'route-explore' },
-);
+const Explore = lazyWithRetry(() => import('./components/Explore'), 'Explore', {
+  key: 'route-explore',
+});
 const YourData = lazyWithRetry(
-  () =>
-    import('./components/YourData').then((module) => ({
-      default: module.YourData,
-    })),
+  () => import('./components/YourData'),
+  'YourData',
   { key: 'route-data' },
 );
-const SignIn = lazyWithRetry(
-  () =>
-    import('./components/SignIn').then((module) => ({
-      default: module.SignIn,
-    })),
-  { key: 'route-sign-in' },
-);
+const SignIn = lazyWithRetry(() => import('./components/SignIn'), 'SignIn', {
+  key: 'route-sign-in',
+});
 
 const defaults = defaultFilters(
   Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -406,6 +398,15 @@ function Workspace({
     enabled: !!session.data?.authenticated && customValid && onHabits,
   });
   const authenticated = !!session.data?.authenticated;
+  const chaptersQuery = useQuery({
+    queryKey: ['chapters'],
+    queryFn: () => api<{ chapters: LifeChapter[] }>('/api/chapters'),
+    enabled: authenticated && view.filters.period,
+  });
+  const chapters = useMemo(
+    () => orderPeriodChapters(parseChapters(chaptersQuery.data)),
+    [chaptersQuery.data],
+  );
   const archiveEmpty =
     freshness.data?.first_day === null && freshness.data?.last_day === null
       ? true
@@ -423,17 +424,23 @@ function Workspace({
       ((view.coverageBanner && !needsReport) ||
         (tab === 'home' && !!archiveEmpty)),
   });
-  const archiveRevision = freshness.data?.revision;
-  const lastArchiveRevision = useRef<number | undefined>(undefined);
+  const archiveStamp =
+    freshness.data &&
+    (freshness.data.revision !== undefined ||
+      freshness.data.catalog_revision !== undefined ||
+      freshness.data.instance !== undefined)
+      ? `${freshness.data.instance ?? ''}:${freshness.data.revision ?? ''}:${freshness.data.catalog_revision ?? ''}`
+      : undefined;
+  const lastArchiveStamp = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (archiveRevision === undefined) return;
+    if (archiveStamp === undefined) return;
     if (
-      lastArchiveRevision.current !== undefined &&
-      lastArchiveRevision.current !== archiveRevision
+      lastArchiveStamp.current !== undefined &&
+      lastArchiveStamp.current !== archiveStamp
     )
       void client.invalidateQueries({ queryKey: ['archive'] });
-    lastArchiveRevision.current = archiveRevision;
-  }, [client, archiveRevision]);
+    lastArchiveStamp.current = archiveStamp;
+  }, [client, archiveStamp]);
   useEffect(() => {
     if (!authenticated || !customValid) return;
     // Start the page's data alongside its lazy chunks instead of after them.
@@ -480,6 +487,12 @@ function Workspace({
             targetSection === 'top' &&
             new URLSearchParams(window.location.search).has('kind')
               ? { rankingKind: currentLoc.rankingKind }
+              : {}),
+            ...(next.rankingSort === undefined &&
+            next.tab === 'favorites' &&
+            targetSection === 'top' &&
+            currentLoc.rankingSort !== 'events'
+              ? { rankingSort: currentLoc.rankingSort }
               : {}),
             ...(next.search === undefined && currentLoc.search
               ? { search: currentLoc.search }
@@ -773,6 +786,42 @@ function Workspace({
         : { ...was, coverageYear: nextYear, coverageDay: normalized },
     );
   }, []);
+  const filterByChapter = useCallback(
+    (from: string, to: string) => {
+      if (!isValidIsoDate(from) || !isValidIsoDate(to) || from > to) return;
+      const nextFilters: Filters = {
+        ...localFiltersRef.current,
+        range: 'custom',
+        from,
+        to,
+      };
+      localFiltersRef.current = nextFilters;
+      setFilters(nextFilters);
+      setBeforeSpan(null);
+      setInvalidUrlPeriod(null);
+      navigate({ tab: 'favorites', section: 'top' });
+    },
+    [navigate],
+  );
+  const openActivityDay = useCallback(
+    (day: string) => {
+      if (!isValidIsoDate(day)) return;
+      const nextFilters: Filters = {
+        ...localFiltersRef.current,
+        range: 'custom',
+        from: day,
+        to: day,
+        content: 'all',
+        minimum_ms: 0,
+      };
+      localFiltersRef.current = nextFilters;
+      setFilters(nextFilters);
+      setBeforeSpan(null);
+      setInvalidUrlPeriod(null);
+      navigate({ tab: 'data', section: 'activity' });
+    },
+    [navigate],
+  );
   const setStoryMonth = useCallback((nextMonth: string) => {
     const currentLoc = readLocation();
     if (currentLoc.tab !== 'explore' || currentLoc.section !== 'stories')
@@ -1148,6 +1197,7 @@ function Workspace({
               onReset={onResetPopoverFilters}
               initialDraft={pickerDraftSeed}
               archive={freshness.data}
+              chapters={chapters}
               capabilities={view.filters}
               open={openHeaderPanel === 'period'}
               onOpenChange={handlePeriodOpenChange}
@@ -1484,6 +1534,7 @@ function Workspace({
                     onStoryMonthChange={setStoryMonth}
                     onStoryMetricChange={setStoryMetric}
                     onChapterChange={setLifeChapter}
+                    onFilterChapter={filterByChapter}
                     archiveEmpty={archiveEmpty}
                     journeyLaunch={journeyLaunch}
                     onReturnFromJourney={(from) => {
@@ -1517,6 +1568,7 @@ function Workspace({
                     coverageDay={location.coverageDay}
                     onCoverageYearChange={setCoverageYear}
                     onCoverageDayChange={setCoverageDay}
+                    onOpenActivityDay={openActivityDay}
                     recovery={filterRecovery}
                     onOpenImport={openImport}
                   />

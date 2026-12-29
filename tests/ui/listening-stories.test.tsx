@@ -1430,15 +1430,27 @@ it('keeps the favorites timeline and its position through a failed refresh and a
   view.unmount();
 });
 
-it('agrees month counts with one and keeps allocated shares to one decimal', async () => {
+it('agrees month counts with one and formats genre contributor chips by active measure', async () => {
   const user = userEvent.setup();
   const single = {
     ...month('2025-01', 1, [value('Rock', 1)]),
     active_days: 1,
     genre_artists: {
       Rock: [
-        { key: 'A', name: 'A', events: 12.5 },
-        { key: 'B', name: 'B', events: 1 },
+        {
+          key: 'A',
+          name: 'A',
+          events: 12.5,
+          measured_ms: 2.5 * 3600000,
+          share: 0.625,
+        },
+        {
+          key: 'B',
+          name: 'B',
+          events: 1,
+          measured_ms: 0.5 * 3600000,
+          share: 0.05,
+        },
       ],
     },
   };
@@ -1472,10 +1484,37 @@ it('agrees month counts with one and keeps allocated shares to one decimal', asy
     ),
   );
   const chips = document.querySelector('.genre-contributor-chips')!;
-  expect(chips).toHaveTextContent(
-    `${(12.5).toLocaleString()} allocated events`,
+  expect(chips).toHaveTextContent('62.5%');
+  expect(chips).toHaveTextContent('5.0%');
+  expect(chips).not.toHaveTextContent('allocated event');
+
+  const genreMeasure = within(genre).getByLabelText('Landscape measure');
+  await user.selectOptions(genreMeasure, 'events');
+  await waitFor(() =>
+    expect(
+      calls.some(
+        (call) =>
+          call.url.startsWith(genreArtistsUrl) &&
+          call.url.includes('metric=events'),
+      ),
+    ).toBe(true),
   );
-  expect(chips).toHaveTextContent(/B1 allocated event$/);
+  expect(chips).toHaveTextContent(`${(12.5).toLocaleString()} events`);
+  expect(chips).toHaveTextContent(/B1 event$/);
+  expect(chips).not.toHaveTextContent('allocated event');
+
+  await user.selectOptions(genreMeasure, 'hours');
+  await waitFor(() =>
+    expect(
+      calls.some(
+        (call) =>
+          call.url.startsWith(genreArtistsUrl) &&
+          call.url.includes('metric=hours'),
+      ),
+    ).toBe(true),
+  );
+  expect(chips).toHaveTextContent('2.5 h');
+  expect(chips).toHaveTextContent('0.5 h');
 });
 
 it('keeps Musical eras and Origins unmounted until their details panels are opened', async () => {
@@ -2155,13 +2194,20 @@ it('synchronizes uncontrolled inline Landscape measure between Genre landscape, 
 
   const genreMeasure = within(genreSection).getByLabelText('Landscape measure');
   const erasMeasure = within(erasDetails).getByLabelText('Landscape measure');
+  const genreCards = genreSection.querySelector(
+    '.genre-art-cards',
+  )! as HTMLElement;
   expect(genreMeasure).toHaveValue('share');
   expect(erasMeasure).toHaveValue('share');
+  expect(within(genreCards).getByRole('button')).toHaveTextContent(
+    'Rock100.0%',
+  );
 
-  // Switch in Genre landscape -> updates Genre landscape, PeriodRanking, and Musical eras.
+  // Switch in Genre landscape -> updates Genre landscape, genre cards, PeriodRanking, and Musical eras.
   await user.selectOptions(genreMeasure, 'hours');
   expect(genreMeasure).toHaveValue('hours');
   expect(erasMeasure).toHaveValue('hours');
+  expect(within(genreCards).getByRole('button')).toHaveTextContent('Rock1.0 h');
   expect(
     within(genreSection).getByText('Monthly values (measured hours)'),
   ).toBeInTheDocument();
@@ -2178,12 +2224,218 @@ it('synchronizes uncontrolled inline Landscape measure between Genre landscape, 
   await user.selectOptions(erasMeasure, 'events');
   expect(genreMeasure).toHaveValue('events');
   expect(erasMeasure).toHaveValue('events');
+  expect(within(genreCards).getByRole('button')).toHaveTextContent(
+    'Rock100 events',
+  );
   expect(
     within(genreSection).getByText('Monthly values (recorded events)'),
   ).toBeInTheDocument();
   expect(
     within(erasDetails).getByText('Monthly values (recorded events)'),
   ).toBeInTheDocument();
+});
+
+it('reorders and formats genre summary cards and collage artists by selected Landscape measure', async () => {
+  const user = userEvent.setup();
+  const metricStories: StoryData = {
+    ...data,
+    media: {
+      'artist:pr1': {
+        image: 'https://i.scdn.co/image/postrock1',
+        kind: 'artist',
+        name: 'Explosions',
+        artwork_kind: 'artist',
+      },
+      'artist:ir1': {
+        image: 'https://i.scdn.co/image/indierock1',
+        kind: 'artist',
+        name: 'Alvvays',
+        artwork_kind: 'artist',
+      },
+    },
+    months: [
+      {
+        ...month('2025-01', 100, [
+          {
+            key: 'genre:indie rock',
+            name: 'Indie rock',
+            events: 40,
+            share: 0.4,
+            measured_ms: 9.6 * 3600000,
+            time_share: 0.22,
+          },
+          {
+            key: 'genre:pop',
+            name: 'Pop',
+            events: 30,
+            share: 0.3,
+            measured_ms: 1.5 * 3600000,
+            time_share: 0.03,
+          },
+          {
+            key: 'genre:jazz',
+            name: 'Jazz',
+            events: 20,
+            share: 0.2,
+            measured_ms: 14.2 * 3600000,
+            time_share: 0.33,
+          },
+          {
+            key: 'genre:post-rock',
+            name: 'Post-rock',
+            events: 10,
+            share: 0.1,
+            measured_ms: 18.4 * 3600000,
+            time_share: 0.42,
+          },
+          {
+            key: 'other',
+            name: 'Other',
+            events: 50,
+            share: 0.5,
+            measured_ms: 30 * 3600000,
+            time_share: 0.5,
+          },
+          {
+            key: 'unknown',
+            name: 'Unknown',
+            events: 50,
+            share: 0.5,
+            measured_ms: 30 * 3600000,
+            time_share: 0.5,
+          },
+        ]),
+        genre_artists: {
+          'genre:indie rock': [
+            {
+              key: 'ir1',
+              name: 'Alvvays',
+              events: 40,
+              measured_ms: 9.6 * 3600000,
+              share: 0.4,
+            },
+          ],
+          'genre:post-rock': [
+            {
+              key: 'pr1',
+              name: 'Explosions',
+              events: 10,
+              measured_ms: 18.4 * 3600000,
+              share: 0.1,
+            },
+          ],
+        },
+      },
+      {
+        ...month('2025-02', 30, [
+          {
+            key: 'genre:beta',
+            name: 'Beta',
+            events: 10,
+            share: 1 / 3,
+            measured_ms: 0,
+            time_share: 0,
+          },
+          {
+            key: 'genre:alpha',
+            name: 'Alpha',
+            events: 10,
+            share: 1 / 3,
+            measured_ms: 0,
+            time_share: 0,
+          },
+          {
+            key: 'genre:gamma',
+            name: 'Gamma',
+            events: 15,
+            share: 0.5,
+            measured_ms: 0,
+            time_share: 0,
+          },
+          {
+            key: 'genre:delta',
+            name: 'Delta',
+            events: 1,
+            share: 1 / 30,
+            measured_ms: 0,
+            time_share: 0,
+          },
+        ]),
+      },
+    ],
+    genre_categories: [
+      value('genre:indie rock', 0.4),
+      value('genre:pop', 0.3),
+      value('genre:jazz', 0.2),
+      value('genre:post-rock', 0.1),
+    ],
+  };
+
+  mount(async () => new Response(JSON.stringify(metricStories)));
+  await screen.findByRole('heading', { name: /Your soundtrack/ });
+
+  const genreSection = screen
+    .getByRole('heading', { name: 'Genre landscape' })
+    .closest('section')!;
+  const genreMeasure = within(genreSection).getByLabelText('Landscape measure');
+  const readCards = () =>
+    within(genreSection.querySelector('.genre-art-cards')! as HTMLElement)
+      .getAllByRole('button')
+      .map((button) => ({
+        name: button.querySelector('.genre-art-caption > strong')?.textContent,
+        caption: button.querySelector('.genre-art-caption > span')?.textContent,
+        images: Array.from(button.querySelectorAll('img')).map((img) =>
+          img.getAttribute('src'),
+        ),
+      }));
+
+  // Default: Recorded event share ranks Indie rock, Pop, Jazz.
+  expect(readCards()).toEqual([
+    {
+      name: 'Indie rock',
+      caption: '40.0%',
+      images: ['https://i.scdn.co/image/indierock1'],
+    },
+    { name: 'Pop', caption: '30.0%', images: [] },
+    { name: 'Jazz', caption: '20.0%', images: [] },
+  ]);
+
+  // Measured listening hours promotes Post-rock with its precomputed collage artist.
+  await user.selectOptions(genreMeasure, 'hours');
+  expect(readCards()).toEqual([
+    {
+      name: 'Post-rock',
+      caption: '18.4 h',
+      images: ['https://i.scdn.co/image/postrock1'],
+    },
+    { name: 'Jazz', caption: '14.2 h', images: [] },
+    {
+      name: 'Indie rock',
+      caption: '9.6 h',
+      images: ['https://i.scdn.co/image/indierock1'],
+    },
+  ]);
+
+  // Recorded events formats counted event labels.
+  await user.selectOptions(genreMeasure, 'events');
+  expect(readCards()).toEqual([
+    {
+      name: 'Indie rock',
+      caption: '40 events',
+      images: ['https://i.scdn.co/image/indierock1'],
+    },
+    { name: 'Pop', caption: '30 events', images: [] },
+    { name: 'Jazz', caption: '20 events', images: [] },
+  ]);
+
+  // Unmeasured month (measured_ms === 0) falls back deterministically to events then name.
+  await user.selectOptions(genreMeasure, 'hours');
+  await user.click(timeline().getByRole('button', { name: 'Next step' }));
+  expect(readCards()).toEqual([
+    { name: 'Gamma', caption: '0.0 h', images: [] },
+    { name: 'Alpha', caption: '0.0 h', images: [] },
+    { name: 'Beta', caption: '0.0 h', images: [] },
+  ]);
 });
 
 it('uses SearchField with focus-returning inline clear for Public artist search in Origins', async () => {
@@ -2387,4 +2639,199 @@ it('tracks horizontal overflow attributes on genre, turning, and month album she
     expect(shelf).toHaveAttribute('data-more-start');
     expect(shelf).not.toHaveAttribute('data-more-end');
   }
+});
+
+it('toggles Origins country selection off on repeat clicks, close button, metric switch, and missing-country month scrubs', async () => {
+  const user = userEvent.setup();
+  const storyWithConsecutiveMonths: StoryData = {
+    ...data,
+    to: '2025-04-30',
+    months: [...data.months, month('2025-04', 100, [value('Rock', 1)])],
+  };
+  const originsWithUnknown: ListeningStoriesOrigins = {
+    months: [
+      {
+        month: '2025-01',
+        countries: [value('AR', 0.6), value('unknown', 0.4)],
+        origin_coverage: 0.6,
+      },
+      { month: '2025-02', countries: [], origin_coverage: 0 },
+      { month: '2025-03', countries: [value('UY', 1)], origin_coverage: 1 },
+      { month: '2025-04', countries: [value('AR', 1)], origin_coverage: 1 },
+    ],
+    origins: {
+      entries: [],
+      artists: [
+        { key: 'A', name: 'A', events: 100, countries: ['AR'] },
+        { key: 'B', name: 'B', events: 100, countries: ['UY'] },
+        { key: 'U', name: 'Unknown Artist', events: 40, countries: [] },
+      ],
+      countries: [
+        { ...value('AR', 0.4), artist_count: 1 },
+        { ...value('UY', 0.4), artist_count: 1 },
+        { ...value('unknown', 0.2), artist_count: 1 },
+      ],
+      unknown_events: 40,
+    },
+  };
+  mount(async (url) => {
+    if (url.startsWith(originsUrl)) {
+      return new Response(JSON.stringify(originsWithUnknown));
+    }
+    return new Response(JSON.stringify(storyWithConsecutiveMonths));
+  });
+
+  await screen.findByRole('heading', { name: /Your soundtrack/ });
+  await user.click(screen.getByText('Your music around the world'));
+  const origin = (
+    await screen.findByRole('heading', {
+      name: 'Where your soundtrack came from',
+    })
+  ).closest('section')!;
+
+  // 1. Country button toggles on and off on repeat click.
+  const argentinaBtn = within(origin).getByRole('button', {
+    name: /Argentina\s*60%/,
+  });
+  await user.click(argentinaBtn);
+  expect(argentinaBtn).toHaveAttribute('aria-pressed', 'true');
+  expect(
+    within(origin).getByRole('heading', {
+      name: 'Argentina · contributing artists',
+    }),
+  ).toBeInTheDocument();
+
+  await user.click(argentinaBtn);
+  expect(argentinaBtn).toHaveAttribute('aria-pressed', 'false');
+  expect(
+    within(origin).queryByRole('heading', {
+      name: 'Argentina · contributing artists',
+    }),
+  ).not.toBeInTheDocument();
+
+  // 2. Map circle toggles on and off on repeat click.
+  const argentinaCircle =
+    origin.querySelector<SVGCircleElement>('.story-country')!;
+  await user.click(argentinaCircle);
+  expect(argentinaCircle).toHaveClass('selected');
+  expect(argentinaBtn).toHaveAttribute('aria-pressed', 'true');
+  expect(
+    within(origin).getByRole('heading', {
+      name: 'Argentina · contributing artists',
+    }),
+  ).toBeInTheDocument();
+
+  await user.click(argentinaCircle);
+  expect(argentinaCircle).not.toHaveClass('selected');
+  expect(argentinaBtn).toHaveAttribute('aria-pressed', 'false');
+  expect(
+    within(origin).queryByRole('heading', {
+      name: 'Argentina · contributing artists',
+    }),
+  ).not.toBeInTheDocument();
+
+  // 3. Inline Close button dismisses the callout and clears pressed/selected state.
+  await user.click(argentinaBtn);
+  const closeBtn = within(origin).getByRole('button', {
+    name: 'Close Argentina contributing artists',
+  });
+  expect(closeBtn).toHaveTextContent('Close');
+  await user.click(closeBtn);
+  expect(argentinaBtn).toHaveAttribute('aria-pressed', 'false');
+  expect(argentinaCircle).not.toHaveClass('selected');
+  expect(
+    within(origin).queryByRole('heading', {
+      name: 'Argentina · contributing artists',
+    }),
+  ).not.toBeInTheDocument();
+
+  // 4. Unknown remains selectable (absent from mapValues, present in values) and
+  //    contributor buttons still open EntityDetailsDialog.
+  const unknownBtn = within(origin).getByRole('button', {
+    name: /Unknown\s*40%/,
+  });
+  await user.click(unknownBtn);
+  expect(unknownBtn).toHaveAttribute('aria-pressed', 'true');
+  expect(
+    within(origin).getByRole('heading', {
+      name: 'Unknown · contributing artists',
+    }),
+  ).toBeInTheDocument();
+  await user.click(
+    within(origin).getByRole('button', { name: 'Unknown Artist' }),
+  );
+  await waitFor(() =>
+    expect(screen.getByRole('dialog')).toHaveTextContent(
+      'artist: Unknown Artist (U)',
+    ),
+  );
+
+  // 5. Switching Country measure clears the active country selection.
+  await user.selectOptions(
+    within(origin).getByLabelText('Country measure'),
+    'artists',
+  );
+  expect(
+    within(origin).queryByRole('heading', {
+      name: 'Unknown · contributing artists',
+    }),
+  ).not.toBeInTheDocument();
+  await user.selectOptions(
+    within(origin).getByLabelText('Country measure'),
+    'share',
+  );
+
+  // 6. Scrubbing to a gap month or a consecutive non-empty month lacking the
+  //    selected country clears it, and scrubbing back does not reopen it.
+  await user.click(
+    within(origin).getByRole('button', { name: /Argentina\s*60%/ }),
+  );
+  expect(
+    within(origin).getByRole('heading', {
+      name: 'Argentina · contributing artists',
+    }),
+  ).toBeInTheDocument();
+
+  await user.click(timeline().getByRole('button', { name: 'Next step' }));
+  expect(
+    within(origin).queryByRole('heading', {
+      name: 'Argentina · contributing artists',
+    }),
+  ).not.toBeInTheDocument();
+
+  // Scrub to Mar 2025 (Uruguay) and select Uruguay.
+  await user.click(timeline().getByRole('button', { name: 'Next step' }));
+  const uruguayBtn = within(origin).getByRole('button', {
+    name: /Uruguay\s*100%/,
+  });
+  await user.click(uruguayBtn);
+  expect(uruguayBtn).toHaveAttribute('aria-pressed', 'true');
+  expect(
+    within(origin).getByRole('heading', {
+      name: 'Uruguay · contributing artists',
+    }),
+  ).toBeInTheDocument();
+
+  // Scrub directly to consecutive non-empty Apr 2025 (Argentina, no Uruguay):
+  // callout must close even though the country list is non-empty.
+  await user.click(timeline().getByRole('button', { name: 'Next step' }));
+  expect(
+    within(origin).getByRole('button', { name: /Argentina\s*100%/ }),
+  ).toHaveAttribute('aria-pressed', 'false');
+  expect(
+    within(origin).queryByRole('heading', {
+      name: /contributing artists/,
+    }),
+  ).not.toBeInTheDocument();
+
+  // Scrub directly back to Mar 2025 (Uruguay): callout stays closed.
+  await user.click(timeline().getByRole('button', { name: 'Previous step' }));
+  expect(
+    within(origin).queryByRole('heading', {
+      name: /contributing artists/,
+    }),
+  ).not.toBeInTheDocument();
+  expect(
+    within(origin).getByRole('button', { name: /Uruguay\s*100%/ }),
+  ).toHaveAttribute('aria-pressed', 'false');
 });

@@ -14,6 +14,7 @@ import {
   type OriginComboboxControls,
 } from './OriginCombobox';
 import { originsQuery } from './origins-query';
+import { oneDecimal } from './story-values';
 import { api } from '../../api';
 import {
   ISO_COUNTRIES,
@@ -64,6 +65,7 @@ export const Origins = memo(
   function Origins({
     month,
     query,
+    open = true,
   }: {
     month: string | undefined;
     query: string;
@@ -130,6 +132,24 @@ export const Origins = memo(
           : [],
       [originsData, country],
     );
+    const toggleCountry = useCallback((key: string) => {
+      setCountry((current) => (current === key ? '' : key));
+    }, []);
+    // Scrubbing to values without the selected country closes its callout; a
+    // month that changed while the panel was collapsed keeps the selection.
+    const [seen, setSeen] = useState({ selected, open });
+    if (seen.selected !== selected || seen.open !== open) {
+      setSeen({ selected, open });
+      if (
+        seen.open &&
+        open &&
+        originsData &&
+        country &&
+        !selected.some((item) => item.key === country)
+      ) {
+        setCountry('');
+      }
+    }
     const originByArtist = useMemo(
       () =>
         new Map(
@@ -181,7 +201,10 @@ export const Origins = memo(
         <Field label="Country measure">
           <Select
             value={metric}
-            onChange={(event) => setMetric(event.target.value as typeof metric)}
+            onChange={(event) => {
+              setMetric(event.target.value as typeof metric);
+              setCountry('');
+            }}
           >
             <option value="share">Monthly recorded event share</option>
             <option value="artists">Distinct artists in selected period</option>
@@ -198,17 +221,26 @@ export const Origins = memo(
           metric={metric}
           country={country}
           reducedMotion={reducedMotion}
-          onSelectCountry={setCountry}
+          onSelectCountry={toggleCountry}
         />
         <OriginsCountryList
           sortedValues={sortedValues}
           metric={metric}
           country={country}
-          onSelectCountry={setCountry}
+          onSelectCountry={toggleCountry}
         />
         {country && (
           <div className="story-callout">
-            <h3>{countryLabel(country)} · contributing artists</h3>
+            <div className="story-callout-header">
+              <h3>{countryLabel(country)} · contributing artists</h3>
+              <button
+                type="button"
+                aria-label={`Close ${countryLabel(country)} contributing artists`}
+                onClick={() => setCountry('')}
+              >
+                Close
+              </button>
+            </div>
             <p>
               Event totals below cover the dashboard date range (not the month
               brush).
@@ -287,6 +319,8 @@ export const Origins = memo(
     );
   },
   (prev, next) => {
+    // Render once on collapse so reopening is told apart from scrubbing.
+    if ((prev.open ?? true) !== (next.open ?? true)) return false;
     if (!(next.open ?? true)) return prev.query === next.query;
     return prev.month === next.month && prev.query === next.query;
   },
@@ -364,9 +398,7 @@ const OriginsCountryList = memo(function OriginsCountryList({
         >
           <span>{countryLabel(item.key)}</span>
           <strong>
-            {item.value.toLocaleString(undefined, {
-              maximumFractionDigits: 1,
-            })}
+            {oneDecimal.format(item.value)}
             {metric === 'share' ? '%' : ' artists'}
           </strong>
         </button>

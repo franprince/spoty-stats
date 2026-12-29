@@ -1,11 +1,13 @@
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 import { openDatabase } from '../../src/server/database';
 import { importHistory } from '../../src/server/importer';
 import { statisticalEvents } from '../../src/server/activity-estimates';
 import { createArtists } from '../../src/server/artists';
 import { createCatalog, mergeCatalog } from '../../src/server/catalog';
 import { createCalculator } from '../../src/server/analytics-cache/calculator';
+import * as genreAttribution from '../../src/server/genre-attribution';
 import {
+  allocationWeight,
   genreAllocator,
   unknownGenre,
 } from '../../src/server/genre-attribution';
@@ -207,8 +209,8 @@ test('genreAllocator reads catalog_revision at most once and memoizes artist fal
           },
           { key: artistName.toLowerCase(), name: artistName },
         );
-        if (result.has('synthpop')) synthpopCount++;
-        if (result.has(unknownGenre)) unknownCount++;
+        if (allocationWeight(result, 'synthpop') > 0) synthpopCount++;
+        if (allocationWeight(result, unknownGenre) > 0) unknownCount++;
       }
 
       expect(queries.counts.catalogRevision).toBeLessThanOrEqual(1);
@@ -260,7 +262,7 @@ test('genreAllocator short-circuits only an empty catalog; a genreless catalog s
         },
         { key: `artist ${i % 10}`, name: `Artist ${i % 10}` },
       );
-      expect([...res.entries()]).toEqual([[unknownGenre, 1]]);
+      expect(res).toEqual([{ key: 'unknown', tag: unknownGenre, weight: 1 }]);
     }
     expect(emptyFinds).toBe(0);
     expect(emptyArtistById).toBe(0);
@@ -300,7 +302,7 @@ test('genreAllocator short-circuits only an empty catalog; a genreless catalog s
       },
       { key: 'artist 0', name: 'Artist 0' },
     );
-    expect([...res.entries()]).toEqual([[unknownGenre, 1]]);
+    expect(res).toEqual([{ key: 'unknown', tag: unknownGenre, weight: 1 }]);
     expect(genrelessFinds).toBeGreaterThan(0);
   } finally {
     db.close();
@@ -344,7 +346,9 @@ test('genreAllocator splits a six-credit track on a genreless catalog exactly as
     let expected = 0;
     for (let i = 0; i < credits.length; i++) expected += 1 / credits.length;
     expect(expected).toBe(0.9999999999999999);
-    expect([...result.entries()]).toEqual([[unknownGenre, expected]]);
+    expect(result).toEqual([
+      { key: 'unknown', tag: unknownGenre, weight: expected },
+    ]);
   } finally {
     db.close();
   }
@@ -396,13 +400,13 @@ test('genreAllocator remains backward compatible with minimal { find, artistById
     { key: 'mock artist', name: 'Mock Artist' },
   );
 
-  expect([...first.entries()]).toEqual([
-    ['ambient', 0.5],
-    ['electronic', 0.5],
+  expect(first).toEqual([
+    { key: 'genre:ambient', tag: 'ambient', weight: 0.5 },
+    { key: 'genre:electronic', tag: 'electronic', weight: 0.5 },
   ]);
-  expect([...second.entries()]).toEqual([
-    ['ambient', 0.5],
-    ['electronic', 0.5],
+  expect(second).toEqual([
+    { key: 'genre:ambient', tag: 'ambient', weight: 0.5 },
+    { key: 'genre:electronic', tag: 'electronic', weight: 0.5 },
   ]);
   expect(artistFinds).toBe(1);
 });
@@ -556,12 +560,40 @@ test('cold soundtrackSetup loads artist settings once and skips re-iterating alr
         artistProfiles: (sql) => sql.includes('FROM artist_profiles'),
       },
     });
-    const origMapKeys = Map.prototype.keys;
-    let mapKeysCalls = 0;
-    Map.prototype.keys = function (...args) {
-      mapKeysCalls++;
-      return origMapKeys.apply(this, args);
-    };
+    const origGenreAllocator = genreAttribution.genreAllocator;
+    let allocationTraversals = 0;
+    let allocationEntryReads = 0;
+    const allocatorSpy = spyOn(
+      genreAttribution,
+      'genreAllocator',
+    ).mockImplementation((...args) => {
+      const allocate = origGenreAllocator(...args);
+      const proxied = new WeakMap<
+        genreAttribution.GenreAllocation,
+        genreAttribution.GenreAllocation
+      >();
+      return (row, artist) => {
+        const allocation = allocate(row, artist);
+        let proxy = proxied.get(allocation);
+        if (!proxy) {
+          proxy = new Proxy(allocation, {
+            get(target, prop, receiver) {
+              if (prop === '0') allocationTraversals++;
+              if (
+                typeof prop === 'string' &&
+                /^\d+$/.test(prop) &&
+                Number(prop) < target.length
+              ) {
+                allocationEntryReads++;
+              }
+              return Reflect.get(target, prop, receiver);
+            },
+          });
+          proxied.set(allocation, proxy);
+        }
+        return proxy;
+      };
+    });
     try {
       const setup = soundtrackSetup(db, 'UTC', {
         statisticalEvents: () => events,
@@ -578,12 +610,15 @@ test('cold soundtrackSetup loads artist settings once and skips re-iterating alr
       expect(queries.counts.artistGroups).toBe(1);
       expect(queries.counts.artistGroupMembers).toBe(1);
       expect(queries.counts.artistProfiles).toBe(1);
-      // 400 plays resolve to 4 distinct allocation maps; keys() is only read once per distinct map.
-      expect(mapKeysCalls).toBe(4);
+      // 400 plays resolve to 4 distinct allocation arrays (2 + 1 + 2 + 1 = 6 entries);
+      // each distinct allocation is traversed exactly once instead of on every play.
+      expect(allocationTraversals).toBe(4);
+      expect(allocationEntryReads).toBe(6);
 
-      // Warm cache hit does not reload artist settings or iterate genre maps.
+      // Warm cache hit does not reload artist settings or iterate genre allocations.
       queries.reset();
-      mapKeysCalls = 0;
+      allocationTraversals = 0;
+      allocationEntryReads = 0;
       const warm = soundtrackSetup(db, 'UTC', {
         statisticalEvents: () => events,
         catalog,
@@ -592,9 +627,10 @@ test('cold soundtrackSetup loads artist settings once and skips re-iterating alr
       expect(queries.counts.artistGroups).toBe(0);
       expect(queries.counts.artistGroupMembers).toBe(0);
       expect(queries.counts.artistProfiles).toBe(0);
-      expect(mapKeysCalls).toBe(0);
+      expect(allocationTraversals).toBe(0);
+      expect(allocationEntryReads).toBe(0);
     } finally {
-      Map.prototype.keys = origMapKeys;
+      allocatorSpy.mockRestore();
       queries.restore();
     }
   } finally {

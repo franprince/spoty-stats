@@ -1,6 +1,4 @@
 import { afterEach, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   bumpRevision,
@@ -18,12 +16,14 @@ import {
 } from '../../src/server/soundtrack';
 import { createVideos } from '../../src/server/videos';
 import type { SoundtrackOptions } from '../../src/shared/soundtrack';
+import { createTempDir, removeTempDirs } from './fixtures/temp-dir';
 
 const cleanups: (() => void | Promise<void>)[] = [];
 
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
+afterEach(removeTempDirs);
 
 const spotifyId = (n: number) => String(n).padStart(22, '0');
 const trackUri = (n: number) => `spotify:track:${spotifyId(n)}`;
@@ -60,14 +60,11 @@ const makeEvent = (
 });
 
 function createSeededFixture(file = false) {
-  const dir = file
-    ? mkdtempSync(join(tmpdir(), 'soundtrack-preview-cache-'))
-    : null;
+  const dir = file ? createTempDir('soundtrack-preview-cache-') : null;
   const path = dir ? join(dir, 'archive.db') : ':memory:';
   const db = openDatabase(path);
   cleanups.push(() => {
     db.close();
-    if (dir) rmSync(dir, { recursive: true, force: true });
   });
   importHistory(db, 'seed.json', [
     makeEvent('2023-01-10', 'Alpha', 'Track 1', 1, 3600000),

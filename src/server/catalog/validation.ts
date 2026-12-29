@@ -6,10 +6,51 @@ import type {
   CatalogField,
 } from '../../shared/types';
 
-export const normalize = (s: string) => s.normalize('NFC').trim().toLowerCase();
+const CANONICAL_SAFE_IMAGE_RE =
+  /^https:\/\/(?:i\.scdn\.co|image-cdn-(?:fa|ak)\.spotifycdn\.com)\/image\/[a-zA-Z0-9]+$/;
+const ISO_TIMESTAMP_RE =
+  /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,9})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/;
+
+function isAscii(s: string): boolean {
+  for (let i = 0; i < s.length; i++) {
+    if (s.charCodeAt(i) > 0x7f) return false;
+  }
+  return true;
+}
+
+function isValidIsoCalendarDate(value: string): boolean {
+  const day = (value.charCodeAt(8) - 48) * 10 + (value.charCodeAt(9) - 48);
+  if (day <= 28) return true;
+  const month = (value.charCodeAt(5) - 48) * 10 + (value.charCodeAt(6) - 48);
+  if (month === 2) {
+    const year =
+      (value.charCodeAt(0) - 48) * 1000 +
+      (value.charCodeAt(1) - 48) * 100 +
+      (value.charCodeAt(2) - 48) * 10 +
+      (value.charCodeAt(3) - 48);
+    return (
+      day === 29 && (year % 400 === 0 || (year % 4 === 0 && year % 100 !== 0))
+    );
+  }
+  if (month === 4 || month === 6 || month === 9 || month === 11) {
+    return day <= 30;
+  }
+  return day <= 31;
+}
+
+function isValidTimestamp(value: unknown): value is string {
+  if (typeof value !== 'string' || value.length === 0) return false;
+  if (ISO_TIMESTAMP_RE.test(value) && isValidIsoCalendarDate(value)) {
+    return true;
+  }
+  return Number.isFinite(Date.parse(value));
+}
+
+export const normalize = (s: string) =>
+  (isAscii(s) ? s : s.normalize('NFC')).trim().toLowerCase();
 // Broader equivalence is only for owner-reviewed candidates, never history or automatic aliases.
 export const candidateName = (s: string) =>
-  s.normalize('NFKC').trim().toLowerCase();
+  (isAscii(s) ? s : s.normalize('NFKC')).trim().toLowerCase();
 export const validId = (value: unknown): value is string =>
   typeof value === 'string' && /^[a-zA-Z0-9]{22}$/.test(value);
 export const str = (value: unknown) => (typeof value === 'string' ? value : '');
@@ -17,6 +58,7 @@ export const str = (value: unknown) => (typeof value === 'string' ? value : '');
 /** Render only known Spotify artwork URLs, never arbitrary URLs from a backup. */
 export function safeImage(value: unknown): string | null {
   if (typeof value !== 'string') return null;
+  if (CANONICAL_SAFE_IMAGE_RE.test(value)) return value;
   try {
     const url = new URL(value);
     return url.protocol === 'https:' &&
@@ -51,7 +93,7 @@ export function validate(value: unknown): CatalogItem {
       'recent-api',
       'owner-selection',
     ].includes(str(value.source)) ||
-    !Number.isFinite(Date.parse(str(value.recovered_at)))
+    !isValidTimestamp(value.recovered_at)
   )
     throw new Error('Invalid catalog record.');
   return {
@@ -69,9 +111,8 @@ export function validate(value: unknown): CatalogItem {
       ? str(value.release_date)
       : null,
     source: value.source as CatalogSource,
-    recovered_at: str(value.recovered_at),
-    ...(typeof value.fetched_at === 'string' &&
-    Number.isFinite(Date.parse(value.fetched_at))
+    recovered_at: value.recovered_at,
+    ...(isValidTimestamp(value.fetched_at)
       ? { fetched_at: value.fetched_at }
       : {}),
     ...(Array.isArray(value.artists)
@@ -140,11 +181,7 @@ function validateFields(
       fields[key] = {
         source: v.source as CatalogSource,
         status: v.status as CatalogField['status'],
-        fetched_at:
-          typeof v.fetched_at === 'string' &&
-          Number.isFinite(Date.parse(v.fetched_at))
-            ? v.fetched_at
-            : null,
+        fetched_at: isValidTimestamp(v.fetched_at) ? v.fetched_at : null,
       };
   }
   return fields;

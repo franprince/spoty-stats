@@ -13,6 +13,11 @@ import {
   setImageOverride,
   slimCatalog,
 } from '../../src/server/catalog';
+import {
+  candidateName,
+  normalize,
+  validate,
+} from '../../src/server/catalog/validation';
 import { importHistory, exportBackup } from '../../src/server/importer';
 import {
   createAnalytics,
@@ -1469,4 +1474,247 @@ test('deferred batch artist resolution preserves unstored album/track credits, s
   // owner-selection artist remains reachable by ID but does not claim an alias.
   expect(catalog.artistById(ownerId)?.id).toBe(ownerId);
   expect(catalog.find('artist', 'Owner Selection Only', '')).toBeNull();
+});
+
+test('safeImage handles canonical Spotify CDN fast path and URL fallback normalization', () => {
+  for (const canonical of [
+    'https://i.scdn.co/image/ab67616d0000b273abc123',
+    'https://image-cdn-fa.spotifycdn.com/image/ab67706c0000da84XYZ9',
+    'https://image-cdn-ak.spotifycdn.com/image/0123456789abcdef',
+  ]) {
+    expect(safeImage(canonical)).toBe(canonical);
+  }
+
+  // Non-canonical but valid Spotify CDN URLs fall back to new URL() and normalize.
+  expect(safeImage('https://I.SCDN.CO/image/AbC123')).toBe(
+    'https://i.scdn.co/image/AbC123',
+  );
+  expect(safeImage('https://IMAGE-CDN-FA.SPOTIFYCDN.COM/image/xyz9')).toBe(
+    'https://image-cdn-fa.spotifycdn.com/image/xyz9',
+  );
+  expect(safeImage('https://i.scdn.co/image/abc123?size=large&v=2#cover')).toBe(
+    'https://i.scdn.co/image/abc123',
+  );
+  expect(safeImage('https://i.scdn.co:443/image/abc123')).toBe(
+    'https://i.scdn.co/image/abc123',
+  );
+  expect(safeImage('  https://i.scdn.co/image/abc123  ')).toBe(
+    'https://i.scdn.co/image/abc123',
+  );
+
+  // Unsafe hosts, schemes, ports, credentials, and invalid paths are rejected.
+  for (const invalid of [
+    null,
+    undefined,
+    123,
+    '',
+    'https://evil.spotifycdn.com/image/abc123',
+    'https://i.scdn.co:8443/image/abc123',
+    'http://i.scdn.co/image/abc123',
+    'https://user@i.scdn.co/image/abc123',
+    'https://i.scdn.co/image/abc123/extra',
+    'https://i.scdn.co/image/abc_123',
+    'https://i.scdn.co/image/',
+  ]) {
+    expect(safeImage(invalid)).toBeNull();
+  }
+});
+
+test('validate timestamp fast path matches Date.parse across leap days, invalid calendar dates, and offsets', () => {
+  const validTimestamps = [
+    '2024-02-29T12:00:00Z',
+    '2000-02-29T00:00:00.123Z',
+    '2026-09-08T12:00:00.123456Z',
+    '2026-09-08T12:00:00+02:00',
+    '2026-09-08T12:00:00-05:30',
+    '2026-04-30T23:59:59Z',
+    'Sep 8, 2026 12:00:00 UTC',
+  ];
+  for (const ts of validTimestamps) {
+    const validated = validate(
+      cached('track', {
+        recovered_at: ts,
+        fetched_at: ts,
+        fields: {
+          name: { source: 'spotify-api', status: 'supplied', fetched_at: ts },
+        },
+      }),
+    );
+    expect(validated.recovered_at).toBe(ts);
+    expect(validated.fetched_at).toBe(ts);
+    expect(validated.fields?.name?.fetched_at).toBe(ts);
+  }
+
+  // Invalid calendar dates fall through to Date.parse() so behavior stays engine-identical.
+  for (const edge of [
+    '2026-02-29T12:00:00Z',
+    '1900-02-29T12:00:00Z',
+    '2026-04-31T12:00:00Z',
+    '2026-13-01T00:00:00Z',
+    '2026-01-32T00:00:00Z',
+    '2026-01-01T25:00:00Z',
+    'not-a-timestamp',
+    '',
+  ]) {
+    const expectedValid = Number.isFinite(Date.parse(edge));
+    if (expectedValid) {
+      const validated = validate(
+        cached('track', {
+          recovered_at: edge,
+          fetched_at: edge,
+          fields: {
+            name: {
+              source: 'spotify-api',
+              status: 'supplied',
+              fetched_at: edge,
+            },
+          },
+        }),
+      );
+      expect(validated.recovered_at).toBe(edge);
+      expect(validated.fetched_at).toBe(edge);
+      expect(validated.fields?.name?.fetched_at).toBe(edge);
+    } else {
+      expect(() => validate(cached('track', { recovered_at: edge }))).toThrow(
+        'Invalid catalog record.',
+      );
+      const validated = validate(
+        cached('track', {
+          fetched_at: edge,
+          fields: {
+            name: {
+              source: 'spotify-api',
+              status: 'supplied',
+              fetched_at: edge,
+            },
+          },
+        }),
+      );
+      expect(validated.fetched_at).toBeUndefined();
+      expect(validated.fields?.name?.fetched_at).toBeNull();
+    }
+  }
+});
+
+test('normalize and candidateName preserve exact NFC/NFKC semantics across ASCII and Unicode inputs', () => {
+  const samples = [
+    '',
+    '  Simple ASCII Title 123!  ',
+    '\tMixed CASE\n',
+    'Cafe\u0301',
+    'Caf\u00e9',
+    '\uff21\uff32\uff34\uff29\uff33\uff34',
+    '\ufb01nal\u00a0track',
+    'Bj\u00f6rk',
+  ];
+  for (const sample of samples) {
+    expect(normalize(sample)).toBe(
+      sample.normalize('NFC').trim().toLowerCase(),
+    );
+    expect(candidateName(sample)).toBe(
+      sample.normalize('NFKC').trim().toLowerCase(),
+    );
+  }
+  expect(normalize('Cafe\u0301')).toBe(normalize('Caf\u00e9'));
+  expect(candidateName('\uff21\uff32\uff34\uff29\uff33\uff34')).toBe('artist');
+  expect(normalize('\uff21\uff32\uff34\uff29\uff33\uff34')).not.toBe('artist');
+});
+
+test('stored artists keep album/track credit aliases and clear stale contributors on delta arrival', () => {
+  const db = memory();
+  const storedId = 'r'.repeat(22);
+  const delayedId = 'd'.repeat(22);
+  const albumOneId = '7'.repeat(22);
+  const trackOneId = '8'.repeat(22);
+  const delayedAlbumId = '9'.repeat(22);
+  const storedImage = 'https://i.scdn.co/image/storedcover1';
+  const delayedImage = 'https://i.scdn.co/image/delayedcover2';
+
+  restoreCatalog(db, [
+    cached('album', {
+      id: albumOneId,
+      name: 'Credited Album',
+      artist: 'Stored Main',
+      artists: [{ id: storedId, name: 'Stored Album Alias' }],
+    }),
+    cached('track', {
+      id: trackOneId,
+      name: 'Credited Track',
+      artist: 'Stored Main',
+      album: 'Credited Album',
+      album_id: albumOneId,
+      artists: [{ id: storedId, name: 'Stored Track Alias' }],
+    }),
+    cached('artist', {
+      id: storedId,
+      name: 'Stored Main',
+      artist: 'Stored Main',
+      album: null,
+      album_id: null,
+      image: storedImage,
+      genres: ['ambient'],
+    }),
+    cached('album', {
+      id: delayedAlbumId,
+      name: 'Delayed Album',
+      artist: 'Delayed Credit Name',
+      artists: [{ id: delayedId, name: 'Delayed Credit Name' }],
+    }),
+  ]);
+
+  const catalog = createCatalog(db);
+
+  // Stored artist keeps aliases from both album and track credits while resolving to the stored row.
+  const stored = catalog.artistById(storedId);
+  expect(stored).toMatchObject({
+    id: storedId,
+    name: 'Stored Main',
+    image: storedImage,
+    genres: ['ambient'],
+  });
+  expect(catalog.find('artist', 'Stored Main', '')).toEqual(stored);
+  expect(catalog.find('artist', 'Stored Album Alias', '')).toEqual(stored);
+  expect(catalog.find('artist', 'Stored Track Alias', '')).toEqual(stored);
+  expect(
+    catalog
+      .artistCandidates(['Stored Album Alias', 'Stored Track Alias'])
+      .map((a) => a.id),
+  ).toEqual([storedId]);
+
+  // Initially unstored artist resolves synthetically from its album credit.
+  expect(catalog.artistById(delayedId)).toMatchObject({
+    id: delayedId,
+    name: 'Delayed Credit Name',
+    image: null,
+  });
+
+  // Real artist arrives via delta sync, upgrading both canonical and credit aliases.
+  mergeCatalog(
+    db,
+    'artist',
+    delayedId,
+    { name: 'Delayed Canonical', image: delayedImage, genres: ['jazz'] },
+    'spotify-api',
+  );
+  const resolved = catalog.artistById(delayedId);
+  expect(resolved).toMatchObject({
+    id: delayedId,
+    name: 'Delayed Canonical',
+    image: delayedImage,
+    genres: ['jazz'],
+  });
+  expect(catalog.find('artist', 'Delayed Canonical', '')).toEqual(resolved);
+  expect(catalog.find('artist', 'Delayed Credit Name', '')).toEqual(resolved);
+
+  // Replacing the album credit later cleans up the old alias without affecting the stored artist.
+  mergeCatalog(
+    db,
+    'album',
+    delayedAlbumId,
+    { artists: [{ id: storedId, name: 'Stored Main' }] },
+    'spotify-api',
+  );
+  expect(catalog.artistById(delayedId)).toEqual(resolved);
+  expect(catalog.find('artist', 'Delayed Canonical', '')).toEqual(resolved);
+  expect(catalog.find('artist', 'Delayed Credit Name', '')).toBeNull();
 });

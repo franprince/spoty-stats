@@ -18,7 +18,6 @@ import {
   candidateName,
   isImageHidden,
   normalize,
-  safeImage,
   validId,
   validate,
 } from './validation';
@@ -131,7 +130,7 @@ export function createCatalog(db: Database) {
   let associationsByTrackId = new Map<string, Set<string>>();
 
   const hasTrackArtworkOrOverride = (item: CatalogItem) =>
-    safeImage(item.image) !== null || isImageHidden(item);
+    item.image !== null || isImageHidden(item);
   const albumKey = (name: string, artist: string) =>
     JSON.stringify([normalize(artist), normalize(name)]);
   const associationKey = (name: string, artist: string) =>
@@ -329,34 +328,41 @@ export function createCatalog(db: Database) {
     dirtyArtistIds: Set<string>,
     dirtyAliases: Set<string>,
   ) => {
-    const ownerKey = `${item.kind}:${item.id}`;
-    const source = item.fields?.artists?.source ?? item.source;
-    const fetched_at =
-      item.fields?.artists?.fetched_at ?? item.fetched_at ?? null;
-    const seenIds = new Set<string>();
-    for (const artist of item.artists ?? []) {
+    const artists = item.artists;
+    if (!artists?.length) return;
+    let ownerKey: string | null = null;
+    let source: CatalogSource | null = null;
+    let fetched_at: string | null = null;
+    let seenIds: Set<string> | null = null;
+    for (const artist of artists) {
       if (!artist.name.trim()) continue;
-      if (!seenIds.has(artist.id)) {
-        seenIds.add(artist.id);
-        let credits = artistCreditContributors.get(artist.id);
-        if (!credits) {
-          credits = new Map();
-          artistCreditContributors.set(artist.id, credits);
+      const targetKey = `artist:${artist.id}`;
+      if (!realById.has(targetKey)) {
+        if (!seenIds) {
+          seenIds = new Set();
+          ownerKey = `${item.kind}:${item.id}`;
+          source = item.fields?.artists?.source ?? item.source;
+          fetched_at =
+            item.fields?.artists?.fetched_at ?? item.fetched_at ?? null;
         }
-        credits.set(ownerKey, {
-          name: artist.name,
-          source,
-          recovered_at: item.recovered_at,
-          fetched_at,
-        });
-        dirtyArtistIds.add(artist.id);
+        if (!seenIds.has(artist.id)) {
+          seenIds.add(artist.id);
+          let credits = artistCreditContributors.get(artist.id);
+          if (!credits) {
+            credits = new Map();
+            artistCreditContributors.set(artist.id, credits);
+          }
+          credits.set(ownerKey!, {
+            name: artist.name,
+            source: source!,
+            recovered_at: item.recovered_at,
+            fetched_at,
+          });
+          dirtyArtistIds.add(artist.id);
+        }
       }
       addArtistName(artist.name, artist.id);
-      addAlias(
-        `artist:${normalize(artist.name)}`,
-        `artist:${artist.id}`,
-        dirtyAliases,
-      );
+      addAlias(`artist:${normalize(artist.name)}`, targetKey, dirtyAliases);
     }
   };
 
@@ -365,9 +371,11 @@ export function createCatalog(db: Database) {
     dirtyArtistIds: Set<string>,
     dirtyAliases: Set<string>,
   ) => {
+    const artists = item.artists;
+    if (!artists?.length) return;
     const ownerKey = `${item.kind}:${item.id}`;
     const removedIds = new Set<string>();
-    for (const artist of item.artists ?? []) {
+    for (const artist of artists) {
       if (!artist.name.trim()) continue;
       removeArtistName(artist.name, artist.id);
       removeAlias(
@@ -403,6 +411,7 @@ export function createCatalog(db: Database) {
       }
       realById.set(key, item);
       byId.set(key, item);
+      artistCreditContributors.delete(item.id);
       addArtistName(item.name, item.id);
       if (item.source !== 'owner-selection')
         addAlias(`artist:${normalize(item.name)}`, key, dirtyAliases);
@@ -502,7 +511,10 @@ export function createCatalog(db: Database) {
     const dirtyArtistIds = new Set<string>();
     const dirtyAliases = new Set<string>();
     for (const item of items) {
-      applyItem(item, dirtyArtistIds, dirtyAliases);
+      if (item.kind === 'artist') applyItem(item, dirtyArtistIds, dirtyAliases);
+    }
+    for (const item of items) {
+      if (item.kind !== 'artist') applyItem(item, dirtyArtistIds, dirtyAliases);
     }
     for (const artistId of dirtyArtistIds) {
       recomputeArtistIdentity(artistId, dirtyAliases);

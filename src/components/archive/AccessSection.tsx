@@ -5,7 +5,7 @@ import './archive.css';
 export function AccessSection() {
   return (
     <div className="archive-layout">
-      <section className="archive-group archive-wide" id="archive-security">
+      <section className="archive-group" id="archive-security">
         <h2 className="sr-only">Access & security</h2>
         <PasskeyPanel />
         <PublicPagePanel />

@@ -17,7 +17,7 @@ export function ImportHistory() {
     placeholderData: keepPreviousData,
   });
   return (
-    <section className="ui-panel archive-wide">
+    <section className="ui-panel">
       <h2>Import history</h2>
       {/* Only a failed first load: a failed background refetch keeps the
           rows already shown without a banner. */}

@@ -2024,3 +2024,31 @@ it('centralizes three-state horizontal overflow mask-image fades in ui-overflow-
     ).toEqual([]);
   }
 });
+
+it('keeps archive-layout single-column full-width without reviving archive-wide', () => {
+  const archiveDecls = sheet('src/components/archive/archive.css').declarations;
+  const layoutCols = archiveDecls.filter(
+    (d) =>
+      list.comma(d.selector).includes('.archive-layout') &&
+      d.name === 'grid-template-columns',
+  );
+  expect(layoutCols).toEqual([
+    {
+      selector: '.archive-layout',
+      at: ['@layer sections'],
+      name: 'grid-template-columns',
+      value: 'minmax(0, 1fr)',
+    },
+  ]);
+
+  const groupCols = archiveDecls.filter(
+    (d) =>
+      list.comma(d.selector).includes('.archive-group') &&
+      d.name === 'grid-template-columns',
+  );
+  expect(groupCols).toEqual([]);
+
+  for (const path of cssFiles) {
+    expect(read(path), path).not.toMatch(/\.archive-wide\b/);
+  }
+});

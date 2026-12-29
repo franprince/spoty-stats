@@ -50,10 +50,7 @@ export function ExclusionsPanel() {
     }
   }
   return (
-    <section
-      className="ui-panel archive-wide"
-      aria-labelledby="exclusions-heading"
-    >
+    <section className="ui-panel" aria-labelledby="exclusions-heading">
       <div className="ui-panel-heading is-section">
         <h2 id="exclusions-heading">
           <EyeOff size={22} aria-hidden="true" /> Exclusions

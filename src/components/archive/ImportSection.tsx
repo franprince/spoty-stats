@@ -16,14 +16,14 @@ export function ImportSection({ query = '' }: { query?: string }) {
   const [exportOpen, setExportOpen] = useState(false);
   return (
     <div className="archive-layout">
-      <section className="archive-group archive-wide" id="archive-files">
+      <section className="archive-group" id="archive-files">
         <h2 className="sr-only">Import & backup</h2>
         <ArchiveSectionShell>
           {({ data }) => (
             <>
               <ArchiveImportPanel query={query} coverage={data.coverage} />
               <section
-                className="ui-panel archive-wide"
+                className="ui-panel"
                 aria-labelledby="selective-export-title"
               >
                 <details

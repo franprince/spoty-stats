@@ -86,10 +86,7 @@ export function PublicPagePanel({ refreshMs = 3000 }: { refreshMs?: number }) {
   }
 
   return (
-    <section
-      className="ui-panel archive-wide"
-      aria-labelledby="public-page-title"
-    >
+    <section className="ui-panel" aria-labelledby="public-page-title">
       <h2 id="public-page-title">Public page</h2>
       {/* Always mounted so a refresh is announced without a visible status
           line: success shows as the new Last built time. */}

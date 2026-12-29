@@ -1252,4 +1252,115 @@ describe('analytics select() binary search and cached content slices', () => {
       spy.mockRestore();
     }
   });
+
+  test('falls back to exact comparison for non-normalized overflow dates like 2024-02-31', () => {
+    const db = createDb();
+    const records: Record<string, unknown>[] = [];
+    let idx = 0;
+
+    // Dense 6-hour samples across non-leap Feb/Mar 2023 and leap Feb/Mar 2024
+    const windows = [
+      [Date.UTC(2023, 1, 27, 0, 0), Date.UTC(2023, 2, 3, 18, 0), 6 * 3_600_000],
+      [Date.UTC(2024, 1, 1, 0, 0), Date.UTC(2024, 2, 5, 18, 0), 6 * 3_600_000],
+    ] as const;
+
+    for (const [startMs, endMs, stepMs] of windows) {
+      for (let t = startMs; t <= endMs; t += stepMs) {
+        const msPlayed = idx % 4 === 0 ? 10_000 : 180_000;
+        records.push(musicRecord(t, idx, { ms_played: msPlayed }));
+        idx++;
+      }
+    }
+
+    importHistory(db, 'overflow-dates.json', records);
+
+    const fixedNow = Date.UTC(2024, 2, 10, 12, 0, 0);
+    const analytics = createAnalytics(db, () => fixedNow);
+    const statisticalAll = analytics.statisticalEvents();
+
+    const timezones = ['UTC', 'America/New_York', 'Pacific/Kiritimati'];
+    const variants: Omit<Filters, 'timezone'>[] = [
+      // Date.parse('2024-02-31T00:00:00Z') normalizes to 2024-03-02, which must not
+      // treat 2024-03-01 rows as interior matches.
+      {
+        range: 'custom',
+        anchor: 'latest',
+        from: '2024-02-01',
+        to: '2024-02-31',
+        content: 'all',
+        minimum_ms: 0,
+      },
+      {
+        range: 'custom',
+        anchor: 'latest',
+        from: '2024-02-01',
+        to: '2024-02-31',
+        content: 'all',
+        minimum_ms: 30_000,
+      },
+      {
+        range: 'custom',
+        anchor: 'latest',
+        from: '',
+        to: '2024-02-31',
+        content: 'all',
+        minimum_ms: 0,
+      },
+      {
+        range: 'custom',
+        anchor: 'latest',
+        from: '2024-02-31',
+        to: '2024-03-05',
+        content: 'all',
+        minimum_ms: 0,
+      },
+      {
+        range: 'custom',
+        anchor: 'latest',
+        from: '2024-02-31',
+        to: '',
+        content: 'all',
+        minimum_ms: 0,
+      },
+      // Non-leap-year Feb 29 normalizes to 2023-03-01
+      {
+        range: 'custom',
+        anchor: 'latest',
+        from: '2023-02-01',
+        to: '2023-02-29',
+        content: 'all',
+        minimum_ms: 0,
+      },
+      // Valid leap-year Feb 29 still matches referenceSelect
+      {
+        range: 'custom',
+        anchor: 'latest',
+        from: '2024-02-01',
+        to: '2024-02-29',
+        content: 'all',
+        minimum_ms: 0,
+      },
+    ];
+
+    for (const timezone of timezones) {
+      const local = calendar(timezone);
+      for (const variant of variants) {
+        const filters: Filters = { timezone, ...variant };
+        const actual = analytics.exploreData(filters);
+        const expected = referenceSelect(statisticalAll, filters, fixedNow);
+        expect(actual.from).toBe(expected.from);
+        expect(actual.to).toBe(expected.to);
+        expect(actual.rows.map((r) => r.id)).toEqual(
+          expected.rows.map((r) => r.id),
+        );
+        if (variant.to === '2024-02-31') {
+          expect(
+            actual.rows.some(
+              (row) => local(row.occurred_at).day >= '2024-03-01',
+            ),
+          ).toBe(false);
+        }
+      }
+    }
+  });
 });

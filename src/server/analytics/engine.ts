@@ -1,4 +1,5 @@
 import type { Database } from 'bun:sqlite';
+import { isValidIsoDate } from '../../shared/calendar';
 import { rollingRanges } from '../../shared/types';
 import type {
   ContentType,
@@ -315,8 +316,12 @@ export function createAnalytics(db: Database, clock = Date.now) {
       let hi = contentRows.length;
       let innerLo = 0;
       let innerHi = contentRows.length;
-      const fromMs = from ? Date.parse(from + 'T00:00:00Z') : Number.NaN;
-      const toMs = to ? Date.parse(to + 'T00:00:00Z') : Number.NaN;
+      const fromMs =
+        from && isValidIsoDate(from)
+          ? Date.parse(from + 'T00:00:00Z')
+          : Number.NaN;
+      const toMs =
+        to && isValidIsoDate(to) ? Date.parse(to + 'T00:00:00Z') : Number.NaN;
       const validBounds =
         (!from || !Number.isNaN(fromMs)) && (!to || !Number.isNaN(toMs));
       if (validBounds) {

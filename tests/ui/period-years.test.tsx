@@ -159,6 +159,33 @@ it('sets the inclusive custom range of the chosen year', async () => {
   ]);
 });
 
+it('commits a calendar year via onApplyCustom, clears an open draft, and closes the popover', async () => {
+  const user = userEvent.setup();
+  const update = vi.fn();
+  const onApplyCustom = vi.fn();
+  const onClose = vi.fn();
+  render(
+    <PeriodPicker
+      filters={base}
+      update={update}
+      archive={archive}
+      onApplyCustom={onApplyCustom}
+      onClose={onClose}
+    />,
+  );
+
+  // Open a custom date draft first to verify selecting a year dismisses it.
+  await user.click(screen.getByRole('button', { name: 'Custom dates' }));
+  expect(screen.getByLabelText('From')).toBeInTheDocument();
+
+  await user.selectOptions(yearControl(), '2023');
+  expect(onApplyCustom).toHaveBeenCalledTimes(1);
+  expect(onApplyCustom).toHaveBeenCalledWith('2023-01-01', '2023-12-31');
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(update).not.toHaveBeenCalled();
+  expect(screen.queryByLabelText('From')).not.toBeInTheDocument();
+});
+
 it('shows a full-year custom range as that year, not as custom dates', () => {
   render(
     <PeriodPicker
@@ -269,9 +296,10 @@ it('lists years from the app shell revision and keeps the year across views', as
       url.startsWith('/api/home-timeline') ? emptyTimeline : report,
   });
   // The period and filters sit behind one control in the top bar.
-  await user.click(
-    await screen.findByRole('button', { name: /^Period and filters/ }),
-  );
+  const toggle = await screen.findByRole('button', {
+    name: /^Period and filters/,
+  });
+  await user.click(toggle);
   const year = screen.getByRole('combobox', { name: 'Calendar year' });
   await waitFor(() => expect(year).toBeEnabled());
   // Home starts with session, revision poll, timeline, and the period bar's chapters list only.
@@ -285,6 +313,7 @@ it('lists years from the app shell revision and keeps the year across views', as
   );
   expect(calls).toContain('/api/analytics/revision?timezone=Asia%2FTokyo');
   await user.selectOptions(year, '2023');
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
   const selection =
     'timezone=Asia%2FTokyo&range=custom&anchor=latest&from=2023-01-01&to=2023-12-31';
   await waitFor(() =>
@@ -307,7 +336,7 @@ it('lists years from the app shell revision and keeps the year across views', as
       calls.some((url) => url.startsWith('/api/report?' + selection)),
     ).toBe(true),
   );
-  // Clicking the navigation button outside the panel dismissed it; reopen to verify the year persisted.
+  // Reopen the panel to verify the year persisted across views.
   await user.click(
     screen.getByRole('button', { name: /^Period and filters:/ }),
   );
@@ -315,6 +344,53 @@ it('lists years from the app shell revision and keeps the year across views', as
   expect(window.location.search).toBe(
     '?tab=favorites&section=top&range=custom&from=2023-01-01&to=2023-12-31',
   );
+});
+
+it('switches between calendar years with one atomic replaceState call and keeps partial-year notes on reopen', async () => {
+  const user = userEvent.setup();
+  mountApp({
+    path: '/?tab=home&range=custom&from=2022-01-01&to=2022-12-31',
+    session: { authenticated: true },
+    revision,
+    responder: (url) =>
+      url.startsWith('/api/home-timeline') ? emptyTimeline : report,
+  });
+
+  const toggle = await screen.findByRole('button', {
+    name: /^Period and filters:/,
+  });
+  await user.click(toggle);
+  const year = screen.getByRole('combobox', { name: 'Calendar year' });
+  await waitFor(() => expect(year).toBeEnabled());
+  expect(year).toHaveDisplayValue('2022');
+
+  const replaceSpy = vi.spyOn(window.history, 'replaceState');
+  try {
+    await user.selectOptions(year, '2024');
+    expect(replaceSpy).toHaveBeenCalledTimes(1);
+    expect(window.location.search).toBe(
+      '?tab=home&range=custom&from=2024-01-01&to=2024-12-31',
+    );
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).toHaveTextContent('2024 · Music');
+
+    replaceSpy.mockClear();
+    await user.click(toggle);
+    await user.selectOptions(yearControl(), '2026');
+    expect(replaceSpy).toHaveBeenCalledTimes(1);
+    expect(window.location.search).toBe(
+      '?tab=home&range=custom&from=2026-01-01&to=2026-12-31',
+    );
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+
+    await user.click(toggle);
+    expect(yearControl()).toHaveDisplayValue('2026 · so far');
+    expect(yearControl()).toHaveAccessibleDescription(
+      'Records for 2026 run through 2026-11-17 so far.',
+    );
+  } finally {
+    replaceSpy.mockRestore();
+  }
 });
 
 it('buffers custom dates on Home with inline swap and commits once on Apply', async () => {

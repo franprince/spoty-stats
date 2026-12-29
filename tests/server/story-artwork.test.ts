@@ -528,8 +528,21 @@ test('hydrateAlbums applies resolved covers, enforces hidden overrides, and keep
     setImageOverride(db, 'album', id(2), null);
 
     const art = createStoryArtwork(createCatalog(db), new Map());
-    art.resolveAlbum('artist a:visible album', 'Visible Album', 'Artist A');
-    art.resolveAlbum('artist b:hidden album', 'Hidden Album', 'Artist B');
+    art.resolveKeys(
+      ['album:artist a:visible album', 'album:artist b:hidden album'],
+      {
+        albums: new Map([
+          [
+            'artist a:visible album',
+            { name: 'Visible Album', artist: 'Artist A' },
+          ],
+          [
+            'artist b:hidden album',
+            { name: 'Hidden Album', artist: 'Artist B' },
+          ],
+        ]),
+      },
+    );
 
     const input: StoryAlbum[] = [
       {

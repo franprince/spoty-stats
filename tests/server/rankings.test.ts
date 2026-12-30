@@ -610,14 +610,21 @@ test('rankings include resolved period, selection totals, and artist_key on trac
   const tracks = analytics.rankings(feb, request('tracks'));
   const albums = analytics.rankings(feb, request('albums'));
   const artists = analytics.rankings(feb, request('artists'));
+  const report = analytics.dashboard(feb);
 
+  expect(tracks.period).toEqual(report.period);
   expect(tracks.period).toEqual({ from: '2025-02-01', to: '2025-02-28' });
   expect(albums.period).toEqual({ from: '2025-02-01', to: '2025-02-28' });
   expect(artists.period).toEqual({ from: '2025-02-01', to: '2025-02-28' });
-  // Selection totals include unmeasured events in events count and sum measured_ms across all selection rows.
-  expect(tracks.selection).toEqual({ events: 3, measured_ms: 420000 });
-  expect(albums.selection).toEqual({ events: 3, measured_ms: 420000 });
-  expect(artists.selection).toEqual({ events: 3, measured_ms: 420000 });
+  // Selection totals match the dashboard summary, including unmeasured events in events count.
+  const expectedSelection = {
+    events: report.summary.events,
+    measured_ms: report.summary.measured_ms,
+  };
+  expect(expectedSelection).toEqual({ events: 3, measured_ms: 420000 });
+  expect(tracks.selection).toEqual(expectedSelection);
+  expect(albums.selection).toEqual(expectedSelection);
+  expect(artists.selection).toEqual(expectedSelection);
   // Tracks and albums expose artist_key matching the artists ranking key; artists omit it.
   const artistKeyByName = new Map(artists.items.map((a) => [a.name, a.key]));
   expect(tracks.items.map((item) => item.artist_key)).toEqual(
@@ -629,6 +636,46 @@ test('rankings include resolved period, selection totals, and artist_key on trac
   expect(artists.items.every((item) => item.artist_key === undefined)).toBe(
     true,
   );
+
+  // sort=measured_time and pagination preserve period, selection totals, and artist_key.
+  const measuredTracks = analytics.rankings(
+    feb,
+    request('tracks', 0, 50, '', 'measured_time'),
+  );
+  const measuredAlbums = analytics.rankings(
+    feb,
+    request('albums', 0, 50, '', 'measured_time'),
+  );
+  const measuredArtists = analytics.rankings(
+    feb,
+    request('artists', 0, 50, '', 'measured_time'),
+  );
+  expect(measuredTracks.period).toEqual(report.period);
+  expect(measuredTracks.selection).toEqual(expectedSelection);
+  expect(measuredTracks.items.map((item) => item.artist_key)).toEqual(
+    measuredTracks.items.map((item) => artistKeyByName.get(item.artist)),
+  );
+  expect(measuredAlbums.selection).toEqual(expectedSelection);
+  expect(measuredAlbums.items.map((item) => item.artist_key)).toEqual(
+    measuredAlbums.items.map((item) => artistKeyByName.get(item.artist)),
+  );
+  expect(measuredArtists.selection).toEqual(expectedSelection);
+  expect(
+    measuredArtists.items.every((item) => item.artist_key === undefined),
+  ).toBe(true);
+
+  const secondPage = analytics.rankings(feb, request('tracks', 1, 1));
+  expect(secondPage.items).toHaveLength(1);
+  expect(secondPage.period).toEqual(report.period);
+  expect(secondPage.selection).toEqual(expectedSelection);
+  expect(secondPage.items[0].artist_key).toBe(
+    artistKeyByName.get(secondPage.items[0].artist),
+  );
+
+  const pastEnd = analytics.rankings(feb, request('tracks', 10, 1));
+  expect(pastEnd.items).toEqual([]);
+  expect(pastEnd.period).toEqual(report.period);
+  expect(pastEnd.selection).toEqual(expectedSelection);
 
   // Searching narrows page items/total while preserving full selection totals, period, and artist_key.
   const searched = analytics.rankings(feb, request('tracks', 0, 50, 'Other'));

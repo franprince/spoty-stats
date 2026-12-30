@@ -33,15 +33,17 @@ const measuredGap = (diffMs: number) =>
 /**
  * The first `limit` entries of a ranking as chart rows. Places and gaps are
  * read against the whole ranking, so an entry level with the 21st is still
- * tied. A song's or album's artist uses its `artist_key` when present so it
- * shares that artist's colour.
+ * tied. A song's or album's artist takes the key of the artist ranking entry
+ * with the same name, so it shares that artist's colour.
  */
 export function chartRows(
-  items: readonly (Ranking & { artist_key?: string })[],
+  items: readonly Ranking[],
+  artists: readonly Ranking[],
   kind: ChartKind,
   limit = CHART_LIMIT,
   sort: RankingSort = 'events',
 ): ChartRow[] {
+  const keys = new Map(artists.map((artist) => [artist.name, artist.key]));
   return items.slice(0, limit).map((item, index) => {
     const value = measureOf(item, sort);
     return {
@@ -59,7 +61,7 @@ export function chartRows(
         .slice(index + 1)
         .find((other) => measureOf(other, sort) < value),
       artistKey:
-        kind === 'artists' ? item.key : (item.artist_key ?? item.artist),
+        kind === 'artists' ? item.key : (keys.get(item.artist) ?? item.artist),
     };
   });
 }

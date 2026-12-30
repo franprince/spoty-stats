@@ -9,13 +9,14 @@ import './archive.css';
 
 export function ArchiveCoverage({ coverage: c }: { coverage: Coverage }) {
   const [review, setReview] = useState(false);
+  const reviewCount = (c.review ?? 0) + (c.rejected ?? 0);
   const reviewQuery = useQuery({
     queryKey: ['review'],
     queryFn: () => api<ReviewData>('/api/review'),
-    enabled: review,
+    enabled: review && reviewCount > 0,
   });
   return (
-    <section className="ui-panel archive-wide">
+    <section className="ui-panel">
       <h2>Archive coverage</h2>
       <p>
         These dates describe available records, not a guarantee that every
@@ -35,7 +36,7 @@ export function ArchiveCoverage({ coverage: c }: { coverage: Coverage }) {
           <span>Overlaps superseded</span>
         </div>
         <div>
-          <strong>{number((c.review ?? 0) + (c.rejected ?? 0))}</strong>
+          <strong>{number(reviewCount)}</strong>
           <span>Records to review</span>
         </div>
       </div>
@@ -71,48 +72,52 @@ export function ArchiveCoverage({ coverage: c }: { coverage: Coverage }) {
         imported export interval are superseded by that export. A fresh extended
         export is the preferred way to reconcile gaps.
       </p>
-      <Button variant="secondary" onClick={() => setReview(!review)}>
-        {review ? 'Hide' : 'Inspect'} review records
-      </Button>
-      {review && (
-        <div className="review-list">
-          {reviewQuery.isPending && <p role="status">Loading…</p>}
-          {reviewQuery.error && (
-            <InlineError
-              title="Couldn't load review records."
-              message={reviewQuery.error.message}
-              onRetry={() => void reviewQuery.refetch()}
-              retryDisabled={reviewQuery.isFetching}
-            />
+      {reviewCount > 0 && (
+        <>
+          <Button variant="secondary" onClick={() => setReview(!review)}>
+            {review ? 'Hide' : 'Inspect'} review records
+          </Button>
+          {review && (
+            <div className="review-list">
+              {reviewQuery.isPending && <p role="status">Loading…</p>}
+              {reviewQuery.error && (
+                <InlineError
+                  title="Couldn't load review records."
+                  message={reviewQuery.error.message}
+                  onRetry={() => void reviewQuery.refetch()}
+                  retryDisabled={reviewQuery.isFetching}
+                />
+              )}
+              {reviewQuery.data?.ambiguous.map((r, i) => (
+                <p key={i}>
+                  <strong>
+                    {r.title} — {r.artist}
+                  </strong>
+                  <br />
+                  {r.reason}
+                </p>
+              ))}
+              {reviewQuery.data?.rejected.map((r, i) => (
+                <p key={'r' + i}>
+                  <strong>
+                    {r.name}, row {r.row_number + 1}
+                  </strong>
+                  <br />
+                  {r.reason}
+                </p>
+              ))}
+              {reviewQuery.data &&
+                !reviewQuery.data.ambiguous.length &&
+                !reviewQuery.data.rejected.length && (
+                  <p>No records require review.</p>
+                )}
+              <p className="ui-muted">
+                Up to 100 entries per category. All original observations and
+                rejected records are included in your backup.
+              </p>
+            </div>
           )}
-          {reviewQuery.data?.ambiguous.map((r, i) => (
-            <p key={i}>
-              <strong>
-                {r.title} — {r.artist}
-              </strong>
-              <br />
-              {r.reason}
-            </p>
-          ))}
-          {reviewQuery.data?.rejected.map((r, i) => (
-            <p key={'r' + i}>
-              <strong>
-                {r.name}, row {r.row_number + 1}
-              </strong>
-              <br />
-              {r.reason}
-            </p>
-          ))}
-          {reviewQuery.data &&
-            !reviewQuery.data.ambiguous.length &&
-            !reviewQuery.data.rejected.length && (
-              <p>No records require review.</p>
-            )}
-          <p className="ui-muted">
-            Up to 100 entries per category. All original observations and
-            rejected records are included in your backup.
-          </p>
-        </div>
+        </>
       )}
     </section>
   );

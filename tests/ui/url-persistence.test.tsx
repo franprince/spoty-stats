@@ -376,6 +376,75 @@ function createFetchMock() {
         },
       });
     }
+    if (parsed.pathname === '/api/explore/sessions') {
+      return Response.json({
+        period: { from: '2022-01-01', to: '2026-06-01' },
+        sessions: {
+          gap_minutes: 30,
+          events: 40,
+          sessions: 10,
+          measured_sessions: 10,
+          median_measured_ms: 2520000,
+          average_measured_ms: 4500000,
+          median_events: 4,
+          average_events: 4,
+          lengths: [{ label: '30–60 min', count: 10 }],
+          start_hours: Array<number>(24).fill(0),
+          longest: [
+            {
+              start: '2024-03-14T21:15:00.000Z',
+              start_derived: true,
+              day: '2024-03-14',
+              events: 12,
+              measured_ms: 8280000,
+              measured_events: 12,
+              artists: [
+                {
+                  entity: {
+                    key: 'artist-radiohead',
+                    name: 'Radiohead',
+                    artist: 'Radiohead',
+                    uri: null,
+                    content_type: 'music',
+                  },
+                  count: 12,
+                },
+              ],
+            },
+          ],
+          openers: {
+            minimum_events: 3,
+            minimum_sessions: 2,
+            eligible_sessions: 6,
+            undetermined_sessions: 0,
+            artists: [],
+            tracks: [],
+          },
+        },
+        album_runs: {
+          minimum_tracks: 5,
+          music_events: 40,
+          album_events: 30,
+          runs: 3,
+          albums: 1,
+          top: [
+            {
+              key: 'radiohead:in rainbows',
+              name: 'In Rainbows',
+              artist: 'Radiohead',
+              artist_name: 'Radiohead',
+              artist_key: 'artist-radiohead',
+              runs: 3,
+              longest_run_tracks: 9,
+              last_day: '2024-02-19',
+              catalog: null,
+              album_artwork: null,
+            },
+          ],
+          years: [{ year: '2024', runs: 3, album_events: 30 }],
+        },
+      });
+    }
     if (parsed.pathname === '/api/explore/coverage') {
       const makeSummary = (yr: number) => ({
         year: yr,
@@ -1996,4 +2065,100 @@ it('replaces history when scrubbing the Coverage year slider but pushes history 
 
   pushSpy.mockRestore();
   replaceSpy.mockRestore();
+});
+
+it('opens Activity for a single day from On this day and restores Moments filters on Back', async () => {
+  const user = userEvent.setup();
+  createFetchMock();
+
+  window.history.replaceState(
+    null,
+    '',
+    '/?tab=moments&section=on-this-day&day=03-14&range=6m&content=podcast&minimum_ms=30000',
+  );
+  mountApp();
+  const loadedCard = await screen.findByRole('region', {
+    name: 'In the deck: 2024',
+  });
+  const link = within(loadedCard).getByRole('link', {
+    name: 'View in Activity for 2024-03-14',
+  });
+  expect(link).toHaveAttribute(
+    'href',
+    '?tab=data&section=activity&range=custom&from=2024-03-14&to=2024-03-14&content=all',
+  );
+
+  const pushSpy = vi.spyOn(window.history, 'pushState');
+  await user.click(link);
+  await waitFor(() =>
+    expect(window.location.search).toBe(
+      '?tab=data&section=activity&range=custom&from=2024-03-14&to=2024-03-14&content=all',
+    ),
+  );
+  expect(pushSpy).toHaveBeenCalledTimes(1);
+
+  window.history.back();
+  await screen.findByRole('region', { name: 'In the deck: 2024' });
+  expect(window.location.search).toBe(
+    '?tab=moments&section=on-this-day&day=03-14&range=6m&content=podcast&minimum_ms=30000',
+  );
+  pushSpy.mockRestore();
+});
+
+it('opens Activity for a single day from Sessions and Album runs and restores Explore filters on Back', async () => {
+  const user = userEvent.setup();
+  createFetchMock();
+
+  const initialSearch =
+    '?tab=explore&section=sessions&range=12m&content=podcast&minimum_ms=30000';
+  window.history.replaceState(null, '', `/${initialSearch}`);
+  mountApp();
+
+  // Drill down from Longest estimated sessions.
+  const rack = await screen.findByRole('list', {
+    name: 'Longest estimated sessions',
+  });
+  const sessionLink = within(rack).getByRole('link', {
+    name: 'View in Activity for 2024-03-14',
+  });
+  expect(sessionLink).toHaveAttribute(
+    'href',
+    '?tab=data&section=activity&range=custom&from=2024-03-14&to=2024-03-14&content=all',
+  );
+
+  const pushSpy = vi.spyOn(window.history, 'pushState');
+  await user.click(sessionLink);
+  await waitFor(() =>
+    expect(window.location.search).toBe(
+      '?tab=data&section=activity&range=custom&from=2024-03-14&to=2024-03-14&content=all',
+    ),
+  );
+  expect(pushSpy).toHaveBeenCalledTimes(1);
+
+  window.history.back();
+  const albums = await screen.findByRole('list', {
+    name: 'Albums by album runs',
+  });
+  expect(window.location.search).toBe(initialSearch);
+
+  // Drill down from Album runs.
+  const albumLink = within(albums).getByRole('link', {
+    name: 'View in Activity for 2024-02-19',
+  });
+  expect(albumLink).toHaveAttribute(
+    'href',
+    '?tab=data&section=activity&range=custom&from=2024-02-19&to=2024-02-19&content=all',
+  );
+  await user.click(albumLink);
+  await waitFor(() =>
+    expect(window.location.search).toBe(
+      '?tab=data&section=activity&range=custom&from=2024-02-19&to=2024-02-19&content=all',
+    ),
+  );
+  expect(pushSpy).toHaveBeenCalledTimes(2);
+
+  window.history.back();
+  await screen.findByRole('list', { name: 'Longest estimated sessions' });
+  expect(window.location.search).toBe(initialSearch);
+  pushSpy.mockRestore();
 });

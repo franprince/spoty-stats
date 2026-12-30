@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { AnalyticsSkeleton } from './QueryFeedback';
 import {
   comparePeriodsKey,
+  isValidChapterRecordId,
   isValidComparePeriods,
   locationSearch,
   navigation,
@@ -80,6 +81,7 @@ export function Explore({
   onStoryMetricChange,
   onChapterChange,
   onFilterChapter,
+  onOpenActivityDay,
   archiveEmpty,
   journeyLaunch,
   onReturnFromJourney,
@@ -103,6 +105,7 @@ export function Explore({
   onStoryMetricChange?: (metric: StoryMetric) => void;
   onChapterChange?: (chapterId: string | null) => void;
   onFilterChapter?: (from: string, to: string) => void;
+  onOpenActivityDay?: (day: string) => void;
   archiveEmpty?: boolean;
   journeyLaunch?: {
     key: string;
@@ -112,7 +115,11 @@ export function Explore({
   onReturnFromJourney?: (from: { tab: Destination; section: string }) => void;
   onSection: (
     id: string,
-    params?: { artist?: string; compare?: ComparePeriods | null },
+    params?: {
+      artist?: string;
+      compare?: ComparePeriods | null;
+      chapter?: string;
+    },
   ) => void;
 }) {
   // Tools stay mounted once visited so their drafts survive tab switches.
@@ -265,6 +272,11 @@ export function Explore({
             : undefined,
         )
       }
+      onOpenActivityDay={onOpenActivityDay}
+      onOpenLifeChapter={(chapterId) => {
+        if (!isValidChapterRecordId(chapterId)) return;
+        onSection('chapters', { chapter: chapterId });
+      }}
     >
       <div className="ui-panel-stack">
         {visited.has('habits') && (
@@ -313,6 +325,7 @@ export function Explore({
                 active={section === 'compare'}
                 archive={archive}
                 query={queryOf('compare')}
+                onFilterChapter={onFilterChapter}
                 onArtistJourney={(key) =>
                   openJourney(key, undefined, {
                     section: 'compare',
@@ -437,6 +450,7 @@ export function Explore({
               filters={filters}
               archive={archive}
               recovery={recovery}
+              onOpenActivityDay={onOpenActivityDay}
             />
           </SectionShell>
         )}

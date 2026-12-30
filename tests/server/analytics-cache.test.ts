@@ -106,6 +106,7 @@ test('all analytical routes have identical cold/warm bodies and canonical defaul
     '/api/spoken',
     '/api/spoken/episodes?kind=podcast&show=sample',
     '/api/soundtrack',
+    '/api/soundtrack/choices',
     '/api/track-groups',
     '/api/artists',
     '/api/archive/coverage',
@@ -1446,7 +1447,7 @@ test('calculationFor returns canonical query, timezone, catalog, and clock acros
     kind: '/api/soundtrack',
     query: 'timezone=UTC',
     timezone: 'UTC',
-    catalog: true,
+    catalog: false,
     clock: false,
   });
   expect(
@@ -1455,6 +1456,24 @@ test('calculationFor returns canonical query, timezone, catalog, and clock acros
     kind: '/api/soundtrack',
     query: 'timezone=America%2FNew_York',
     timezone: 'America/New_York',
+    catalog: false,
+    clock: false,
+  });
+  expect(calculationFor(new URL('/api/soundtrack/choices', base))).toEqual({
+    kind: '/api/soundtrack/choices',
+    query: '',
+    timezone: 'UTC',
+    catalog: true,
+    clock: false,
+  });
+  expect(
+    calculationFor(
+      new URL('/api/soundtrack/choices?timezone=America/New_York', base),
+    ),
+  ).toEqual({
+    kind: '/api/soundtrack/choices',
+    query: '',
+    timezone: 'UTC',
     catalog: true,
     clock: false,
   });

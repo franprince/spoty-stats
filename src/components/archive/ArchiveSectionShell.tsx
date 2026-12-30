@@ -17,9 +17,9 @@ export function ArchiveSectionShell({
   const archive = useArchive();
   const { data } = archive;
   return (
-    <div className="archive-layout">
+    <>
       {archive.isPending && (
-        <Panel className="archive-wide" role="status">
+        <Panel role="status">
           <p className="ui-muted">Loading archive details…</p>
         </Panel>
       )}
@@ -27,7 +27,6 @@ export function ArchiveSectionShell({
           data it already has on screen without a banner. */}
       {archive.queryError && !data && (
         <InlineError
-          className="archive-wide"
           title="Couldn't load archive details."
           message={archive.queryError.message}
           onRetry={() => void archive.refetch()}
@@ -35,6 +34,6 @@ export function ArchiveSectionShell({
         />
       )}
       {data && children({ ...archive, data })}
-    </div>
+    </>
   );
 }

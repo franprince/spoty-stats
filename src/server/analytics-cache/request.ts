@@ -149,6 +149,9 @@ export function calculationFor(url: URL): Calculation | null {
     const params = new URLSearchParams({ timezone: tz });
     return buildCalculation(kind, params, { timezone: tz });
   }
+  if (kind === '/api/soundtrack/choices') {
+    return buildCalculation(kind, new URLSearchParams());
+  }
   if (kind === '/api/track-groups') {
     const parsed = parseTrackGroupsRequest(url.searchParams);
     const params = new URLSearchParams();

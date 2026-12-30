@@ -124,17 +124,21 @@ export function PeriodPicker({
     });
   };
 
-  const commitCustomDates = () => {
-    if (!canApply) return;
+  const applyCustomRange = (from: string, to: string) => {
     setDraft(null);
     if (onApplyCustom) {
-      onApplyCustom(effectiveFrom, effectiveTo);
+      onApplyCustom(from, to);
     } else {
-      update('from', effectiveFrom);
-      update('to', effectiveTo);
+      update('from', from);
+      update('to', to);
       update('range', 'custom');
     }
     onClose?.();
+  };
+
+  const commitCustomDates = () => {
+    if (!canApply) return;
+    applyCustomRange(effectiveFrom, effectiveTo);
   };
 
   const cancelCustomDates = () => {
@@ -176,10 +180,7 @@ export function PeriodPicker({
         disabled={!years.length}
         onChange={(e) => {
           const dates = yearDates(Number(e.target.value));
-          setDraft(null);
-          update('from', dates.from);
-          update('to', dates.to);
-          update('range', 'custom');
+          applyCustomRange(dates.from, dates.to);
         }}
       >
         <option value="" disabled>
@@ -201,15 +202,7 @@ export function PeriodPicker({
               (item) => item.id === e.target.value,
             );
             if (!picked) return;
-            setDraft(null);
-            if (onApplyCustom) {
-              onApplyCustom(picked.from_day, picked.to_day);
-            } else {
-              update('from', picked.from_day);
-              update('to', picked.to_day);
-              update('range', 'custom');
-            }
-            onClose?.();
+            applyCustomRange(picked.from_day, picked.to_day);
           }}
         >
           <option value="" disabled>

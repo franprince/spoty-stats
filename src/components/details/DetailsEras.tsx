@@ -1,6 +1,12 @@
 import { useId, useMemo, useState, type CSSProperties } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowRight } from 'lucide-react';
 import { api, number } from '../../api';
+import {
+  isPlainLeftClick,
+  isValidChapterRecordId,
+  locationSearch,
+} from '../../navigation';
 import type { LifeChapter } from '../../shared/explore';
 import { FORMAT_NAME, plural, span } from '../explore/discography/copy';
 import {
@@ -8,6 +14,7 @@ import {
   readChapters,
   readStories,
 } from '../explore/discography/eras';
+import { ButtonLink, filtersFromQuery } from '../ui';
 
 /** How many eras show before "Show all". */
 const FIRST = 6;
@@ -23,11 +30,13 @@ export function DetailsEras({
   name,
   query,
   color,
+  onOpenLifeChapter,
 }: {
   artistKey: string;
   name: string;
   query: string;
   color: string;
+  onOpenLifeChapter?: (chapterId: string) => void;
 }) {
   const headingId = useId();
   const client = useQueryClient();
@@ -74,6 +83,7 @@ export function DetailsEras({
     [settled, read, chapterList],
   );
   const led = shelf.filter((record) => record.leader?.key === artistKey);
+  const filters = useMemo(() => filtersFromQuery(query), [query]);
   // Only with nothing to show: a failed refresh keeps the eras it has.
   const failed = read === null && (stories.isError || stories.isSuccess);
   return (
@@ -117,31 +127,66 @@ export function DetailsEras({
             {number(shelf.length)}.
           </p>
           <ol className="details-era-list">
-            {(all ? led : led.slice(0, FIRST)).map((record) => (
-              <li key={record.id}>
-                <span
-                  className="details-era-spine"
-                  aria-hidden="true"
-                  style={{ '--spine-color': color } as CSSProperties}
-                >
-                  {record.cat}
-                </span>
-                {/* An era the owner named leads with its name; the others,
-                    titled by this very artist, lead with their months. */}
-                <span className="details-era-words">
-                  <strong>
-                    {record.named
-                      ? record.title
-                      : span(record.first, record.last)}
-                  </strong>
-                  <span>
-                    {FORMAT_NAME[record.format]} ·{' '}
-                    {record.named && `${span(record.first, record.last)} · `}
-                    led {record.led} of {plural(record.months.length, 'month')}
-                  </span>
-                </span>
-              </li>
-            ))}
+            {(all ? led : led.slice(0, FIRST)).map((record) => {
+              const eraLabel = record.named
+                ? record.title
+                : span(record.first, record.last);
+              const href = isValidChapterRecordId(record.id)
+                ? locationSearch({
+                    tab: 'explore',
+                    section: 'chapters',
+                    chapter: record.id,
+                    filters,
+                  })
+                : null;
+              return (
+                <li key={record.id}>
+                  <div className="details-era-main">
+                    <span
+                      className="details-era-spine"
+                      aria-hidden="true"
+                      style={{ '--spine-color': color } as CSSProperties}
+                    >
+                      {record.cat}
+                    </span>
+                    {/* An era the owner named leads with its name; the others,
+                        titled by this very artist, lead with their months. */}
+                    <span className="details-era-words">
+                      <strong>{eraLabel}</strong>
+                      <span>
+                        {FORMAT_NAME[record.format]} ·{' '}
+                        {record.named &&
+                          `${span(record.first, record.last)} · `}
+                        led {record.led} of{' '}
+                        {plural(record.months.length, 'month')}
+                      </span>
+                    </span>
+                  </div>
+                  {href && (
+                    <ButtonLink
+                      variant="link"
+                      size="compact"
+                      className="details-row-link"
+                      href={href}
+                      aria-label={`Open in Life chapters for ${eraLabel}`}
+                      onClick={(event) => {
+                        if (
+                          !onOpenLifeChapter ||
+                          !isPlainLeftClick(event.nativeEvent)
+                        ) {
+                          return;
+                        }
+                        event.preventDefault();
+                        onOpenLifeChapter(record.id);
+                      }}
+                    >
+                      Open in Life chapters
+                      <ArrowRight size={14} aria-hidden="true" />
+                    </ButtonLink>
+                  )}
+                </li>
+              );
+            })}
           </ol>
           {led.length > FIRST && (
             <button

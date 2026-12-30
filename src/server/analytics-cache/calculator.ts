@@ -26,7 +26,7 @@ import { routeSpoken } from '../routes/spoken';
 import { routeReports } from '../routes/reports';
 import { routeExploreReports } from '../routes/explore';
 import { json } from '../routes/response';
-import { soundtrackSetup } from '../soundtrack';
+import { soundtrackBounds, soundtrackChoices } from '../soundtrack';
 import {
   parseTrackGroupsRequest,
   readStamp,
@@ -193,7 +193,12 @@ export function createCalculator(db: Database) {
         body = current.home(filters);
         break;
       case '/api/soundtrack':
-        body = soundtrackSetup(db, url.searchParams.get('timezone') || 'UTC', {
+        body = soundtrackBounds(db, url.searchParams.get('timezone') || 'UTC', {
+          statisticalEvents: current.analytics.statisticalEvents,
+        });
+        break;
+      case '/api/soundtrack/choices':
+        body = soundtrackChoices(db, {
           statisticalEvents: current.analytics.statisticalEvents,
           catalog: current.catalog,
         });

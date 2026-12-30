@@ -12,45 +12,61 @@ const ExportControls = lazyWithRetry(
   { key: 'data-import-export' },
 );
 
-export function ImportSection({ query = '' }: { query?: string }) {
+export function ImportSection({
+  query = '',
+  onOpenMilestones,
+}: {
+  query?: string;
+  onOpenMilestones?: () => void;
+}) {
   const [exportOpen, setExportOpen] = useState(false);
   return (
-    <ArchiveSectionShell>
-      {({ data }) => (
-        <section className="archive-group archive-wide" id="archive-files">
-          <h2 className="sr-only">Import & backup</h2>
-          <ArchiveImportPanel query={query} coverage={data.coverage} />
-          <section
-            className="ui-panel archive-wide"
-            aria-labelledby="selective-export-title"
-          >
-            <details
-              className="archive-disclosure"
-              onToggle={(event) => {
-                if (event.currentTarget.open) setExportOpen(true);
-              }}
-            >
-              <summary id="selective-export-title">Export a selection</summary>
-              {exportOpen && (
-                <ErrorBoundary
-                  tier="section"
-                  name="Export a selection"
-                  subject="export controls"
-                  resetKey="export-controls"
+    <div className="archive-layout">
+      <section className="archive-group" id="archive-files">
+        <h2 className="sr-only">Import & backup</h2>
+        <ArchiveSectionShell>
+          {({ data }) => (
+            <>
+              <ArchiveImportPanel
+                query={query}
+                coverage={data.coverage}
+                onOpenMilestones={onOpenMilestones}
+              />
+              <section
+                className="ui-panel"
+                aria-labelledby="selective-export-title"
+              >
+                <details
+                  className="archive-disclosure"
+                  onToggle={(event) => {
+                    if (event.currentTarget.open) setExportOpen(true);
+                  }}
                 >
-                  <Suspense
-                    fallback={<p role="status">Loading export controls…</p>}
-                  >
-                    <ExportControls coverage={data.coverage} />
-                  </Suspense>
-                </ErrorBoundary>
-              )}
-            </details>
-          </section>
-          <ScheduledBackups />
-          <ImportHistory />
-        </section>
-      )}
-    </ArchiveSectionShell>
+                  <summary id="selective-export-title">
+                    Export a selection
+                  </summary>
+                  {exportOpen && (
+                    <ErrorBoundary
+                      tier="section"
+                      name="Export a selection"
+                      subject="export controls"
+                      resetKey="export-controls"
+                    >
+                      <Suspense
+                        fallback={<p role="status">Loading export controls…</p>}
+                      >
+                        <ExportControls coverage={data.coverage} />
+                      </Suspense>
+                    </ErrorBoundary>
+                  )}
+                </details>
+              </section>
+            </>
+          )}
+        </ArchiveSectionShell>
+        <ScheduledBackups />
+        <ImportHistory />
+      </section>
+    </div>
   );
 }

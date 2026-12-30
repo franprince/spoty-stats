@@ -865,6 +865,13 @@ function Workspace({
     },
     [updateSectionParam],
   );
+  const openLifeChapter = useCallback(
+    (chapterId: string) => {
+      if (!isValidChapterRecordId(chapterId)) return;
+      navigate({ tab: 'explore', section: 'chapters', chapter: chapterId });
+    },
+    [navigate],
+  );
   const readHomeMonth = useCallback(() => readLocation().month, []);
   const currentMonth =
     typeof window === 'undefined' ? month : readLocation().month;
@@ -1030,6 +1037,8 @@ function Workspace({
       archiveEmpty &&
       !coverageHasReviewRecords);
   const openImport = () => navigate({ tab: 'data', section: 'import' });
+  const openMilestones = () =>
+    navigate({ tab: 'moments', section: 'milestones' });
   const openConnections = () =>
     navigate({ tab: 'data', section: 'connections' });
   const onAllHistory = () => update('range', 'all');
@@ -1160,6 +1169,8 @@ function Workspace({
       query={query}
       timezone={filters.timezone}
       onOpenJourney={openArtistJourney}
+      onOpenActivityDay={openActivityDay}
+      onOpenLifeChapter={openLifeChapter}
     >
       <div className="app-shell">
         <a className="skip-link" href="#main-content">
@@ -1477,6 +1488,7 @@ function Workspace({
                     archiveEmpty={archiveEmpty}
                     day={location.day}
                     onDayChange={setOnThisDay}
+                    onOpenActivityDay={openActivityDay}
                     recovery={filterRecovery}
                   />
                 )}
@@ -1535,6 +1547,7 @@ function Workspace({
                     onStoryMetricChange={setStoryMetric}
                     onChapterChange={setLifeChapter}
                     onFilterChapter={filterByChapter}
+                    onOpenActivityDay={openActivityDay}
                     archiveEmpty={archiveEmpty}
                     journeyLaunch={journeyLaunch}
                     onReturnFromJourney={(from) => {
@@ -1571,6 +1584,7 @@ function Workspace({
                     onOpenActivityDay={openActivityDay}
                     recovery={filterRecovery}
                     onOpenImport={openImport}
+                    onOpenMilestones={openMilestones}
                   />
                 )}
               </SectionShell>

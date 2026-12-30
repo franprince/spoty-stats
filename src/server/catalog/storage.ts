@@ -130,9 +130,19 @@ export function mergeCatalog(
         v !== undefined &&
         v !== '' &&
         (!Array.isArray(v) || v.length > 0);
-      const oldSource = base.fields?.[key]?.source ?? base.source;
+      const oldField = next.fields[key];
+      const oldSource = oldField?.source ?? base.source;
+      const oldStatus = oldField?.status;
       if (
         source === 'legacy-cache' &&
+        JSON.stringify(existing) === JSON.stringify(incoming)
+      )
+        continue;
+      if (
+        previous &&
+        source === 'recent-api' &&
+        priority[oldSource] >= priority[source] &&
+        oldStatus !== 'stale' &&
         JSON.stringify(existing) === JSON.stringify(incoming)
       )
         continue;

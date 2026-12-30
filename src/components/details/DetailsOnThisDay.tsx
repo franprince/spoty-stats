@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { number } from '../../api';
 import type { EntityOnThisDay } from '../../shared/types';
 import { listens } from '../home/format';
+import { ActivityDayLink } from '../ui';
 import { resolveDetailsOnThisDay } from './on-this-day-model';
 
 const dayName = new Intl.DateTimeFormat('en', {
@@ -23,12 +24,14 @@ export function DetailsOnThisDay({
   name,
   query,
   onThisDay,
+  onOpenActivityDay,
 }: {
   kind: 'artist' | 'track';
   entityKey: string;
   name: string;
   query: string;
   onThisDay?: EntityOnThisDay | null;
+  onOpenActivityDay?: (day: string) => void;
 }) {
   const headingId = useId();
   const client = useQueryClient();
@@ -41,6 +44,7 @@ export function DetailsOnThisDay({
   });
   if (!resolved) return null;
   const day = dayName.format(new Date(resolved.dayIso + 'T00:00:00Z'));
+  const monthDay = resolved.dayIso.slice(5);
   return (
     <section aria-labelledby={headingId}>
       <h3 id={headingId}>On this day</h3>
@@ -49,14 +53,28 @@ export function DetailsOnThisDay({
         {kind === 'artist' ? 'artists' : 'songs'}:
       </p>
       <ol className="details-day-list">
-        {resolved.places.map((place) => (
-          <li key={place.year}>
-            <span className="details-day-year">{place.year}</span>
-            <span>
-              number {number(place.place)} · {listens(place.events)}
-            </span>
-          </li>
-        ))}
+        {resolved.places.map((place) => {
+          const anniversaryDay =
+            Number.isInteger(place.year) && place.year >= 0
+              ? `${String(place.year).padStart(4, '0')}-${monthDay}`
+              : '';
+          return (
+            <li key={place.year}>
+              <div className="details-day-main">
+                <span className="details-day-year">{place.year}</span>
+                <span>
+                  number {number(place.place)} · {listens(place.events)}
+                </span>
+              </div>
+              <ActivityDayLink
+                day={anniversaryDay}
+                onOpenActivityDay={onOpenActivityDay}
+                includeDayInAccessibleName
+                className="details-row-link"
+              />
+            </li>
+          );
+        })}
       </ol>
     </section>
   );

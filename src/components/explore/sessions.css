@@ -147,6 +147,11 @@
     font-weight: 400;
     letter-spacing: 0;
   }
+  .session-activity-link {
+    gap: var(--space-4);
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
 
   .session-openers h4 {
     font-size: var(--fs-lead);
@@ -224,6 +229,7 @@
   }
   .album-run-grid li > div {
     display: grid;
+    flex: 1 1 auto;
     gap: 2px;
     min-width: 0;
     overflow-wrap: anywhere;
@@ -255,6 +261,18 @@
   .album-run-grid small {
     color: var(--muted);
     font-size: var(--fs-meta);
+  }
+  .album-run-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-4) var(--space-12);
+  }
+  .album-run-activity-link {
+    gap: var(--space-4);
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
   }
   .album-run-years {
     max-width: 620px;

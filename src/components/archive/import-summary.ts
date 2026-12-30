@@ -1,4 +1,5 @@
 import { number } from '../../api';
+import { locationSearch, parseUrlFilters } from '../../navigation';
 import { createFormatterCache } from '../../shared/intl-cache';
 import type { Milestone } from '../../shared/milestones';
 import { tierOf } from '../motion/certification';
@@ -133,4 +134,13 @@ export function allHistoryQuery(query: string): string {
   params.set('from', '');
   params.set('to', '');
   return params.toString();
+}
+
+/** The Moments -> Milestones URL preserving the active URL filters. */
+export function milestonesHref(query: string): string {
+  return locationSearch({
+    tab: 'moments',
+    section: 'milestones',
+    filters: parseUrlFilters(new URLSearchParams(query)),
+  });
 }

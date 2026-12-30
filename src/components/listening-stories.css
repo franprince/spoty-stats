@@ -880,6 +880,11 @@
     color: var(--muted);
     margin-top: var(--space-4);
   }
+  .genre-contributor-empty {
+    margin: var(--space-16) 0;
+    color: var(--muted);
+    font-size: var(--fs-meta);
+  }
   .turning-art-cards {
     display: flex;
     overflow-x: auto;

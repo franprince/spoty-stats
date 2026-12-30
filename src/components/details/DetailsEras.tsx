@@ -50,7 +50,8 @@ export function DetailsEras({
   );
   const stories = useQuery({
     queryKey: erasKey,
-    queryFn: () => api<unknown>('/api/listening-stories/eras?' + query),
+    queryFn: ({ signal }) =>
+      api<unknown>('/api/listening-stories/eras?' + query, { signal }),
     enabled: asked,
     initialData: () => client.getQueryData<unknown>(storiesKey),
     // Cached eras are reused, not downloaded again on every open; a data

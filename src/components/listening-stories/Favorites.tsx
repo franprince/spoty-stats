@@ -171,12 +171,13 @@ export const Favorites = memo(function Favorites({ query }: { query: string }) {
   // Each timeline is its own request: one kind, one measure, only once shown.
   const result = useQuery({
     queryKey: ['listening-stories', query, 'favorites', kind, metric],
-    queryFn: () => {
+    queryFn: ({ signal }) => {
       const params = new URLSearchParams(query);
       params.set('kind', kind);
       params.set('metric', metric);
       return api<FavoriteTimelinePart>(
         '/api/listening-stories/favorites?' + params,
+        { signal },
       );
     },
     enabled: shown,

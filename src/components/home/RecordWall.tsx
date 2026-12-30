@@ -80,7 +80,8 @@ export function RecordWall({
   const { ref, shown } = useShown<HTMLElement>();
   const timeline = useQuery({
     queryKey: ['home-timeline', query],
-    queryFn: () => api<HomeTimeline>('/api/home-timeline?' + query),
+    queryFn: ({ signal }) =>
+      api<HomeTimeline>('/api/home-timeline?' + query, { signal }),
     enabled: shared || shown,
     staleTime: Infinity,
   });

@@ -52,17 +52,21 @@ import {
   type PanelProps,
 } from './panel-query';
 
-const load = (params: string) => async () => {
-  const body = await api<MilestonesResult>('/api/milestones?' + params);
-  if (
-    !body ||
-    !Array.isArray(body.reached) ||
-    !Array.isArray(body.upcoming) ||
-    (body.next !== null && !body.next?.listens)
-  )
-    throw new Error('Unexpected response.');
-  return body;
-};
+const load =
+  (params: string) =>
+  async ({ signal }: { signal: AbortSignal }) => {
+    const body = await api<MilestonesResult>('/api/milestones?' + params, {
+      signal,
+    });
+    if (
+      !body ||
+      !Array.isArray(body.reached) ||
+      !Array.isArray(body.upcoming) ||
+      (body.next !== null && !body.next?.listens)
+    )
+      throw new Error('Unexpected response.');
+    return body;
+  };
 /** How far along from the previous mark to the next one; the meter clamps it. */
 const fill = (from: number, threshold: number, remaining: number) =>
   (threshold - from - remaining) / (threshold - from);

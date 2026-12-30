@@ -112,9 +112,10 @@ export function RediscoveryQueue({
   const timezone = detailParams.get('timezone') || 'UTC';
   const rediscovery = useQuery({
     queryKey: ['explore-rediscovery', query],
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       api<{ anchor: string | null; items: RediscoveryItem[] }>(
         '/api/explore/rediscovery?' + new URLSearchParams(query),
+        { signal },
       ),
     enabled: active,
   });

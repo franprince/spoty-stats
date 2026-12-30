@@ -55,8 +55,35 @@ function mount(section: string, rankingKind: 'tracks' | 'artists' = 'tracks') {
   };
 }
 
+const rankingPage = (
+  source: DashboardReport,
+  events = source.summary.events,
+) => ({
+  kind: 'tracks',
+  total: events > 0 ? source.tracks.length : 0,
+  offset: 0,
+  limit: 50,
+  period: source.period,
+  selection: {
+    events,
+    measured_ms: events > 0 ? source.summary.measured_ms : 0,
+  },
+  items:
+    events > 0
+      ? source.tracks.map((item, index) => ({ ...item, rank: index + 1 }))
+      : [],
+});
+
 it('Top lists renders one unified rankings view with a compact spotlight and on-demand countdown', async () => {
   const user = userEvent.setup();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string) =>
+      Response.json(
+        input.startsWith('/api/rankings') ? rankingPage(withWeek) : {},
+      ),
+    ),
+  );
   mount('top');
   // One unified category switcher and heading, no stacked countdown or full chart.
   expect(
@@ -72,7 +99,7 @@ it('Top lists renders one unified rankings view with a compact spotlight and on-
     screen.queryByRole('heading', { name: 'The full chart' }),
   ).not.toBeInTheDocument();
 
-  const spotlight = screen.getByRole('region', {
+  const spotlight = await screen.findByRole('region', {
     name: 'Number one spotlight',
   });
   expect(within(spotlight).getByText('No. 1')).toBeInTheDocument();
@@ -216,19 +243,13 @@ it('opens and focuses the weekly board without the video studio from Top lists',
       if (input.startsWith('/api/weekly-favorites'))
         return Response.json({ weekly: withWeek.weekly });
       if (input.startsWith('/api/rankings'))
-        return Response.json({
-          kind: 'tracks',
-          total: 0,
-          offset: 0,
-          limit: 50,
-          items: [],
-        });
+        return Response.json(rankingPage(withWeek));
       return Response.json({});
     }),
   );
   const { onSection, select } = mount('top');
   await user.click(
-    screen.getByRole('button', { name: 'See weekly favorites' }),
+    await screen.findByRole('button', { name: 'See weekly favorites' }),
   );
   expect(onSection).toHaveBeenCalledWith('weekly');
   select('weekly');
@@ -415,12 +436,18 @@ it('keeps Rankings mounted and preserves the search input when rankingKind chang
   expect(searchInput).toHaveValue('radiohead');
 });
 
-it('renders the weekly favorites link from summary.events when report.weekly is absent', () => {
-  const withoutWeekly: DashboardReport = { ...report };
-  delete withoutWeekly.weekly;
+it('renders the weekly favorites link from ranking selection totals without a report', async () => {
+  let events = report.summary.events;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string) =>
+      Response.json(
+        input.startsWith('/api/rankings') ? rankingPage(report, events) : {},
+      ),
+    ),
+  );
   const { rerender } = renderWithQuery(
     <Favorites
-      report={withoutWeekly}
       query="timezone=UTC"
       section="top"
       rankingKind="tracks"
@@ -429,23 +456,22 @@ it('renders the weekly favorites link from summary.events when report.weekly is 
     />,
   );
   expect(
-    screen.getByRole('button', { name: 'See weekly favorites' }),
+    await screen.findByRole('button', { name: 'See weekly favorites' }),
   ).toBeInTheDocument();
 
+  events = 0;
   rerender(
     <Favorites
-      report={{
-        ...withoutWeekly,
-        summary: { ...withoutWeekly.summary, events: 0 },
-      }}
-      query="timezone=UTC"
+      query="range=28d&timezone=UTC"
       section="top"
       rankingKind="tracks"
       onSection={vi.fn()}
       onKindChange={vi.fn()}
     />,
   );
-  expect(
-    screen.queryByRole('button', { name: 'See weekly favorites' }),
-  ).not.toBeInTheDocument();
+  await waitFor(() =>
+    expect(
+      screen.queryByRole('button', { name: 'See weekly favorites' }),
+    ).not.toBeInTheDocument(),
+  );
 });

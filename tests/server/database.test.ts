@@ -155,6 +155,160 @@ describe('readRevisionState', () => {
     db.run("DELETE FROM state WHERE key='revision'");
     expect(readArchiveCatalogStamp(db)).toBe(':');
   });
+
+  test('preserves rotate_revision_lineage across reopens and upgrades with an independent stories lineage trigger', () => {
+    function stateTriggers(db: Database) {
+      return db
+        .query<{ rowid: number; name: string; sql: string }, []>(
+          "SELECT rowid, name, sql FROM sqlite_master WHERE type='trigger' AND tbl_name='state' ORDER BY name",
+        )
+        .all();
+    }
+
+    function schemaVersion(db: Database) {
+      return db
+        .query<{ schema_version: number }, []>('PRAGMA schema_version')
+        .get()!.schema_version;
+    }
+
+    // 1. New database: both triggers exist and reopening does not drop/recreate triggers or bump schema_version.
+    const freshPath = join(createTempDir('spoty-lineage-new-'), 'archive.db');
+    const fresh = openDatabase(freshPath);
+    let freshVersion: number;
+    let freshTriggers: { rowid: number; name: string; sql: string }[];
+    try {
+      freshTriggers = stateTriggers(fresh);
+      expect(freshTriggers.map((t) => t.name)).toEqual([
+        'rotate_revision_lineage',
+        'rotate_stories_lineage',
+      ]);
+      freshVersion = schemaVersion(fresh);
+    } finally {
+      fresh.close();
+    }
+
+    const reopenedFresh = trackDatabase(openDatabase(freshPath));
+    expect(schemaVersion(reopenedFresh)).toBe(freshVersion);
+    expect(stateTriggers(reopenedFresh)).toEqual(freshTriggers);
+
+    // 2. Existing pre-upgrade v2 database: upgrading preserves rotate_revision_lineage untouched and adds rotate_stories_lineage.
+    const legacyPath = join(
+      createTempDir('spoty-lineage-legacy-'),
+      'archive.db',
+    );
+    const legacy = openDatabase(legacyPath);
+    let legacyRevTrigger: { rowid: number; name: string; sql: string };
+    try {
+      legacy.run(`
+        DELETE FROM state WHERE key IN ('stories_revision', 'stories_lineage');
+        DROP TRIGGER IF EXISTS rotate_stories_lineage;
+      `);
+      const before = stateTriggers(legacy);
+      expect(before.map((t) => t.name)).toEqual(['rotate_revision_lineage']);
+      legacyRevTrigger = before[0];
+    } finally {
+      legacy.close();
+    }
+
+    const upgraded = openDatabase(legacyPath);
+    let upgradedVersion: number;
+    let upgradedTriggers: { rowid: number; name: string; sql: string }[];
+    try {
+      upgradedTriggers = stateTriggers(upgraded);
+      expect(upgradedTriggers.map((t) => t.name)).toEqual([
+        'rotate_revision_lineage',
+        'rotate_stories_lineage',
+      ]);
+      expect(upgradedTriggers[0]).toEqual(legacyRevTrigger);
+      upgradedVersion = schemaVersion(upgraded);
+    } finally {
+      upgraded.close();
+    }
+
+    const reopenedUpgraded = trackDatabase(openDatabase(legacyPath));
+    expect(schemaVersion(reopenedUpgraded)).toBe(upgradedVersion);
+    expect(stateTriggers(reopenedUpgraded)).toEqual(upgradedTriggers);
+  });
+
+  test('each counter rotates only its own lineage and aborted transactions preserve lineages in new and existing databases', () => {
+    function assertIsolationAndRollback(db: Database) {
+      const s0 = readRevisionState(db);
+      expect(s0.revision).toBe('0');
+      expect(s0.catalog_revision).toBe('0');
+      expect(s0.stories_revision).toBe('0');
+      expect(s0.revision_lineage).toMatch(/^[0-9a-f]{32}$/);
+      expect(s0.catalog_lineage).toMatch(/^[0-9a-f]{32}$/);
+      expect(s0.stories_lineage).toMatch(/^[0-9a-f]{32}$/);
+
+      // Updating revision rotates only revision_lineage.
+      bumpRevision(db);
+      const s1 = readRevisionState(db);
+      expect(s1.revision).toBe('1');
+      expect(s1.revision_lineage).toMatch(/^[0-9a-f]{32}$/);
+      expect(s1.revision_lineage).not.toBe(s0.revision_lineage);
+      expect(s1.catalog_lineage).toBe(s0.catalog_lineage);
+      expect(s1.stories_lineage).toBe(s0.stories_lineage);
+
+      // Updating catalog_revision rotates only catalog_lineage.
+      writeState(db, 'catalog_revision', '1');
+      const s2 = readRevisionState(db);
+      expect(s2.catalog_revision).toBe('1');
+      expect(s2.catalog_lineage).toMatch(/^[0-9a-f]{32}$/);
+      expect(s2.catalog_lineage).not.toBe(s1.catalog_lineage);
+      expect(s2.revision_lineage).toBe(s1.revision_lineage);
+      expect(s2.stories_lineage).toBe(s1.stories_lineage);
+
+      // Updating stories_revision rotates only stories_lineage.
+      bumpStoriesRevision(db);
+      const s3 = readRevisionState(db);
+      expect(s3.stories_revision).toBe('1');
+      expect(s3.stories_lineage).toMatch(/^[0-9a-f]{32}$/);
+      expect(s3.stories_lineage).not.toBe(s2.stories_lineage);
+      expect(s3.revision_lineage).toBe(s2.revision_lineage);
+      expect(s3.catalog_lineage).toBe(s2.catalog_lineage);
+
+      // No-op updates (same value) do not rotate any lineage.
+      writeState(db, 'revision', s3.revision!);
+      writeState(db, 'catalog_revision', s3.catalog_revision!);
+      writeState(db, 'stories_revision', s3.stories_revision!);
+      expect(readRevisionState(db)).toEqual(s3);
+
+      // Aborted transactions preserve counters and all three lineages.
+      for (const mutate of [
+        () => bumpRevision(db),
+        () => writeState(db, 'catalog_revision', '99'),
+        () => bumpStoriesRevision(db),
+      ]) {
+        expect(() =>
+          db.transaction(() => {
+            mutate();
+            throw new Error('abort');
+          })(),
+        ).toThrow('abort');
+        expect(readRevisionState(db)).toEqual(s3);
+      }
+    }
+
+    // New database.
+    assertIsolationAndRollback(database());
+
+    // Existing pre-upgrade v2 database upgraded on openDatabase.
+    const existingPath = join(
+      createTempDir('spoty-lineage-existing-'),
+      'archive.db',
+    );
+    const preUpgrade = openDatabase(existingPath);
+    try {
+      preUpgrade.run(`
+        DELETE FROM state WHERE key IN ('stories_revision', 'stories_lineage');
+        DROP TRIGGER IF EXISTS rotate_stories_lineage;
+      `);
+    } finally {
+      preUpgrade.close();
+    }
+    const upgraded = trackDatabase(openDatabase(existingPath));
+    assertIsolationAndRollback(upgraded);
+  });
 });
 
 describe('createObservationContextWriter', () => {

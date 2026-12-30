@@ -349,16 +349,17 @@ export function openDatabase(
     INSERT OR IGNORE INTO state VALUES ('revision_lineage', lower(hex(randomblob(16))));
     INSERT OR IGNORE INTO state VALUES ('catalog_lineage', lower(hex(randomblob(16))));
     INSERT OR IGNORE INTO state VALUES ('stories_lineage', lower(hex(randomblob(16))));
-    DROP TRIGGER IF EXISTS rotate_revision_lineage;
-    CREATE TRIGGER rotate_revision_lineage AFTER UPDATE OF value ON state
-      WHEN NEW.key IN ('revision','catalog_revision','stories_revision') AND NEW.value IS NOT OLD.value
+    CREATE TRIGGER IF NOT EXISTS rotate_revision_lineage AFTER UPDATE OF value ON state
+      WHEN NEW.key IN ('revision','catalog_revision') AND NEW.value IS NOT OLD.value
       BEGIN
         UPDATE state SET value=lower(hex(randomblob(16)))
-          WHERE key=CASE NEW.key
-            WHEN 'revision' THEN 'revision_lineage'
-            WHEN 'catalog_revision' THEN 'catalog_lineage'
-            ELSE 'stories_lineage'
-          END;
+          WHERE key=CASE NEW.key WHEN 'revision' THEN 'revision_lineage' ELSE 'catalog_lineage' END;
+      END;
+    CREATE TRIGGER IF NOT EXISTS rotate_stories_lineage AFTER UPDATE OF value ON state
+      WHEN NEW.key = 'stories_revision' AND NEW.value IS NOT OLD.value
+      BEGIN
+        UPDATE state SET value=lower(hex(randomblob(16)))
+          WHERE key='stories_lineage';
       END;
     CREATE TABLE IF NOT EXISTS catalog_associations (
       name TEXT NOT NULL, artist TEXT NOT NULL, track_id TEXT NOT NULL,

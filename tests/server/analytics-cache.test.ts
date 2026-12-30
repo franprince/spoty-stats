@@ -2613,9 +2613,10 @@ test('existing v2 trigger upgrades on open, stories_lineage isolates restored ar
   const { db, path } = database(true);
   importHistory(db, 'one.json', [row(1)]);
 
-  // Simulate a pre-upgrade v2 database with the old 2-key rotate_revision_lineage trigger.
+  // Simulate a pre-upgrade v2 database without stories_revision, stories_lineage, or rotate_stories_lineage.
   db.run(`
     DELETE FROM state WHERE key IN ('stories_revision', 'stories_lineage');
+    DROP TRIGGER IF EXISTS rotate_stories_lineage;
     DROP TRIGGER IF EXISTS rotate_revision_lineage;
     CREATE TRIGGER rotate_revision_lineage AFTER UPDATE OF value ON state
       WHEN NEW.key IN ('revision','catalog_revision') AND NEW.value IS NOT OLD.value

@@ -105,6 +105,18 @@ function mockApi(
         artists: [],
         albums: [],
       };
+    } else if (input.startsWith('/api/rankings')) {
+      const kind =
+        new URL(input, 'http://local').searchParams.get('kind') ?? 'tracks';
+      body = {
+        kind,
+        total: 0,
+        offset: 0,
+        limit: 50,
+        items: [],
+        period: { from: null, to: null },
+        selection: { events: 0, measured_ms: 0 },
+      };
     } else if (input.startsWith('/api/report')) {
       body = {
         coverage,
@@ -714,7 +726,7 @@ describe('empty-archive onboarding and import routing', () => {
     );
 
     cleanup();
-    mockApi({ populated: true });
+    const topApi = mockApi({ populated: true });
     mountApp('/?tab=favorites&section=top');
     expect(
       await screen.findByRole('heading', {
@@ -724,6 +736,9 @@ describe('empty-archive onboarding and import routing', () => {
     expect(
       screen.queryByRole('heading', { name: 'Your archive is empty' }),
     ).toBeNull();
+    expect(
+      topApi.mock.calls.some(([url]) => url.startsWith('/api/report')),
+    ).toBe(false);
 
     cleanup();
     const onRepeatApi = mockApi({ populated: true });

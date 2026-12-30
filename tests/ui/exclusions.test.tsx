@@ -782,3 +782,191 @@ it('recovers focus to the connected opener or #main-content and auto-dismisses t
   expect(screen.queryByRole('status')).not.toBeInTheDocument();
   expect(document.getElementById('main-content')).toHaveFocus();
 });
+
+it('accesses Catalog & options as a tab for artist exclusion, recovers focus with and without the opener on keyboard Undo, and auto-dismisses', async () => {
+  await import('../../src/components/EntityDetails');
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const user = userEvent.setup({
+    advanceTimers: (ms) => {
+      act(() => {
+        vi.advanceTimersByTime(ms);
+      });
+    },
+  });
+  const artistItem: Ranking = {
+    ...item,
+    key: 'artist',
+    name: 'Artist',
+    artist: 'Artist',
+    uri: null,
+  };
+  const artistRule: ListeningExclusion = {
+    id: 'c'.repeat(64),
+    kind: 'artist',
+    name: 'Artist',
+    artist: 'Artist',
+    members: ['artist'],
+    created_at: '2026-09-28T12:00:00Z',
+  };
+  let resolveDelete: (() => void) | null = null;
+  stubDialog();
+  const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+    if (init?.method === 'POST' && url === '/api/exclusions') {
+      return response(artistRule);
+    }
+    if (init?.method === 'DELETE' && url === '/api/exclusions') {
+      await new Promise<void>((resolve) => {
+        resolveDelete = resolve;
+      });
+      return response({ removed: true });
+    }
+    if (url.startsWith('/api/entity')) {
+      return response({
+        ...detail,
+        kind: 'artist',
+        key: 'artist',
+        music_track: undefined,
+        music_artist: true,
+        name: 'Artist',
+      });
+    }
+    throw new Error(`Unexpected request: ${url}`);
+  });
+  vi.stubGlobal('fetch', fetcher);
+
+  function ArtistOpenerHarness() {
+    const controller = useEntityDetails();
+    const [showOpener, setShowOpener] = useState(true);
+    return (
+      <main id="main-content" tabIndex={-1}>
+        {showOpener && (
+          <button
+            type="button"
+            onClick={() =>
+              controller?.openEntityDetails({
+                kind: 'artist',
+                item: artistItem,
+              })
+            }
+          >
+            Open artist {artistItem.name}
+          </button>
+        )}
+        <button type="button" onClick={() => setShowOpener(false)}>
+          Disconnect artist opener
+        </button>
+      </main>
+    );
+  }
+
+  mount(
+    <EntityDetailsProvider query="content=music&timezone=UTC" timezone="UTC">
+      <ArtistOpenerHarness />
+    </EntityDetailsProvider>,
+  );
+
+  // Case 1: Access Catalog & options as a tab with opener connected -> keyboard Undo recovers focus to opener and auto-dismisses.
+  const opener = screen.getByRole('button', { name: 'Open artist Artist' });
+  await user.click(opener);
+  const catalogTab = await screen.findByRole('tab', {
+    name: 'Catalog & options',
+  });
+  await user.click(catalogTab);
+  expect(catalogTab).toHaveAttribute('aria-selected', 'true');
+  await user.click(
+    await screen.findByRole('button', { name: 'Exclude artist Artist' }),
+  );
+  await user.click(screen.getByRole('button', { name: 'Confirm exclude' }));
+
+  expect(await screen.findByRole('status')).toHaveTextContent(
+    'Excluded “Artist” from listening calculations.',
+  );
+  expect(screen.getByRole('button', { name: 'Undo' })).toHaveFocus();
+
+  await user.keyboard('{Enter}');
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Undoing…' })).toBeDisabled(),
+  );
+  await act(async () => {
+    resolveDelete!();
+    resolveDelete = null;
+  });
+
+  await waitFor(() =>
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Restored “Artist” to listening calculations.',
+    ),
+  );
+  expect(
+    screen.queryByRole('button', { name: 'Undo' }),
+  ).not.toBeInTheDocument();
+  expect(opener).toHaveFocus();
+
+  await act(async () => {
+    vi.advanceTimersByTime(4100);
+  });
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  expect(opener).toHaveFocus();
+
+  // Case 2: Access Catalog & options as a tab with opener disconnected -> keyboard Undo recovers focus to #main-content and auto-dismisses.
+  await user.click(opener);
+  const catalogTabAgain = await screen.findByRole('tab', {
+    name: 'Catalog & options',
+  });
+  await user.click(catalogTabAgain);
+  expect(catalogTabAgain).toHaveAttribute('aria-selected', 'true');
+  await user.click(
+    await screen.findByRole('button', { name: 'Exclude artist Artist' }),
+  );
+  await user.click(screen.getByRole('button', { name: 'Confirm exclude' }));
+
+  expect(await screen.findByRole('status')).toHaveTextContent(
+    'Excluded “Artist” from listening calculations.',
+  );
+  const undoBtn = screen.getByRole('button', { name: 'Undo' });
+  expect(undoBtn).toHaveFocus();
+
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Disconnect artist opener' }),
+  );
+  expect(
+    screen.queryByRole('button', { name: 'Open artist Artist' }),
+  ).not.toBeInTheDocument();
+  undoBtn.focus();
+
+  await user.keyboard('{Enter}');
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Undoing…' })).toBeDisabled(),
+  );
+  await act(async () => {
+    resolveDelete!();
+    resolveDelete = null;
+  });
+
+  await waitFor(() =>
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Restored “Artist” to listening calculations.',
+    ),
+  );
+  expect(
+    screen.queryByRole('button', { name: 'Undo' }),
+  ).not.toBeInTheDocument();
+  expect(document.getElementById('main-content')).toHaveFocus();
+
+  await act(async () => {
+    vi.advanceTimersByTime(4100);
+  });
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  expect(document.getElementById('main-content')).toHaveFocus();
+
+  const deleteCalls = fetcher.mock.calls.filter(
+    ([url, init]) => url === '/api/exclusions' && init?.method === 'DELETE',
+  );
+  expect(deleteCalls).toHaveLength(2);
+  expect(JSON.parse(deleteCalls[0][1]!.body as string)).toEqual({
+    id: artistRule.id,
+  });
+  expect(JSON.parse(deleteCalls[1][1]!.body as string)).toEqual({
+    id: artistRule.id,
+  });
+});

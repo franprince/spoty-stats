@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useId, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { FileMusic } from 'lucide-react';
 import { api, number } from '../../api';
+import { isPlainLeftClick } from '../../navigation';
 import type { Milestones } from '../../shared/milestones';
 import { Medal } from '../motion/Medal';
 import { MomentReplay } from '../motion/MomentReplay';
@@ -13,14 +14,13 @@ import type { ArchiveData } from './types';
 import {
   allHistoryQuery,
   importedOn,
+  milestonesHref,
   planImportUnlocks,
   rangeLines,
   shortCount,
 } from './import-summary';
 import { snapshot, type StoredSummary } from './import-tape';
 import './import-summary.css';
-
-const MILESTONES_PATH = '/?tab=moments&section=milestones';
 
 /** Change what is kept of the summary, never undoing what is already set. */
 export type SummaryUpdate = (summary: StoredSummary) => StoredSummary;
@@ -37,12 +37,14 @@ export default function ImportSummary({
   query,
   onChange,
   onDone,
+  onOpenMilestones,
 }: {
   summary: StoredSummary;
   /** The app's filters: their content and minimum pick the milestones. */
   query: string;
   onChange: (update: SummaryUpdate) => void;
   onDone: () => void;
+  onOpenMilestones?: () => void;
 }) {
   const client = useQueryClient();
   const params = new URLSearchParams(query);
@@ -234,20 +236,13 @@ export default function ImportSummary({
         {unlocked.length > 0 && (
           <a
             className="ui-button"
-            href={MILESTONES_PATH}
+            href={milestonesHref(query)}
             onClick={(event) => {
-              if (
-                event.button !== 0 ||
-                event.metaKey ||
-                event.ctrlKey ||
-                event.shiftKey ||
-                event.altKey
-              )
+              if (!onOpenMilestones || !isPlainLeftClick(event.nativeEvent)) {
                 return;
+              }
               event.preventDefault();
-              history.pushState(null, '', MILESTONES_PATH);
-              dispatchEvent(new PopStateEvent('popstate'));
-              document.scrollingElement?.scrollTo?.({ top: 0 });
+              onOpenMilestones();
             }}
           >
             See them in Milestones

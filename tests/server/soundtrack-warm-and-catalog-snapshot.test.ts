@@ -13,7 +13,6 @@ import {
 import {
   soundtrackBounds,
   soundtrackChoices,
-  soundtrackSetup,
 } from '../../src/server/soundtrack';
 import type { CatalogItem, CatalogKind } from '../../src/shared/types';
 import { uri as trackUri, closeDatabases, memory } from './fixtures/database';
@@ -99,7 +98,7 @@ test('createCalculator /api/soundtrack and /api/soundtrack/choices reuse warm st
   }
 });
 
-test('soundtrackSetup reuses injected statisticalEvents and catalog without querying effective_events', () => {
+test('soundtrackBounds and soundtrackChoices reuse injected statisticalEvents and catalog without querying effective_events', () => {
   const db = memory();
   importHistory(db, 'injected.json', [
     {
@@ -119,7 +118,8 @@ test('soundtrackSetup reuses injected statisticalEvents and catalog without quer
     'spotify-api',
   );
 
-  const expected = soundtrackSetup(db, 'UTC');
+  const expectedBounds = soundtrackBounds(db, 'UTC');
+  const expectedChoices = soundtrackChoices(db);
   // Bump catalog_revision to force choiceLists recomputation without changing data.
   db.run(
     "UPDATE state SET value=CAST(value AS INTEGER)+1 WHERE key='catalog_revision'",
@@ -141,27 +141,40 @@ test('soundtrackSetup reuses injected statisticalEvents and catalog without quer
         return origSnapshot();
       },
     };
-    let loaderCalls = 0;
-    const setup = soundtrackSetup(db, 'UTC', {
+    const injectedEvents = [
+      {
+        content_type: 'music' as const,
+        occurred_at: Date.parse('2023-05-01T12:00:00Z'),
+        title: 'Track 1',
+        artist: 'Alpha',
+        uri: trackUri(1),
+      },
+    ];
+    let boundsLoaderCalls = 0;
+    const bounds = soundtrackBounds(db, 'UTC', {
       statisticalEvents: () => {
-        loaderCalls++;
-        return [
-          {
-            content_type: 'music',
-            occurred_at: Date.parse('2023-05-01T12:00:00Z'),
-            title: 'Track 1',
-            artist: 'Alpha',
-            uri: trackUri(1),
-          },
-        ];
+        boundsLoaderCalls++;
+        return injectedEvents;
+      },
+    });
+
+    expect(boundsLoaderCalls).toBe(1);
+    expect(queries.counts.effectiveEvents).toBe(0);
+    expect(bounds).toEqual(expectedBounds);
+
+    let choicesLoaderCalls = 0;
+    const choices = soundtrackChoices(db, {
+      statisticalEvents: () => {
+        choicesLoaderCalls++;
+        return injectedEvents;
       },
       catalog: spiedCatalog,
     });
 
-    expect(loaderCalls).toBe(1);
+    expect(choicesLoaderCalls).toBe(1);
     expect(snapshotCalls).toBe(1);
     expect(queries.counts.effectiveEvents).toBe(0);
-    expect(setup).toEqual(expected);
+    expect(choices).toEqual(expectedChoices);
   } finally {
     queries.restore();
   }
@@ -483,7 +496,7 @@ test('mergeCatalog immediately reflects in /api/soundtrack/choices, Listening St
   ]);
 });
 
-test('cold soundtrackSetup loads artist settings once and skips re-iterating already-seen genre allocation maps', () => {
+test('cold soundtrackChoices loads artist settings once and skips re-iterating already-seen genre allocation maps', () => {
   const db = memory();
   const records = [];
   const startMs = Date.parse('2024-01-01T00:00:00Z');
@@ -589,12 +602,12 @@ test('cold soundtrackSetup loads artist settings once and skips re-iterating alr
     };
   });
   try {
-    const setup = soundtrackSetup(db, 'UTC', {
+    const choices = soundtrackChoices(db, {
       statisticalEvents: () => events,
       catalog,
     });
-    expect(setup.genres).toEqual(['indie', 'jazz', 'rock']);
-    expect(setup.artists).toEqual([
+    expect(choices.genres).toEqual(['indie', 'jazz', 'rock']);
+    expect(choices.artists).toEqual([
       { key: 'alpha', name: 'Alpha' },
       { key: 'beta', name: 'Beta' },
       { key: 'delta', name: 'Delta' },
@@ -613,11 +626,11 @@ test('cold soundtrackSetup loads artist settings once and skips re-iterating alr
     queries.reset();
     allocationTraversals = 0;
     allocationEntryReads = 0;
-    const warm = soundtrackSetup(db, 'UTC', {
+    const warm = soundtrackChoices(db, {
       statisticalEvents: () => events,
       catalog,
     });
-    expect(warm).toEqual(setup);
+    expect(warm).toEqual(choices);
     expect(queries.counts.artistGroups).toBe(0);
     expect(queries.counts.artistGroupMembers).toBe(0);
     expect(queries.counts.artistProfiles).toBe(0);
@@ -629,7 +642,7 @@ test('cold soundtrackSetup loads artist settings once and skips re-iterating alr
   }
 });
 
-test('soundtrackSetup preserves genre normalization, Unknown exclusion, top-500 artist tie-breaking, invalidation, and minimal catalog compatibility', () => {
+test('soundtrackChoices preserves genre normalization, Unknown exclusion, top-500 artist tie-breaking, invalidation, and minimal catalog compatibility', () => {
   const db = memory();
   const startMs = Date.parse('2023-01-01T00:00:00Z');
   const records = [];
@@ -670,24 +683,24 @@ test('soundtrackSetup preserves genre normalization, Unknown exclusion, top-500 
   importHistory(db, 'top500.json', records);
 
   // 1. Empty catalog: no genres, top 500 artists ordered by play count then artist key.
-  const emptySetup = soundtrackSetup(db, 'UTC');
-  expect(emptySetup.genres).toEqual([]);
-  expect(emptySetup.artists).toHaveLength(500);
-  expect(emptySetup.artists[0]).toEqual({
+  const emptyChoices = soundtrackChoices(db);
+  expect(emptyChoices.genres).toEqual([]);
+  expect(emptyChoices.artists).toHaveLength(500);
+  expect(emptyChoices.artists[0]).toEqual({
     key: 'artist-000',
     name: 'Artist-000',
   });
-  expect(emptySetup.artists[20]).toEqual({
+  expect(emptyChoices.artists[20]).toEqual({
     key: 'artist-504',
     name: 'Artist-504',
   });
-  expect(emptySetup.artists[499]).toEqual({
+  expect(emptyChoices.artists[499]).toEqual({
     key: 'artist-498',
     name: 'Artist-498',
   });
-  expect(emptySetup.artists.some((artist) => artist.key === 'artist-499')).toBe(
-    false,
-  );
+  expect(
+    emptyChoices.artists.some((artist) => artist.key === 'artist-499'),
+  ).toBe(false);
 
   // 2. Group Artist-000 + Artist-Alias and assign an explicit profile with normalized/duplicate genres.
   const artists = createArtists(db);
@@ -721,7 +734,7 @@ test('soundtrackSetup preserves genre normalization, Unknown exclusion, top-500 
   );
 
   // Archive + catalog edits invalidate cache immediately.
-  const updated = soundtrackSetup(db, 'UTC');
+  const updated = soundtrackChoices(db);
   expect(updated.genres).toEqual(['ambient', 'folk', 'synthwave']);
   expect(updated.genres).not.toContain(unknownGenre);
   expect(updated.artists).toHaveLength(500);
@@ -751,9 +764,9 @@ test('soundtrackSetup preserves genre normalization, Unknown exclusion, top-500 
     find: () => null,
     artistById: (id: string) => (id === mockArtist.id ? mockArtist : null),
   } as unknown as ReturnType<typeof createCatalog>;
-  const minimalSetup = soundtrackSetup(db, 'UTC', {
+  const minimalChoices = soundtrackChoices(db, {
     catalog: minimalCatalog,
   });
-  expect(minimalSetup.genres).toEqual(['dream pop', 'shoegaze']);
-  expect(minimalSetup.artists).toEqual(updated.artists);
+  expect(minimalChoices.genres).toEqual(['dream pop', 'shoegaze']);
+  expect(minimalChoices.artists).toEqual(updated.artists);
 });

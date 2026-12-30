@@ -8,7 +8,6 @@ import type {
   SoundtrackChoices,
   SoundtrackData,
   SoundtrackOptions,
-  SoundtrackSetup,
   SoundtrackStep,
 } from '../shared/soundtrack';
 import type { Observation } from '../shared/types';
@@ -52,7 +51,7 @@ export type SoundtrackBoundsOptions = {
   >[];
 };
 
-export type SoundtrackSetupOptions = {
+export type SoundtrackChoicesOptions = {
   statisticalEvents?: () => readonly SoundtrackEvent[];
   catalog?: ReturnType<typeof createCatalog>;
 };
@@ -251,20 +250,35 @@ const choiceLists = new WeakMap<
   Database,
   { stamp: string } & SoundtrackChoices
 >();
+/** Compute date bounds for the studio without scanning genre or artist choices. */
+export function soundtrackBounds(
+  db: Database,
+  zone: unknown,
+  options: SoundtrackBoundsOptions = {},
+): SoundtrackBounds {
+  const tz = timezone(zone);
+  const loadStatisticalEvents =
+    options.statisticalEvents ?? (() => statisticalEvents(db));
+  const events = loadStatisticalEvents();
+  const { first, last } = musicTimestampRange(events);
+  return boundsFromTimestamps(db, tz, first, last);
+}
 /**
- * What the studio offers to exclude: every known genre among the counted
- * music listens, in alphabetical order, and the 500 most played artists.
+ * Compute timezone-independent exclusion choices: every known genre among the
+ * counted music listens, in alphabetical order, and the 500 most played artists.
  * Kept in memory until the archive or catalog changes.
  */
-function choicesFromMusic(
+export function soundtrackChoices(
   db: Database,
-  events: readonly SoundtrackEvent[],
-  catalog?: ReturnType<typeof createCatalog>,
+  options: SoundtrackChoicesOptions = {},
 ): SoundtrackChoices {
   const stamp = readArchiveCatalogStamp(db);
   const kept = choiceLists.get(db);
   if (kept?.stamp === stamp)
     return { genres: kept.genres, artists: kept.artists };
+  const loadStatisticalEvents =
+    options.statisticalEvents ?? (() => statisticalEvents(db));
+  const events = loadStatisticalEvents();
   const settings = exportArtistSettings(db);
   const profiles = new Map(
     settings.artist_profiles.map((profile) => [
@@ -272,7 +286,10 @@ function choicesFromMusic(
       profile.artist_id,
     ]),
   );
-  const allocate = genreAllocator(catalog ?? createCatalog(db), profiles);
+  const allocate = genreAllocator(
+    options.catalog ?? createCatalog(db),
+    profiles,
+  );
   const artistFor = artistResolver(db, settings);
   const seenAllocations = new Set<GenreAllocation>();
   const genres = new Set<string>();
@@ -305,48 +322,6 @@ function choicesFromMusic(
   };
   choiceLists.set(db, { stamp, ...choices });
   return choices;
-}
-/** Compute date bounds for the studio without scanning genre or artist choices. */
-export function soundtrackBounds(
-  db: Database,
-  zone: unknown,
-  options: SoundtrackBoundsOptions = {},
-): SoundtrackBounds {
-  const tz = timezone(zone);
-  const loadStatisticalEvents =
-    options.statisticalEvents ?? (() => statisticalEvents(db));
-  const events = loadStatisticalEvents();
-  const { first, last } = musicTimestampRange(events);
-  return boundsFromTimestamps(db, tz, first, last);
-}
-/** Compute timezone-independent exclusion choices (known genres and top 500 artists). */
-export function soundtrackChoices(
-  db: Database,
-  options: SoundtrackSetupOptions = {},
-): SoundtrackChoices {
-  const stamp = readArchiveCatalogStamp(db);
-  const kept = choiceLists.get(db);
-  if (kept?.stamp === stamp)
-    return { genres: kept.genres, artists: kept.artists };
-  const loadStatisticalEvents =
-    options.statisticalEvents ?? (() => statisticalEvents(db));
-  return choicesFromMusic(db, loadStatisticalEvents(), options.catalog);
-}
-/** Compute both bounds and choice lists from a single statisticalEvents pass. */
-export function soundtrackSetup(
-  db: Database,
-  zone: unknown,
-  options: SoundtrackSetupOptions = {},
-): SoundtrackSetup {
-  const tz = timezone(zone);
-  const loadStatisticalEvents =
-    options.statisticalEvents ?? (() => statisticalEvents(db));
-  const events = loadStatisticalEvents();
-  const { first, last } = musicTimestampRange(events);
-  return {
-    ...boundsFromTimestamps(db, tz, first, last),
-    ...choicesFromMusic(db, events, options.catalog),
-  };
 }
 const monthEnd = (day: string) =>
   new Date(Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)), 0))

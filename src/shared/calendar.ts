@@ -39,3 +39,35 @@ export function isValidMonthDay(value: unknown): value is string {
 export function isInvertedDateRange(from: string, to: string): boolean {
   return Boolean(from && to && from > to);
 }
+
+export function shiftDay(day: string, amount: number): string {
+  const date = new Date(day + 'T12:00:00Z');
+  date.setUTCDate(date.getUTCDate() + amount);
+  return date.toISOString().slice(0, 10);
+}
+
+export function monthsBefore(day: string, months: number): string {
+  const date = new Date(day + 'T12:00:00Z');
+  const originalDay = date.getUTCDate();
+  date.setUTCDate(1);
+  date.setUTCMonth(date.getUTCMonth() - months);
+  const last = new Date(
+    Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0),
+  ).getUTCDate();
+  date.setUTCDate(Math.min(originalDay, last));
+  return date.toISOString().slice(0, 10);
+}
+
+export const sixMonthsBefore = (day: string): string => monthsBefore(day, 6);
+
+export function formatLocalDay(
+  timezone: string,
+  timestamp = Date.now(),
+): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: timezone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(timestamp);
+}

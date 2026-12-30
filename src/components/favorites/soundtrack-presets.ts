@@ -1,4 +1,10 @@
-import { isValidIsoDate } from '../../shared/calendar';
+import {
+  formatLocalDay,
+  isValidIsoDate,
+  monthsBefore,
+  shiftDay,
+  sixMonthsBefore,
+} from '../../shared/calendar';
 import type { ParsedChapter } from '../../shared/chapters';
 import type { Filters } from '../../shared/types';
 import { selectedChapter } from '../filters/period-chapters';
@@ -33,32 +39,9 @@ const rollingLabels: Record<'12m' | '6m' | '28d', string> = {
   '28d': 'Last 28 days',
 };
 
-function shiftDay(day: string, amount: number): string {
-  const date = new Date(day + 'T12:00:00Z');
-  date.setUTCDate(date.getUTCDate() + amount);
-  return date.toISOString().slice(0, 10);
-}
-
-function monthsBefore(day: string, months: number): string {
-  const date = new Date(day + 'T12:00:00Z');
-  const originalDay = date.getUTCDate();
-  date.setUTCDate(1);
-  date.setUTCMonth(date.getUTCMonth() - months);
-  const last = new Date(
-    Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0),
-  ).getUTCDate();
-  date.setUTCDate(Math.min(originalDay, last));
-  return date.toISOString().slice(0, 10);
-}
-
-function formatLocalDay(timezone: string): string {
+function formatLocalDayOrUtc(timezone: string): string {
   try {
-    return new Intl.DateTimeFormat('en-CA', {
-      timeZone: timezone,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).format(Date.now());
+    return formatLocalDay(timezone);
   } catch {
     return new Date().toISOString().slice(0, 10);
   }
@@ -127,14 +110,14 @@ export function resolveDashboardPeriod(
         ? filters.content === 'music'
           ? boundsTo
           : (archive?.last_day ?? boundsTo)
-        : (archive?.day ?? formatLocalDay(filters.timezone || timezone));
+        : (archive?.day ?? formatLocalDayOrUtc(filters.timezone || timezone));
     if (!isValidIsoDate(endCandidate)) return null;
     rawTo = endCandidate;
     rawFrom =
       filters.range === '28d'
         ? shiftDay(endCandidate, -27)
         : filters.range === '6m'
-          ? monthsBefore(endCandidate, 6)
+          ? sixMonthsBefore(endCandidate)
           : monthsBefore(endCandidate, 12);
     label = rollingLabels[filters.range];
   }

@@ -1,6 +1,7 @@
 import { QueryFeedback } from '../QueryFeedback';
 import {
   useCallback,
+  useId,
   useRef,
   useState,
   type CSSProperties,
@@ -31,17 +32,23 @@ const rediscoveryFilters = navigation
   .find((item) => item.id === 'explore')!
   .sections.find((item) => item.id === 'rediscovery')!.view.filters;
 
-function downloadUris(items: RediscoveryItem[]) {
-  const uris = [
-    ...new Set(
-      items
-        .map((item) => item.uri)
-        .filter(
-          (uri): uri is string =>
-            !!uri && /^spotify:track:[a-zA-Z0-9]{22}$/.test(uri),
-        ),
-    ),
-  ];
+const SPOTIFY_TRACK_URI = /^spotify:track:[a-zA-Z0-9]{22}$/;
+
+function extractExportableUris(items: RediscoveryItem[]): {
+  uris: string[];
+  validTrackCount: number;
+} {
+  const validUris = items
+    .map((item) => item.uri)
+    .filter((uri): uri is string => !!uri && SPOTIFY_TRACK_URI.test(uri));
+  return {
+    uris: [...new Set(validUris)],
+    validTrackCount: validUris.length,
+  };
+}
+
+function downloadUris(uris: string[]) {
+  if (uris.length === 0) return;
   const blob = new Blob([uris.join('\n') + '\n'], {
     type: 'text/plain;charset=utf-8',
   });
@@ -111,15 +118,26 @@ export function RediscoveryQueue({
       ),
     enabled: active,
   });
+  const downloadNoteId = useId();
   const [front, setFront] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const root = useRef<HTMLElement>(null);
   const items = rediscovery.data?.items ?? [];
+  const { uris: exportableUris, validTrackCount } =
+    extractExportableUris(items);
   const moment = useMoment('explore-rediscovery', root, {
     ready: active && items.length > 0,
   });
   if (!active) return null;
   const count = items.length;
+  const downloadNote =
+    count === 0
+      ? null
+      : validTrackCount === 0
+        ? 'No Spotify URIs in this queue. Standard Spotify exports omit track URIs.'
+        : validTrackCount < count
+          ? `${number(validTrackCount)} of ${number(count)} tracks in this queue ${validTrackCount === 1 ? 'has' : 'have'} a valid Spotify URI.`
+          : null;
   const at = count ? ((front % count) + count) % count : 0;
   const item = items[at];
   const flip = (to: number) => {
@@ -159,8 +177,11 @@ export function RediscoveryQueue({
             <div className="crate-actions">
               {count > 0 && (
                 <button
+                  type="button"
                   className="explore-download"
-                  onClick={() => downloadUris(items)}
+                  disabled={exportableUris.length === 0}
+                  aria-describedby={downloadNote ? downloadNoteId : undefined}
+                  onClick={() => downloadUris(exportableUris)}
                 >
                   <Download size={16} aria-hidden="true" /> Download Spotify URI
                   list
@@ -168,6 +189,11 @@ export function RediscoveryQueue({
               )}
               {count > 0 && <MomentReplay moment={moment} />}
             </div>
+            {downloadNote && (
+              <p id={downloadNoteId} className="crate-download-note">
+                {downloadNote}
+              </p>
+            )}
           </div>
         </div>
         {rediscovery.data && (

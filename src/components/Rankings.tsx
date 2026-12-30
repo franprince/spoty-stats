@@ -26,10 +26,11 @@ import {
   type FilteredViewProps,
 } from './ui';
 import { lazyWithRetry } from '../lib/lazy-recovery';
+import { recoveringFromGateway } from '../lib/gateway-retry';
 import { TimeListened } from './favorites/TimeListened';
 import {
-  fetchRankingPage,
-  rankingPageQueryKey,
+  rankingPageQueryOptions,
+  rankingsRecoveryLabel,
   useRankingQuery,
   useRankingSort,
 } from './favorites/ranking-query';
@@ -200,12 +201,10 @@ function EntityRankings({
   const [countdownOpen, setCountdownOpen] = useState(false);
   const { search, term, offset, onSearchChange, rankings, tableRef, go } =
     useRankingQuery<RankingPage>(kind, query, undefined, sort);
-  // Shares the page-1 queryKey with useRankingQuery so React Query deduplicates
-  // it on page 1 while keeping the No. 1 spotlight and countdown aligned on later pages.
+  // Shares the page-1 queryKey and gateway retry policy with useRankingQuery so
+  // React Query deduplicates it on page 1 while keeping the No. 1 spotlight and countdown aligned on later pages.
   const leadersQuery = useQuery({
-    queryKey: rankingPageQueryKey(query, kind, sort, 0, ''),
-    queryFn: ({ signal }) =>
-      fetchRankingPage<RankingPage>(query, kind, sort, 0, '', signal),
+    ...rankingPageQueryOptions<RankingPage>(query, kind, sort, 0, ''),
     enabled: !term || countdownOpen,
   });
   const details = kindDetails[kind];
@@ -360,6 +359,9 @@ function EntityRankings({
           refetch: rankings.refetch,
         }}
         label="Loading rankings…"
+        recoveryLabel={
+          recoveringFromGateway(rankings) ? rankingsRecoveryLabel : undefined
+        }
         layout="table"
       />
       {showTable && shown && (

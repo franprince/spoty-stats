@@ -1,5 +1,11 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { Rankings } from '../../src/components/Rankings';
@@ -7,6 +13,12 @@ import type { Ranking } from '../../src/shared/types';
 import type { EntityRankingKind, RankingKind } from '../../src/shared/rankings';
 import { stubResizeObserver } from './fixtures/observer';
 import { renderWithQuery } from './fixtures/query-harness';
+
+// Gateway retries keep their policy but not the five-second wait.
+vi.mock('../../src/lib/gateway-retry', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/lib/gateway-retry')>()),
+  GATEWAY_RETRY_DELAY: 10,
+}));
 
 vi.mock('../../src/components/EntityDetails', () => ({
   EntityDetails: ({
@@ -368,7 +380,7 @@ it('offers a retry when a page cannot be loaded', async () => {
   const user = userEvent.setup();
   let failing = true;
   const albums = songs.map((item) => ({ ...item, key: 'album-' + item.key }));
-  serve({ ...archive, albums }, () =>
+  const fetcher = serve({ ...archive, albums }, () =>
     failing
       ? Response.json({ error: 'Analytics are busy.' }, { status: 503 })
       : undefined,
@@ -377,6 +389,7 @@ it('offers a retry when a page cannot be loaded', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent(
     "Couldn't load these results.Analytics are busy.",
   );
+  expect(fetcher).toHaveBeenCalledTimes(6);
   expect(screen.queryByRole('table')).not.toBeInTheDocument();
   failing = false;
   await user.click(button('Try again'));
@@ -859,6 +872,83 @@ it('does not display rows from the previous measure under the new heading while 
     expect(within(table).getAllByRole('row')[1]).toHaveTextContent('Short Hit');
   } finally {
     releaseMeasured();
+    window.history.replaceState(null, '', '/');
+  }
+});
+
+it('recovers automatically from a gateway timeout while preserving the selected measure', async () => {
+  setTopUrl('tracks');
+  const user = userEvent.setup();
+  const lists = measureSwitchLists();
+  let measuredAttempts = 0;
+  let resolveRetry!: (response: Response) => void;
+  const fetcher = serve(lists, (url) => {
+    const sort = url.searchParams.get('sort') || 'events';
+    if (sort !== 'measured_time') return undefined;
+    measuredAttempts += 1;
+    if (measuredAttempts === 1) {
+      return Response.json({ error: 'Gateway timeout' }, { status: 504 });
+    }
+    return new Promise<Response>((done) => {
+      resolveRetry = done;
+    });
+  });
+
+  try {
+    mount();
+    await waitFor(() =>
+      expect(
+        within(
+          screen.getByRole('region', { name: 'Number one spotlight' }),
+        ).getByText('Short Hit'),
+      ).toBeInTheDocument(),
+    );
+
+    await user.click(measureBtn('Measured time'));
+
+    expect(
+      await screen.findByText(
+        'Rankings are taking longer than expected. Retrying the same selection…',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(measureBtn('Measured time')).toHaveAttribute('aria-pressed', 'true');
+    expect(heading('Your most listened tracks')).toBeInTheDocument();
+
+    await waitFor(() => expect(resolveRetry).toBeTypeOf('function'));
+    const sorted = [...lists.tracks]
+      .sort((a, b) => b.measured_ms - a.measured_ms)
+      .map((item, index) => ({ ...item, rank: index + 1 }));
+    await act(async () =>
+      resolveRetry(
+        Response.json({
+          kind: 'tracks',
+          total: sorted.length,
+          offset: 0,
+          limit: 50,
+          period: { from: null, to: null },
+          selection: { events: 578, measured_ms: 152280000 },
+          items: sorted,
+        }),
+      ),
+    );
+
+    const spotlight = await screen.findByRole('region', {
+      name: 'Number one spotlight',
+    });
+    expect(within(spotlight).getByText('Jóga')).toBeInTheDocument();
+    expect(measureBtn('Measured time')).toHaveAttribute('aria-pressed', 'true');
+    expect(
+      screen.getByRole('columnheader', { name: 'Time listened' }),
+    ).toHaveAttribute('aria-sort', 'descending');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/taking longer than expected/),
+    ).not.toBeInTheDocument();
+    expect(
+      requests(fetcher).filter((p) => p.get('sort') === 'measured_time'),
+    ).toHaveLength(2);
+  } finally {
     window.history.replaceState(null, '', '/');
   }
 });

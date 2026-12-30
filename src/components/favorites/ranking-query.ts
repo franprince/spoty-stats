@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { queryOptions, useQuery } from '@tanstack/react-query';
 import {
   isRankingSort,
   type RankingKind,
   type RankingSort,
 } from '../../shared/rankings';
 import { api } from '../../api';
+import { GATEWAY_RETRY_DELAY, retryGateway } from '../../lib/gateway-retry';
 import { readUrlParam, writeUrlParam } from '../../navigation';
 
 export const pageSize = 50;
 export const searchDelayMs = 250;
+export const rankingsRecoveryLabel =
+  'Rankings are taking longer than expected. Retrying the same selection…';
 
 export interface RankingQueryPage {
   kind: RankingKind;
@@ -72,6 +75,22 @@ export function fetchRankingPage<T extends RankingQueryPage>(
   return api<T>(`/api/rankings?${query}&${params}`, { signal });
 }
 
+export function rankingPageQueryOptions<T extends RankingQueryPage>(
+  query: string,
+  kind: RankingKind,
+  sort: RankingSort,
+  offset: number,
+  term: string,
+) {
+  return queryOptions({
+    queryKey: rankingPageQueryKey(query, kind, sort, offset, term),
+    queryFn: ({ signal }) =>
+      fetchRankingPage<T>(query, kind, sort, offset, term, signal),
+    retry: retryGateway,
+    retryDelay: GATEWAY_RETRY_DELAY,
+  });
+}
+
 export function useRankingQuery<T extends RankingQueryPage>(
   kind: RankingKind,
   query: string,
@@ -127,9 +146,7 @@ export function useRankingQuery<T extends RankingQueryPage>(
   }, []);
 
   const rankings = useQuery({
-    queryKey: rankingPageQueryKey(query, kind, sort, offset, term),
-    queryFn: ({ signal }) =>
-      fetchRankingPage<T>(query, kind, sort, offset, term, signal),
+    ...rankingPageQueryOptions<T>(query, kind, sort, offset, term),
     enabled: shouldFetch({ offset, term, sort }),
     // Keep the previous page of the same filter, ranking, and sort visible while paging or searching.
     placeholderData: (previous, previousQuery) => {

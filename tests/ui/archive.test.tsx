@@ -1185,7 +1185,7 @@ describe('offline app', () => {
             }),
       ),
     );
-    mount(<ArchiveCoverage coverage={coverage} />);
+    mount(<ArchiveCoverage coverage={{ ...coverage, review: 1 }} />);
     await user.click(
       screen.getByRole('button', { name: 'Inspect review records' }),
     );
@@ -1198,6 +1198,24 @@ describe('offline app', () => {
     expect(
       await screen.findByText('No records require review.'),
     ).toBeInTheDocument();
+  });
+
+  it('hides Inspect review records when review and rejected counts are zero', async () => {
+    const fetcher = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ ambiguous: [], rejected: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    );
+    vi.stubGlobal('fetch', fetcher);
+    mount(
+      <ArchiveCoverage coverage={{ ...coverage, review: 0, rejected: 0 }} />,
+    );
+    expect(
+      screen.queryByRole('button', { name: /review records/i }),
+    ).not.toBeInTheDocument();
+    expect(fetcher).not.toHaveBeenCalled();
   });
 
   it('does not fetch or poll /api/archive on the access tab', async () => {

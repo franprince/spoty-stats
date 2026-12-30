@@ -89,3 +89,7 @@ and production build. The real production-image harness preserved every archive
 array exactly after replacement and passed idempotent reimport. It removed all
 five owned resources and left zero remaining. Integration also added real HTTP
 upload-stream coverage and a concurrent-commit full-backup snapshot regression.
+
+## CI runtime follow-up
+
+Build before the full suite, then overlap the isolated container harnesses with the test suite. Keep the Python harness tests and lint as gates. Check asset discovery, command failure handling and the verify job.

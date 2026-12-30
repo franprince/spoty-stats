@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { expect, it } from 'vitest';
 import { coversWhole, wallYears } from '../../src/components/home/wall-data';
 import { wallQuery } from '../../src/components/home/wall-query';

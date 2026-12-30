@@ -37,18 +37,8 @@ jobs:
           bun-version: 1.4.5
       - name: Install frozen dependencies
         run: bun install --frozen-lockfile
-      - name: Full test suite
-        run: bun run test
-      - name: Deployment harness unit tests
-        run: python3 -B -m unittest discover -s tests/python -p 'test_deployment_persistence.py' -v
-      - name: Lint
-        run: bun run lint
-      - name: Build
-        run: bun run build
-      - name: Private Redis integration and recovery
-        run: bun run test:redis
-      - name: Production image persistence and replacement
-        run: python3 -B tests/deployment/persistence.py
+      - name: Build, lint, test and verify deployment persistence
+        run: bun run ci
 
   smoke:
     name: Production health

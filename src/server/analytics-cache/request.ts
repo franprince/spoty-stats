@@ -30,31 +30,44 @@ export interface Calculation {
   query: string;
   timezone: string;
   catalog: boolean;
+  stories: boolean;
   clock: boolean;
 }
 export interface Stamp {
   revision: number;
   catalog_revision: number;
+  stories_revision?: number;
   /** Random tokens rotated with every counter change; durable cache identity. */
   revision_lineage?: string;
   catalog_lineage?: string;
+  stories_lineage?: string;
 }
 export function readStamp(db: Database): Stamp {
   const state = readRevisionState(db);
   return {
     revision: Number(state.revision),
     catalog_revision: Number(state.catalog_revision),
+    stories_revision: Number(state.stories_revision ?? 0),
     revision_lineage: state.revision_lineage,
     catalog_lineage: state.catalog_lineage,
+    stories_lineage: state.stories_lineage,
   };
 }
-export function sameStamp(a: Stamp, b: Stamp, catalog: boolean) {
+export function sameStamp(
+  a: Stamp,
+  b: Stamp,
+  catalog: boolean,
+  stories = false,
+) {
   return (
     a.revision === b.revision &&
     a.revision_lineage === b.revision_lineage &&
     (!catalog ||
       (a.catalog_revision === b.catalog_revision &&
-        a.catalog_lineage === b.catalog_lineage))
+        a.catalog_lineage === b.catalog_lineage)) &&
+    (!stories ||
+      (a.stories_revision === b.stories_revision &&
+        a.stories_lineage === b.stories_lineage))
   );
 }
 export const DEFAULT_TRACK_GROUPS_LIMIT = 20;
@@ -129,6 +142,7 @@ function buildCalculation(
     query: params.toString(),
     timezone: options?.timezone ?? 'UTC',
     catalog: policy.catalog,
+    stories: policy.stories,
     clock: dependsOnDay(policy, params),
   };
 }

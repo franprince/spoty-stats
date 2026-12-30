@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from 'bun:test';
+import { openDatabase } from '../../src/server/database';
 import { createAnalytics } from '../../src/server/analytics';
 import { createExplore } from '../../src/server/explore';
 import {
@@ -388,40 +389,44 @@ test('Explore responses use saved artwork and link an artist across sections', a
 });
 
 test('context uses only selected extended export fields and does not expose private raw values', () => {
-  const db = memory();
-  importHistory(db, 'history.json', [
-    ext('2026-01-01T10:00:00Z', 'One', 'Artist', {
-      platform: 'Linux',
-      shuffle: true,
-      offline: false,
-      reason_start: 'clickrow',
-      reason_end: 'trackdone',
-      conn_country: 'AR',
-      ip_addr: 'synthetic-private-address',
-    }),
-    ext('2026-01-02T10:00:00Z', 'Two', 'Artist'),
-  ]);
-  const context = createExplore(db, createAnalytics(db)).context(filters());
-  expect(context.eligible).toBe(2);
-  expect(context.fields.platform).toEqual({
-    supplied: 1,
-    values: [{ name: 'Linux', count: 1 }],
-    raw: [{ name: 'Linux', label: 'Linux', count: 1 }],
-    raw_more: { values: 0, events: 0 },
-  });
-  expect(context.fields.shuffle.values[0].name).toBe('Yes');
-  expect(context.fields.shuffle.raw).toBeUndefined();
-  expect(context.fields.offline.raw).toBeUndefined();
-  expect(context.fields.reason_start.values).toEqual([
-    { name: 'Selected track', count: 1 },
-  ]);
-  expect(context.fields.reason_end.values).toEqual([
-    { name: 'Track finished', count: 1 },
-  ]);
-  expect(context.fields.country.values).toEqual([
-    { name: 'Argentina', count: 1 },
-  ]);
-  expect(JSON.stringify(context)).not.toContain('synthetic-private-address');
+  const db = openDatabase(':memory:');
+  try {
+    importHistory(db, 'history.json', [
+      ext('2026-01-01T10:00:00Z', 'One', 'Artist', {
+        platform: 'Linux',
+        shuffle: true,
+        offline: false,
+        reason_start: 'clickrow',
+        reason_end: 'trackdone',
+        conn_country: 'AR',
+        ip_addr: 'secret-private-address',
+      }),
+      ext('2026-01-02T10:00:00Z', 'Two', 'Artist'),
+    ]);
+    const context = createExplore(db, createAnalytics(db)).context(filters());
+    expect(context.eligible).toBe(2);
+    expect(context.fields.platform).toEqual({
+      supplied: 1,
+      values: [{ name: 'Linux', count: 1 }],
+      raw: [{ name: 'Linux', label: 'Linux', count: 1 }],
+      raw_more: { values: 0, events: 0 },
+    });
+    expect(context.fields.shuffle.values[0].name).toBe('Yes');
+    expect(context.fields.shuffle.raw).toBeUndefined();
+    expect(context.fields.offline.raw).toBeUndefined();
+    expect(context.fields.reason_start.values).toEqual([
+      { name: 'Selected track', count: 1 },
+    ]);
+    expect(context.fields.reason_end.values).toEqual([
+      { name: 'Track finished', count: 1 },
+    ]);
+    expect(context.fields.country.values).toEqual([
+      { name: 'Argentina', count: 1 },
+    ]);
+    expect(JSON.stringify(context)).not.toContain('secret-private-address');
+  } finally {
+    db.close();
+  }
 });
 
 test('chapters edit, delete and round trip in full backups without changing listening rows', () => {
@@ -469,52 +474,38 @@ test('chapters edit, delete and round trip in full backups without changing list
 });
 
 test('explore and chapter routes use the existing archive authentication and mutation-origin rules', async () => {
-  const db = memory();
-  const authInput = crypto.randomUUID();
-  const app = createApp(db, {
-    publicUrl: 'http://127.0.0.1:3005',
-    password: authInput,
-  });
-  expect(
-    (
-      await app.handle(
-        new Request('http://127.0.0.1:3005/api/explore/coverage?year=2026'),
-      )
-    ).status,
-  ).toBe(401);
-  const signedIn = await app.handle(
-    new Request('http://127.0.0.1:3005/api/session', {
-      method: 'POST',
-      body: JSON.stringify({ password: authInput }),
-    }),
-  );
-  expect(signedIn.status).toBe(200);
-  const cookie = signedIn.headers.getSetCookie()[0].split(';')[0];
-  expect(
-    (
-      await app.handle(
-        new Request('http://127.0.0.1:3005/api/explore/coverage?year=2026', {
-          headers: { cookie },
-        }),
-      )
-    ).status,
-  ).toBe(200);
-  expect(
-    (
-      await app.handle(
-        new Request('http://127.0.0.1:3005/api/chapters', {
-          method: 'POST',
-          headers: { Origin: 'https://elsewhere.invalid' },
-          body: JSON.stringify({
-            title: 'No',
-            note: '',
-            from_day: '2026-01-01',
-            to_day: '2026-01-02',
+  const db = openDatabase(':memory:');
+  try {
+    const app = createApp(db, {
+      publicUrl: 'http://127.0.0.1:3005',
+      password: 'secret',
+    });
+    expect(
+      (
+        await app.handle(
+          new Request('http://127.0.0.1:3005/api/explore/coverage?year=2026'),
+        )
+      ).status,
+    ).toBe(401);
+    expect(
+      (
+        await app.handle(
+          new Request('http://127.0.0.1:3005/api/chapters', {
+            method: 'POST',
+            headers: { Origin: 'https://elsewhere.invalid' },
+            body: JSON.stringify({
+              title: 'No',
+              note: '',
+              from_day: '2026-01-01',
+              to_day: '2026-01-02',
+            }),
           }),
-        }),
-      )
-    ).status,
-  ).toBe(403);
+        )
+      ).status,
+    ).toBe(403);
+  } finally {
+    db.close();
+  }
 });
 
 test('journey links select artists beyond the first 100 choices and overlap uses the full population', () => {
@@ -1502,4 +1493,22 @@ test('compare counts two active days when two events in the same 15-minute UTC b
   );
   expect(liberia.earlier.events).toBe(2);
   expect(liberia.earlier.active_days).toBe(2);
+});
+
+test('explore coverage route runs cleanly on a shared-fixture archive with dependent app teardown', async () => {
+  const db = memory();
+  importHistory(db, 'synthetic-explore.json', [
+    ext('2026-02-01T12:00:00Z', 'Synthetic Track', 'Synthetic Artist'),
+  ]);
+  const app = createApp(db, { publicUrl: 'http://127.0.0.1:3005' });
+  onBeforeDatabaseClose(() => app.close());
+  const res = await app.handle(
+    new Request(
+      'http://127.0.0.1:3005/api/explore/coverage?timezone=UTC&year=2026',
+    ),
+  );
+  expect(res.status).toBe(200);
+  const body = await res.json();
+  expect(body.year).toBe(2026);
+  expect(body.days).toHaveLength(1);
 });

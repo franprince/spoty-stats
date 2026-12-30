@@ -865,6 +865,13 @@ function Workspace({
     },
     [updateSectionParam],
   );
+  const openLifeChapter = useCallback(
+    (chapterId: string) => {
+      if (!isValidChapterRecordId(chapterId)) return;
+      navigate({ tab: 'explore', section: 'chapters', chapter: chapterId });
+    },
+    [navigate],
+  );
   const readHomeMonth = useCallback(() => readLocation().month, []);
   const currentMonth =
     typeof window === 'undefined' ? month : readLocation().month;
@@ -1162,6 +1169,8 @@ function Workspace({
       query={query}
       timezone={filters.timezone}
       onOpenJourney={openArtistJourney}
+      onOpenActivityDay={openActivityDay}
+      onOpenLifeChapter={openLifeChapter}
     >
       <div className="app-shell">
         <a className="skip-link" href="#main-content">

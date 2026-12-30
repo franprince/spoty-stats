@@ -489,8 +489,17 @@
   }
   .details-era-list li {
     display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-8) var(--space-16);
+    min-width: 0;
+  }
+  .details-era-main {
+    display: flex;
     align-items: stretch;
     gap: var(--space-16);
+    flex: 1 1 auto;
     min-width: 0;
   }
   .details-era-spine {
@@ -528,10 +537,22 @@
   }
   .details-day-list li {
     display: flex;
-    align-items: baseline;
-    gap: var(--space-16);
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4) var(--space-16);
     color: var(--muted);
     font-size: var(--fs-body);
+  }
+  .details-day-main {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-4) var(--space-16);
+    min-width: 0;
+  }
+  .details-row-link {
+    flex: 0 0 auto;
   }
   .details-day-year {
     min-width: 3.2ch;
@@ -612,6 +633,15 @@
     .details-tiles > section,
     .details-lists > section {
       padding: var(--space-16);
+    }
+    .details-era-list li,
+    .details-day-list li {
+      flex-direction: column;
+      align-items: flex-start;
+    }
+    .details-era-main {
+      flex: 0 0 auto;
+      width: 100%;
     }
   }
 

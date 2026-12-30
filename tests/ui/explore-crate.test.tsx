@@ -329,4 +329,98 @@ it('keeps its message for an empty crate', async () => {
   expect(
     screen.queryByRole('button', { name: 'Download Spotify URI list' }),
   ).toBeNull();
+  expect(document.querySelector('.crate-download-note')).toBeNull();
+});
+
+it('disables URI download and explains when a non-empty crate has zero valid Spotify track URIs', async () => {
+  const user = userEvent.setup();
+  mount([
+    item(1, { uri: null }),
+    item(2, { uri: 'spotify:local:Artist:Album:Track:180' }),
+    item(3, { uri: 'spotify:episode:1234567890123456789012' }),
+    item(4, { uri: 'spotify:track:short' }),
+  ]);
+  await screen.findByRole('group', { name: 'The crate' });
+
+  const downloadButton = screen.getByRole('button', {
+    name: 'Download Spotify URI list',
+  });
+  expect(downloadButton).toBeDisabled();
+  expect(downloadButton).toHaveAttribute('type', 'button');
+  expect(downloadButton).toHaveAccessibleDescription(
+    'No Spotify URIs in this queue. Standard Spotify exports omit track URIs.',
+  );
+  expect(
+    screen.getByText(
+      'No Spotify URIs in this queue. Standard Spotify exports omit track URIs.',
+    ),
+  ).toHaveClass('crate-download-note');
+
+  const click = vi
+    .spyOn(HTMLAnchorElement.prototype, 'click')
+    .mockImplementation(() => {});
+  const created = vi.fn(() => 'blob:uris');
+  const original = URL.createObjectURL;
+  URL.createObjectURL = created;
+  try {
+    await user.click(downloadButton);
+    expect(click).not.toHaveBeenCalled();
+    expect(created).not.toHaveBeenCalled();
+  } finally {
+    URL.createObjectURL = original;
+  }
+});
+
+it('counts tracks with valid URIs before deduplicating the exported URI list', async () => {
+  const user = userEvent.setup();
+  const validUri1 = `spotify:track:${'1'.padStart(22, 'A')}`;
+  const validUri2 = `spotify:track:${'2'.padStart(22, 'B')}`;
+  mount([
+    item(1, { uri: validUri1 }),
+    item(2, { uri: validUri1 }),
+    item(3, { uri: null }),
+    item(4, { uri: 'spotify:local:Artist:Album:Track:120' }),
+    item(5, { uri: validUri2 }),
+  ]);
+  await screen.findByRole('group', { name: 'The crate' });
+
+  const downloadButton = screen.getByRole('button', {
+    name: 'Download Spotify URI list',
+  });
+  expect(downloadButton).toBeEnabled();
+  expect(downloadButton).toHaveAccessibleDescription(
+    '3 of 5 tracks in this queue have a valid Spotify URI.',
+  );
+
+  let capturedBlob: Blob | null = null;
+  const click = vi
+    .spyOn(HTMLAnchorElement.prototype, 'click')
+    .mockImplementation(() => {});
+  const created = vi.fn((blob: Blob) => {
+    capturedBlob = blob;
+    return 'blob:uris';
+  });
+  const original = URL.createObjectURL;
+  URL.createObjectURL = created as unknown as typeof URL.createObjectURL;
+  try {
+    await user.click(downloadButton);
+    expect(click).toHaveBeenCalledTimes(1);
+    expect(created).toHaveBeenCalledTimes(1);
+    expect(capturedBlob).not.toBeNull();
+    expect(await capturedBlob!.text()).toBe(`${validUri1}\n${validUri2}\n`);
+  } finally {
+    URL.createObjectURL = original;
+  }
+});
+
+it('omits the inline download note when every track has a valid Spotify URI, even with duplicate URIs', async () => {
+  const validUri = `spotify:track:${'1'.padStart(22, 'A')}`;
+  mount([item(1, { uri: validUri }), item(2, { uri: validUri })]);
+  await screen.findByRole('group', { name: 'The crate' });
+  const downloadButton = screen.getByRole('button', {
+    name: 'Download Spotify URI list',
+  });
+  expect(downloadButton).toBeEnabled();
+  expect(downloadButton).not.toHaveAttribute('aria-describedby');
+  expect(document.querySelector('.crate-download-note')).toBeNull();
 });

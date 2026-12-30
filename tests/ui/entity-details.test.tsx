@@ -3,6 +3,10 @@ import { cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { EntityDetails } from '../../src/components/EntityDetails';
+import {
+  EntityDetailsProvider,
+  useEntityDetails,
+} from '../../src/components/entity-details-context';
 import type {
   CatalogKind,
   EntityDetails as Detail,
@@ -436,7 +440,10 @@ it('shows the years it was in the top three on this date', async () => {
     within(day)
       .getAllByRole('listitem')
       .map((li) => li.textContent),
-  ).toEqual(['2025number 2 · 12 listens', '2019number 1 · 34 listens']);
+  ).toEqual([
+    '2025number 2 · 12 listensView in Activity',
+    '2019number 1 · 34 listensView in Activity',
+  ]);
   expect(
     fetcher.mock.calls.some(([url]) => url.startsWith('/api/on-this-day')),
   ).toBe(false);
@@ -2043,4 +2050,259 @@ it('stays on the catalog sections when joining tracks makes the tab bar appear',
   expect(
     screen.getByRole('button', { name: 'Undo this group' }),
   ).toBeInTheDocument();
+});
+
+it('links each led era row to Life chapters with distinct accessible names and preserves modified clicks', async () => {
+  const onOpenLifeChapter = vi.fn();
+  serve({
+    '/api/entity': ARTIST,
+    '/api/chapters': {
+      chapters: [
+        {
+          id: 'summer-chapter',
+          title: 'Summer chapter',
+          note: '',
+          from_day: '2025-06-01',
+          to_day: '2025-07-31',
+          created_at: '',
+          updated_at: '',
+        },
+      ],
+    },
+  });
+  const client = createQueryClient();
+  client.setQueryData(
+    ['listening-stories', 'timezone=UTC&range=12m&content=all&minimum_ms=0'],
+    STORIES,
+  );
+  renderWithQuery(
+    <EntityDetails
+      kind="artist"
+      item={item('artist', 'beta', 'Beta')}
+      query="timezone=UTC&range=12m&content=all&minimum_ms=0"
+      timezone="UTC"
+      close={() => {}}
+      onOpenLifeChapter={onOpenLifeChapter}
+    />,
+    client,
+  );
+
+  const eras = (
+    await screen.findByRole('heading', { name: 'Eras it led on the shelf' })
+  ).closest('section')!;
+  const chapterLink = await within(eras).findByRole('link', {
+    name: 'Open in Life chapters for Summer chapter',
+  });
+  const eraLink = within(eras).getByRole('link', {
+    name: 'Open in Life chapters for August to October 2025',
+  });
+
+  expect(chapterLink).toHaveClass(
+    'ui-button',
+    'is-link',
+    'is-compact',
+    'details-row-link',
+  );
+  expect(chapterLink).toHaveAttribute(
+    'href',
+    '?tab=explore&section=chapters&chapter=chapter%3Asummer-chapter&range=12m&content=all',
+  );
+  expect(eraLink).toHaveAttribute(
+    'href',
+    '?tab=explore&section=chapters&chapter=era%3A2025-08&range=12m&content=all',
+  );
+  expect(chapterLink.textContent?.trim()).toBe('Open in Life chapters');
+  expect(
+    chapterLink.getAttribute('aria-label')?.startsWith('Open in Life chapters'),
+  ).toBe(true);
+
+  for (const init of [
+    { ctrlKey: true, button: 0 },
+    { metaKey: true, button: 0 },
+    { shiftKey: true, button: 0 },
+    { altKey: true, button: 0 },
+    { button: 1 },
+  ]) {
+    const event = new MouseEvent('click', {
+      bubbles: true,
+      cancelable: true,
+      ...init,
+    });
+    chapterLink.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+  }
+  expect(onOpenLifeChapter).not.toHaveBeenCalled();
+
+  const plainClick = new MouseEvent('click', {
+    bubbles: true,
+    cancelable: true,
+    button: 0,
+  });
+  chapterLink.dispatchEvent(plainClick);
+  expect(plainClick.defaultPrevented).toBe(true);
+  expect(onOpenLifeChapter).toHaveBeenCalledTimes(1);
+  expect(onOpenLifeChapter).toHaveBeenCalledWith('chapter:summer-chapter');
+
+  const eraClick = new MouseEvent('click', {
+    bubbles: true,
+    cancelable: true,
+    button: 0,
+  });
+  eraLink.dispatchEvent(eraClick);
+  expect(eraClick.defaultPrevented).toBe(true);
+  expect(onOpenLifeChapter).toHaveBeenLastCalledWith('era:2025-08');
+});
+
+it('links valid On this day rows to Activity and omits links for invalid anniversary calendar dates', async () => {
+  const onOpenActivityDay = vi.fn();
+  serve({
+    '/api/entity': {
+      ...ARTIST,
+      on_this_day: {
+        day: '2024-02-29',
+        places: [
+          {
+            year: 2023,
+            place: 2,
+            events: 5,
+            measured_ms: 0,
+            measured_events: 0,
+          },
+          {
+            year: 2020,
+            place: 1,
+            events: 18,
+            measured_ms: 0,
+            measured_events: 0,
+          },
+        ],
+      },
+    },
+  });
+  renderWithQuery(
+    <EntityDetails
+      kind="artist"
+      item={item('artist', 'beta', 'Beta')}
+      query={ALL}
+      timezone="UTC"
+      close={() => {}}
+      onOpenActivityDay={onOpenActivityDay}
+    />,
+  );
+
+  const section = (
+    await screen.findByRole('heading', { name: 'On this day' })
+  ).closest('section')!;
+  const rows = within(section).getAllByRole('listitem');
+  expect(rows).toHaveLength(2);
+  // 2023-02-29 is not a valid calendar date: row still renders without a broken link.
+  expect(rows[0]).toHaveTextContent('2023number 2 · 5 listens');
+  expect(within(rows[0]).queryByRole('link')).not.toBeInTheDocument();
+
+  const leapLink = within(rows[1]).getByRole('link', {
+    name: 'View in Activity for 2020-02-29',
+  });
+  expect(leapLink).toHaveAttribute(
+    'href',
+    '?tab=data&section=activity&range=custom&from=2020-02-29&to=2020-02-29&content=all',
+  );
+  expect(leapLink).toHaveClass(
+    'ui-button',
+    'is-link',
+    'is-compact',
+    'details-row-link',
+  );
+
+  const ctrlClick = new MouseEvent('click', {
+    bubbles: true,
+    cancelable: true,
+    ctrlKey: true,
+    button: 0,
+  });
+  leapLink.dispatchEvent(ctrlClick);
+  expect(ctrlClick.defaultPrevented).toBe(false);
+  expect(onOpenActivityDay).not.toHaveBeenCalled();
+
+  const plainClick = new MouseEvent('click', {
+    bubbles: true,
+    cancelable: true,
+    button: 0,
+  });
+  leapLink.dispatchEvent(plainClick);
+  expect(plainClick.defaultPrevented).toBe(true);
+  expect(onOpenActivityDay).toHaveBeenCalledTimes(1);
+  expect(onOpenActivityDay).toHaveBeenCalledWith('2020-02-29');
+});
+
+it('closes the EntityDetailsProvider dialog before running Activity and Life chapters callbacks', async () => {
+  const user = userEvent.setup();
+  const onOpenActivityDay = vi.fn();
+  const onOpenLifeChapter = vi.fn();
+  serve({
+    '/api/entity': {
+      ...ARTIST,
+      on_this_day: {
+        day: '2026-11-20',
+        places: [
+          {
+            year: 2025,
+            place: 1,
+            events: 12,
+            measured_ms: 0,
+            measured_events: 0,
+          },
+        ],
+      },
+    },
+    '/api/chapters': { chapters: [] },
+  });
+  const client = createQueryClient();
+  client.setQueryData(['listening-stories', ALL], STORIES);
+
+  function Trigger() {
+    const controller = useEntityDetails();
+    return (
+      <button
+        type="button"
+        onClick={() =>
+          controller?.openEntityDetails({
+            kind: 'artist',
+            item: item('artist', 'beta', 'Beta'),
+          })
+        }
+      >
+        Open Beta
+      </button>
+    );
+  }
+
+  renderWithQuery(
+    <EntityDetailsProvider
+      query={ALL}
+      timezone="UTC"
+      onOpenActivityDay={onOpenActivityDay}
+      onOpenLifeChapter={onOpenLifeChapter}
+    >
+      <Trigger />
+    </EntityDetailsProvider>,
+    client,
+  );
+
+  await user.click(screen.getByRole('button', { name: 'Open Beta' }));
+  const eraLink = await screen.findByRole('link', {
+    name: 'Open in Life chapters for June to October 2025',
+  });
+  await user.click(eraLink);
+  expect(onOpenLifeChapter).toHaveBeenCalledTimes(1);
+  expect(onOpenLifeChapter).toHaveBeenCalledWith('era:2025-06');
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+  await user.click(screen.getByRole('button', { name: 'Open Beta' }));
+  const dayLink = await screen.findByRole('link', {
+    name: 'View in Activity for 2025-11-20',
+  });
+  await user.click(dayLink);
+  expect(onOpenActivityDay).toHaveBeenCalledTimes(1);
+  expect(onOpenActivityDay).toHaveBeenCalledWith('2025-11-20');
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });

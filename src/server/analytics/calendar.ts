@@ -149,31 +149,9 @@ export function sharedCalendar(timezone: string) {
   }
   return local;
 }
-export function shiftDay(day: string, amount: number) {
-  const date = new Date(day + 'T12:00:00Z');
-  date.setUTCDate(date.getUTCDate() + amount);
-  return date.toISOString().slice(0, 10);
-}
-export function monthsBefore(day: string, months: number) {
-  const date = new Date(day + 'T12:00:00Z');
-  const originalDay = date.getUTCDate();
-  date.setUTCDate(1);
-  date.setUTCMonth(date.getUTCMonth() - months);
-  const last = new Date(
-    Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0),
-  ).getUTCDate();
-  date.setUTCDate(Math.min(originalDay, last));
-  return date.toISOString().slice(0, 10);
-}
-export function formatLocalDay(
-  timezone: string,
-  timestamp = Date.now(),
-): string {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: timezone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(timestamp);
-}
-export const sixMonthsBefore = (day: string) => monthsBefore(day, 6);
+export {
+  formatLocalDay,
+  monthsBefore,
+  shiftDay,
+  sixMonthsBefore,
+} from '../../shared/calendar';

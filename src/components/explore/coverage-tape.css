@@ -374,6 +374,15 @@
   .cov-months[aria-busy='true'] {
     opacity: 0.55;
   }
+  .cov-off-tape-note {
+    padding: var(--space-12) var(--space-16);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card);
+    background: var(--surface-soft);
+    color: var(--muted);
+    font-size: var(--fs-meta);
+    font-weight: 500;
+  }
   /* Every month's count takes the same room, so every month's days get the
    same width and the same columns. Where a month's tape is too narrow for
    the count beside its days, the count takes a line of its own, so the days

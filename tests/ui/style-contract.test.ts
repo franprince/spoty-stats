@@ -1894,6 +1894,59 @@ it('keeps the listening context view switcher on one scrollable mobile row', () 
   const mobileMedia = '@media (max-width: 750px)';
   const narrowMedia = '@media (max-width: 480px)';
 
+  const frameBase = Object.fromEntries(
+    declarations
+      .filter(
+        (d) =>
+          list.comma(d.selector).includes('.context-views-frame') &&
+          !d.at.includes(mobileMedia),
+      )
+      .map((d) => [d.name, d.value]),
+  );
+  expect(frameBase.position).toBe('relative');
+  expect(frameBase['min-width']).toBe('0');
+
+  const frameStart = Object.fromEntries(
+    declarations
+      .filter((d) =>
+        list
+          .comma(d.selector)
+          .includes('.context-views-frame[data-more-start]::before'),
+      )
+      .map((d) => [d.name, d.value]),
+  );
+  expect(frameStart['pointer-events']).toBe('none');
+  expect(frameStart.inset).toBe('1px auto 1px 1px');
+  expect(frameStart.background).toBe(
+    'linear-gradient(to right, var(--bg), transparent)',
+  );
+
+  const frameEnd = Object.fromEntries(
+    declarations
+      .filter((d) =>
+        list
+          .comma(d.selector)
+          .includes('.context-views-frame[data-more-end]::after'),
+      )
+      .map((d) => [d.name, d.value]),
+  );
+  expect(frameEnd['pointer-events']).toBe('none');
+  expect(frameEnd.inset).toBe('1px 1px 1px auto');
+  expect(frameEnd.background).toBe(
+    'linear-gradient(to left, var(--bg), transparent)',
+  );
+
+  const mobileFrame = Object.fromEntries(
+    declarations
+      .filter(
+        (d) =>
+          list.comma(d.selector).includes('.context-views-frame') &&
+          d.at.includes(mobileMedia),
+      )
+      .map((d) => [d.name, d.value]),
+  );
+  expect(mobileFrame.width).toBe('100%');
+
   const mobileViews = Object.fromEntries(
     declarations
       .filter(
@@ -1905,6 +1958,8 @@ it('keeps the listening context view switcher on one scrollable mobile row', () 
   );
   expect(mobileViews['flex-wrap']).toBe('nowrap');
   expect(mobileViews['overflow-x']).toBe('auto');
+  expect(mobileViews['overscroll-behavior-x']).toBe('contain');
+  expect(mobileViews['scrollbar-width']).toBe('none');
 
   const mobileChip = Object.fromEntries(
     declarations

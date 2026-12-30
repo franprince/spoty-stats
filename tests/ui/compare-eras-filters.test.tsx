@@ -1,9 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { screen, within } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { Explore } from '../../src/components/Explore';
 import { CompareEras } from '../../src/components/explore/CompareEras';
+import type { ComparePeriods } from '../../src/components/explore/discography/Liner';
 import {
   filterAndSortLeaders,
   matchesLeaderFilter,
@@ -74,6 +81,8 @@ const LEADERS: Leader[] = [
 
 function stubCompare({
   leaders = LEADERS,
+  leadersForParams,
+  chapters = [],
   relationship = {
     shared_artists: 12,
     new_artists: 8,
@@ -82,6 +91,14 @@ function stubCompare({
   },
 }: {
   leaders?: Leader[];
+  leadersForParams?: (params: URLSearchParams) => Leader[];
+  chapters?: Array<{
+    id: string;
+    title: string;
+    note: string;
+    from_day: string;
+    to_day: string;
+  }>;
   relationship?: {
     shared_artists: number;
     new_artists: number;
@@ -93,7 +110,7 @@ function stubCompare({
     'fetch',
     vi.fn(async (input: string) => {
       if (input.startsWith('/api/chapters')) {
-        return Response.json({ chapters: [] });
+        return Response.json({ chapters });
       }
       if (input.startsWith('/api/entity')) {
         const url = new URL(input, 'http://localhost');
@@ -115,25 +132,29 @@ function stubCompare({
         });
       }
       if (input.startsWith('/api/explore/compare')) {
+        const params = new URLSearchParams(input.split('?')[1] ?? '');
+        const resolvedLeaders = leadersForParams
+          ? leadersForParams(params)
+          : leaders;
         return Response.json({
           earlier: {
-            from: '2025-01-01',
-            to: '2025-12-31',
+            from: params.get('earlier_from') ?? '2025-01-01',
+            to: params.get('earlier_to') ?? '2025-12-31',
             events: 265,
             measured_ms: 3_600_000,
             measured_events: 265,
             active_days: 120,
           },
           later: {
-            from: '2026-01-01',
-            to: '2026-12-24',
+            from: params.get('later_from') ?? '2026-01-01',
+            to: params.get('later_to') ?? '2026-12-24',
             events: 250,
             measured_ms: 3_200_000,
             measured_events: 250,
             active_days: 110,
           },
           relationship,
-          leaders,
+          leaders: resolvedLeaders,
         });
       }
       return new Response('Not found', { status: 404 });
@@ -519,5 +540,362 @@ describe('CompareEras filters, sorting, and drill-downs', () => {
     });
     await user.click(openEarlier);
     expect(onFilterChapter).toHaveBeenCalledWith('2025-01-01', '2025-12-31');
+  });
+});
+
+function makeManyLeaders(prefix = 'Artist'): Leader[] {
+  return Array.from({ length: 12 }, (_, idx) => ({
+    key: `${prefix.toLowerCase()}-${idx + 1}`,
+    name: `${prefix} ${String(idx + 1).padStart(2, '0')}`,
+    earlier: idx < 10 ? 20 + idx : 50,
+    later: idx < 10 ? 60 + idx : 10,
+    change: idx < 10 ? 40 : -40,
+    earlier_rank: idx + 1,
+    later_rank: idx + 1,
+    music_artist: true,
+  }));
+}
+
+describe('CompareEras era-transition resets', () => {
+  const CHAPTERS = [
+    {
+      id: 'ch-college',
+      title: 'College years',
+      note: '',
+      from_day: '2023-09-01',
+      to_day: '2024-05-31',
+    },
+    {
+      id: 'ch-new-job',
+      title: 'New job',
+      note: '',
+      from_day: '2025-02-01',
+      to_day: '2026-08-31',
+    },
+  ];
+
+  async function applyRisingExpandedAndNameSort(
+    user: ReturnType<typeof userEvent.setup>,
+    container: HTMLElement,
+  ) {
+    const filterGroup = screen.getByRole('group', {
+      name: 'Filter artist shifts',
+    });
+    await user.click(
+      within(filterGroup).getByRole('button', { name: 'Rising' }),
+    );
+    await user.click(
+      screen.getByRole('button', { name: 'Show all 10 artists' }),
+    );
+    await user.selectOptions(screen.getByLabelText('Sort'), 'name');
+
+    expect(
+      within(filterGroup).getByRole('button', { name: 'Rising' }),
+    ).toHaveAttribute('aria-pressed', 'true');
+    expect(visibleLeaderNames(container)).toHaveLength(10);
+    expect(screen.getByLabelText('Sort')).toHaveValue('name');
+  }
+
+  function expectResetWithSortPreserved(container: HTMLElement) {
+    const filterGroup = screen.getByRole('group', {
+      name: 'Filter artist shifts',
+    });
+    expect(
+      within(filterGroup).getByRole('button', { name: 'All' }),
+    ).toHaveAttribute('aria-pressed', 'true');
+    expect(
+      within(filterGroup).getByRole('button', { name: 'Rising' }),
+    ).toHaveAttribute('aria-pressed', 'false');
+    expect(visibleLeaderNames(container)).toHaveLength(8);
+    expect(
+      screen.getByRole('button', { name: 'Show all 12 artists' }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Sort')).toHaveValue('name');
+  }
+
+  it('resets leaderFilter and showAll on quick presets, deck presets, date edits, and Swap dates while preserving leaderSort', async () => {
+    const user = userEvent.setup();
+    stubCompare({ leaders: makeManyLeaders(), chapters: CHAPTERS });
+
+    const { container } = renderWithQuery(
+      <CompareEras
+        active
+        archive={ARCHIVE}
+        query="timezone=UTC&range=all&content=music&minimum_ms=0"
+        onArtistJourney={vi.fn()}
+      />,
+    );
+
+    expect(
+      await screen.findByText('Artists that changed most'),
+    ).toBeInTheDocument();
+
+    // 1. Quick era preset chip resets filter and showAll, preserves sort.
+    await applyRisingExpandedAndNameSort(user, container);
+    await user.click(
+      screen.getByRole('button', { name: 'First year vs latest' }),
+    );
+    await screen.findByText('EARLIER · 2023 · 2023-01-01 to 2023-12-31');
+    expectResetWithSortPreserved(container);
+
+    // 2. Deck year preset resets filter and showAll, preserves sort.
+    await applyRisingExpandedAndNameSort(user, container);
+    const earlierDeck = screen.getByRole('group', { name: 'Earlier era' });
+    const earlierPreset = within(earlierDeck).getByLabelText('Preset');
+    await user.selectOptions(earlierPreset, 'year:2024');
+    await screen.findByText('EARLIER · 2024 · 2024-01-01 to 2024-12-31');
+    expectResetWithSortPreserved(container);
+
+    // 3. Deck chapter preset resets filter and showAll, preserves sort.
+    await applyRisingExpandedAndNameSort(user, container);
+    await within(earlierDeck).findByRole('option', { name: 'College years' });
+    await user.selectOptions(earlierPreset, 'chapter:ch-college');
+    await screen.findByText(
+      'EARLIER · College years · 2023-09-01 to 2024-05-31',
+    );
+    expectResetWithSortPreserved(container);
+
+    // 4. Valid date edit committed via Enter resets filter and showAll, preserves sort.
+    await applyRisingExpandedAndNameSort(user, container);
+    const earlierThrough = within(earlierDeck).getByLabelText('Through');
+    fireEvent.change(earlierThrough, { target: { value: '2024-04-30' } });
+    fireEvent.keyDown(earlierThrough, { key: 'Enter' });
+    await screen.findByText('EARLIER · 2023-09-01 to 2024-04-30');
+    expectResetWithSortPreserved(container);
+
+    // 5. Inverted draft keeps filter and showAll, then Swap dates commits a new era and resets them.
+    await applyRisingExpandedAndNameSort(user, container);
+    fireEvent.change(earlierThrough, { target: { value: '2023-01-15' } });
+    expect(within(earlierDeck).getByRole('alert')).toBeInTheDocument();
+    expect(visibleLeaderNames(container)).toHaveLength(10);
+    expect(
+      within(
+        screen.getByRole('group', { name: 'Filter artist shifts' }),
+      ).getByRole('button', { name: 'Rising' }),
+    ).toHaveAttribute('aria-pressed', 'true');
+
+    await user.click(
+      within(earlierDeck).getByRole('button', { name: 'Swap dates' }),
+    );
+    await screen.findByText('EARLIER · 2023-01-15 to 2023-09-01');
+    expectResetWithSortPreserved(container);
+  });
+
+  it('keeps leaderFilter and showAll unchanged on incomplete drafts, Swap sides, and re-selecting the committed preset', async () => {
+    const user = userEvent.setup();
+    stubCompare({ leaders: makeManyLeaders(), chapters: CHAPTERS });
+
+    const { container } = renderWithQuery(
+      <CompareEras
+        active
+        archive={ARCHIVE}
+        query="timezone=UTC&range=all&content=music&minimum_ms=0"
+        onArtistJourney={vi.fn()}
+      />,
+    );
+
+    expect(
+      await screen.findByText('Artists that changed most'),
+    ).toBeInTheDocument();
+
+    await applyRisingExpandedAndNameSort(user, container);
+    const filterGroup = screen.getByRole('group', {
+      name: 'Filter artist shifts',
+    });
+
+    // Incomplete date draft does not reset filter or expansion.
+    const earlierDeck = screen.getByRole('group', { name: 'Earlier era' });
+    const earlierFrom = within(earlierDeck).getByLabelText('From');
+    fireEvent.change(earlierFrom, { target: { value: '' } });
+    expect(within(earlierDeck).getByRole('alert')).toBeInTheDocument();
+    expect(
+      within(filterGroup).getByRole('button', { name: 'Rising' }),
+    ).toHaveAttribute('aria-pressed', 'true');
+    expect(visibleLeaderNames(container)).toHaveLength(10);
+
+    // Restore valid committed value via quick preset chip for the already-committed pair.
+    await user.click(screen.getByRole('button', { name: 'This year vs last' }));
+    expect(
+      within(filterGroup).getByRole('button', { name: 'Rising' }),
+    ).toHaveAttribute('aria-pressed', 'true');
+    expect(visibleLeaderNames(container)).toHaveLength(10);
+
+    // Swap sides toggles visual deck order without resetting filter or expansion.
+    await user.click(screen.getByRole('button', { name: 'Swap sides' }));
+    expect(screen.getByRole('button', { name: 'Swap sides' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(
+      within(filterGroup).getByRole('button', { name: 'Rising' }),
+    ).toHaveAttribute('aria-pressed', 'true');
+    expect(visibleLeaderNames(container)).toHaveLength(10);
+    expect(screen.getByLabelText('Sort')).toHaveValue('name');
+  });
+
+  it('resets leaderFilter and showAll on seed prop changes and preserves them on no-op seed updates', async () => {
+    const user = userEvent.setup();
+    stubCompare({ leaders: makeManyLeaders() });
+
+    const initialSeed: ComparePeriods = {
+      earlier_from: '2024-01-01',
+      earlier_to: '2024-12-31',
+      later_from: '2025-01-01',
+      later_to: '2025-12-31',
+    };
+    const nextSeed: ComparePeriods = {
+      earlier_from: '2023-01-01',
+      earlier_to: '2023-12-31',
+      later_from: '2026-01-01',
+      later_to: '2026-12-24',
+    };
+
+    const { container, rerender } = renderWithQuery(
+      <CompareEras
+        active
+        archive={ARCHIVE}
+        query="timezone=UTC&range=all&content=music&minimum_ms=0"
+        seed={initialSeed}
+        onArtistJourney={vi.fn()}
+      />,
+    );
+
+    expect(
+      await screen.findByText('EARLIER · 2024 · 2024-01-01 to 2024-12-31'),
+    ).toBeInTheDocument();
+
+    await applyRisingExpandedAndNameSort(user, container);
+
+    // Passing a new object reference with identical dates is a no-op.
+    rerender(
+      <CompareEras
+        active
+        archive={ARCHIVE}
+        query="timezone=UTC&range=all&content=music&minimum_ms=0"
+        seed={{ ...initialSeed }}
+        onArtistJourney={vi.fn()}
+      />,
+    );
+    expect(
+      within(
+        screen.getByRole('group', { name: 'Filter artist shifts' }),
+      ).getByRole('button', { name: 'Rising' }),
+    ).toHaveAttribute('aria-pressed', 'true');
+    expect(visibleLeaderNames(container)).toHaveLength(10);
+
+    // Passing a different valid seed resets leaderFilter and showAll, preserving leaderSort.
+    rerender(
+      <CompareEras
+        active
+        archive={ARCHIVE}
+        query="timezone=UTC&range=all&content=music&minimum_ms=0"
+        seed={nextSeed}
+        onArtistJourney={vi.fn()}
+      />,
+    );
+    expect(
+      await screen.findByText('EARLIER · 2023 · 2023-01-01 to 2023-12-31'),
+    ).toBeInTheDocument();
+    expectResetWithSortPreserved(container);
+  });
+
+  it('resets leaderFilter and showAll on popstate URL navigation to a different era pair and ignores same-era popstate', async () => {
+    const user = userEvent.setup();
+    stubCompare({ leaders: makeManyLeaders() });
+
+    const { container } = renderWithQuery(
+      <CompareEras
+        active
+        archive={ARCHIVE}
+        query="timezone=UTC&range=all&content=music&minimum_ms=0"
+        onArtistJourney={vi.fn()}
+      />,
+    );
+
+    expect(
+      await screen.findByText('EARLIER · 2025 · 2025-01-01 to 2025-12-31'),
+    ).toBeInTheDocument();
+
+    await applyRisingExpandedAndNameSort(user, container);
+
+    // popstate with the same committed periods leaves filter and expansion intact.
+    window.history.replaceState(
+      null,
+      '',
+      '?earlier_from=2025-01-01&earlier_to=2025-12-31&later_from=2026-01-01&later_to=2026-12-24',
+    );
+    act(() => {
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    expect(
+      within(
+        screen.getByRole('group', { name: 'Filter artist shifts' }),
+      ).getByRole('button', { name: 'Rising' }),
+    ).toHaveAttribute('aria-pressed', 'true');
+    expect(visibleLeaderNames(container)).toHaveLength(10);
+
+    // popstate with a different period pair resets leaderFilter and showAll, preserving leaderSort.
+    window.history.replaceState(
+      null,
+      '',
+      '?earlier_from=2023-01-01&earlier_to=2023-12-31&later_from=2024-01-01&later_to=2024-12-31',
+    );
+    act(() => {
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    expect(
+      await screen.findByText('EARLIER · 2023 · 2023-01-01 to 2023-12-31'),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expectResetWithSortPreserved(container);
+    });
+  });
+
+  it('avoids an unexpected empty state when switching eras after filtering to New in later', async () => {
+    const user = userEvent.setup();
+    const eraTwoLeaders = LEADERS.filter((item) => item.earlier > 0);
+    stubCompare({
+      leadersForParams: (params) =>
+        params.get('earlier_from') === '2023-01-01' ? eraTwoLeaders : LEADERS,
+    });
+
+    const { container } = renderWithQuery(
+      <CompareEras
+        active
+        archive={ARCHIVE}
+        query="timezone=UTC&range=all&content=music&minimum_ms=0"
+        onArtistJourney={vi.fn()}
+      />,
+    );
+
+    expect(
+      await screen.findByText('Artists that changed most'),
+    ).toBeInTheDocument();
+
+    // Filter to New in later (matches Bicep in the initial era).
+    await user.click(screen.getByRole('button', { name: 'New in later' }));
+    expect(visibleLeaderNames(container)).toEqual(['Bicep']);
+
+    // Switch to First year vs latest, whose leaders have no New in later artists.
+    await user.click(
+      screen.getByRole('button', { name: 'First year vs latest' }),
+    );
+    await screen.findByText('EARLIER · 2023 · 2023-01-01 to 2023-12-31');
+
+    // Filter resets to All and displays the new era's leaders instead of an empty state.
+    expect(screen.getByRole('button', { name: 'All' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(
+      screen.queryByText(/No new in later artists/i),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText('4 top shifts')).toBeInTheDocument();
+    expect(visibleLeaderNames(container)).toEqual([
+      'Massive Attack',
+      'Radiohead',
+      'Khruangbin',
+      'Bjork',
+    ]);
   });
 });

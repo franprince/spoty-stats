@@ -1400,3 +1400,27 @@ test('sort toggles keep distinct top-10 leaders, aligned search results, and emp
   expect(emptyEv.coverage).toEqual(emptyMs.coverage);
   expect(emptyQuery('measured_time', '2020').items).toEqual([]);
 });
+
+test('genres and decades responses include the resolved period window', () => {
+  current = memory();
+  importHistory(db(), 'period.json', [
+    play(1, 'Artist 1', { ts: '2026-05-01T12:00:00Z' }),
+    play(2, 'Artist 2', { ts: '2026-06-01T12:00:00Z' }),
+  ]);
+  artist(1, 'Artist 1', ['shoegaze']);
+  artist(2, 'Artist 2', ['ambient']);
+  savedTrack(1, '1991-11-04');
+  savedTrack(2, '2001-03-12');
+  const { genres, decades } = lists(db());
+  const expected = { from: '2026-05-05', to: '2026-06-01' };
+  expect(genres('range=28d&anchor=latest&timezone=UTC').period).toEqual(
+    expected,
+  );
+  expect(decades('range=28d&anchor=latest&timezone=UTC').period).toEqual(
+    expected,
+  );
+  expect(genres('range=all&timezone=UTC').period).toEqual({
+    from: null,
+    to: null,
+  });
+});

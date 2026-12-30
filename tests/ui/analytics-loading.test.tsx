@@ -459,6 +459,104 @@ it('shows the Top lists 28-day window in the coverage banner without the report'
   expect(calls.filter((u) => u.startsWith('/api/rankings'))).toHaveLength(1);
 });
 
+it('shows the 28-day window in the coverage banner on a direct link to genres', async () => {
+  history.replaceState(
+    null,
+    '',
+    '/?tab=favorites&section=top&kind=genres&range=28d',
+  );
+  const calls: string[] = [];
+  mount(async (url) => {
+    calls.push(url);
+    return json(
+      url === '/api/archive'
+        ? { coverage: report().coverage, spotify_attempts: [] }
+        : url.startsWith('/api/rankings')
+          ? {
+              kind: 'genres',
+              total: 1,
+              offset: 0,
+              limit: 50,
+              period: { from: '2026-05-05', to: '2026-06-01' },
+              coverage: {
+                music_events: 10,
+                known_events: 10,
+                unknown_events: 0,
+                measured_ms: 1_800_000,
+                unknown_measured_ms: 0,
+              },
+              items: [
+                {
+                  rank: 1,
+                  key: 'genre:shoegaze',
+                  name: 'shoegaze',
+                  count: 10,
+                  measured_ms: 1_800_000,
+                  measured_events: 10,
+                  estimated_ms: 0,
+                  estimated_events: 0,
+                  share: 1,
+                  artist_count: 1,
+                  artists: [],
+                },
+              ],
+            }
+          : {},
+    );
+  });
+  await screen.findByRole('button', { name: 'shoegaze' }, { timeout: 3000 });
+  expect(document.querySelector('.coverage-banner')).toHaveTextContent(
+    'Selected window: May 5, 2026 through Jun 1, 2026.',
+  );
+  expect(calls.some((u) => u.startsWith('/api/report'))).toBe(false);
+  expect(
+    calls.filter(
+      (u) => u.startsWith('/api/rankings') && u.includes('kind=genres'),
+    ),
+  ).toHaveLength(1);
+});
+
+it('updates the coverage banner window when the active list refreshes while an inactive list stays cached', async () => {
+  const user = userEvent.setup();
+  history.replaceState(null, '', '/?tab=favorites&section=top&range=28d');
+  let revision = 1;
+  let period = { from: '2026-05-05', to: '2026-06-01' };
+  const cache = mount(
+    async (url) => {
+      if (url === '/api/archive')
+        return json({ coverage: report().coverage, spotify_attempts: [] });
+      if (!url.startsWith('/api/rankings')) return json({});
+      const kind = new URL(url, 'http://local').searchParams.get('kind');
+      return json({
+        ...rankingPage(
+          10,
+          kind === 'artists'
+            ? `Artist rev ${revision}`
+            : `Song rev ${revision}`,
+        ),
+        kind: kind === 'artists' ? 'artists' : 'tracks',
+        period,
+      });
+    },
+    () => revision,
+  );
+  await screen.findByRole('cell', { name: /Song rev 1/ });
+  expect(document.querySelector('.coverage-banner')).toHaveTextContent(
+    'Selected window: May 5, 2026 through Jun 1, 2026.',
+  );
+  await user.click(screen.getByRole('button', { name: 'artists' }));
+  await screen.findByRole('cell', { name: /Artist rev 1/ });
+  revision = 2;
+  period = { from: '2026-05-06', to: '2026-06-02' };
+  await act(async () => {
+    await cache.invalidateQueries({ queryKey: ['analytics-revision'] });
+  });
+  await screen.findByRole('cell', { name: /Artist rev 2/ });
+  expect(document.querySelector('.coverage-banner')).toHaveTextContent(
+    'Selected window: May 6, 2026 through Jun 2, 2026.',
+  );
+});
+
 it.each([['Habits', '/?tab=explore&section=habits', '/api/explore/habits']])(
   'renders one error banner and zero AnalyticsSkeleton elements when %s fails',
   async (_label, path, endpoint) => {

@@ -11,6 +11,7 @@ import '@testing-library/jest-dom/vitest';
 import {
   pageSize,
   searchDelayMs,
+  useRankingPeriod,
   useRankingQuery,
   type RankingQueryPage,
 } from '../../src/components/favorites/ranking-query';
@@ -585,4 +586,54 @@ it('initializes search from the URL, syncs debounced edits with replaceState, an
   expect(readState().loadedLabel).toBe('bjork:0');
 
   replaceSpy.mockRestore();
+});
+
+it('useRankingPeriod prefers the newest active valid page over an inactive invalidated cached page', async () => {
+  let period = { from: '2026-05-05', to: '2026-06-01' };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string) => {
+      const url = new URL(input, 'http://local');
+      return Response.json({
+        kind: url.searchParams.get('kind') as RankingKind,
+        total: 10,
+        offset: 0,
+        label: `${url.searchParams.get('kind')}:${period.to}`,
+        period,
+      });
+    }),
+  );
+  function PeriodHarness({ kind }: { kind: RankingKind }) {
+    const { loaded } = useRankingQuery<TestPage>(
+      kind,
+      'range=28d&timezone=UTC',
+    );
+    const resolved = useRankingPeriod('range=28d&timezone=UTC', true);
+    return (
+      <output data-testid="period">
+        {JSON.stringify({ loaded: loaded?.label ?? null, resolved })}
+      </output>
+    );
+  }
+  const { client, rerender } = renderWithQuery(<PeriodHarness kind="tracks" />);
+  await waitFor(() =>
+    expect(
+      JSON.parse(screen.getByTestId('period').textContent || '{}'),
+    ).toEqual({ loaded: 'tracks:2026-06-01', resolved: period }),
+  );
+  rerender(<PeriodHarness kind="artists" />);
+  await waitFor(() =>
+    expect(
+      JSON.parse(screen.getByTestId('period').textContent || '{}').loaded,
+    ).toBe('artists:2026-06-01'),
+  );
+  period = { from: '2026-05-06', to: '2026-06-02' };
+  await act(async () => {
+    await client.invalidateQueries({ queryKey: ['rankings'] });
+  });
+  await waitFor(() =>
+    expect(
+      JSON.parse(screen.getByTestId('period').textContent || '{}'),
+    ).toEqual({ loaded: 'artists:2026-06-02', resolved: period }),
+  );
 });

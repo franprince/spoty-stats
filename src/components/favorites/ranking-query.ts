@@ -99,16 +99,32 @@ export function rankingPageQueryOptions<T extends RankingQueryPage>(
 
 type RankingPeriod = { from: string | null; to: string | null };
 
-/** Reads the resolved period from any cached rankings page for this query without extra requests. */
+/** Reads the resolved period from the most recent current rankings page for this query without extra requests. */
 export function useRankingPeriod(query: string, enabled: boolean) {
   const cache = useQueryClient().getQueryCache();
   const read = useCallback((): RankingPeriod | undefined => {
     if (!enabled) return undefined;
+    let best: RankingPeriod | undefined;
+    let bestRank = -1;
+    let bestUpdatedAt = -1;
     for (const entry of cache.findAll({ queryKey: ['rankings', query] })) {
       const period = (entry.state.data as { period?: RankingPeriod })?.period;
-      if (period) return period;
+      if (!period) continue;
+      const active = entry.isActive();
+      const valid = !entry.state.isInvalidated;
+      if (!active && !valid) continue;
+      const rank = active ? (valid ? 2 : 1) : 0;
+      const updatedAt = entry.state.dataUpdatedAt;
+      if (
+        rank > bestRank ||
+        (rank === bestRank && updatedAt >= bestUpdatedAt)
+      ) {
+        best = period;
+        bestRank = rank;
+        bestUpdatedAt = updatedAt;
+      }
     }
-    return undefined;
+    return best;
   }, [cache, enabled, query]);
   const subscribe = useCallback(
     (onChange: () => void) => (enabled ? cache.subscribe(onChange) : () => {}),

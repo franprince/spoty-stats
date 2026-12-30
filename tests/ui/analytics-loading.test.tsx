@@ -50,9 +50,11 @@ const rankingPage = (events = 10, name = 'Song One'): RankingPage => ({
       name,
       artist: 'Artist One',
       artist_key: 'artist one',
-      events,
+      uri: null,
+      count: events,
       measured_ms: events * 180_000,
       measured_events: events,
+      first_observed: '2025-01-01',
     },
   ],
 });
@@ -105,6 +107,7 @@ it('uses a skeleton for a cold ranking and retains mounted results through refre
     { name: /Song One/ },
     { timeout: 3000 },
   );
+  expect(screen.getByRole('cell', { name: '10' })).toBeInTheDocument();
   const table = screen.getByRole('table');
   request = deferred();
   act(() => {
@@ -131,6 +134,7 @@ it('uses a skeleton for a cold ranking and retains mounted results through refre
   expect(
     await screen.findByRole('cell', { name: /Song Two/ }),
   ).toBeInTheDocument();
+  expect(screen.getByRole('cell', { name: '12' })).toBeInTheDocument();
   expect(screen.getByRole('table')).toBe(table);
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   expect(

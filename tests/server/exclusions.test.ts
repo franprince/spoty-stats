@@ -33,7 +33,7 @@ import {
 } from '../../src/server/track-groups';
 import {
   buildSoundtrackPreviewSnapshot,
-  soundtrackSetup,
+  soundtrackBounds,
 } from '../../src/server/soundtrack';
 import { createApp } from '../../src/server/http';
 
@@ -128,7 +128,7 @@ test('artist exclusions invalidate every analytical surface and removal restores
     )(filters).origins.artists.map((a) => a.name),
   ).toEqual(['Beta']);
   expect(buildSoundtrackPreviewSnapshot(db, video).data.events).toBe(2);
-  expect(soundtrackSetup(db, 'UTC').from).toBe('2025-06-01');
+  expect(soundtrackBounds(db, 'UTC').from).toBe('2025-06-01');
   expect(getCoverage(db).observations).toBe(5);
   const after = exportBackup(db);
   for (const key of [

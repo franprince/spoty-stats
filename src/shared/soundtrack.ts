@@ -42,8 +42,6 @@ export interface SoundtrackChoices {
   /** The most played artists, for the exclusion list. */
   artists: { key: string; name: string }[];
 }
-/** What the studio needs before a preview: the period and the genres to offer. */
-export interface SoundtrackSetup extends SoundtrackBounds, SoundtrackChoices {}
 export interface SoundtrackArtist {
   key: string;
   name: string;

@@ -11,7 +11,6 @@ import {
   buildSoundtrackPreviewSnapshot,
   soundtrackBounds,
   soundtrackChoices,
-  soundtrackSetup,
 } from '../../src/server/soundtrack';
 import { createVideos, VideoError } from '../../src/server/videos';
 import type { SoundtrackOptions } from '../../src/shared/soundtrack';
@@ -145,7 +144,7 @@ test('GET /api/soundtrack returns bounds-only JSON independent of catalog change
   expect(await invalid.json()).toEqual({ error: 'Choose a valid timezone.' });
 });
 
-test('soundtrackSetup and buildSoundtrackPreviewSnapshot each scan events only once per cold computation', () => {
+test('soundtrackBounds, soundtrackChoices, and buildSoundtrackPreviewSnapshot each scan events only once per cold computation', () => {
   const { db } = createFixture(false);
   const queries = instrumentQueries(db, {
     predicates: {
@@ -158,9 +157,14 @@ test('soundtrackSetup and buildSoundtrackPreviewSnapshot each scan events only o
 
   try {
     queries.reset();
-    const setup = soundtrackSetup(db, 'UTC');
-    expect(setup.from).toBe('2023-01-01');
-    expect(setup.genres).toEqual(['indie', 'rock']);
+    const bounds = soundtrackBounds(db, 'UTC');
+    expect(bounds.from).toBe('2023-01-01');
+    expect(queries.counts.eventScans).toBe(1);
+    expect(queries.counts.effectiveScans).toBe(0);
+
+    queries.reset();
+    const choices = soundtrackChoices(db);
+    expect(choices.genres).toEqual(['indie', 'rock']);
     expect(queries.counts.eventScans).toBe(1);
     expect(queries.counts.effectiveScans).toBe(0);
 

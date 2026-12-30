@@ -24,9 +24,10 @@ import { genreAllocator } from '../../src/server/genre-attribution';
 import {
   buildSoundtrackPreviewSnapshot,
   createSoundtrackPreviewContext,
+  soundtrackBounds,
+  soundtrackChoices,
   soundtrackOptions,
   SoundtrackValidationError,
-  soundtrackSetup,
 } from '../../src/server/soundtrack';
 import { createVideos } from '../../src/server/videos';
 import { createApp } from '../../src/server/http';
@@ -89,12 +90,12 @@ test('bounds follow effective music records and timezone, including unknown dura
       spotify_episode_uri: 'spotify:episode:' + 'p'.repeat(22),
     },
   ]);
-  expect(soundtrackSetup(db, 'UTC')).toMatchObject({
+  expect(soundtrackBounds(db, 'UTC')).toMatchObject({
     from: '2023-01-01',
     to: '2024-03-16',
     last: '2024-03-16T01:00:00.000Z',
   });
-  const bounds = soundtrackSetup(db, 'America/Argentina/Buenos_Aires');
+  const bounds = soundtrackBounds(db, 'America/Argentina/Buenos_Aires');
   expect(bounds.to).toBe('2024-03-15');
   const { data } = buildSoundtrackPreviewSnapshot(db, {
     ...options,
@@ -168,7 +169,7 @@ test('excluded genres drop their listens, keep unknown genres and are canonical 
     { name: 'Beta', genres: ['Rock', ' indie '] },
     'spotify-api',
   );
-  expect(soundtrackSetup(db, 'UTC')).toMatchObject({
+  expect(soundtrackChoices(db)).toMatchObject({
     genres: ['indie', 'rock'],
     // Most played first.
     artists: [
@@ -260,7 +261,7 @@ test('artist groups aggregate into stable chosen names without rewriting source 
 });
 test('options reject malformed dates, ranges, enums and empty periods while full history follows new imports', () => {
   const db = fixture();
-  const bounds = soundtrackSetup(db, 'UTC');
+  const bounds = soundtrackBounds(db, 'UTC');
   for (const patch of [
     { period: ['full'] },
     { mode: ['rolling'] },
@@ -293,7 +294,7 @@ test('options reject malformed dates, ranges, enums and empty periods while full
     '2026-01-01',
   );
   const empty = memory();
-  expect(soundtrackSetup(empty, 'UTC').first).toBeNull();
+  expect(soundtrackBounds(empty, 'UTC').first).toBeNull();
   expect(() => buildSoundtrackPreviewSnapshot(empty, options)).toThrow(
     'Import music history',
   );
@@ -746,19 +747,21 @@ const podcastEvent = (ts: string, index: number) => ({
   spotify_episode_uri: `spotify:episode:${String(index).padStart(22, '0')}`,
 });
 
-test('soundtrackSetup handles leading/trailing podcasts, podcast-only and single-play archives, and warm timezone switches without scanning middle events', () => {
+test('soundtrackBounds and soundtrackChoices handle leading/trailing podcasts, podcast-only and single-play archives, warm cache reuse, and timezone switches without scanning middle events', () => {
   // 1. Podcast-only archive returns null bounds and empty choices.
   const podcastOnly = memory();
   importHistory(podcastOnly, 'podcasts.json', [
     podcastEvent('2023-01-01T10:00:00Z', 1),
     podcastEvent('2023-06-01T10:00:00Z', 2),
   ]);
-  expect(soundtrackSetup(podcastOnly, 'UTC')).toMatchObject({
+  expect(soundtrackBounds(podcastOnly, 'UTC')).toMatchObject({
     timezone: 'UTC',
     first: null,
     last: null,
     from: null,
     to: null,
+  });
+  expect(soundtrackChoices(podcastOnly)).toEqual({
     genres: [],
     artists: [],
   });
@@ -770,24 +773,25 @@ test('soundtrackSetup handles leading/trailing podcasts, podcast-only and single
     event('2023-05-10T23:30:00Z', 'Solo Artist'),
     podcastEvent('2024-01-01T10:00:00Z', 2),
   ]);
-  expect(soundtrackSetup(singlePlay, 'UTC')).toMatchObject({
+  expect(soundtrackBounds(singlePlay, 'UTC')).toMatchObject({
     timezone: 'UTC',
     first: '2023-05-10T23:30:00.000Z',
     last: '2023-05-10T23:30:00.000Z',
     from: '2023-05-10',
     to: '2023-05-10',
-    artists: [{ key: 'solo artist', name: 'Solo Artist' }],
   });
-  expect(soundtrackSetup(singlePlay, 'Asia/Tokyo')).toMatchObject({
+  expect(soundtrackBounds(singlePlay, 'Asia/Tokyo')).toMatchObject({
     timezone: 'Asia/Tokyo',
     first: '2023-05-10T23:30:00.000Z',
     last: '2023-05-10T23:30:00.000Z',
     from: '2023-05-11',
     to: '2023-05-11',
+  });
+  expect(soundtrackChoices(singlePlay)).toMatchObject({
     artists: [{ key: 'solo artist', name: 'Solo Artist' }],
   });
 
-  // 3. Multi-play archive with leading/trailing podcasts and warm choiceLists timezone switch.
+  // 3. Multi-play archive with leading/trailing podcasts, warm choiceLists reuse, and boundary-only bounds scans.
   const db = memory();
   importHistory(db, 'mixed.json', [
     podcastEvent('2022-12-31T12:00:00Z', 1),
@@ -817,16 +821,11 @@ test('soundtrackSetup handles leading/trailing podcasts, podcast-only and single
     },
   });
 
-  // Cold call populates choiceLists and scans all events.
-  const cold = soundtrackSetup(db, 'UTC', {
+  // Cold soundtrackChoices populates choiceLists and scans all events.
+  const coldChoices = soundtrackChoices(db, {
     statisticalEvents: () => trackedEvents,
   });
-  expect(cold).toMatchObject({
-    timezone: 'UTC',
-    first: '2023-01-01T01:30:00.000Z',
-    last: '2024-03-16T01:00:00.000Z',
-    from: '2023-01-01',
-    to: '2024-03-16',
+  expect(coldChoices).toEqual({
     genres: ['rock'],
     artists: [
       { key: 'alpha', name: 'Alpha' },
@@ -835,25 +834,53 @@ test('soundtrackSetup handles leading/trailing podcasts, podcast-only and single
     ],
   });
 
-  // Warm call with a different timezone hits choiceLists and only reads boundary elements.
+  // Warm soundtrackChoices hits choiceLists without calling statisticalEvents.
   trackedAccesses.length = 0;
-  const warm = soundtrackSetup(db, 'America/Argentina/Buenos_Aires', {
-    statisticalEvents: () => trackedEvents,
+  let warmChoiceLoaderCalls = 0;
+  const warmChoices = soundtrackChoices(db, {
+    statisticalEvents: () => {
+      warmChoiceLoaderCalls++;
+      return trackedEvents;
+    },
   });
-  expect(warm).toMatchObject({
-    timezone: 'America/Argentina/Buenos_Aires',
-    first: '2023-01-01T01:30:00.000Z',
-    last: '2024-03-16T01:00:00.000Z',
-    from: '2022-12-31',
-    to: '2024-03-15',
-    genres: cold.genres,
-    artists: cold.artists,
-  });
-  // Only indices 0, 1 (leading podcast + first music) and 6, 5 (trailing podcast + last music)
-  // should be read; middle indices 2, 3, 4 must remain untouched.
-  expect(trackedAccesses).not.toContain(2);
-  expect(trackedAccesses).not.toContain(3);
-  expect(trackedAccesses).not.toContain(4);
+  expect(warmChoices).toEqual(coldChoices);
+  expect(warmChoiceLoaderCalls).toBe(0);
+  expect(trackedAccesses).toEqual([]);
+
+  // soundtrackBounds only reads boundary elements across timezones.
+  for (const [tz, expectedBounds] of [
+    [
+      'UTC',
+      {
+        timezone: 'UTC',
+        first: '2023-01-01T01:30:00.000Z',
+        last: '2024-03-16T01:00:00.000Z',
+        from: '2023-01-01',
+        to: '2024-03-16',
+      },
+    ],
+    [
+      'America/Argentina/Buenos_Aires',
+      {
+        timezone: 'America/Argentina/Buenos_Aires',
+        first: '2023-01-01T01:30:00.000Z',
+        last: '2024-03-16T01:00:00.000Z',
+        from: '2022-12-31',
+        to: '2024-03-15',
+      },
+    ],
+  ] as const) {
+    trackedAccesses.length = 0;
+    const bounds = soundtrackBounds(db, tz, {
+      statisticalEvents: () => trackedEvents,
+    });
+    expect(bounds).toMatchObject(expectedBounds);
+    // Only indices 0, 1 (leading podcast + first music) and 6, 5 (trailing podcast + last music)
+    // should be read; middle indices 2, 3, 4 must remain untouched.
+    expect(trackedAccesses).not.toContain(2);
+    expect(trackedAccesses).not.toContain(3);
+    expect(trackedAccesses).not.toContain(4);
+  }
 });
 
 test('computeSoundtrack custom windows handle exact fromBound/toBound edges, empty windows, and cached genre exclusions', () => {

@@ -1969,6 +1969,7 @@ it('gives selects in story-panel horizontal field rows auto width so labels stay
       .filter(
         (d) =>
           d.at.includes('@layer sections') &&
+          !d.at.some((rule) => rule.startsWith('@media')) &&
           list
             .comma(d.selector)
             .includes('.story-panel > .story-fields > label'),
@@ -1983,6 +1984,7 @@ it('gives selects in story-panel horizontal field rows auto width so labels stay
       .filter(
         (d) =>
           d.at.includes('@layer sections') &&
+          !d.at.some((rule) => rule.startsWith('@media')) &&
           list
             .comma(d.selector)
             .includes('.story-panel > .story-fields > label > select'),

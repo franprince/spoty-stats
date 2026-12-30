@@ -173,9 +173,7 @@ function serve(
 const requests = (mock: ReturnType<typeof serve>) =>
   mock.mock.calls.map(([input]) => new URL(input, 'http://local').searchParams);
 function mount(props: Partial<Parameters<typeof Rankings>[0]> = {}) {
-  return renderWithQuery(
-    <Rankings report={report()} query="timezone=UTC" {...props} />,
-  );
+  return renderWithQuery(<Rankings query="timezone=UTC" {...props} />);
 }
 const cells = (name: string) =>
   within(screen.getByRole('button', { name }).closest('tr')!)
@@ -407,9 +405,9 @@ it('explains an empty catalog and leaves the other rankings as they were', async
       /Decades come from the release dates in your saved catalog/,
     ),
   ).toBeInTheDocument();
-  // Tracks still paint from the report, with their podium and search.
+  // Switching back to tracks loads its spotlight and search from /api/rankings.
   await user.click(screen.getByRole('button', { name: 'tracks', exact: true }));
-  expect(screen.getByText('No. 1')).toBeInTheDocument();
+  expect(await screen.findByText('No. 1')).toBeInTheDocument();
   expect(screen.getByLabelText('Search these rankings')).toBeInTheDocument();
   expect(
     screen.getAllByRole('columnheader').map((header) => header.textContent),
@@ -454,7 +452,6 @@ it('renders EmptySelectionState with recovery actions for narrowed zero-music se
   const onOpenData = vi.fn();
   mount({
     initialKind: 'genres',
-    report: report('all'),
     query:
       'range=custom&from=2026-02-08&to=2026-02-08&timezone=UTC&content=all',
     filters: {
@@ -643,7 +640,6 @@ it('renders EmptySelectionState with recovery actions for narrowed zero-music se
   useEmptySelection = true;
   rerender(
     <Rankings
-      report={report('music')}
       initialKind="genres"
       query="range=custom&from=2026-02-08&to=2026-02-08&timezone=UTC&content=music"
       filters={{
@@ -728,7 +724,6 @@ it('ignores the Content filter for metadata search diagnostics and invokes recov
   // Content=podcast alone is ignored because genres count music only.
   mount({
     initialKind: 'genres',
-    report: report('podcast'),
     query: 'timezone=UTC&content=podcast',
     recovery: { onAllHistory, onResetFilters },
   });
@@ -782,7 +777,6 @@ it('says the lists are music only when the Content filter is not Music', async (
   serve();
   mount({
     initialKind: 'genres',
-    report: report('podcast'),
     query: 'timezone=UTC&content=podcast',
   });
   expect(
@@ -797,7 +791,7 @@ it('says the lists are music only when the Content filter is not Music', async (
     await screen.findByRole('dialog', { name: 'Alpha' }),
   ).toHaveTextContent('artist · alpha · timezone=UTC&content=music');
   cleanup();
-  mount({ initialKind: 'decades', report: report('all') });
+  mount({ initialKind: 'decades', query: 'timezone=UTC&content=all' });
   expect(
     screen.getByText(
       'Decades are counted from music only. Other content in this selection is left out.',

@@ -19,8 +19,63 @@ afterEach(() => {
 function respond(url: string): unknown {
   if (url === '/api/archive') return { coverage };
   if (url.startsWith('/api/report')) return report;
-  if (url.startsWith('/api/rankings'))
-    return { kind: 'tracks', total: 0, offset: 0, limit: 50, items: [] };
+  if (url.startsWith('/api/rankings')) {
+    const params = new URL(url, 'http://local').searchParams;
+    const kind = params.get('kind') ?? 'tracks';
+    if (kind === 'genres' || kind === 'decades') {
+      return {
+        kind,
+        total: 0,
+        offset: 0,
+        limit: 50,
+        items: [],
+        coverage: {
+          music_events: 0,
+          known_events: 0,
+          unknown_events: 0,
+          unknown_measured_ms: 0,
+        },
+      };
+    }
+    const baseItem =
+      kind === 'artists'
+        ? {
+            ...report.artists[0],
+            name: 'Top Artist',
+            artist: 'Top Artist',
+            count: 25,
+            measured_ms: 900000,
+            measured_events: 10,
+          }
+        : kind === 'albums'
+          ? {
+              ...(report.albums[0] ?? report.tracks[0]),
+              name: 'Top Album',
+              artist: 'Top Artist',
+              artist_key: report.artists[0].key,
+              count: 20,
+              measured_ms: 720000,
+              measured_events: 8,
+            }
+          : {
+              ...report.tracks[0],
+              name: 'Top Track',
+              artist: 'Top Artist',
+              artist_key: report.artists[0].key,
+              count: 15,
+              measured_ms: 540000,
+              measured_events: 6,
+            };
+    return {
+      kind,
+      total: 12,
+      offset: Number(params.get('offset') ?? 0),
+      limit: Number(params.get('limit') ?? 50),
+      period: { from: '2026-01-01', to: '2026-06-15' },
+      selection: { events: 100, measured_ms: 3600000 },
+      items: [{ ...baseItem, rank: 1 }],
+    };
+  }
   if (url.startsWith('/api/soundtrack/jobs')) return { jobs: [] };
   if (url.startsWith('/api/soundtrack'))
     return {
@@ -136,6 +191,7 @@ const mountApp = (path: string) =>
 
 describe('report-free navigation views', () => {
   it.each([
+    ['favorites/top', '/?tab=favorites&section=top', '/api/rankings'],
     [
       'favorites/on-repeat',
       '/?tab=favorites&section=on-repeat',
@@ -184,19 +240,104 @@ describe('report-free navigation views', () => {
     },
   );
 
-  it.each([['favorites/top', '/?tab=favorites&section=top']])(
-    '%s fetches /api/report without legacy insights query parameter',
-    async (_name, path) => {
-      const calls = mountApp(path);
-      await waitFor(() =>
-        expect(calls.some((url) => url.startsWith('/api/report'))).toBe(true),
-      );
-      const reportUrl = calls.find((url) => url.startsWith('/api/report'))!;
+  it('serves favorites/top lists, result totals, and selection totals across kinds, sorts, searches, and filters with zero /api/report requests', async () => {
+    const user = userEvent.setup();
+    const calls = mountApp('/?tab=favorites&section=top');
+    await waitFor(() =>
       expect(
-        new URL(reportUrl, 'http://local').searchParams.has('insights'),
-      ).toBe(false);
-    },
-  );
+        calls.some(
+          (url) =>
+            url.startsWith('/api/rankings?') && url.includes('kind=tracks'),
+        ),
+      ).toBe(true),
+    );
+    // Verifies the ranked list item, total result count, and selection-driven weekly action render directly from /api/rankings.
+    expect(
+      await screen.findByRole('cell', { name: /Top Track/ }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('12 results')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'See weekly favorites' }),
+    ).toBeInTheDocument();
+
+    // Switch to artists and verify the countdown reads selection totals (25 / 100 = 25.0%) from /api/rankings.
+    await user.click(
+      screen.getByRole('button', { name: 'artists', exact: true }),
+    );
+    await waitFor(() =>
+      expect(
+        calls.some(
+          (url) =>
+            url.startsWith('/api/rankings?') && url.includes('kind=artists'),
+        ),
+      ).toBe(true),
+    );
+    expect(
+      await screen.findByRole('cell', { name: /Top Artist/ }),
+    ).toBeInTheDocument();
+    await user.click(
+      await screen.findByRole('button', { name: 'Play countdown' }),
+    );
+    const dialog = await screen.findByRole('dialog');
+    await user.click(
+      screen.getByRole('button', { name: 'Skip to number one' }),
+    );
+    expect(dialog).toHaveTextContent('25.0% of everything in this selection');
+    await user.click(screen.getByRole('button', { name: 'Close countdown' }));
+
+    // Remaining kind switches: albums, genres, decades.
+    for (const kind of ['albums', 'genres', 'decades']) {
+      await user.click(screen.getByRole('button', { name: kind, exact: true }));
+      await waitFor(() =>
+        expect(
+          calls.some(
+            (url) =>
+              url.startsWith('/api/rankings?') && url.includes(`kind=${kind}`),
+          ),
+        ).toBe(true),
+      );
+    }
+
+    // Back to tracks, toggle Measured time sort, search, and change header period filter.
+    await user.click(
+      screen.getByRole('button', { name: 'tracks', exact: true }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Measured time' }));
+    await waitFor(() =>
+      expect(
+        calls.some(
+          (url) =>
+            url.startsWith('/api/rankings?') &&
+            url.includes('sort=measured_time'),
+        ),
+      ).toBe(true),
+    );
+
+    await user.type(screen.getByLabelText('Search these rankings'), 'radio');
+    await waitFor(() =>
+      expect(
+        calls.some(
+          (url) =>
+            url.startsWith('/api/rankings?') && url.includes('search=radio'),
+        ),
+      ).toBe(true),
+    );
+
+    await user.click(
+      screen.getByRole('button', { name: /^Period and filters/ }),
+    );
+    await user.click(screen.getByRole('button', { name: '28 days' }));
+    await waitFor(() =>
+      expect(
+        calls.some(
+          (url) =>
+            url.startsWith('/api/rankings?') && url.includes('range=28d'),
+        ),
+      ).toBe(true),
+    );
+
+    expect(calls.filter((url) => url.startsWith('/api/report'))).toEqual([]);
+  });
 
   it('fetches /api/on-repeat on filter changes in favorites/on-repeat with zero /api/report requests', async () => {
     const user = userEvent.setup();

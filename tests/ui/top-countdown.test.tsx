@@ -7,13 +7,21 @@ import { CountdownModal } from '../../src/components/favorites/TopLists';
 import type { ChartKind } from '../../src/components/favorites/countdown-copy';
 import { drum } from '../../src/components/motion/countdown-sound';
 import { stepMs } from '../../src/components/motion/countdown-timing';
-import type { DashboardReport, Ranking } from '../../src/shared/types';
-import { report as base } from './fixtures/report';
+import type { Filters, Ranking } from '../../src/shared/types';
+import type {
+  RankingSelectionSummary,
+  RankingSort,
+} from '../../src/shared/rankings';
+import type { RecordedSpan } from '../../src/components/filters/period-years';
 import { renderWithQuery } from './fixtures/query-harness';
 
-const artist = (n: number, extra: Partial<Ranking> = {}): Ranking => ({
+type LeaderItem = Ranking & { artist_key?: string };
+
+const artist = (n: number, extra: Partial<LeaderItem> = {}): LeaderItem => ({
   key: `artist-${n}`,
   name: `Artist ${n}`,
+  artist: `Artist ${n}`,
+  uri: null,
   count: 100 - n * 5,
   measured_ms: 3600000 * (12 - n),
   measured_events: 10,
@@ -23,23 +31,33 @@ const artist = (n: number, extra: Partial<Ranking> = {}): Ranking => ({
 });
 const ARTISTS = Array.from({ length: 11 }, (_, i) => artist(i + 1));
 
-const make = (revision: number, extra: Partial<DashboardReport> = {}) =>
-  ({
-    ...base,
-    filters: { ...base.filters, content: 'all' },
-    coverage: { ...base.coverage, revision },
-    summary: { ...base.summary, events: 400 },
-    artists: ARTISTS,
-    ...extra,
-  }) as DashboardReport;
+type CountdownProps = {
+  leaders?: readonly LeaderItem[];
+  kind?: ChartKind;
+  sort?: RankingSort;
+  period?: { from: string | null; to: string | null } | null;
+  archive?: RecordedSpan;
+  filters?: Pick<Filters, 'content'>;
+  selection?: RankingSelectionSummary;
+};
 
-const mount = (
-  report: DashboardReport,
-  kind: ChartKind = 'artists',
-  onClose = vi.fn(),
-) => {
+const defaultArchive: RecordedSpan = {
+  first_day: '2025-01-01',
+  last_day: '2026-09-28',
+};
+
+const mount = (props: CountdownProps = {}, onClose = vi.fn()) => {
   const rendered = renderWithQuery(
-    <CountdownModal report={report} kind={kind} onClose={onClose} />,
+    <CountdownModal
+      leaders={props.leaders ?? ARTISTS}
+      kind={props.kind ?? 'artists'}
+      sort={props.sort}
+      period={props.period ?? { from: null, to: null }}
+      archive={props.archive ?? defaultArchive}
+      filters={props.filters ?? { content: 'all' }}
+      selection={props.selection ?? { events: 400, measured_ms: 3600000 * 100 }}
+      onClose={onClose}
+    />,
   );
   return { ...rendered, onClose };
 };
@@ -61,7 +79,7 @@ afterEach(() => {
 
 it('reveals from the last entry to number one when opened on demand', () => {
   vi.useFakeTimers();
-  mount(make(7));
+  mount();
   expect(screen.getByRole('dialog')).toBeInTheDocument();
   expect(
     screen.getByRole('button', { name: 'Skip to number one' }),
@@ -95,7 +113,7 @@ it('reveals from the last entry to number one when opened on demand', () => {
 it('supports Skip, Replay, and Drum roll controls while keeping focus on the toggle button', async () => {
   const user = userEvent.setup();
   const tick = vi.spyOn(drum, 'tick');
-  mount(make(7));
+  mount();
   const action = screen.getByRole('button', { name: 'Skip to number one' });
   await user.click(action);
   expect(kicker()).toBe('Number one, all time');
@@ -123,21 +141,21 @@ it('dismisses on Escape and close button and restores focus to the trigger', asy
   document.body.append(trigger);
   trigger.focus();
 
-  const { onClose, unmount } = mount(make(7));
+  const { onClose, unmount } = mount();
   await user.keyboard('{Escape}');
   expect(onClose).toHaveBeenCalledTimes(1);
   expect(trigger).toHaveFocus();
   unmount();
 
   trigger.focus();
-  const second = mount(make(7));
+  const second = mount();
   await user.click(screen.getByRole('button', { name: 'Close countdown' }));
   expect(second.onClose).toHaveBeenCalledTimes(1);
   expect(trigger).toHaveFocus();
   second.unmount();
 
   trigger.focus();
-  const third = mount(make(7));
+  const third = mount();
   await user.click(screen.getByRole('dialog'));
   expect(third.onClose).toHaveBeenCalledTimes(1);
   expect(trigger).toHaveFocus();
@@ -146,7 +164,7 @@ it('dismisses on Escape and close button and restores focus to the trigger', asy
 
 it('opens finished without Skip or Replay under reduced motion', () => {
   localStorage.setItem('spotystats-reduced-motion', 'true');
-  mount(make(7));
+  mount();
   expect(
     screen.queryByRole('button', { name: 'Skip to number one' }),
   ).not.toBeInTheDocument();
@@ -157,7 +175,7 @@ it('opens finished without Skip or Replay under reduced motion', () => {
 });
 
 it('lands on number one when motion is turned off mid-count', () => {
-  mount(make(7));
+  mount();
   expect(kicker()).toBe('At number 11');
   act(() => {
     localStorage.setItem('spotystats-reduced-motion', 'true');
@@ -171,15 +189,23 @@ it('lands on number one when motion is turned off mid-count', () => {
 
 it('shows tracks and albums copy, multi-entry callouts, and honest shares', async () => {
   const user = userEvent.setup();
-  const first = mount(
-    make(7, {
-      tracks: [
-        artist(1, { key: 'song-a', name: 'Song A', artist: 'Artist 1' }),
-        artist(2, { key: 'song-b', name: 'Song B', artist: 'Artist 1' }),
-      ],
-    }),
-    'tracks',
-  );
+  const first = mount({
+    kind: 'tracks',
+    leaders: [
+      artist(1, {
+        key: 'song-a',
+        name: 'Song A',
+        artist: 'Artist 1',
+        artist_key: 'artist-group:1',
+      }),
+      artist(2, {
+        key: 'song-b',
+        name: 'Song B',
+        artist: 'Artist 1 Alt',
+        artist_key: 'artist-group:1',
+      }),
+    ],
+  });
   await user.click(screen.getByRole('button', { name: 'Skip to number one' }));
   expect(
     screen.getByText(/Your 2 most-played tracks since/),
@@ -190,38 +216,49 @@ it('shows tracks and albums copy, multi-entry callouts, and honest shares', asyn
   );
   first.unmount();
 
-  const second = mount(make(7, { albums: [] }), 'albums');
+  const second = mount({ kind: 'albums', leaders: [] });
   expect(
     screen.getByText(/Album names aren’t available in this selection/),
   ).toBeInTheDocument();
   second.unmount();
 
-  mount(
-    make(7, {
-      artists: [
-        artist(1, { count: 90 }),
-        artist(2, { count: 80, measured_ms: 0, measured_events: 0 }),
-      ],
-    }),
-    'artists',
-  );
+  const third = mount({
+    kind: 'artists',
+    leaders: [
+      artist(1, { count: 90 }),
+      artist(2, { count: 80, measured_ms: 0, measured_events: 0 }),
+    ],
+  });
   await user.click(screen.getByRole('button', { name: 'Skip to number one' }));
   expect(
     screen.getByText(/of everything in this selection/).closest('li'),
   ).toHaveTextContent('22.5% of everything in this selection');
+  third.unmount();
+
+  mount({
+    kind: 'artists',
+    sort: 'measured_time',
+    leaders: [
+      artist(1, { count: 40, measured_ms: 3600000 * 25 }),
+      artist(2, { count: 80, measured_ms: 3600000 * 10 }),
+    ],
+    selection: { events: 400, measured_ms: 3600000 * 100 },
+  });
+  await user.click(screen.getByRole('button', { name: 'Skip to number one' }));
+  expect(
+    screen.getByText(/of measured time in this selection/).closest('li'),
+  ).toHaveTextContent('25.0% of measured time in this selection');
 });
 
 it('shares a place between ties and follows the selected period', async () => {
   const user = userEvent.setup();
-  const tied = mount(
-    make(7, {
-      artists: [
-        artist(1, { count: 100 }),
-        artist(2, { count: 100 }),
-        artist(3, { count: 90 }),
-      ],
-    }),
-  );
+  const tied = mount({
+    leaders: [
+      artist(1, { count: 100 }),
+      artist(2, { count: 100 }),
+      artist(3, { count: 90 }),
+    ],
+  });
   await user.click(screen.getByRole('button', { name: 'Skip to number one' }));
   expect(kicker()).toBe('Tied at number one, all time');
   expect(document.querySelector('.countdown-chips')).toHaveTextContent(
@@ -229,11 +266,9 @@ it('shares a place between ties and follows the selected period', async () => {
   );
   tied.unmount();
 
-  mount(
-    make(7, {
-      period: { from: '2026-09-01', to: '2026-09-28' },
-    }),
-  );
+  mount({
+    period: { from: '2026-09-01', to: '2026-09-28' },
+  });
   await user.click(screen.getByRole('button', { name: 'Skip to number one' }));
   expect(
     within(screen.getByRole('dialog')).getByRole('heading', {
@@ -258,7 +293,7 @@ it('lets the countdown dialog scroll so Replay and Drum roll stay reachable on s
 });
 
 it('keeps its own round close button floating in its row', () => {
-  const { onClose } = mount(make(9));
+  const { onClose } = mount();
   const close = screen.getByRole('button', { name: 'Close countdown' });
   expect(close).toHaveClass(
     'ui-dialog-close-floating',

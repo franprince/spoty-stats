@@ -532,26 +532,16 @@ describe('EmptySelectionState integration across App views', () => {
           params.get('content') !== 'music';
         body = {
           kind: params.get('kind') || 'tracks',
-          offset: Number(params.get('offset') || 0),
-          limit: Number(params.get('limit') || 50),
+          offset: 0,
+          limit: 25,
           total: isEmpty ? 0 : 1,
-          period: {
-            from: params.get('from') || null,
-            to: params.get('to') || null,
-          },
-          selection: {
-            events: isEmpty ? 0 : 10,
-            measured_ms: isEmpty ? 0 : 1800000,
-          },
           items: isEmpty
             ? []
             : [
                 {
-                  rank: 1,
                   key: 'track:1',
                   name: 'Recovered Song',
                   artist: 'Recovered Artist',
-                  artist_key: 'artist:1',
                   uri: null,
                   count: 10,
                   measured_ms: 1800000,
@@ -1030,7 +1020,7 @@ describe('EmptySelectionState integration across App views', () => {
           .slice(beforeAnchor)
           .some(
             (u) =>
-              u.startsWith('/api/rankings?') &&
+              u.startsWith('/api/report?') &&
               u.includes('range=28d') &&
               u.includes('anchor=latest') &&
               u.includes('timezone=Asia%2FTokyo'),
@@ -1049,18 +1039,18 @@ describe('EmptySelectionState integration across App views', () => {
       expect(afterReset).toEqual(
         expect.arrayContaining([
           expect.stringMatching(
-            /^\/api\/rankings\?(?=.*range=all)(?=.*timezone=Asia%2FTokyo)/,
+            /^\/api\/report\?(?=.*range=all)(?=.*timezone=Asia%2FTokyo)/,
           ),
         ]),
       );
     });
     const afterReset = requestedUrls.slice(beforeReset);
-    const rankingRequestsAfterReset = afterReset.filter((u) =>
-      u.startsWith('/api/rankings?'),
+    const reportRequestsAfterReset = afterReset.filter((u) =>
+      u.startsWith('/api/report?'),
     );
-    expect(rankingRequestsAfterReset.length).toBeGreaterThan(0);
+    expect(reportRequestsAfterReset.length).toBeGreaterThan(0);
     expect(
-      rankingRequestsAfterReset.every((u) =>
+      reportRequestsAfterReset.every((u) =>
         u.includes('timezone=Asia%2FTokyo'),
       ),
     ).toBe(true);
@@ -1219,7 +1209,7 @@ describe('EmptySelectionState integration across App views', () => {
       expect(
         requestedUrls.some(
           (u) =>
-            u.startsWith('/api/rankings?') &&
+            u.startsWith('/api/report?') &&
             u.includes('content=podcast') &&
             u.includes('range=all'),
         ),

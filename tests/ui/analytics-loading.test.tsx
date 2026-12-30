@@ -1,13 +1,34 @@
+import { useState } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import App from '../../src/App';
 import { CoverageCalendar } from '../../src/components/explore/CoverageCalendar';
-import type { RankingPage } from '../../src/shared/rankings';
 import type { DashboardReport } from '../../src/shared/types';
 import { json, renderWithQuery } from './fixtures/app-harness';
 import { emptyTimeline } from './fixtures/home-timeline';
+
+vi.mock('../../src/components/favorites/Favorites', () => ({
+  Favorites: ({ report }: { report: DashboardReport }) => {
+    const [selection, setSelection] = useState('events');
+    return (
+      <section>
+        <h2>{report.summary.events} recorded events</h2>
+        <label>
+          Chart measure
+          <select
+            value={selection}
+            onChange={(e) => setSelection(e.target.value)}
+          >
+            <option value="events">Events</option>
+            <option value="time">Time</option>
+          </select>
+        </label>
+      </section>
+    );
+  },
+}));
 
 vi.mock('../../src/components/Insights', () => ({
   Insights: () => <h2>Insights loaded</h2>,
@@ -36,33 +57,8 @@ const report = (events = 10, revision = 1) =>
     summary: { events },
     filters: { timezone: 'UTC' },
   }) as DashboardReport;
-const rankingPage = (events = 10, name = 'Song One'): RankingPage => ({
-  kind: 'tracks',
-  total: 1,
-  offset: 0,
-  limit: 50,
-  period: { from: null, to: null },
-  selection: { events, measured_ms: events * 180_000 },
-  items: [
-    {
-      rank: 1,
-      key: 'k1',
-      name,
-      artist: 'Artist One',
-      artist_key: 'artist one',
-      uri: null,
-      count: events,
-      measured_ms: events * 180_000,
-      measured_events: events,
-      first_observed: '2025-01-01',
-    },
-  ],
-});
 const cacheOptions = { defaultOptions: { queries: { staleTime: Infinity } } };
-function mount(
-  fetchAnalytics: (url: string) => Promise<Response>,
-  getRevision: () => number = () => 1,
-) {
+function mount(fetchReport: (url: string) => Promise<Response>) {
   vi.stubGlobal(
     'fetch',
     vi.fn((url: string) =>
@@ -75,53 +71,41 @@ function mount(
           : url.startsWith('/api/analytics/revision')
             ? Promise.resolve(
                 json({
-                  revision: getRevision(),
+                  revision: 1,
                   catalog_revision: 0,
                   version: 'redis-v1',
                   instance: 'test',
                   day: '2026-09-28',
                 }),
               )
-            : fetchAnalytics(url),
+            : fetchReport(url),
     ),
   );
   return renderWithQuery(<App />, cacheOptions).client;
 }
 
-it('uses a skeleton for a cold ranking and retains mounted results through refresh, failure and retry', async () => {
+it('uses a skeleton for a cold report and retains mounted results through refresh, failure and retry', async () => {
   const user = userEvent.setup();
   let request = deferred();
-  let lastUrl = '';
-  const cache = mount((url) => {
-    if (!url.startsWith('/api/rankings')) return Promise.resolve(json({}));
-    lastUrl = url;
-    return request.promise;
-  });
-  await screen.findByText('Loading rankings…');
+  const cache = mount(() => request.promise);
+  await screen.findByText('Calculating your listening statistics…');
   expect(document.querySelector('.analytics-skeleton')).toBeInTheDocument();
   await act(async () => {
-    request.resolve(json(rankingPage(10, 'Song One')));
+    request.resolve(json(report()));
   });
   // The first render also loads the lazy Favorites module during parallel suites.
-  await screen.findByRole('cell', { name: /Song One/ }, { timeout: 3000 });
-  request = deferred();
-  await user.click(screen.getByRole('button', { name: 'Measured time' }));
-  await act(async () => {
-    request.resolve(json(rankingPage(10, 'Song One')));
-  });
-  const cell = await screen.findByRole('cell', { name: /Song One/ });
-  expect(screen.getByRole('cell', { name: '10' })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Measured time' })).toHaveAttribute(
-    'aria-pressed',
-    'true',
+  const heading = await screen.findByRole(
+    'heading',
+    { name: '10 recorded events' },
+    { timeout: 3000 },
   );
-  const table = screen.getByRole('table');
+  await user.selectOptions(screen.getByLabelText('Chart measure'), 'time');
   request = deferred();
   act(() => {
-    void cache.invalidateQueries({ queryKey: ['rankings'] });
+    void cache.invalidateQueries({ queryKey: ['report'] });
   });
   await screen.findByText('Updating your listening data…');
-  expect(cell).toBeInTheDocument();
+  expect(heading).toBeInTheDocument();
   expect(document.querySelector('.analytics-skeleton')).not.toBeInTheDocument();
   await act(async () => {
     // Gateway failures now retry automatically; use a terminal error here.
@@ -130,28 +114,18 @@ it('uses a skeleton for a cold ranking and retains mounted results through refre
   expect(await screen.findByRole('alert')).toHaveTextContent(
     "Couldn't update. Showing previous results.",
   );
-  expect(cell).toBeInTheDocument();
-  expect(screen.getByRole('table')).toBe(table);
-  expect(screen.getByRole('button', { name: 'Measured time' })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
+  expect(heading).toBeInTheDocument();
+  expect(screen.getByLabelText('Chart measure')).toHaveValue('time');
   request = deferred();
   await user.click(screen.getByRole('button', { name: 'Try again' }));
   await screen.findByText('Updating your listening data…');
-  expect(lastUrl).toContain('sort=measured_time');
   await act(async () => {
-    request.resolve(json(rankingPage(12, 'Song Two')));
+    request.resolve(json(report(12, 2)));
   });
   expect(
-    await screen.findByRole('cell', { name: /Song Two/ }),
-  ).toBeInTheDocument();
-  expect(screen.getByRole('cell', { name: '12' })).toBeInTheDocument();
-  expect(screen.getByRole('table')).toBe(table);
-  expect(screen.getByRole('button', { name: 'Measured time' })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
+    await screen.findByRole('heading', { name: '12 recorded events' }),
+  ).toBe(heading);
+  expect(screen.getByLabelText('Chart measure')).toHaveValue('time');
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   expect(
     screen.queryByText('Updating your listening data…'),
@@ -165,51 +139,43 @@ it('never shows another filter result or a late old-filter response as the curre
   const newFilter = deferred();
   let allCalls = 0;
   const cache = mount((url) =>
-    !url.startsWith('/api/rankings')
-      ? Promise.resolve(json({}))
-      : url.includes('range=28d')
-        ? newFilter.promise
-        : ++allCalls === 1
-          ? initial.promise
-          : oldRefresh.promise,
+    url.includes('range=28d')
+      ? newFilter.promise
+      : ++allCalls === 1
+        ? initial.promise
+        : oldRefresh.promise,
   );
   await act(async () => {
-    initial.resolve(json(rankingPage(10, 'All History Song')));
+    initial.resolve(json(report()));
   });
-  await screen.findByRole('cell', { name: /All History Song/ });
+  await screen.findByRole('heading', { name: '10 recorded events' });
   act(() => {
-    void cache.invalidateQueries({ queryKey: ['rankings'] });
+    void cache.invalidateQueries({ queryKey: ['report'] });
   });
   await screen.findByText('Updating your listening data…');
   // The period and filters sit behind one control in the top bar.
   await user.click(screen.getByRole('button', { name: /^Period and filters/ }));
   await user.click(screen.getByRole('button', { name: '28 days' }));
-  await waitFor(() =>
-    expect(screen.getByRole('table').closest('.ranking-table')).toHaveAttribute(
-      'aria-busy',
-      'true',
-    ),
-  );
-  await act(async () => {
-    oldRefresh.resolve(json(rankingPage(11, 'Late Old Song')));
-  });
+  await screen.findByText('Calculating your listening statistics…');
   expect(
-    screen.queryByRole('cell', { name: /Late Old Song/ }),
+    screen.queryByRole('heading', { name: '10 recorded events' }),
   ).not.toBeInTheDocument();
   await act(async () => {
-    newFilter.resolve(json(rankingPage(3, 'Recent 28d Song')));
+    oldRefresh.resolve(json(report(11, 2)));
   });
-  await screen.findByRole('cell', { name: /Recent 28d Song/ });
+  expect(
+    screen.queryByRole('heading', { name: '11 recorded events' }),
+  ).not.toBeInTheDocument();
+  await act(async () => {
+    newFilter.resolve(json(report(3, 2)));
+  });
+  await screen.findByRole('heading', { name: '3 recorded events' });
 });
 
 it('retries an initial error without presenting missing data as an empty archive', async () => {
   const user = userEvent.setup();
   let request = deferred();
-  mount((url) =>
-    url.startsWith('/api/rankings')
-      ? request.promise
-      : Promise.resolve(json({})),
-  );
+  mount(() => request.promise);
   await act(async () => {
     // Exercise manual recovery after a non-retryable failure.
     request.resolve(json({ error: 'Invalid selection' }, 400));
@@ -222,21 +188,17 @@ it('retries an initial error without presenting missing data as an empty archive
   ).not.toBeInTheDocument();
   request = deferred();
   await user.click(screen.getByRole('button', { name: 'Try again' }));
-  await screen.findByText('Loading rankings…');
+  await screen.findByText('Calculating your listening statistics…');
   await act(async () => {
-    request.resolve(json(rankingPage(10, 'Recovered Song')));
+    request.resolve(json(report()));
   });
-  await screen.findByRole('cell', { name: /Recovered Song/ });
+  await screen.findByRole('heading', { name: '10 recorded events' });
 });
 
-it('invalidates cached Stories and Explore when analytics freshness discovers an archive revision', async () => {
-  let revision = 1;
-  let current = rankingPage(10, 'Song One');
-  const cache = mount(
-    async (url) => (url.startsWith('/api/rankings') ? json(current) : json({})),
-    () => revision,
-  );
-  await screen.findByRole('cell', { name: /Song One/ });
+it('invalidates cached Stories and Explore when a report discovers an archive revision', async () => {
+  let current = report();
+  const cache = mount(async () => json(current));
+  await screen.findByRole('heading', { name: '10 recorded events' });
   for (const key of [
     'listening-stories',
     'explore-context',
@@ -244,12 +206,11 @@ it('invalidates cached Stories and Explore when analytics freshness discovers an
     'chapter-report',
   ])
     cache.setQueryData([key, 'same-filter'], { cached: true });
-  revision = 2;
-  current = rankingPage(15, 'Song Two');
+  current = report(15, 2);
   await act(async () => {
-    await cache.invalidateQueries({ queryKey: ['analytics-revision'] });
+    await cache.invalidateQueries({ queryKey: ['report'] });
   });
-  await screen.findByRole('cell', { name: /Song Two/ });
+  await screen.findByRole('heading', { name: '15 recorded events' });
   for (const key of [
     'listening-stories',
     'explore-context',
@@ -348,9 +309,8 @@ it.each([
       screen.getByRole('link', { name: 'Favorites', exact: true }),
     );
     await waitFor(() =>
-      expect(calls.some((url) => url.startsWith('/api/rankings'))).toBe(true),
+      expect(calls.some((url) => url.startsWith('/api/report'))).toBe(true),
     );
-    expect(calls.some((url) => url.startsWith('/api/report'))).toBe(false);
   },
 );
 
@@ -367,7 +327,7 @@ it('does not calculate a dashboard while managing data', async () => {
   expect(calls.some((url) => url.startsWith('/api/report'))).toBe(false);
 });
 
-it('loads Explore Habits from /api/explore/habits without /api/report and reuses Favorites on return', async () => {
+it('loads Explore Habits from /api/explore/habits without a second /api/report and reuses Favorites on return', async () => {
   const user = userEvent.setup();
   const calls: string[] = [];
   mount(async (url) => {
@@ -375,29 +335,26 @@ it('loads Explore Habits from /api/explore/habits without /api/report and reuses
     return json(
       url.startsWith('/api/explore/habits')
         ? { ...report(), hours: [], insights: {} }
-        : rankingPage(10, 'Song One'),
+        : report(),
     );
   });
-  await screen.findByRole('cell', { name: /Song One/ });
-  expect(calls.some((url) => url.startsWith('/api/report'))).toBe(false);
+  await screen.findByRole('heading', { name: '10 recorded events' });
+  expect(new URL(calls[0], 'http://local').searchParams.has('insights')).toBe(
+    false,
+  );
   await user.click(screen.getByRole('link', { name: 'Explore', exact: true }));
   await user.click(await screen.findByRole('link', { name: /Habits/ }));
   await screen.findByRole('heading', { name: 'Insights loaded' });
   const reports = calls.filter((url) => url.startsWith('/api/report'));
-  const rankings = calls.filter((url) => url.startsWith('/api/rankings'));
   const habits = calls.filter((url) => url.startsWith('/api/explore/habits'));
-  // Favorites fetched /api/rankings once; Habits uses /api/explore/habits; zero /api/report.
-  expect(reports).toHaveLength(0);
-  expect(rankings).toHaveLength(1);
+  // Favorites fetched /api/report once; Habits uses /api/explore/habits.
+  expect(reports).toHaveLength(1);
   expect(habits).toHaveLength(1);
   await user.click(
     screen.getByRole('link', { name: 'Favorites', exact: true }),
   );
-  await screen.findByRole('cell', { name: /Song One/ });
-  expect(calls.filter((url) => url.startsWith('/api/rankings'))).toHaveLength(
-    1,
-  );
-  expect(calls.filter((url) => url.startsWith('/api/report'))).toHaveLength(0);
+  await screen.findByRole('heading', { name: '10 recorded events' });
+  expect(calls.filter((url) => url.startsWith('/api/report'))).toHaveLength(1);
 });
 
 it.each([

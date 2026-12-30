@@ -269,7 +269,7 @@ it('loads chapters in App, updates the URL on chapter selection, and degrades gr
     expect(
       calls.some(
         (url) =>
-          url.startsWith('/api/rankings?') &&
+          url.startsWith('/api/report?') &&
           url.includes('range=custom') &&
           url.includes('from=2023-09-01') &&
           url.includes('to=2025-05-31'),

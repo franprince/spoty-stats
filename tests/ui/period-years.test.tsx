@@ -333,9 +333,7 @@ it('lists years from the app shell revision and keeps the year across views', as
   );
   await waitFor(() =>
     expect(
-      calls.some(
-        (url) => url.startsWith('/api/rankings?') && url.includes(selection),
-      ),
+      calls.some((url) => url.startsWith('/api/report?' + selection)),
     ).toBe(true),
   );
   // Reopen the panel to verify the year persisted across views.

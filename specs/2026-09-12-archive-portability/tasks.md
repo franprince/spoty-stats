@@ -21,3 +21,4 @@
 - [x] Check harness units, lint and build. Confirm all four public page asset tests execute as part of the 914 server tests.
 - [x] Run all 1,889 UI and ten updater tests alongside the container checks. All eight Redis checks passed and the persistence test confirmed replacement and idempotent reimport with no remaining resources.
 - [x] Exercise failure in each position of the parallel command. Bun waited for the other script and returned the failing exit status.
+- [x] Compare the single-runner experiment with the median of three successful PRs. Contention left total time unchanged (365 s vs 361 s). Separate the two groups on public runners and keep both in the private job.

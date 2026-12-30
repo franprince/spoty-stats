@@ -455,11 +455,12 @@ bun run lint
 bun run build
 ```
 
-Run `bun run ci` for the same checks as the deployment workflow. It checks the
-Python harness, then builds and lints concurrently. The full suite runs after
-the build so the public page tests inspect real assets. The Redis and persistence
-checks run in order alongside the suite. Both branches finish before CI reports
-a failure, so the Docker harnesses can clean up their disposable resources.
+Run `bun run ci` for both parts of the deployment workflow. The application
+checks (`bun run ci:app`) test the Python harness, build and lint concurrently,
+then run the full suite against the built assets. The container checks
+(`bun run test:containers`) test Redis and production image persistence in order.
+Public Actions runs these parts on separate machines and waits for both. Local
+and private runs use a single machine and run the two parts sequentially.
 
 Server tests use in-memory databases or unique temporary directories and mock Spotify requests. `bunfig.toml` keeps default Bun test discovery inside the active server tests. Vitest discovers only the active UI tests. Persistent databases under the repository are rejected in test mode.
 

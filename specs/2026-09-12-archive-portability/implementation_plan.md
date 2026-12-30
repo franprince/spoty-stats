@@ -92,4 +92,4 @@ upload-stream coverage and a concurrent-commit full-backup snapshot regression.
 
 ## CI runtime follow-up
 
-Build before the full suite, then overlap the isolated container harnesses with the test suite. Keep the Python harness tests and lint as gates. Check asset discovery, command failure handling and the verify job.
+Build before the full suite so clean runs test the Vite manifest and public page assets. Keep the Python harness tests and lint as gates. Run the container checks on a second public runner with fail-fast disabled. Preserve the single private verification job and the push-only smoke check.

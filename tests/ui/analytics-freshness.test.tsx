@@ -17,17 +17,31 @@ function setup(bytes?: number) {
   stops.push(installAnalyticsFreshness(client, bytes));
   return client;
 }
-const revision = (r = 1, c = 0, day = '2026-09-28', instance = 'server-a') => ({
+const revision = (
+  r = 1,
+  c = 0,
+  day = '2026-09-28',
+  instance = 'server-a',
+  s = 0,
+) => ({
   revision: r,
   catalog_revision: c,
+  stories_revision: s,
   version: 'redis-v1',
   instance,
   day,
 });
-function analytical(body: unknown, r = 1, c = 0, instance = 'server-a') {
+function analytical(
+  body: unknown,
+  r = 1,
+  c = 0,
+  instance = 'server-a',
+  s?: number,
+) {
   return json(body, 200, {
     'X-Analytics-Revision': String(r),
     'X-Analytics-Catalog-Revision': String(c),
+    ...(s !== undefined ? { 'X-Analytics-Stories-Revision': String(s) } : {}),
     'X-Analytics-Instance': instance,
     'X-Analytics-Version': 'redis-v1',
     'X-Analytics-Bytes': String(JSON.stringify(body).length),
@@ -178,7 +192,7 @@ test('a completed mutation rejects already-running analytical responses', async 
     ),
   );
   const response = api('/api/report');
-  await api('/api/listening-era-names', { method: 'POST', body: '{}' });
+  await api('/api/track-groups', { method: 'POST', body: '{}' });
   release(analytical({ old: true }));
   await expect(response).rejects.toThrow('archive changed');
 });
@@ -398,7 +412,7 @@ test('non-archive mutations preserve all 24 analytical query families and allow 
 test('archive mutations reject concurrent analytical GETs and invalidate all 24 analytical query families', async () => {
   const client = setup();
   const archiveMutations: [string, string][] = [
-    ['/api/listening-era-names', 'POST'],
+    ['/api/track-groups', 'POST'],
     ['/api/spotify/sync', 'POST'],
     ['/api/import-jobs?name=history.json', 'POST'],
     ['/api/import-jobs/11111111-1111-1111-1111-111111111111/retry', 'POST'],
@@ -477,4 +491,99 @@ test('catalog mutations invalidate decorated analytical queries and revision wit
       client.getQueryState(['analytics-revision', 'UTC'])?.isInvalidated,
     ).toBe(true);
   }
+});
+
+test('stories mutations invalidate only listening-stories and revision without rejecting concurrent analytical GETs', async () => {
+  const client = setup();
+  const storiesMutations: [string, string][] = [
+    ['/api/listening-era-names', 'POST'],
+    ['/api/listening-era-names', 'DELETE'],
+    ['/api/artist-origins', 'POST'],
+    ['/api/artist-origins', 'DELETE'],
+  ];
+
+  for (const [path, method] of storiesMutations) {
+    for (const name of analyticsQueryNames)
+      client.setQueryData([name, 'range=all'], { ok: true });
+    client.setQueryData(['analytics-revision', 'UTC'], revision());
+
+    let releaseReport!: (response: Response) => void;
+    const deferredReport = new Promise<Response>((resolve) => {
+      releaseReport = resolve;
+    });
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (reqPath: string) =>
+        reqPath === '/api/report' ? deferredReport : json({ saved: true }),
+      ),
+    );
+
+    const inFlightReport = api<{ events: number }>('/api/report');
+    await api(path, { method, body: '{}' });
+    await settle();
+
+    releaseReport(analytical({ events: 7 }));
+    await expect(inFlightReport).resolves.toEqual({ events: 7 });
+
+    for (const name of analyticsQueryNames) {
+      expect(
+        client.getQueryState([name, 'range=all'])?.isInvalidated,
+        `${name} invalidation for ${method} ${path}`,
+      ).toBe(name === 'listening-stories');
+    }
+    expect(
+      client.getQueryState(['analytics-revision', 'UTC'])?.isInvalidated,
+    ).toBe(true);
+  }
+});
+
+test('stories_revision polls and response headers invalidate only listening-stories and reject regressed stories headers', async () => {
+  const client = setup();
+  let stamp = revision(1, 0, '2026-09-28', 'server-a', 1);
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (path: string) => {
+      if (path.startsWith('/api/analytics/revision')) return json(stamp);
+      if (path === '/api/listening-stories')
+        return analytical({ stories: true }, 1, 0, 'server-a', 3);
+      if (path === '/api/listening-stories/eras')
+        return analytical({ stale: true }, 1, 0, 'server-a', 2);
+      return analytical({ events: 1 }, 1, 0, 'server-a');
+    }),
+  );
+
+  await api('/api/analytics/revision?timezone=UTC');
+  for (const name of analyticsQueryNames)
+    client.setQueryData([name, 'range=all'], { ok: true });
+
+  // Multi-tab poll detects stories_revision bump: only listening-stories invalidates.
+  stamp = revision(1, 0, '2026-09-28', 'server-a', 2);
+  await api('/api/analytics/revision?timezone=UTC');
+  await settle();
+  for (const name of analyticsQueryNames) {
+    expect(
+      client.getQueryState([name, 'range=all'])?.isInvalidated,
+      `${name} invalidation on stories_revision poll`,
+    ).toBe(name === 'listening-stories');
+  }
+
+  // Response header advancing stories_revision invalidates only listening-stories.
+  for (const name of analyticsQueryNames)
+    client.setQueryData([name, 'range=all'], { ok: true });
+  await api('/api/listening-stories');
+  await settle();
+  for (const name of analyticsQueryNames) {
+    expect(
+      client.getQueryState([name, 'range=all'])?.isInvalidated,
+      `${name} invalidation on X-Analytics-Stories-Revision advance`,
+    ).toBe(name === 'listening-stories');
+  }
+
+  // Regressed X-Analytics-Stories-Revision header is rejected as stale.
+  await expect(api('/api/listening-stories/eras')).rejects.toThrow(
+    'archive changed',
+  );
+  // Unaffected endpoint without X-Analytics-Stories-Revision header still succeeds.
+  await expect(api('/api/report')).resolves.toEqual({ events: 1 });
 });

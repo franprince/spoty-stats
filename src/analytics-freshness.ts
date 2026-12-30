@@ -16,6 +16,8 @@ import {
 
 const analytical = (query: Query) => !!queryPolicy(query.queryKey[0]);
 const decorated = (query: Query) => !!queryPolicy(query.queryKey[0])?.catalog;
+const storiesDependent = (query: Query) =>
+  !!queryPolicy(query.queryKey[0])?.stories;
 function clockDependent(query: Query, timezone: string) {
   const policy = queryPolicy(query.queryKey[0]);
   return (
@@ -35,6 +37,8 @@ function isRevision(value: unknown): value is AnalyticsRevision {
   return (
     Number.isSafeInteger(v.revision) &&
     Number.isSafeInteger(v.catalog_revision) &&
+    (v.stories_revision === undefined ||
+      Number.isSafeInteger(v.stories_revision)) &&
     typeof v.instance === 'string' &&
     typeof v.version === 'string' &&
     typeof v.day === 'string'
@@ -111,11 +115,17 @@ export function installAnalyticsFreshness(
         });
       return;
     }
-    if (event.type === 'mutation' || event.type === 'catalog-mutation') {
+    if (
+      event.type === 'mutation' ||
+      event.type === 'catalog-mutation' ||
+      event.type === 'stories-mutation'
+    ) {
       invalidate(
         event.type === 'catalog-mutation'
           ? (query) => analytical(query) && decorated(query)
-          : analytical,
+          : event.type === 'stories-mutation'
+            ? (query) => analytical(query) && storiesDependent(query)
+            : analytical,
       );
       void client.invalidateQueries(
         { queryKey: ['analytics-revision'] },
@@ -128,12 +138,19 @@ export function installAnalyticsFreshness(
     if (url.pathname === '/api/analytics/revision' && isRevision(event.body)) {
       if (event.requestId < lastRevisionRequest) return;
       lastRevisionRequest = event.requestId;
-      const next = event.body;
+      const next: AnalyticsRevision = {
+        ...event.body,
+        stories_revision:
+          event.body.stories_revision ?? known?.stories_revision ?? 0,
+      };
+      const knownStories = known?.stories_revision ?? 0;
+      const nextStories = next.stories_revision ?? 0;
       if (
         known &&
         next.instance === known.instance &&
         (next.revision < known.revision ||
-          next.catalog_revision < known.catalog_revision)
+          next.catalog_revision < known.catalog_revision ||
+          nextStories < knownStories)
       )
         return;
       const archiveChanged =
@@ -143,15 +160,17 @@ export function installAnalyticsFreshness(
           next.revision !== known.revision);
       const catalogChanged =
         known && next.catalog_revision !== known.catalog_revision;
+      const storiesChanged = known && nextStories !== knownStories;
       const dayChanged = days.has(timezone) && days.get(timezone) !== next.day;
       known = next;
       days.set(timezone, next.day);
       if (archiveChanged) invalidate();
-      else if (catalogChanged || dayChanged)
+      else if (catalogChanged || storiesChanged || dayChanged)
         invalidate(
           (query) =>
             analytical(query) &&
             ((!!catalogChanged && decorated(query)) ||
+              (!!storiesChanged && storiesDependent(query)) ||
               (!!dayChanged && usesClock(query, timezone))),
         );
       return;
@@ -161,25 +180,40 @@ export function installAnalyticsFreshness(
     const revision = Number(event.headers.get('X-Analytics-Revision'));
     const catalogHeader = event.headers.get('X-Analytics-Catalog-Revision');
     const catalog = catalogHeader === null ? null : Number(catalogHeader);
+    const storiesHeader = event.headers.get('X-Analytics-Stories-Revision');
+    const stories = storiesHeader === null ? null : Number(storiesHeader);
     const version = event.headers.get('X-Analytics-Version') || '';
     const day = event.headers.get('X-Analytics-Day') || '';
+    const knownStories = known?.stories_revision ?? 0;
     if (
       known &&
       (known.instance !== instance ||
         known.version !== version ||
         revision < known.revision ||
         (catalog !== null && catalog < known.catalog_revision) ||
+        (stories !== null && stories < knownStories) ||
         (day && days.has(timezone) && day < days.get(timezone)!))
     )
       stale();
     if (known) {
       if (revision > known.revision) invalidate();
-      else if (catalog !== null && catalog > known.catalog_revision)
-        invalidate((query) => analytical(query) && decorated(query));
+      else {
+        const catalogAdvanced =
+          catalog !== null && catalog > known.catalog_revision;
+        const storiesAdvanced = stories !== null && stories > knownStories;
+        if (catalogAdvanced || storiesAdvanced)
+          invalidate(
+            (query) =>
+              analytical(query) &&
+              ((catalogAdvanced && decorated(query)) ||
+                (storiesAdvanced && storiesDependent(query))),
+          );
+      }
     }
     known = {
       revision,
       catalog_revision: catalog ?? known?.catalog_revision ?? 0,
+      stories_revision: stories ?? known?.stories_revision ?? 0,
       instance,
       version,
       day,

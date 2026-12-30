@@ -5,12 +5,18 @@ import { join } from 'node:path';
 import {
   openDatabase,
   bumpRevision,
+  bumpStoriesRevision,
   readState,
   writeState,
 } from '../../src/server/database';
 import { importHistory } from '../../src/server/importer';
+import { exportBackup, restoreBackup } from '../../src/server/importer/backup';
 import { mergeCatalog } from '../../src/server/catalog';
 import { createApp } from '../../src/server/http';
+import { createMetadata } from '../../src/server/metadata';
+import { createSpotify } from '../../src/server/spotify';
+import { getCoverage } from '../../src/server/analytics/coverage';
+import { readBackupMarker } from '../../src/server/backups/marker';
 import { createAnalyticsService } from '../../src/server/analytics-cache/service';
 import { createCalculator } from '../../src/server/analytics-cache/calculator';
 import {
@@ -28,8 +34,14 @@ import {
 } from '../../src/server/analytics-cache/worker';
 import { MemoryCache } from '../../src/server/analytics-cache/memory';
 import { encodeEntry } from '../../src/server/analytics-cache/entry';
-import { saveArtistOrigin } from '../../src/server/listening-stories-origins';
-import { saveEraName } from '../../src/server/listening-stories-eras';
+import {
+  deleteArtistOrigin,
+  saveArtistOrigin,
+} from '../../src/server/listening-stories-origins';
+import {
+  deleteEraName,
+  saveEraName,
+} from '../../src/server/listening-stories-eras';
 import { ANALYTICS_VERSION } from '../../src/shared/analytics-cache';
 import { createTempDir, removeTempDirs } from './fixtures/temp-dir';
 
@@ -570,10 +582,10 @@ test('LRU byte/entry limits, expiry, and oversized bypass are enforced', async (
   expect(store.memory.bytes).toBe(0);
 });
 
-test('origin and era writes roll back when revision publication fails', () => {
+test('origin and era writes roll back when stories_revision publication fails', () => {
   const { db } = database();
   db.run(
-    "CREATE TRIGGER fail_revision BEFORE UPDATE ON state WHEN NEW.key='revision' BEGIN SELECT RAISE(ABORT,'test failure'); END;",
+    "CREATE TRIGGER fail_stories_revision BEFORE UPDATE ON state WHEN NEW.key='stories_revision' BEGIN SELECT RAISE(ABORT,'test failure'); END;",
   );
   expect(() =>
     saveArtistOrigin(db, {
@@ -1442,12 +1454,13 @@ test('/api/weekly-favorites caches, canonicalizes defaults, invalidates on catal
   expect(cache.stats.computations).toBe(3);
 });
 
-test('calculationFor returns canonical query, timezone, catalog, and clock across specialized and ignore-period routes', () => {
+test('calculationFor returns canonical query, timezone, catalog, stories, and clock across specialized and ignore-period routes', () => {
   expect(calculationFor(new URL('/api/soundtrack', base))).toEqual({
     kind: '/api/soundtrack',
     query: 'timezone=UTC',
     timezone: 'UTC',
     catalog: false,
+    stories: false,
     clock: false,
   });
   expect(
@@ -1457,6 +1470,7 @@ test('calculationFor returns canonical query, timezone, catalog, and clock acros
     query: 'timezone=America%2FNew_York',
     timezone: 'America/New_York',
     catalog: false,
+    stories: false,
     clock: false,
   });
   expect(calculationFor(new URL('/api/soundtrack/choices', base))).toEqual({
@@ -1464,6 +1478,7 @@ test('calculationFor returns canonical query, timezone, catalog, and clock acros
     query: '',
     timezone: 'UTC',
     catalog: true,
+    stories: false,
     clock: false,
   });
   expect(
@@ -1475,6 +1490,7 @@ test('calculationFor returns canonical query, timezone, catalog, and clock acros
     query: '',
     timezone: 'UTC',
     catalog: true,
+    stories: false,
     clock: false,
   });
 
@@ -1491,6 +1507,7 @@ test('calculationFor returns canonical query, timezone, catalog, and clock acros
       'limit=50&mode=groups&page=2&search=beatles&uri=spotify%3Atrack%3Aabc',
     timezone: 'UTC',
     catalog: true,
+    stories: false,
     clock: false,
   });
 
@@ -1499,6 +1516,7 @@ test('calculationFor returns canonical query, timezone, catalog, and clock acros
     query: '',
     timezone: 'UTC',
     catalog: false,
+    stories: false,
     clock: false,
   });
   expect(
@@ -1508,6 +1526,7 @@ test('calculationFor returns canonical query, timezone, catalog, and clock acros
     query: 'search=radiohead',
     timezone: 'UTC',
     catalog: false,
+    stories: false,
     clock: false,
   });
 
@@ -1523,6 +1542,7 @@ test('calculationFor returns canonical query, timezone, catalog, and clock acros
     query: 'timezone=Europe%2FMadrid',
     timezone: 'Europe/Madrid',
     catalog: true,
+    stories: false,
     clock: false,
   });
   expect(
@@ -1537,6 +1557,7 @@ test('calculationFor returns canonical query, timezone, catalog, and clock acros
     query: 'timezone=Europe%2FMadrid&year=2026',
     timezone: 'Europe/Madrid',
     catalog: false,
+    stories: false,
     clock: false,
   });
   expect(
@@ -1552,6 +1573,7 @@ test('calculationFor returns canonical query, timezone, catalog, and clock acros
       'content=music&earlier_from=2025-01-01&earlier_to=2025-12-31&later_from=2026-01-01&later_to=2026-12-31&minimum_ms=30000&timezone=UTC',
     timezone: 'UTC',
     catalog: true,
+    stories: false,
     clock: false,
   });
 });
@@ -2435,4 +2457,233 @@ test('/api/listening-stories/genre-artists separates cache entries by metric and
     ),
   );
   expect(hoursHit.headers.get('X-Analytics-Cache')).toBe('hit');
+});
+
+test('era name and artist origin mutations bump only stories_revision, keep unaffected endpoints/worker/metadata warm, and update stories endpoints and backup marker', async () => {
+  const { db } = database();
+  importHistory(
+    db,
+    'stories-isolation.json',
+    Array.from({ length: 12 }, (_, i) => row(i)),
+  );
+  const cache = service(db);
+  const app = createApp(db, { publicUrl: base, analyticsService: cache });
+  const metadata = createMetadata(db, createSpotify(db, {}));
+
+  const unaffected = [
+    '/api/home-timeline',
+    '/api/report',
+    '/api/explore/habits',
+    '/api/rankings?kind=genres',
+    '/api/listening-stories/genre-artists?genre=unknown',
+    '/api/listening-stories/favorites?kind=track&metric=hours',
+  ];
+  const affected = [
+    '/api/listening-stories',
+    '/api/listening-stories/eras',
+    '/api/listening-stories/origins',
+    '/api/artist-origins/artists?q=Artist&limit=5',
+  ];
+
+  // Warm all endpoints, metadata.status(), and getCoverage().
+  for (const path of [...unaffected, ...affected]) {
+    const res = await app.handle(new Request(base + path));
+    expect(res.status).toBe(200);
+    expect(res.headers.get('X-Analytics-Cache')).toBe('miss');
+    if (affected.includes(path)) {
+      expect(res.headers.get('X-Analytics-Stories-Revision')).toBe('0');
+    } else {
+      expect(res.headers.get('X-Analytics-Stories-Revision')).toBeNull();
+    }
+  }
+  metadata.status();
+  getCoverage(db);
+
+  // Instrument db.query to count full effective_events scans (worker reloads or metadata/coverage rescans).
+  let effectiveEventScans = 0;
+  const originalQuery = db.query.bind(db);
+  db.query = ((sql: string, ...rest: unknown[]) => {
+    if (sql.includes('effective_events') && !sql.includes('LIMIT 1'))
+      effectiveEventScans++;
+    return (originalQuery as (...args: unknown[]) => unknown)(sql, ...rest);
+  }) as typeof db.query;
+
+  const revBefore = readState(db, 'revision');
+  const storiesRev0 = readState(db, 'stories_revision');
+  const storiesLineage0 = readState(db, 'stories_lineage');
+  const marker0 = readBackupMarker(db).marker;
+
+  // 1. Save era name: must NOT bump global revision, MUST bump stories_revision & rotate stories_lineage.
+  saveEraName(db, { month: '2026-01', name: 'Winter synth' });
+  expect(readState(db, 'revision')).toBe(revBefore);
+  expect(Number(readState(db, 'stories_revision'))).toBe(
+    Number(storiesRev0) + 1,
+  );
+  expect(readState(db, 'stories_lineage')).not.toBe(storiesLineage0);
+  expect(readBackupMarker(db).marker).not.toBe(marker0);
+  expect(cache.revision('UTC')).toMatchObject({
+    revision: Number(revBefore),
+    stories_revision: Number(storiesRev0) + 1,
+  });
+
+  // Unaffected endpoints stay cache hits; metadata.status() & getCoverage() do zero effective_events scans.
+  for (const path of unaffected) {
+    const res = await app.handle(new Request(base + path));
+    expect(res.headers.get('X-Analytics-Cache'), path).toBe('hit');
+  }
+  metadata.status();
+  getCoverage(db);
+  expect(effectiveEventScans).toBe(0);
+
+  // Affected endpoints miss and return updated era name without reloading observations in calculator.
+  const storiesAfterEra = await app.handle(
+    new Request(base + '/api/listening-stories'),
+  );
+  expect(storiesAfterEra.headers.get('X-Analytics-Cache')).toBe('miss');
+  expect(storiesAfterEra.headers.get('X-Analytics-Stories-Revision')).toBe('1');
+  expect((await storiesAfterEra.json()).era_names).toMatchObject([
+    { month: '2026-01', name: 'Winter synth' },
+  ]);
+
+  const erasAfterEra = await app.handle(
+    new Request(base + '/api/listening-stories/eras'),
+  );
+  expect(erasAfterEra.headers.get('X-Analytics-Cache')).toBe('miss');
+  expect((await erasAfterEra.json()).era_names).toMatchObject([
+    { month: '2026-01', name: 'Winter synth' },
+  ]);
+  expect(effectiveEventScans).toBe(0);
+
+  // 2. Save artist origin: still zero global revision bumps and zero effective_events scans.
+  const marker1 = readBackupMarker(db).marker;
+  saveArtistOrigin(db, {
+    artist_key: 'artist 0',
+    countries: ['AR'],
+    meaning: 'origin',
+    source_url: 'https://example.org/artist-0',
+    note: '',
+  });
+  expect(readState(db, 'revision')).toBe(revBefore);
+  expect(readState(db, 'stories_revision')).toBe('2');
+  expect(readBackupMarker(db).marker).not.toBe(marker1);
+
+  for (const path of unaffected) {
+    const res = await app.handle(new Request(base + path));
+    expect(res.headers.get('X-Analytics-Cache'), path).toBe('hit');
+  }
+  const originsAfterSave = await app.handle(
+    new Request(base + '/api/listening-stories/origins'),
+  );
+  expect(originsAfterSave.headers.get('X-Analytics-Cache')).toBe('miss');
+  expect(originsAfterSave.headers.get('X-Analytics-Stories-Revision')).toBe(
+    '2',
+  );
+  expect((await originsAfterSave.json()).origins.entries).toMatchObject([
+    { artist_key: 'artist 0', countries: ['AR'] },
+  ]);
+
+  const searchAfterSave = await app.handle(
+    new Request(base + '/api/artist-origins/artists?q=Artist&limit=5'),
+  );
+  expect(searchAfterSave.headers.get('X-Analytics-Cache')).toBe('miss');
+  expect(
+    (await searchAfterSave.json()).artists.find(
+      (a: { key: string }) => a.key === 'artist 0',
+    )?.origin,
+  ).toMatchObject({ artist_key: 'artist 0', countries: ['AR'] });
+  metadata.status();
+  getCoverage(db);
+  expect(effectiveEventScans).toBe(0);
+
+  // 3. Delete era name and artist origin: bump stories_revision, keep revision unchanged, update backup marker.
+  const marker2 = readBackupMarker(db).marker;
+  expect(deleteEraName(db, '2026-01')).toBe(true);
+  expect(readState(db, 'revision')).toBe(revBefore);
+  expect(readState(db, 'stories_revision')).toBe('3');
+  expect(readBackupMarker(db).marker).not.toBe(marker2);
+
+  const marker3 = readBackupMarker(db).marker;
+  expect(deleteArtistOrigin(db, 'artist 0')).toBe(true);
+  expect(readState(db, 'revision')).toBe(revBefore);
+  expect(readState(db, 'stories_revision')).toBe('4');
+  expect(readBackupMarker(db).marker).not.toBe(marker3);
+});
+
+test('existing v2 trigger upgrades on open, stories_lineage isolates restored archives, and restoreBackup bumps stories_revision', async () => {
+  const { db, path } = database(true);
+  importHistory(db, 'one.json', [row(1)]);
+
+  // Simulate a pre-upgrade v2 database with the old 2-key rotate_revision_lineage trigger.
+  db.run(`
+    DELETE FROM state WHERE key IN ('stories_revision', 'stories_lineage');
+    DROP TRIGGER IF EXISTS rotate_revision_lineage;
+    CREATE TRIGGER rotate_revision_lineage AFTER UPDATE OF value ON state
+      WHEN NEW.key IN ('revision','catalog_revision') AND NEW.value IS NOT OLD.value
+      BEGIN
+        UPDATE state SET value=lower(hex(randomblob(16)))
+          WHERE key=CASE NEW.key WHEN 'revision' THEN 'revision_lineage' ELSE 'catalog_lineage' END;
+      END;
+  `);
+  db.close();
+
+  const upgraded = openDatabase(path);
+  cleanups.push(() => upgraded.close());
+  expect(readState(upgraded, 'stories_revision')).toBe('0');
+  const initialLineage = readState(upgraded, 'stories_lineage');
+  expect(initialLineage).toMatch(/^[0-9a-f]{32}$/);
+
+  const backupPath = path + '.stories-restore';
+  upgraded.run(
+    'VACUUM INTO ' + JSON.stringify(backupPath).replaceAll('"', "'"),
+  );
+
+  const store = sharedStore();
+  saveEraName(upgraded, { month: '2026-01', name: 'Original Era' });
+  expect(readState(upgraded, 'stories_lineage')).not.toBe(initialLineage);
+  const originalService = service(upgraded, { store });
+  const originalStories = await get(originalService, '/api/listening-stories');
+  expect((await originalStories.json()).era_names).toMatchObject([
+    { month: '2026-01', name: 'Original Era' },
+  ]);
+
+  // Restored archive advances stories_revision to the same number ('1') with a different stories_lineage.
+  const restored = openDatabase(backupPath);
+  cleanups.push(() => restored.close());
+  saveEraName(restored, { month: '2026-01', name: 'Restored Era' });
+  expect(readState(restored, 'stories_revision')).toBe(
+    readState(upgraded, 'stories_revision'),
+  );
+  expect(readState(restored, 'stories_lineage')).not.toBe(
+    readState(upgraded, 'stories_lineage'),
+  );
+  const restoredStories = await get(
+    service(restored, { store }),
+    '/api/listening-stories',
+  );
+  expect(restoredStories.headers.get('X-Analytics-Cache')).toBe('miss');
+  expect((await restoredStories.json()).era_names).toMatchObject([
+    { month: '2026-01', name: 'Restored Era' },
+  ]);
+
+  // restoreBackup inserting only era_names / artist_origins bumps stories_revision and backup marker.
+  const backup = exportBackup(upgraded);
+  deleteEraName(upgraded, '2026-01');
+  const storiesRevBeforeRestore = Number(
+    readState(upgraded, 'stories_revision'),
+  );
+  const markerBeforeRestore = readBackupMarker(upgraded).marker;
+  restoreBackup(upgraded, 'restore-eras.json', backup);
+  expect(Number(readState(upgraded, 'stories_revision'))).toBe(
+    storiesRevBeforeRestore + 1,
+  );
+  expect(readBackupMarker(upgraded).marker).not.toBe(markerBeforeRestore);
+  // bumpStoriesRevision rolls back cleanly on aborted transactions.
+  const lineageBeforeRollback = readState(upgraded, 'stories_lineage');
+  expect(() =>
+    upgraded.transaction(() => {
+      bumpStoriesRevision(upgraded);
+      throw new Error('rollback');
+    })(),
+  ).toThrow();
+  expect(readState(upgraded, 'stories_lineage')).toBe(lineageBeforeRollback);
 });

@@ -1,6 +1,7 @@
 import {
   backfillImportCoverage,
   backfillObservationArrivals,
+  bumpStoriesRevision,
   createArchiveTriggers,
   dropArchiveTriggers,
 } from '../database';
@@ -284,6 +285,7 @@ export function restoreBackup(
       db,
       input.artist_origins ?? [],
     );
+    if (eraNamesInserted > 0 || originsInserted > 0) bumpStoriesRevision(db);
     const chaptersInserted = restoreChapters(
       db,
       Number(input.version) >= 7 ? input.chapters : [],

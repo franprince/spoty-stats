@@ -5,6 +5,7 @@ import {
   BACKFILL_OBSERVATION_ARRIVALS_SQL,
   backfillObservationArrivals,
   bumpRevision,
+  bumpStoriesRevision,
   openDatabase,
   readArchiveCatalogStamp,
   createObservationContextWriter,
@@ -35,53 +36,64 @@ afterEach(closeDatabases);
 afterEach(removeTempDirs);
 
 describe('readRevisionState', () => {
-  test('returns all four seeded revision and lineage keys and reflects updates', () => {
+  test('returns all seeded revision and lineage keys and reflects updates', () => {
     const db = database();
     const initial = readRevisionState(db);
 
     expect(initial.revision).toBe('0');
     expect(initial.catalog_revision).toBe('0');
+    expect(initial.stories_revision).toBe('0');
     expect(initial.revision_lineage).toMatch(/^[0-9a-f]{32}$/);
     expect(initial.catalog_lineage).toMatch(/^[0-9a-f]{32}$/);
+    expect(initial.stories_lineage).toMatch(/^[0-9a-f]{32}$/);
 
     bumpRevision(db);
     writeState(db, 'catalog_revision', '3');
+    bumpStoriesRevision(db);
     const updated = readRevisionState(db);
 
     expect(updated.revision).toBe('1');
     expect(updated.catalog_revision).toBe('3');
+    expect(updated.stories_revision).toBe('1');
     expect(updated.revision_lineage).toMatch(/^[0-9a-f]{32}$/);
     expect(updated.catalog_lineage).toMatch(/^[0-9a-f]{32}$/);
+    expect(updated.stories_lineage).toMatch(/^[0-9a-f]{32}$/);
     expect(updated.revision_lineage).not.toBe(initial.revision_lineage);
     expect(updated.catalog_lineage).not.toBe(initial.catalog_lineage);
+    expect(updated.stories_lineage).not.toBe(initial.stories_lineage);
   });
 
   test('omits missing keys without coercing absent rows', () => {
     const db = database();
     db.run(
-      "DELETE FROM state WHERE key IN ('revision_lineage','catalog_lineage')",
+      "DELETE FROM state WHERE key IN ('revision_lineage','catalog_lineage','stories_lineage')",
     );
     expect(readRevisionState(db)).toEqual({
       revision: '0',
       catalog_revision: '0',
+      stories_revision: '0',
     });
 
-    db.run("DELETE FROM state WHERE key IN ('revision','catalog_revision')");
+    db.run(
+      "DELETE FROM state WHERE key IN ('revision','catalog_revision','stories_revision')",
+    );
     expect(readRevisionState(db)).toEqual({});
   });
 
   test('preserves caller-specific missing-key semantics across stamp readers', () => {
     const db = database();
     db.run(
-      "DELETE FROM state WHERE key IN ('revision_lineage','catalog_lineage')",
+      "DELETE FROM state WHERE key IN ('revision_lineage','catalog_lineage','stories_lineage')",
     );
 
     const stampWithoutLineages = readStamp(db);
     expect(stampWithoutLineages).toEqual({
       revision: 0,
       catalog_revision: 0,
+      stories_revision: 0,
       revision_lineage: undefined,
       catalog_lineage: undefined,
+      stories_lineage: undefined,
     });
 
     const markerWithoutLineages = readBackupMarker(db);
@@ -92,16 +104,22 @@ describe('readRevisionState', () => {
       0,
       null,
       0,
+      null,
+      0,
       '',
     ]);
 
-    db.run("DELETE FROM state WHERE key IN ('revision','catalog_revision')");
+    db.run(
+      "DELETE FROM state WHERE key IN ('revision','catalog_revision','stories_revision')",
+    );
 
     const stampMissingAll = readStamp(db);
     expect(Number.isNaN(stampMissingAll.revision)).toBe(true);
     expect(Number.isNaN(stampMissingAll.catalog_revision)).toBe(true);
+    expect(stampMissingAll.stories_revision).toBe(0);
     expect(stampMissingAll.revision_lineage).toBeUndefined();
     expect(stampMissingAll.catalog_lineage).toBeUndefined();
+    expect(stampMissingAll.stories_lineage).toBeUndefined();
 
     expect(() => readBackupMarker(db)).toThrow(
       'The archive revision is unreadable.',

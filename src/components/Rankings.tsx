@@ -79,10 +79,12 @@ export function Rankings({
   initialKind = 'tracks',
   onKindChange,
   onOpenWeekly,
+  onOpenConnections,
 }: FilteredViewProps & {
   initialKind?: RankingKind;
   onKindChange?: (kind: RankingKind) => void;
   onOpenWeekly?: () => void;
+  onOpenConnections?: () => void;
 }) {
   const activeFilters: Filters = filters ?? filtersFromQuery(query);
   const [kind, setKind] = useState<RankingKind>(initialKind);
@@ -153,6 +155,7 @@ export function Rankings({
             recovery={recovery}
             sort={sort}
             onSortChange={setSort}
+            onOpenConnections={onOpenConnections}
           />
         </SectionShell>
       </section>

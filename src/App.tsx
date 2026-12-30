@@ -1518,6 +1518,7 @@ function Workspace({
                       setLocation(next);
                     }}
                     onSpokenKindChange={setSpokenKind}
+                    onOpenConnections={openConnections}
                   />
                 )}
                 {tab === 'explore' && customValid && (

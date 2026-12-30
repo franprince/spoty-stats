@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { screen, within } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { ListeningContext } from '../../src/components/explore/ListeningContext';
@@ -9,6 +9,7 @@ import type {
   ContextStarts,
   StartEntity,
 } from '../../src/shared/explore-context';
+import { stubResizeObserver } from './fixtures/observer';
 import { renderWithQuery } from './fixtures/query-harness';
 
 vi.mock('../../src/components/EntityDetails', () => ({
@@ -610,4 +611,86 @@ it('renders plain-language headings, translated labels, and collapsed raw eviden
     within(exitRow).getByText('App closed while paused'),
   ).toBeInTheDocument();
   expect(within(exitRow).getByText('120')).toBeInTheDocument();
+});
+
+it('tracks horizontal overflow attributes on the listening context view switcher across resize and scroll', async () => {
+  const ro = stubResizeObserver();
+  mount({ details: fields, starts });
+
+  const measure = (
+    scroller: HTMLElement,
+    scrollLeft: number,
+    clientWidth: number,
+    scrollWidth: number,
+  ) => {
+    Object.defineProperties(scroller, {
+      scrollLeft: { configurable: true, value: scrollLeft },
+      clientWidth: { configurable: true, value: clientWidth },
+      scrollWidth: { configurable: true, value: scrollWidth },
+    });
+    ro.trigger();
+  };
+
+  const frame = document.querySelector<HTMLDivElement>('.context-views-frame')!;
+  const scroller = frame.querySelector<HTMLDivElement>('.context-views')!;
+  expect(frame).toBeInTheDocument();
+  expect(scroller).toBeInTheDocument();
+
+  // Fits without horizontal overflow: neither edge cue is set.
+  measure(scroller, 0, 440, 440);
+  expect(frame).not.toHaveAttribute('data-more-start');
+  expect(frame).not.toHaveAttribute('data-more-end');
+
+  // Overflows past the trailing edge: only data-more-end is set.
+  measure(scroller, 0, 316, 433);
+  expect(frame).not.toHaveAttribute('data-more-start');
+  expect(frame).toHaveAttribute('data-more-end');
+
+  // Scrolled mid-way: both start and end cues are set.
+  Object.defineProperty(scroller, 'scrollLeft', {
+    configurable: true,
+    value: 60,
+  });
+  fireEvent.scroll(scroller);
+  expect(frame).toHaveAttribute('data-more-start');
+  expect(frame).toHaveAttribute('data-more-end');
+
+  // Scrolled to the trailing edge: only data-more-start is set.
+  measure(scroller, 117, 316, 433);
+  expect(frame).toHaveAttribute('data-more-start');
+  expect(frame).not.toHaveAttribute('data-more-end');
+});
+
+it('degrades safely without ResizeObserver and scrolls an off-screen active view chip into view', () => {
+  vi.stubGlobal('ResizeObserver', undefined);
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response(JSON.stringify(fields), { status: 200 })),
+  );
+
+  const rendered = renderWithQuery(
+    <ListeningContext active query={query} view="details" />,
+  );
+  const frame = document.querySelector<HTMLDivElement>('.context-views-frame')!;
+  const scroller = frame.querySelector<HTMLDivElement>('.context-views')!;
+  expect(frame).toBeInTheDocument();
+  expect(frame).not.toHaveAttribute('data-more-start');
+  expect(frame).not.toHaveAttribute('data-more-end');
+
+  const scrollTo = vi.fn();
+  scroller.scrollTo = scrollTo;
+  Object.defineProperty(scroller, 'scrollLeft', {
+    configurable: true,
+    value: 0,
+  });
+  scroller.getBoundingClientRect = () =>
+    ({ left: 0, right: 316, width: 316 }) as DOMRect;
+  const placesButton = within(scroller).getByRole('button', {
+    name: 'Places and devices',
+  });
+  placesButton.getBoundingClientRect = () =>
+    ({ left: 290, right: 433, width: 143 }) as DOMRect;
+
+  rendered.rerender(<ListeningContext active query={query} view="places" />);
+  expect(scrollTo).toHaveBeenCalledWith({ left: 203.5 });
 });

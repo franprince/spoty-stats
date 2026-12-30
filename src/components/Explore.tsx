@@ -315,6 +315,7 @@ export function Explore({
                 active={section === 'compare'}
                 archive={archive}
                 query={queryOf('compare')}
+                onFilterChapter={onFilterChapter}
                 onArtistJourney={(key) =>
                   openJourney(key, undefined, {
                     section: 'compare',

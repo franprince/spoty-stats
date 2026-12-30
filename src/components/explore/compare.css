@@ -110,6 +110,29 @@
     color: var(--text);
     font-weight: 600;
   }
+  .duo-readout-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-8) var(--space-12);
+    margin-top: var(--space-4);
+  }
+  .duo-readout-lead {
+    color: var(--muted);
+    font-size: var(--fs-meta);
+    line-height: var(--leading-body);
+  }
+  .duo-lead-link {
+    font-weight: var(--weight-strong);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .duo-top-lists-link {
+    gap: var(--space-4);
+    margin-inline-start: auto;
+    min-height: var(--target-min);
+  }
   /* The earlier era is always the lighter tint, so the two read apart even
    when one artist tops both eras. */
   .duo .explore-relationship-art > span {

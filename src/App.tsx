@@ -447,12 +447,14 @@ function Workspace({
     if (view.prefetch === 'timeline')
       void client.prefetchQuery({
         queryKey: ['home-timeline', query],
-        queryFn: () => api<HomeTimeline>('/api/home-timeline?' + query),
+        queryFn: ({ signal }) =>
+          api<HomeTimeline>('/api/home-timeline?' + query, { signal }),
       });
     if (view.prefetch === 'stories')
       void client.prefetchQuery({
         queryKey: ['listening-stories', query],
-        queryFn: () => api<ListeningStories>('/api/listening-stories?' + query),
+        queryFn: ({ signal }) =>
+          api<ListeningStories>('/api/listening-stories?' + query, { signal }),
       });
   }, [authenticated, client, customValid, query, view]);
   const recoveringReport = recoveringFromGateway(report);

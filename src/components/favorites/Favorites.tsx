@@ -53,6 +53,7 @@ export function Favorites({
   onSection,
   onKindChange,
   onSpokenKindChange,
+  onOpenConnections,
 }: FilteredViewProps & {
   report?: DashboardReport;
   timezone?: string;
@@ -63,6 +64,7 @@ export function Favorites({
   onSection: (id: string) => void;
   onKindChange: (kind: RankingKind) => void;
   onSpokenKindChange?: (kind: SpokenKind) => void;
+  onOpenConnections?: () => void;
 }) {
   const [arrived, setArrived] = useState<string | null>(null);
   const currentLabel =
@@ -96,6 +98,7 @@ export function Favorites({
                 setArrived('weekly');
                 onSection('weekly');
               }}
+              onOpenConnections={onOpenConnections}
             />
           )}
           <Suspense fallback={<AnalyticsSkeleton label="Loading favorites…" />}>

@@ -23,7 +23,7 @@ export type ApiEvent =
     }
   | { type: 'mutation' }
   | { type: 'catalog-mutation' }
-  | { type: 'stories-mutation' }
+  | { type: 'stories-mutation'; requestId: number }
   | { type: 'session-lost'; session?: object; reason?: SessionEndReason };
 
 const ARCHIVE_MUTATION_PATHS = new Set([
@@ -166,7 +166,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
       } else if (scope === 'catalog') {
         emit({ type: 'catalog-mutation' });
       } else if (scope === 'stories') {
-        emit({ type: 'stories-mutation' });
+        emit({ type: 'stories-mutation', requestId: ++requestSequence });
       } else {
         if (
           res.headers.has('X-Analytics-Instance') &&

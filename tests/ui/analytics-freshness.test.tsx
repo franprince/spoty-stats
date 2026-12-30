@@ -587,3 +587,70 @@ test('stories_revision polls and response headers invalidate only listening-stor
   // Unaffected endpoint without X-Analytics-Stories-Revision header still succeeds.
   await expect(api('/api/report')).resolves.toEqual({ events: 1 });
 });
+
+test('stories mutations reject already-running stories responses before a new revision arrives without affecting concurrent reports', async () => {
+  setup();
+  const cases: [string, string, string][] = [
+    ['/api/listening-era-names', 'POST', '/api/listening-stories'],
+    ['/api/listening-era-names', 'DELETE', '/api/listening-stories/eras'],
+    ['/api/artist-origins', 'POST', '/api/listening-stories/origins'],
+    ['/api/artist-origins', 'DELETE', '/api/artist-origins/artists'],
+  ];
+
+  let baseStoriesRev = 1;
+  for (const [mutationPath, method, storiesPath] of cases) {
+    const currentStoriesRev = baseStoriesRev;
+    const nextStoriesRev = baseStoriesRev + 1;
+    let releaseStories!: (response: Response) => void;
+    const deferredStories = new Promise<Response>((resolve) => {
+      releaseStories = resolve;
+    });
+    let releaseReport!: (response: Response) => void;
+    const deferredReport = new Promise<Response>((resolve) => {
+      releaseReport = resolve;
+    });
+    let storiesCalls = 0;
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (reqPath: string) => {
+        if (reqPath.startsWith('/api/analytics/revision'))
+          return json(
+            revision(1, 0, '2026-09-28', 'server-a', currentStoriesRev),
+          );
+        if (reqPath === storiesPath) {
+          storiesCalls++;
+          return storiesCalls === 1
+            ? deferredStories
+            : analytical({ fresh: true }, 1, 0, 'server-a', nextStoriesRev);
+        }
+        if (reqPath === '/api/report') return deferredReport;
+        return json({ saved: true });
+      }),
+    );
+
+    if (currentStoriesRev > 1)
+      await api('/api/analytics/revision?timezone=UTC');
+    const inFlightStories = api(storiesPath);
+    const inFlightReport = api<{ events: number }>('/api/report');
+
+    await api(mutationPath, { method, body: '{}' });
+
+    // Even before a new /api/analytics/revision poll arrives, the pre-mutation
+    // stories response carrying the old stories_revision must be rejected.
+    releaseStories(
+      analytical({ stale: true }, 1, 0, 'server-a', currentStoriesRev),
+    );
+    await expect(inFlightStories).rejects.toThrow(
+      'Your archive changed. Retrying this view.',
+    );
+
+    // Concurrent non-stories analytical GETs remain unaffected.
+    releaseReport(analytical({ events: 11 }, 1, 0, 'server-a'));
+    await expect(inFlightReport).resolves.toEqual({ events: 11 });
+
+    // A stories GET started after the mutation completes is accepted.
+    await expect(api(storiesPath)).resolves.toEqual({ fresh: true });
+    baseStoriesRev = nextStoriesRev;
+  }
+});

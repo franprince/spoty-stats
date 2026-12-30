@@ -8,7 +8,9 @@ import {
 import { api, listenToApi, type SessionEndReason } from './api';
 
 import {
+  analyticalPaths,
   analyticsQueryNames,
+  pathPolicy,
   queryPolicy,
   dependsOnDay,
   type AnalyticsRevision,
@@ -18,6 +20,9 @@ const analytical = (query: Query) => !!queryPolicy(query.queryKey[0]);
 const decorated = (query: Query) => !!queryPolicy(query.queryKey[0])?.catalog;
 const storiesDependent = (query: Query) =>
   !!queryPolicy(query.queryKey[0])?.stories;
+const storiesPaths = new Set<string>(
+  analyticalPaths.filter((path) => pathPolicy(path).stories),
+);
 function clockDependent(query: Query, timezone: string) {
   const policy = queryPolicy(query.queryKey[0]);
   return (
@@ -64,6 +69,7 @@ export function installAnalyticsFreshness(
     })
     .find(([, data]) => isRevision(data))?.[1];
   let lastRevisionRequest = 0;
+  let lastStoriesMutation = 0;
   const days = new Map<string, string>();
   const sizes = new WeakMap<object, number>();
   const clocks = new WeakMap<object, string>();
@@ -96,6 +102,7 @@ export function installAnalyticsFreshness(
   const stopApi = listenToApi((event) => {
     if (event.type === 'session-lost') {
       known = undefined;
+      lastStoriesMutation = 0;
       days.clear();
       onSessionLost?.(event.reason);
       void client
@@ -120,6 +127,8 @@ export function installAnalyticsFreshness(
       event.type === 'catalog-mutation' ||
       event.type === 'stories-mutation'
     ) {
+      if (event.type === 'stories-mutation')
+        lastStoriesMutation = Math.max(lastStoriesMutation, event.requestId);
       invalidate(
         event.type === 'catalog-mutation'
           ? (query) => analytical(query) && decorated(query)
@@ -182,17 +191,19 @@ export function installAnalyticsFreshness(
     const catalog = catalogHeader === null ? null : Number(catalogHeader);
     const storiesHeader = event.headers.get('X-Analytics-Stories-Revision');
     const stories = storiesHeader === null ? null : Number(storiesHeader);
+    const storiesResponse = stories !== null || storiesPaths.has(url.pathname);
     const version = event.headers.get('X-Analytics-Version') || '';
     const day = event.headers.get('X-Analytics-Day') || '';
     const knownStories = known?.stories_revision ?? 0;
     if (
-      known &&
-      (known.instance !== instance ||
-        known.version !== version ||
-        revision < known.revision ||
-        (catalog !== null && catalog < known.catalog_revision) ||
-        (stories !== null && stories < knownStories) ||
-        (day && days.has(timezone) && day < days.get(timezone)!))
+      (storiesResponse && event.requestId < lastStoriesMutation) ||
+      (known &&
+        (known.instance !== instance ||
+          known.version !== version ||
+          revision < known.revision ||
+          (catalog !== null && catalog < known.catalog_revision) ||
+          (stories !== null && stories < knownStories) ||
+          (day && days.has(timezone) && day < days.get(timezone)!)))
     )
       stale();
     if (known) {

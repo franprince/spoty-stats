@@ -673,6 +673,8 @@ test('artist-origins/artists is an analytics calculation with a canonical cache 
   expect(cold.status).toBe(200);
   expect(cold.headers.get('X-Analytics-Cache')).toBe('miss');
   const revision = cold.headers.get('X-Analytics-Revision');
+  const storiesRevision = cold.headers.get('X-Analytics-Stories-Revision');
+  expect(storiesRevision).toBe('0');
   expect(await cold.json()).toEqual({
     total: 1,
     archive_total: 2,
@@ -684,7 +686,8 @@ test('artist-origins/artists is an analytics calculation with a canonical cache 
   const warm = await get('&q=%20DEEP%20&content=podcast');
   expect(warm.headers.get('X-Analytics-Cache')).toBe('hit');
 
-  // Saving an origin bumps the revision, so the next read recalculates.
+  // Saving an origin bumps stories_revision without bumping global revision,
+  // so the next read recalculates while unrelated endpoints stay warm.
   saveArtistOrigin(db, {
     artist_key: 'deep cut',
     countries: ['AR'],
@@ -694,7 +697,10 @@ test('artist-origins/artists is an analytics calculation with a canonical cache 
   });
   const fresh = await get('&q=deep');
   expect(fresh.headers.get('X-Analytics-Cache')).toBe('miss');
-  expect(fresh.headers.get('X-Analytics-Revision')).not.toBe(revision);
+  expect(fresh.headers.get('X-Analytics-Revision')).toBe(revision);
+  expect(fresh.headers.get('X-Analytics-Stories-Revision')).not.toBe(
+    storiesRevision,
+  );
   expect((await fresh.json()).artists[0].origin).toMatchObject({
     artist_key: 'deep cut',
     countries: ['AR'],

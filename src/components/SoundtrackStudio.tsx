@@ -150,9 +150,10 @@ export function SoundtrackStudio({
   );
   const bounds = useQuery({
     queryKey: ['soundtrack', timezone],
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       api<SoundtrackBounds>(
         '/api/soundtrack?timezone=' + encodeURIComponent(timezone),
+        { signal },
       ),
     enabled: active,
   });
@@ -327,7 +328,8 @@ export function SoundtrackStudio({
   const showMore = moreOpen || hasCollapsedError;
   const choices = useQuery({
     queryKey: ['soundtrack-choices'],
-    queryFn: () => api<SoundtrackChoices>('/api/soundtrack/choices'),
+    queryFn: ({ signal }) =>
+      api<SoundtrackChoices>('/api/soundtrack/choices', { signal }),
     enabled: active && showMore,
   });
   const choicesLoading =

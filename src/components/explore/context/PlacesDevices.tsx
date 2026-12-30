@@ -201,10 +201,10 @@ export function PlacesDevices({
 }: FilteredViewProps) {
   const places = useQuery({
     queryKey: ['explore-context', query, 'places'],
-    queryFn: () => {
+    queryFn: ({ signal }) => {
       const params = new URLSearchParams(query);
       params.set('view', 'places');
-      return api<ContextPlaces>('/api/explore/context?' + params);
+      return api<ContextPlaces>('/api/explore/context?' + params, { signal });
     },
   });
   const { data } = places;

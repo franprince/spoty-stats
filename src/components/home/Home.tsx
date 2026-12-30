@@ -216,7 +216,8 @@ function HomeView({
 }) {
   const timeline = useQuery({
     queryKey: ['home-timeline', query],
-    queryFn: () => api<HomeTimeline>('/api/home-timeline?' + query),
+    queryFn: ({ signal }) =>
+      api<HomeTimeline>('/api/home-timeline?' + query, { signal }),
   });
   const urlMonth = month || null;
   const syncVersion = monthSyncVersion ?? 0;

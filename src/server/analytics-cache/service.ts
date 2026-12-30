@@ -66,6 +66,7 @@ type Answer = Omit<CalculatedResult, 'bytes'> &
   Entry & {
     day: string;
     catalog: boolean;
+    stories: boolean;
     cache: string;
     retained: boolean;
   };
@@ -158,6 +159,8 @@ export function createAnalyticsService(
           stamp.revision_lineage ?? null,
           request.catalog ? stamp.catalog_revision : null,
           request.catalog ? (stamp.catalog_lineage ?? null) : null,
+          request.stories ? (stamp.stories_revision ?? 0) : null,
+          request.stories ? (stamp.stories_lineage ?? null) : null,
           request.query,
           day,
         ]),
@@ -175,7 +178,13 @@ export function createAnalyticsService(
       const stamp = readStamp(db);
       const clockKey = key(
         request,
-        { ...stamp, catalog_revision: 0, catalog_lineage: undefined },
+        {
+          ...stamp,
+          catalog_revision: 0,
+          catalog_lineage: undefined,
+          stories_revision: 0,
+          stories_lineage: undefined,
+        },
         'clock',
       );
       const day =
@@ -188,7 +197,7 @@ export function createAnalyticsService(
       const entry = stored && decodeEntry(stored);
       byKind[request.kind].lookup_ms += performance.now() - lookupStart;
       signal.throwIfAborted();
-      if (!sameStamp(stamp, readStamp(db), request.catalog)) {
+      if (!sameStamp(stamp, readStamp(db), request.catalog, request.stories)) {
         stats.discarded++;
         byKind[request.kind].revision_discards++;
         continue;
@@ -203,6 +212,7 @@ export function createAnalyticsService(
           day,
           clock: !!day,
           catalog: request.catalog,
+          stories: request.stories,
           cache: 'hit',
           retained: true,
         };
@@ -217,8 +227,13 @@ export function createAnalyticsService(
         performance.now() - calculationStart;
       signal.throwIfAborted();
       if (
-        !sameStamp(result.stamp, readStamp(db), request.catalog) ||
-        !sameStamp(stamp, result.stamp, request.catalog)
+        !sameStamp(
+          result.stamp,
+          readStamp(db),
+          request.catalog,
+          request.stories,
+        ) ||
+        !sameStamp(stamp, result.stamp, request.catalog, request.stories)
       ) {
         stats.discarded++;
         byKind[request.kind].revision_discards++;
@@ -239,7 +254,14 @@ export function createAnalyticsService(
           : false;
       signal.throwIfAborted();
       // A write can also race the awaited Redis SET.
-      if (!sameStamp(result.stamp, readStamp(db), request.catalog)) {
+      if (
+        !sameStamp(
+          result.stamp,
+          readStamp(db),
+          request.catalog,
+          request.stories,
+        )
+      ) {
         stats.discarded++;
         byKind[request.kind].revision_discards++;
         continue;
@@ -250,6 +272,7 @@ export function createAnalyticsService(
         size: result.bytes.byteLength,
         day: resultDay,
         catalog: request.catalog,
+        stories: request.stories,
         cache: 'miss',
         retained,
       };
@@ -263,7 +286,7 @@ export function createAnalyticsService(
       return Promise.reject(new AnalyticsError('Analytics request cancelled.'));
     const id = key(
       request,
-      { revision: 0, catalog_revision: 0 },
+      { revision: 0, catalog_revision: 0, stories_revision: 0 },
       request.clock ? localDay(request.timezone, now()) : '',
     );
     let flight = flights.get(id);
@@ -336,7 +359,14 @@ export function createAnalyticsService(
       const result = await join(request, signal);
       if (!result.retained) return false;
       signal.throwIfAborted();
-      if (!sameStamp(result.stamp, readStamp(db), request.catalog))
+      if (
+        !sameStamp(
+          result.stamp,
+          readStamp(db),
+          request.catalog,
+          request.stories,
+        )
+      )
         return false;
       if (request.kind === '/api/home-timeline')
         warmedHome = { stamp: result.stamp, timezone: request.timezone };
@@ -352,6 +382,7 @@ export function createAnalyticsService(
       query: 'all=1',
       timezone: 'UTC',
       catalog: false,
+      stories: false,
       clock: false,
     };
     const result = await join(request, signal);
@@ -411,11 +442,12 @@ export function createAnalyticsService(
       };
     },
     revision(timezone: string) {
-      const { revision, catalog_revision } = readStamp(db);
+      const { revision, catalog_revision, stories_revision } = readStamp(db);
       const span = recordedSpan(db);
       return {
         revision,
         catalog_revision,
+        stories_revision: stories_revision ?? 0,
         instance,
         version: ANALYTICS_VERSION,
         day: localDay(timezone, now()),
@@ -480,7 +512,14 @@ export function createAnalyticsService(
         gzip ?? result.bytes ?? new Uint8Array(await decompress(result.gzip!));
       // Decompression can also overlap a mutation; check after every awaited step.
       // Each waiter has its own final linearization point, including late joiners.
-      if (!sameStamp(result.stamp, readStamp(db), request.catalog))
+      if (
+        !sameStamp(
+          result.stamp,
+          readStamp(db),
+          request.catalog,
+          request.stories,
+        )
+      )
         throw new AnalyticsError(
           'Your archive changed before delivery. Retry shortly.',
         );
@@ -502,6 +541,13 @@ export function createAnalyticsService(
             ? {
                 'X-Analytics-Catalog-Revision': String(
                   result.stamp.catalog_revision,
+                ),
+              }
+            : {}),
+          ...(result.stories
+            ? {
+                'X-Analytics-Stories-Revision': String(
+                  result.stamp.stories_revision ?? 0,
                 ),
               }
             : {}),

@@ -831,7 +831,7 @@ test('worker aborts mid-stream and deletes partial file when written bytes excee
   expect(checkpoints(f.db)).toEqual([]);
 });
 
-test('partial export query plans use observations_date_id for one-sided and two-sided ranges, gate arrivals on active checkpoints, and stream unfiltered exports without temp sorts', () => {
+test('partial export query plans use observations_date_id and observations_source_date_id for one-sided and two-sided ranges, gate arrivals on active checkpoints, and stream unfiltered exports without temp sorts', () => {
   const db = memory();
   const explain = (sql: string, params: (number | string)[]) =>
     db
@@ -908,6 +908,121 @@ test('partial export query plans use observations_date_id for one-sided and two-
     ).toBe(true);
   }
 
+  const sourceDateCases = [
+    {
+      filters: {
+        source: 'extended' as const,
+        from: '2026-01-01',
+        to: '2026-01-31',
+        incremental: false,
+      },
+      expectedPredicate: '(source=? AND occurred_at>? AND occurred_at<?)',
+    },
+    {
+      filters: {
+        source: 'extended' as const,
+        from: '2026-01-01',
+        to: null,
+        incremental: false,
+      },
+      expectedPredicate: '(source=? AND occurred_at>?)',
+    },
+    {
+      filters: {
+        source: 'extended' as const,
+        from: null,
+        to: '2026-01-31',
+        incremental: false,
+      },
+      expectedPredicate: '(source=? AND occurred_at<?)',
+    },
+    {
+      filters: {
+        source: 'extended' as const,
+        from: '2026-01-01',
+        to: '2026-01-31',
+        incremental: true,
+      },
+      expectedPredicate: '(source=? AND occurred_at>? AND occurred_at<?)',
+    },
+    {
+      filters: {
+        source: 'standard' as const,
+        from: '2026-01-01',
+        to: '2026-01-31',
+        incremental: false,
+      },
+      expectedPredicate: '(source=? AND occurred_at>? AND occurred_at<?)',
+    },
+    {
+      filters: {
+        source: 'recent' as const,
+        from: '2026-01-01',
+        to: '2026-01-31',
+        incremental: false,
+      },
+      expectedPredicate: '(source=? AND occurred_at>? AND occurred_at<?)',
+    },
+  ];
+
+  for (const { filters, expectedPredicate } of sourceDateCases) {
+    const queries = buildPartialExportQueries(filters, 0, 100);
+    const metaPlan = explain(queries.metadata, queries.parameters);
+    expect(
+      metaPlan.some(
+        (d) =>
+          d.includes('observations_source_date_id') &&
+          d.includes(expectedPredicate),
+      ),
+    ).toBe(true);
+    expect(metaPlan.some((d) => d.includes('observations_source_match'))).toBe(
+      false,
+    );
+    expect(metaPlan.some((d) => d.includes('observation_arrivals'))).toBe(
+      false,
+    );
+    expect(metaPlan.some((d) => /^SCAN (o|observations)\b/.test(d))).toBe(
+      false,
+    );
+
+    for (const sql of [
+      queries.observations,
+      queries.imports,
+      queries.importObservations,
+      queries.sourceRecords,
+    ]) {
+      const plan = explain(sql, queries.parameters);
+      expect(plan.some((d) => d.includes('MATERIALIZE selected'))).toBe(true);
+      expect(
+        plan.some(
+          (d) =>
+            d.includes('observations_source_date_id') &&
+            d.includes(expectedPredicate),
+        ),
+      ).toBe(true);
+      expect(plan.some((d) => d.includes('observations_source_match'))).toBe(
+        false,
+      );
+      expect(plan.some((d) => d.includes('observation_arrivals'))).toBe(false);
+      expect(
+        plan.some((d) =>
+          /^SCAN (observations|import_observations|io|source_records|s)\b/.test(
+            d,
+          ),
+        ),
+      ).toBe(false);
+    }
+
+    const linksPlan = explain(queries.importObservations, queries.parameters);
+    expect(
+      linksPlan.some((d) => d.includes('import_observations_observation')),
+    ).toBe(true);
+    const sourcesPlan = explain(queries.sourceRecords, queries.parameters);
+    expect(
+      sourcesPlan.some((d) => d.includes('source_records_observation')),
+    ).toBe(true);
+  }
+
   const incrementalQueries = buildPartialExportQueries(
     { source: 'all', from: null, to: null, incremental: true },
     50,
@@ -927,6 +1042,47 @@ test('partial export query plans use observations_date_id for one-sided and two-
         d.includes('SEARCH a USING INTEGER PRIMARY KEY (rowid>? AND rowid<?)'),
       ),
     ).toBe(true);
+  }
+
+  const incrementalSourceDateQueries = buildPartialExportQueries(
+    {
+      source: 'extended',
+      from: '2026-01-01',
+      to: '2026-01-31',
+      incremental: true,
+    },
+    50,
+    100,
+  );
+  expect(incrementalSourceDateQueries.fromClause).toContain(
+    'observation_arrivals',
+  );
+  for (const sql of [
+    incrementalSourceDateQueries.metadata,
+    incrementalSourceDateQueries.observations,
+    incrementalSourceDateQueries.imports,
+    incrementalSourceDateQueries.importObservations,
+    incrementalSourceDateQueries.sourceRecords,
+  ]) {
+    const plan = explain(sql, incrementalSourceDateQueries.parameters);
+    expect(
+      plan.some(
+        (d) =>
+          d.includes('observations_source_date_id') &&
+          d.includes('(source=? AND occurred_at>? AND occurred_at<?)'),
+      ),
+    ).toBe(true);
+    expect(plan.some((d) => d.includes('SEARCH a USING'))).toBe(true);
+    expect(plan.some((d) => d.includes('observations_source_match'))).toBe(
+      false,
+    );
+    expect(
+      plan.some((d) =>
+        /^SCAN (observations|a|observation_arrivals|import_observations|io|source_records|s)\b/.test(
+          d,
+        ),
+      ),
+    ).toBe(false);
   }
 
   for (const incremental of [false, true]) {

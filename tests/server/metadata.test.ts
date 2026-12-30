@@ -1042,3 +1042,30 @@ test('live HTTP /api/metadata/artwork requests through createApp reuse the serve
     await app.close();
   }
 });
+
+test('setImageOverride accepts null to hide artwork and rejects empty or whitespace strings across track, artist, and album', () => {
+  const d = db();
+  const entities = [
+    { kind: 'track' as const, entityId: id, name: 'Song' },
+    { kind: 'artist' as const, entityId: artistId, name: 'Artist' },
+    { kind: 'album' as const, entityId: aid, name: 'Album' },
+  ];
+  for (const { kind, entityId, name } of entities) {
+    mergeCatalog(d, kind, entityId, { name, image }, 'spotify-api');
+    expect(() => setImageOverride(d, kind, entityId, '')).toThrow(
+      'Enter a supported HTTPS Spotify image URL, or send null to hide artwork.',
+    );
+    expect(() => setImageOverride(d, kind, entityId, '   \t\n  ')).toThrow(
+      'Enter a supported HTTPS Spotify image URL, or send null to hide artwork.',
+    );
+    expect(getCatalog(d, kind, entityId)?.overrides).toBeUndefined();
+
+    setImageOverride(d, kind, entityId, null);
+    expect(getCatalog(d, kind, entityId)?.overrides).toEqual({ image: null });
+    expect(displayCatalog(getCatalog(d, kind, entityId)!).image).toBeNull();
+
+    setImageOverride(d, kind, entityId, null, true);
+    expect(getCatalog(d, kind, entityId)?.overrides).toBeUndefined();
+    expect(displayCatalog(getCatalog(d, kind, entityId)!).image).toBe(image);
+  }
+});

@@ -1,4 +1,4 @@
-import { Suspense, useState } from 'react';
+import { Suspense, useLayoutEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { AnalyticsSkeleton, QueryFeedback } from '../QueryFeedback';
 import { api, number } from '../../api';
@@ -6,7 +6,11 @@ import type { ContextView } from '../../navigation';
 import type { ContextField } from '../../shared/explore';
 import { contextFieldLabel } from '../../shared/explore-context';
 import { sentence } from './format';
-import { ErrorBoundary, type ActiveFilteredViewProps } from '../ui';
+import {
+  ErrorBoundary,
+  useHorizontalOverflow,
+  type ActiveFilteredViewProps,
+} from '../ui';
 import { lazyWithRetry } from '../../lib/lazy-recovery';
 import { EvidenceTable } from './context/EvidenceTable';
 import { ExtendedExportEmptyState } from './context/ExtendedExportEmptyState';
@@ -49,6 +53,25 @@ export function ListeningContext({
     if (controlledView === undefined) setLocalView(next);
     onViewChange?.(next);
   };
+  const {
+    ref: viewsRef,
+    node: viewsNode,
+    more: viewsMore,
+  } = useHorizontalOverflow<HTMLDivElement>(view);
+
+  useLayoutEffect(() => {
+    const activeChip = viewsNode?.querySelector<HTMLElement>(
+      '[aria-pressed="true"]',
+    );
+    if (!viewsNode || !activeChip) return;
+    const frame = viewsNode.getBoundingClientRect();
+    const box = activeChip.getBoundingClientRect();
+    if (box.left >= frame.left && box.right <= frame.right) return;
+    const left = box.left - frame.left + viewsNode.scrollLeft;
+    viewsNode.scrollTo?.({
+      left: Math.max(0, left - (frame.width - box.width) / 2),
+    });
+  }, [viewsNode, view]);
   const context = useQuery({
     queryKey: ['explore-context', query],
     queryFn: ({ signal }) =>
@@ -78,21 +101,28 @@ export function ListeningContext({
           </div>
         </header>
         <div
-          className="ui-chips is-segmented context-views"
-          role="group"
-          aria-label="Listening context views"
+          className="context-views-frame"
+          data-more-start={viewsMore.start ? '' : undefined}
+          data-more-end={viewsMore.end ? '' : undefined}
         >
-          {views.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              aria-pressed={view === item.id}
-              className="ui-chip"
-              onClick={() => selectView(item.id)}
-            >
-              {item.label}
-            </button>
-          ))}
+          <div
+            ref={viewsRef}
+            className="ui-chips is-segmented context-views"
+            role="group"
+            aria-label="Listening context views"
+          >
+            {views.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                aria-pressed={view === item.id}
+                className="ui-chip"
+                onClick={() => selectView(item.id)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
         </div>
         {view !== 'details' && (
           <ErrorBoundary tier="widget" name="This view" resetKey={view}>

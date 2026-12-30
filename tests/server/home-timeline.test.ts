@@ -649,6 +649,67 @@ test('byte-for-byte JSON parity on non-monotonic DST days and out-of-order month
   });
 });
 
+test('byte-for-byte JSON parity on out-of-order summary label precedence across months', () => {
+  withDb((db) => {
+    const sharedTrackId = '0000000000000000000301';
+    importHistory(db, 'out-of-order-labels.json', [
+      baseEvent('2025-09-29T10:00:00Z', 'Sep Opener', 'Opener', {
+        spotify_track_uri: 'spotify:track:0000000000000000000300',
+      }),
+      baseEvent('2025-10-01T10:00:00Z', 'Oct Title', 'Shared Artist', {
+        master_metadata_album_album_name: 'Oct Album',
+        spotify_track_uri: `spotify:track:${sharedTrackId}`,
+      }),
+      baseEvent('2025-10-02T10:00:00Z', 'Sep Title', 'shared artist', {
+        master_metadata_album_album_name: 'oct album',
+        spotify_track_uri: `spotify:track:${sharedTrackId}`,
+      }),
+      baseEvent('2025-10-03T10:00:00Z', 'Oct Closer', 'Closer', {
+        spotify_track_uri: 'spotify:track:0000000000000000000302',
+      }),
+    ]);
+    const baseAnalytics = createAnalytics(db);
+    const baseData = baseAnalytics.exploreData(filters());
+    // Row 0 starts 2025-09, row 1 introduces the shared track in 2025-10,
+    // and row 2 steps back into already-started 2025-09 with a different title/spelling.
+    const dayByOccurredAt = new Map<number, string>([
+      [baseData.rows[0].occurred_at, '2025-09-29'],
+      [baseData.rows[1].occurred_at, '2025-10-01'],
+      [baseData.rows[2].occurred_at, '2025-09-30'],
+      [baseData.rows[3].occurred_at, '2025-10-03'],
+    ]);
+    const customAnalytics: Analytics = {
+      ...baseAnalytics,
+      exploreData(f) {
+        const d = baseAnalytics.exploreData(f);
+        return {
+          ...d,
+          local(occurredAt: number) {
+            const orig = d.local(occurredAt);
+            const override = dayByOccurredAt.get(occurredAt);
+            return override ? { ...orig, day: override } : orig;
+          },
+        };
+      },
+    };
+    const actual = assertTimelineParity(db, filters(), customAnalytics);
+    const trackKey = `spotify:track:${sharedTrackId}`;
+    const sep = actual.months.find((m) => m.month === '2025-09')!;
+    const oct = actual.months.find((m) => m.month === '2025-10')!;
+    expect(sep.songs.find((s) => s.key === trackKey)?.name).toBe('Sep Title');
+    expect(oct.songs.find((s) => s.key === trackKey)?.name).toBe('Oct Title');
+    expect(actual.summary.songs.find((s) => s.key === trackKey)?.name).toBe(
+      'Sep Title',
+    );
+    expect(
+      actual.summary.leaders.find((l) => l.key === 'shared artist')?.name,
+    ).toBe('shared artist');
+    expect(actual.summary.albums.find((a) => a.events === 2)?.name).toBe(
+      'oct album',
+    );
+  });
+});
+
 test('byte-for-byte JSON parity on varying spellings across months and catalog artwork fallback', () => {
   withDb((db) => {
     const fallbackTrackId = '0000000000000000000101';

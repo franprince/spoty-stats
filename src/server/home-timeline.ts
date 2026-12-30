@@ -154,6 +154,12 @@ export function createHomeTimeline(
     // Active in-window month state
     const finalizedMonths = new Map<string, HomeMonth>();
     let outOfOrderMonths: Set<string> | null = null;
+    let hasOutOfOrder = false;
+    let summaryArtistNames: readonly string[] = artistWholeNames;
+    let summaryTrackTitles: readonly string[] = trackWholeTitles;
+    let summaryTrackArtists: readonly string[] = trackWholeArtists;
+    let summaryAlbumNames: readonly string[] = albumWholeNames;
+    let summaryAlbumArtists: readonly string[] = albumWholeArtists;
     let currentMonth = '';
     let epoch = 1;
     let monthEvents = 0;
@@ -173,11 +179,11 @@ export function createHomeTimeline(
     ) => {
       const aEvents = monthly ? artistMonthEvents : artistWholeEvents;
       const aMs = monthly ? artistMonthMs : artistWholeMs;
-      const aNames = monthly ? artistMonthNames : artistWholeNames;
+      const aNames = monthly ? artistMonthNames : summaryArtistNames;
       const tEvents = monthly ? trackMonthEvents : trackWholeEvents;
       const tMs = monthly ? trackMonthMs : trackWholeMs;
-      const tTitles = monthly ? trackMonthTitles : trackWholeTitles;
-      const tArtists = monthly ? trackMonthArtists : trackWholeArtists;
+      const tTitles = monthly ? trackMonthTitles : summaryTrackTitles;
+      const tArtists = monthly ? trackMonthArtists : summaryTrackArtists;
       const bEvents = monthly ? albumMonthEvents : albumWholeEvents;
       const bMs = monthly ? albumMonthMs : albumWholeMs;
       const aSrc = monthly ? touchedArtists : artistKeys.length;
@@ -441,6 +447,7 @@ export function createHomeTimeline(
 
       // Rows before the month window still count toward the summary.
       if (start && month < start) {
+        if (currentMonth !== '') hasOutOfOrder = true;
         (preWindowMonths ??= new Set()).add(month);
         (preWindowDays ??= new Set()).add(day);
         if (albumId !== -1) {
@@ -458,6 +465,7 @@ export function createHomeTimeline(
         if (currentMonth !== '') {
           if (month < currentMonth) {
             // Out-of-order month row: defer reconciliation without overwriting finalized months.
+            hasOutOfOrder = true;
             (outOfOrderMonths ??= new Set()).add(month);
             continue;
           }
@@ -526,6 +534,72 @@ export function createHomeTimeline(
       }
     }
 
+    if (hasOutOfOrder) {
+      const bucketOrderByMonth = new Map<string, number>();
+      const artistBestOrder = new Int32Array(artistKeys.length).fill(
+        0x7fffffff,
+      );
+      const trackBestOrder = new Int32Array(trackKeys.length).fill(0x7fffffff);
+      const albumBestOrder = new Int32Array(albumKeys.length).fill(0x7fffffff);
+      const nextArtistNames = artistWholeNames.slice();
+      const nextTrackTitles = trackWholeTitles.slice();
+      const nextTrackArtists = trackWholeArtists.slice();
+      const nextAlbumNames = albumWholeNames.slice();
+      const nextAlbumArtists = albumWholeArtists.slice();
+      const seenAlbumBuckets = new Map<number, Set<number>>();
+      for (let r = 0; r < rows.length; r++) {
+        const row = rows[r];
+        const month = data.local(row.occurred_at).day.slice(0, 7);
+        let order = 0;
+        if (!(start && month < start)) {
+          const existingOrder = bucketOrderByMonth.get(month);
+          if (existingOrder !== undefined) {
+            order = existingOrder;
+          } else {
+            order = bucketOrderByMonth.size + 1;
+            bucketOrderByMonth.set(month, order);
+          }
+        }
+        const artist = data.resolveArtist(row);
+        const artistId = artistIds.get(artist.key)!;
+        if (order < artistBestOrder[artistId]) {
+          artistBestOrder[artistId] = order;
+          nextArtistNames[artistId] = artist.name;
+        }
+        if (row.content_type !== 'music') continue;
+        const trackId = trackIds.get(data.keyForTrack(row))!;
+        if (order < trackBestOrder[trackId]) {
+          trackBestOrder[trackId] = order;
+          nextTrackTitles[trackId] = row.title;
+          nextTrackArtists[trackId] = row.artist;
+        }
+        const rowAlbumKey = row.album ? albumKey(row.artist, row.album) : null;
+        if (rowAlbumKey) {
+          const albumId = albumIds.get(rowAlbumKey)!;
+          if (order < albumBestOrder[albumId]) {
+            albumBestOrder[albumId] = order;
+            nextAlbumNames[albumId] = row.album!;
+            nextAlbumArtists[albumId] = row.artist;
+          }
+          let seen = seenAlbumBuckets.get(order);
+          if (!seen) {
+            seen = new Set<number>();
+            seenAlbumBuckets.set(order, seen);
+          }
+          if (!seen.has(albumId)) {
+            seen.add(albumId);
+            albumLatestNames[albumId] = row.album!;
+            albumLatestArtists[albumId] = row.artist;
+          }
+        }
+      }
+      summaryArtistNames = nextArtistNames;
+      summaryTrackTitles = nextTrackTitles;
+      summaryTrackArtists = nextTrackArtists;
+      summaryAlbumNames = nextAlbumNames;
+      summaryAlbumArtists = nextAlbumArtists;
+    }
+
     const mediaKeys = new Set<string>();
     const addMediaKeys = (
       leaders: readonly StoryValue[],
@@ -565,8 +639,8 @@ export function createHomeTimeline(
           false,
           wholeEvents,
           wholeMs,
-          albumWholeNames,
-          albumWholeArtists,
+          summaryAlbumNames,
+          summaryAlbumArtists,
         )
       : { leaders: [], songs: [], albums: [] };
     if (rows.length) {

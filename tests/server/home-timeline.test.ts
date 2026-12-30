@@ -289,24 +289,16 @@ function referenceHomeTimeline(
   const trackLabels = new Map<string, { title: string; artist: string }>();
   const lastTrackRows = new Map<string, Observation>();
   const albumLabels = new Map<string, { name: string; artist: string }>();
-  type Bucket = {
-    artists: Values;
-    songs: Map<string, HomeSong>;
-    albums: Map<string, StoryAlbum>;
-    events: number;
-    ms: number;
-    measured: number;
-    days: Set<string>;
-  };
-  const newBucket = (): Bucket => ({
-    artists: new Map(),
-    songs: new Map(),
-    albums: new Map(),
+  const newBucket = () => ({
+    artists: new Map() as Values,
+    songs: new Map<string, HomeSong>(),
+    albums: new Map<string, StoryAlbum>(),
     events: 0,
     ms: 0,
     measured: 0,
-    days: new Set(),
+    days: new Set<string>(),
   });
+  type Bucket = ReturnType<typeof newBucket>;
   const record = (
     bucket: Bucket,
     row: Observation,
@@ -379,37 +371,31 @@ function referenceHomeTimeline(
   }
   const whole = newBucket();
   let wholeActiveDays = 0;
+  const mergeMap = <
+    T extends { key: string; events: number; measured_ms: number },
+  >(
+    dst: Map<string, T>,
+    src: Map<string, T>,
+  ) => {
+    for (const item of src.values()) {
+      const existing = dst.get(item.key);
+      if (existing) {
+        existing.events += item.events;
+        existing.measured_ms += item.measured_ms;
+      } else {
+        dst.set(item.key, { ...item });
+      }
+    }
+  };
   const mergeBucket = (b: Bucket) => {
     whole.events += b.events;
     whole.ms += b.ms;
     whole.measured += b.measured;
     wholeActiveDays += b.days.size;
-    for (const artist of b.artists.values())
-      add(
-        whole.artists,
-        artist.key,
-        artist.name,
-        artist.events,
-        artist.measured_ms,
-      );
-    for (const song of b.songs.values()) {
-      const existing = whole.songs.get(song.key);
-      if (existing) {
-        existing.events += song.events;
-        existing.measured_ms += song.measured_ms;
-      } else {
-        whole.songs.set(song.key, { ...song });
-      }
-    }
-    for (const album of b.albums.values()) {
-      const existing = whole.albums.get(album.key);
-      if (existing) {
-        existing.events += album.events;
-        existing.measured_ms += album.measured_ms;
-      } else {
-        whole.albums.set(album.key, { ...album });
-      }
-    }
+    for (const a of b.artists.values())
+      add(whole.artists, a.key, a.name, a.events, a.measured_ms);
+    mergeMap(whole.songs, b.songs);
+    mergeMap(whole.albums, b.albums);
   };
   if (preWindow) mergeBucket(preWindow);
   for (const bucket of buckets.values()) mergeBucket(bucket);
@@ -425,24 +411,21 @@ function referenceHomeTimeline(
     for (const a of albums) mediaKeys.add('album:' + a.key);
     return { leaders, songs, albums };
   };
-  const months: HomeMonth[] = [];
-  for (const month of windowMonths(start, last)) {
+  const months: HomeMonth[] = windowMonths(start, last).map((month) => {
     const b = buckets.get(month);
     const partial = isPartialMonth(month, first, last);
-    const { leaders, songs, albums } = shown(b);
-    months.push({
+    const activeDays = b?.days.size ?? 0;
+    return {
       month,
       events: b?.events ?? 0,
       measured_ms: b?.ms ?? 0,
       measured_events: b?.measured ?? 0,
-      active_days: b?.days.size ?? 0,
+      active_days: activeDays,
       partial,
-      supported: isSupportedMonth(partial, b?.events ?? 0, b?.days.size ?? 0),
-      leaders,
-      songs,
-      albums,
-    });
-  }
+      supported: isSupportedMonth(partial, b?.events ?? 0, activeDays),
+      ...shown(b),
+    };
+  });
   const summary: HomeSummary = {
     events: whole.events,
     measured_ms: whole.ms,
@@ -471,9 +454,29 @@ function referenceHomeTimeline(
   };
 }
 
-test('byte-for-byte JSON parity on tied event counts with localeCompare ordering and LEADER_CAP', () => {
+function withDb(fn: (db: Database) => void) {
   const db = openDatabase(':memory:');
   try {
+    fn(db);
+  } finally {
+    db.close();
+  }
+}
+
+function assertTimelineParity(
+  db: Database,
+  f = filters(),
+  analytics = createAnalytics(db),
+  catalog = createCatalog(db),
+) {
+  const actual = createHomeTimeline(db, analytics, false, catalog)(f);
+  const expected = referenceHomeTimeline(db, analytics, f, catalog);
+  expect(JSON.stringify(actual)).toBe(JSON.stringify(expected));
+  return actual;
+}
+
+test('byte-for-byte JSON parity on tied event counts with localeCompare ordering and LEADER_CAP', () => {
+  withDb((db) => {
     const records = [
       // Top 5 distinct counts, then 7 artists tied at 1 play (with Unicode keys)
       // to exercise localeCompare tie-breaking and withTies capping at 10.
@@ -501,20 +504,13 @@ test('byte-for-byte JSON parity on tied event counts with localeCompare ordering
       event('2025-01-16', 'Iota', 'Track I'),
     ];
     importHistory(db, 'ties.json', records);
-    const analytics = createAnalytics(db);
-    const f = filters();
-    const actual = createHomeTimeline(db, analytics, false)(f);
-    const expected = referenceHomeTimeline(db, analytics, f);
+    const actual = assertTimelineParity(db);
     expect(actual.months[0].leaders).toHaveLength(10);
-    expect(JSON.stringify(actual)).toBe(JSON.stringify(expected));
-  } finally {
-    db.close();
-  }
+  });
 });
 
 test('byte-for-byte JSON parity on pre-window truncated archives and empty in-window months', () => {
-  const db = openDatabase(':memory:');
-  try {
+  withDb((db) => {
     importHistory(db, 'truncated.json', [
       // Pre-window rows (> 240 months before 2025-06)
       baseEvent('2004-01-05T10:00:00Z', 'Old Song', 'Old Artist', {
@@ -539,25 +535,18 @@ test('byte-for-byte JSON parity on pre-window truncated archives and empty in-wi
         spotify_track_uri: 'spotify:track:newtrack00000000000001',
       }),
     ]);
-    const analytics = createAnalytics(db);
-    const f = filters();
-    const actual = createHomeTimeline(db, analytics, false)(f);
-    const expected = referenceHomeTimeline(db, analytics, f);
+    const actual = assertTimelineParity(db);
     expect(actual.truncated).toBe(true);
     expect(actual.summary.months).toBe(4);
     expect(actual.summary.active_days).toBe(4);
     expect(actual.months.filter((m) => m.events === 0).length).toBeGreaterThan(
       0,
     );
-    expect(JSON.stringify(actual)).toBe(JSON.stringify(expected));
-  } finally {
-    db.close();
-  }
+  });
 });
 
 test('byte-for-byte JSON parity on non-music rows mixed with music rows and null ms_played', () => {
-  const db = openDatabase(':memory:');
-  try {
+  withDb((db) => {
     importHistory(db, 'mixed.json', [
       // Podcast-only creator (should be in leaders, not in media)
       {
@@ -593,44 +582,36 @@ test('byte-for-byte JSON parity on non-music rows mixed with music rows and null
     db.query(
       `UPDATE observations SET ms_played = NULL WHERE title = 'Unmeasured Song'`,
     ).run();
-    const analytics = createAnalytics(db);
-    const f = parseFilters(
-      new URLSearchParams('range=all&content=all&timezone=UTC'),
+    const actual = assertTimelineParity(
+      db,
+      parseFilters(new URLSearchParams('range=all&content=all&timezone=UTC')),
     );
-    const actual = createHomeTimeline(db, analytics, false)(f);
-    const expected = referenceHomeTimeline(db, analytics, f);
     expect(actual.months[0].measured_events).toBe(4);
     expect(actual.media['artist:podcast only show']).toBeUndefined();
     expect(actual.media['artist:hybrid artist']).toBeDefined();
-    expect(JSON.stringify(actual)).toBe(JSON.stringify(expected));
-  } finally {
-    db.close();
-  }
+  });
 });
 
 test('byte-for-byte JSON parity on non-monotonic DST days and out-of-order month rows', () => {
-  const db = openDatabase(':memory:');
-  try {
-    importHistory(db, 'dst.json', [
-      baseEvent('2025-09-30T10:00:00Z', 'Sep Song', 'Alpha', {
-        spotify_track_uri: 'spotify:track:sep0000000000000000001',
-      }),
-      baseEvent('2025-10-01T10:00:00Z', 'Oct Song 1', 'Alpha', {
-        spotify_track_uri: 'spotify:track:oct0000000000000000001',
-      }),
-      baseEvent('2025-10-02T10:00:00Z', 'Oct Song 2', 'Beta', {
-        spotify_track_uri: 'spotify:track:oct0000000000000000002',
-      }),
-      baseEvent('2025-10-03T10:00:00Z', 'Oct Song 3', 'Alpha', {
-        spotify_track_uri: 'spotify:track:oct0000000000000000003',
-      }),
-      baseEvent('2025-10-04T10:00:00Z', 'Oct Song 4', 'Gamma', {
-        spotify_track_uri: 'spotify:track:oct0000000000000000004',
-      }),
-      baseEvent('2025-10-05T10:00:00Z', 'Oct Song 5', 'Beta', {
-        spotify_track_uri: 'spotify:track:oct0000000000000000005',
-      }),
-    ]);
+  withDb((db) => {
+    importHistory(
+      db,
+      'dst.json',
+      (
+        [
+          ['2025-09-30', 'Sep Song', 'Alpha', 'sep0000000000000000001'],
+          ['2025-10-01', 'Oct Song 1', 'Alpha', 'oct0000000000000000001'],
+          ['2025-10-02', 'Oct Song 2', 'Beta', 'oct0000000000000000002'],
+          ['2025-10-03', 'Oct Song 3', 'Alpha', 'oct0000000000000000003'],
+          ['2025-10-04', 'Oct Song 4', 'Gamma', 'oct0000000000000000004'],
+          ['2025-10-05', 'Oct Song 5', 'Beta', 'oct0000000000000000005'],
+        ] as const
+      ).map(([day, title, artist, id]) =>
+        baseEvent(`${day}T10:00:00Z`, title, artist, {
+          spotify_track_uri: `spotify:track:${id}`,
+        }),
+      ),
+    );
     const baseAnalytics = createAnalytics(db);
     // Simulate a DST fall-back where local day steps backwards inside 2025-10
     // AND a row whose local month steps back into already-finalized 2025-09.
@@ -657,9 +638,7 @@ test('byte-for-byte JSON parity on non-monotonic DST days and out-of-order month
         };
       },
     };
-    const f = filters();
-    const actual = createHomeTimeline(db, customAnalytics, false)(f);
-    const expected = referenceHomeTimeline(db, customAnalytics, f);
+    const actual = assertTimelineParity(db, filters(), customAnalytics);
     const sep = actual.months.find((m) => m.month === '2025-09')!;
     const oct = actual.months.find((m) => m.month === '2025-10')!;
     expect(sep.events).toBe(2);
@@ -667,15 +646,11 @@ test('byte-for-byte JSON parity on non-monotonic DST days and out-of-order month
     expect(oct.events).toBe(4);
     expect(oct.active_days).toBe(3);
     expect(actual.summary.active_days).toBe(4);
-    expect(JSON.stringify(actual)).toBe(JSON.stringify(expected));
-  } finally {
-    db.close();
-  }
+  });
 });
 
 test('byte-for-byte JSON parity on varying spellings across months and catalog artwork fallback', () => {
-  const db = openDatabase(':memory:');
-  try {
+  withDb((db) => {
     const fallbackTrackId = '0000000000000000000101';
     const unresolvedTrackId = '0000000000000000000102';
     const hiddenAlbumArtistId = '0000000000000000000201';
@@ -732,12 +707,7 @@ test('byte-for-byte JSON parity on varying spellings across months and catalog a
     );
     setImageOverride(db, 'artist', hiddenAlbumArtistId, null);
 
-    const analytics = createAnalytics(db);
-    const catalog = createCatalog(db);
-    const f = filters();
-    const actual = createHomeTimeline(db, analytics, false, catalog)(f);
-    const expected = referenceHomeTimeline(db, analytics, f, catalog);
-
+    const actual = assertTimelineParity(db);
     // Month 1 keeps first-seen month 1 spelling; month 2 keeps first-seen month 2 spelling.
     expect(actual.months[0].songs[0].name).toBe('Title M1 First');
     expect(actual.months[1].songs[0].name).toBe('Title M2 First');
@@ -758,16 +728,11 @@ test('byte-for-byte JSON parity on varying spellings across months and catalog a
     ).toBe(`https://i.scdn.co/image/${fallbackTrackId}`);
     // Hidden artist override suppresses image.
     expect(actual.media['artist:hidden artist'].image).toBeNull();
-    // Exact byte-for-byte JSON equivalence (including media key order & albumLabels).
-    expect(JSON.stringify(actual)).toBe(JSON.stringify(expected));
-  } finally {
-    db.close();
-  }
+  });
 });
 
 test('createHomeTimeline reuses data.albumKey from analytics.exploreData', () => {
-  const db = openDatabase(':memory:');
-  try {
+  withDb((db) => {
     importHistory(db, 'memo.json', [
       event('2025-01-01', 'Alpha', 'One'),
       event('2025-01-02', 'Alpha', 'Two'),
@@ -790,7 +755,29 @@ test('createHomeTimeline reuses data.albumKey from analytics.exploreData', () =>
     };
     createHomeTimeline(db, wrapped, false)(filters());
     expect(albumKeyCalls).toBe(2);
-  } finally {
-    db.close();
-  }
+  });
+});
+
+test('byte-for-byte JSON parity when multi-month summary rankings diverge from monthly rankings', () => {
+  withDb((db) => {
+    const names = ['Zed', 'Yan', 'Xan', 'Wes', 'Val', 'Uma', 'Tom', 'Sol'];
+    importHistory(db, 'multi-month-ties.json', [
+      ...names.map((artist, i) =>
+        event(`2025-01-0${i + 1}`, artist, `${artist} Track`),
+      ),
+      event('2025-01-09', 'Zed', 'Zed Track'),
+      ...names
+        .slice(1)
+        .map((artist, i) =>
+          event(`2025-02-0${i + 1}`, artist, `${artist} Track`),
+        ),
+      event('2025-02-09', 'Sol', 'Sol Track'),
+    ]);
+    const actual = assertTimelineParity(db);
+    expect(actual.months[0].leaders[0].name).toBe('Zed');
+    expect(actual.months[1].leaders[0].name).toBe('Sol');
+    expect(actual.summary.leaders[0].name).toBe('Sol');
+    expect(actual.summary.songs).toHaveLength(5);
+    expect(actual.summary.albums).toHaveLength(6);
+  });
 });

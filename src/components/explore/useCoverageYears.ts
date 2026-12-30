@@ -76,7 +76,7 @@ export function useCoverageYears(
   const summaryQueryKey = ['explore-coverage', timezone, 'compact'] as const;
   const summaryQuery = useQuery({
     queryKey: summaryQueryKey,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const compactParams = new URLSearchParams({ timezone, compact: '1' });
       if (
         !queryClient.getQueryData(summaryQueryKey) &&
@@ -89,6 +89,7 @@ export function useCoverageYears(
       }
       const data = await api<CompactArchiveCoverage>(
         '/api/explore/coverage?' + compactParams,
+        { signal },
       );
       if (data.year !== null) {
         queryClient.setQueryData<YearCoverage>(
@@ -134,7 +135,8 @@ export function useCoverageYears(
   const yearParams = new URLSearchParams({ timezone, year: String(shown) });
   const yearQuery = useQuery({
     queryKey: ['explore-coverage', timezone, shown],
-    queryFn: () => api<YearCoverage>('/api/explore/coverage?' + yearParams),
+    queryFn: ({ signal }) =>
+      api<YearCoverage>('/api/explore/coverage?' + yearParams, { signal }),
     enabled: active && answered !== undefined && !isInitialActiveYear,
     placeholderData: keepPreviousData,
     staleTime: Infinity,

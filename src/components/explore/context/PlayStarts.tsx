@@ -154,10 +154,10 @@ export function PlayStarts({
 }: FilteredViewProps) {
   const starts = useQuery({
     queryKey: ['explore-context', query, 'starts'],
-    queryFn: () => {
+    queryFn: ({ signal }) => {
       const params = new URLSearchParams(query);
       params.set('view', 'starts');
-      return api<ContextStarts>('/api/explore/context?' + params);
+      return api<ContextStarts>('/api/explore/context?' + params, { signal });
     },
   });
   const [detail, setDetail] = useState<EntityDetailTarget | null>(null);

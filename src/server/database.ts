@@ -271,6 +271,7 @@ export function openDatabase(
     );
     DROP INDEX IF EXISTS observations_date;
     CREATE INDEX IF NOT EXISTS observations_date_id ON observations(occurred_at, id);
+    CREATE INDEX IF NOT EXISTS observations_source_date_id ON observations(source, occurred_at, id);
     DROP INDEX IF EXISTS observations_match;
     CREATE INDEX IF NOT EXISTS observations_source_match ON observations(source, match_key, occurred_at, id);
     CREATE INDEX IF NOT EXISTS observations_identity ON observations(identity_key);

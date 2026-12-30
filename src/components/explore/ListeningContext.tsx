@@ -51,8 +51,10 @@ export function ListeningContext({
   };
   const context = useQuery({
     queryKey: ['explore-context', query],
-    queryFn: () =>
-      api<Context>('/api/explore/context?' + new URLSearchParams(query)),
+    queryFn: ({ signal }) =>
+      api<Context>('/api/explore/context?' + new URLSearchParams(query), {
+        signal,
+      }),
     enabled: active && view === 'details',
   });
   if (!active) return null;

@@ -59,6 +59,7 @@ describe('targeted indexes and import_coverage', () => {
       .all()
       .map((row) => row.name);
     expect(indexes).toContain('observations_date_id');
+    expect(indexes).toContain('observations_source_date_id');
     expect(indexes).toContain('observations_source_match');
     expect(indexes).toContain('import_observations_observation');
     expect(indexes).toContain('source_records_observation');
@@ -156,6 +157,7 @@ describe('targeted indexes and import_coverage', () => {
       .all()
       .map((row) => row.name);
     expect(indexes).toContain('observations_date_id');
+    expect(indexes).toContain('observations_source_date_id');
     expect(indexes).toContain('observations_source_match');
     expect(indexes).toContain('import_observations_observation');
     expect(indexes).toContain('source_records_observation');
@@ -208,6 +210,7 @@ describe('targeted indexes and import_coverage', () => {
       .all()
       .map((row) => row.name);
     expect(reopenedIndexes).toContain('observations_date_id');
+    expect(reopenedIndexes).toContain('observations_source_date_id');
     expect(reopenedIndexes).not.toContain('observations_date');
     expect(
       reopened
@@ -351,8 +354,10 @@ describe('targeted indexes and import_coverage', () => {
       )`,
     );
     expect(
-      reviewPlan.some((d) =>
-        d.includes('USING INDEX observations_source_match'),
+      reviewPlan.some(
+        (d) =>
+          d.includes('USING INDEX observations_source_date_id') ||
+          d.includes('USING INDEX observations_source_match'),
       ),
     ).toBe(true);
     expect(
@@ -371,8 +376,10 @@ describe('targeted indexes and import_coverage', () => {
       )`,
     );
     expect(
-      coveredPlan.some((d) =>
-        d.includes('USING INDEX observations_source_match'),
+      coveredPlan.some(
+        (d) =>
+          d.includes('USING INDEX observations_source_date_id') ||
+          d.includes('USING INDEX observations_source_match'),
       ),
     ).toBe(true);
     expect(coveredPlan.some((d) => d.includes('coverage'))).toBe(true);
@@ -475,6 +482,9 @@ describe('targeted indexes and import_coverage', () => {
     expect(contextPlan.some((d) => d.includes('observations_date_id'))).toBe(
       false,
     );
+    expect(
+      contextPlan.some((d) => d.includes('observations_source_date_id')),
+    ).toBe(false);
     expect(
       contextPlan.some((d) => d.includes('observations_source_match')),
     ).toBe(false);

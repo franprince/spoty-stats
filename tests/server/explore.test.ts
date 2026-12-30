@@ -397,7 +397,7 @@ test('context uses only selected extended export fields and does not expose priv
       reason_start: 'clickrow',
       reason_end: 'trackdone',
       conn_country: 'AR',
-      ip_addr: 'secret-private-address',
+      ip_addr: 'synthetic-private-address',
     }),
     ext('2026-01-02T10:00:00Z', 'Two', 'Artist'),
   ]);
@@ -421,7 +421,7 @@ test('context uses only selected extended export fields and does not expose priv
   expect(context.fields.country.values).toEqual([
     { name: 'Argentina', count: 1 },
   ]);
-  expect(JSON.stringify(context)).not.toContain('secret-private-address');
+  expect(JSON.stringify(context)).not.toContain('synthetic-private-address');
 });
 
 test('chapters edit, delete and round trip in full backups without changing listening rows', () => {
@@ -470,9 +470,10 @@ test('chapters edit, delete and round trip in full backups without changing list
 
 test('explore and chapter routes use the existing archive authentication and mutation-origin rules', async () => {
   const db = memory();
+  const authInput = crypto.randomUUID();
   const app = createApp(db, {
     publicUrl: 'http://127.0.0.1:3005',
-    password: 'secret',
+    password: authInput,
   });
   expect(
     (
@@ -481,6 +482,23 @@ test('explore and chapter routes use the existing archive authentication and mut
       )
     ).status,
   ).toBe(401);
+  const signedIn = await app.handle(
+    new Request('http://127.0.0.1:3005/api/session', {
+      method: 'POST',
+      body: JSON.stringify({ password: authInput }),
+    }),
+  );
+  expect(signedIn.status).toBe(200);
+  const cookie = signedIn.headers.getSetCookie()[0].split(';')[0];
+  expect(
+    (
+      await app.handle(
+        new Request('http://127.0.0.1:3005/api/explore/coverage?year=2026', {
+          headers: { cookie },
+        }),
+      )
+    ).status,
+  ).toBe(200);
   expect(
     (
       await app.handle(

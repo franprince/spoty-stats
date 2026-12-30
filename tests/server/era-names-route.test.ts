@@ -46,9 +46,25 @@ test('era names are listed on their own, in month order, without the story calcu
 test('listing era names needs the archive session like every other route', async () => {
   const db = memory();
   saveEraName(db, { month: '2025-03', name: 'Private name' });
-  const app = createApp(db, { publicUrl: base, password: 'secret' });
+  const authInput = crypto.randomUUID();
+  const app = createApp(db, { publicUrl: base, password: authInput });
   const refused = await get(app, '/api/listening-era-names');
   expect(refused.status).toBe(401);
   expect(await refused.text()).not.toContain('Private name');
   expect((await get(app, '/api/chapters')).status).toBe(401);
+  const signedIn = await app.handle(
+    new Request(base + '/api/session', {
+      method: 'POST',
+      body: JSON.stringify({ password: authInput }),
+    }),
+  );
+  expect(signedIn.status).toBe(200);
+  const cookie = signedIn.headers.getSetCookie()[0].split(';')[0];
+  const allowed = await app.handle(
+    new Request(base + '/api/listening-era-names', {
+      headers: { cookie },
+    }),
+  );
+  expect(allowed.status).toBe(200);
+  expect((await allowed.json()).era_names).toHaveLength(1);
 });

@@ -11,6 +11,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { QueryFeedback } from './QueryFeedback';
 import { api, hours } from '../api';
 import { createFormatterCache } from '../shared/intl-cache';
+import type { ListeningExclusion } from '../shared/exclusions';
 import type {
   CatalogItem,
   CatalogKind,
@@ -77,6 +78,7 @@ export function EntityDetails({
   onOpenJourney,
   onOpenActivityDay,
   onOpenLifeChapter,
+  onExcluded,
 }: {
   kind: CatalogKind;
   item: EntityDetailItem;
@@ -87,6 +89,7 @@ export function EntityDetails({
   onOpenJourney?: (artistKey: string) => void;
   onOpenActivityDay?: (day: string) => void;
   onOpenLifeChapter?: (chapterId: string) => void;
+  onExcluded?: (exclusion: ListeningExclusion) => void;
 }) {
   const rootKey = `${kind}:${item.key}`;
   const [nav, setNav] = useState<{
@@ -540,7 +543,7 @@ export function EntityDetails({
                     kind={activeKind as 'track' | 'artist'}
                     identity={data.key}
                     name={data.name}
-                    excluded={close}
+                    excluded={onExcluded ?? close}
                   />
                 )}
               {activeKind === 'track' &&

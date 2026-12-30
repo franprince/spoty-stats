@@ -1,4 +1,5 @@
 import { memo, Suspense, useLayoutEffect, useRef } from 'react';
+import type { ListeningExclusion } from '../shared/exclusions';
 import type { CatalogKind, EntityDetailItem } from '../shared/types';
 import { lazyWithRetry } from '../lib/lazy-recovery';
 import { Dialog, ErrorBoundary } from './ui';
@@ -29,6 +30,7 @@ function EntityDetailsDialogImpl({
   onOpenJourney,
   onOpenActivityDay,
   onOpenLifeChapter,
+  onExcluded,
 }: {
   detail: EntityDetailTarget | null;
   query: string;
@@ -37,6 +39,7 @@ function EntityDetailsDialogImpl({
   onOpenJourney?: (artistKey: string) => void;
   onOpenActivityDay?: (day: string) => void;
   onOpenLifeChapter?: (chapterId: string) => void;
+  onExcluded?: (exclusion: ListeningExclusion) => void;
 }) {
   const controller = useEntityDetails();
   const openerRef = useRef<HTMLElement | null>(null);
@@ -84,6 +87,16 @@ function EntityDetailsDialogImpl({
         }
       : undefined);
 
+  const handleExcluded =
+    onExcluded ??
+    (controller?.notifyExcluded
+      ? (exclusion: ListeningExclusion) => {
+          const opener = openerRef.current;
+          onClose();
+          controller.notifyExcluded?.(exclusion, opener);
+        }
+      : undefined);
+
   return (
     <ErrorBoundary
       tier="widget"
@@ -117,6 +130,7 @@ function EntityDetailsDialogImpl({
           onOpenJourney={handleOpenJourney}
           onOpenActivityDay={handleOpenActivityDay}
           onOpenLifeChapter={handleOpenLifeChapter}
+          onExcluded={handleExcluded}
         />
       </Suspense>
     </ErrorBoundary>
@@ -133,5 +147,6 @@ export const EntityDetailsDialog = memo(
       prev.onClose === next.onClose &&
       prev.onOpenJourney === next.onOpenJourney &&
       prev.onOpenActivityDay === next.onOpenActivityDay &&
-      prev.onOpenLifeChapter === next.onOpenLifeChapter),
+      prev.onOpenLifeChapter === next.onOpenLifeChapter &&
+      prev.onExcluded === next.onExcluded),
 );

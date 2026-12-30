@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
 import type { CatalogKind, CatalogListItem } from '../shared/types';
@@ -6,7 +6,7 @@ import {
   resolveMetadataJob,
   type MetadataResolveProvider,
 } from './metadata-job';
-import { Field, Input } from './ui';
+import { Button, Field, Input } from './ui';
 import './catalog-controls.css';
 
 export function MetadataControls({
@@ -19,15 +19,32 @@ export function MetadataControls({
   catalog?: CatalogListItem | null;
 }) {
   const client = useQueryClient();
+  const artworkInputId = useId();
+  const artworkErrorId = useId();
+  const savedOverrideUrl =
+    typeof catalog?.overrides?.image === 'string'
+      ? catalog.overrides.image
+      : '';
+  const hasCustomUrl = savedOverrideUrl.length > 0;
+  const isHidden = catalog?.overrides?.image === null;
+  const hasOverride = Boolean(catalog?.overrides);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [embed, setEmbed] = useState(false);
-  const [override, setOverride] = useState('');
+  const [override, setOverride] = useState(savedOverrideUrl);
+  const [syncedOverrideUrl, setSyncedOverrideUrl] = useState(savedOverrideUrl);
+  const [overrideError, setOverrideError] = useState('');
+  if (savedOverrideUrl !== syncedOverrideUrl) {
+    setSyncedOverrideUrl(savedOverrideUrl);
+    setOverride(savedOverrideUrl);
+    setOverrideError('');
+  }
   async function resolve(provider: MetadataResolveProvider, force = false) {
     setBusy(true);
     setError('');
     setMessage('');
+    setOverrideError('');
     try {
       await resolveMetadataJob({
         kind,
@@ -55,19 +72,26 @@ export function MetadataControls({
       setBusy(false);
     }
   }
-  async function saveOverride(remove = false) {
+  async function saveCustomUrl() {
+    const trimmed = override.trim();
+    if (!trimmed) {
+      setError('');
+      setMessage('');
+      setOverrideError('Enter a Spotify artwork URL, or click Hide artwork.');
+      return;
+    }
     setBusy(true);
     setError('');
     setMessage('');
+    setOverrideError('');
     try {
       await api('/api/metadata/artwork', {
-        method: remove ? 'DELETE' : 'POST',
-        body: JSON.stringify({ kind, id, image: override || null }),
+        method: 'POST',
+        body: JSON.stringify({ kind, id, image: trimmed }),
       });
+      setOverride(trimmed);
       setMessage(
-        remove
-          ? 'Artwork override removed.'
-          : 'Artwork override saved; provider refreshes will not replace it.',
+        'Custom artwork URL saved; provider refreshes will not replace it.',
       );
       await client.invalidateQueries();
     } catch (e) {
@@ -76,6 +100,54 @@ export function MetadataControls({
       setBusy(false);
     }
   }
+  async function hideArtwork() {
+    setBusy(true);
+    setError('');
+    setMessage('');
+    setOverrideError('');
+    try {
+      await api('/api/metadata/artwork', {
+        method: 'POST',
+        body: JSON.stringify({ kind, id, image: null }),
+      });
+      setOverride('');
+      setMessage('Artwork hidden; provider refreshes will not replace it.');
+      await client.invalidateQueries();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Override failed.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function restoreArtwork() {
+    setBusy(true);
+    setError('');
+    setMessage('');
+    setOverrideError('');
+    try {
+      await api('/api/metadata/artwork', {
+        method: 'DELETE',
+        body: JSON.stringify({ kind, id }),
+      });
+      setOverride('');
+      setMessage('Automatic Spotify artwork restored.');
+      await client.invalidateQueries();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Override failed.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  const artworkStatusLabel = hasCustomUrl
+    ? 'Custom URL active'
+    : isHidden
+      ? 'Artwork hidden'
+      : 'Automatic from Spotify';
+  const artworkStatusState = hasCustomUrl
+    ? 'custom'
+    : isHidden
+      ? 'hidden'
+      : 'automatic';
   return (
     <section className="metadata-controls">
       <div className="ui-actions">
@@ -141,26 +213,66 @@ export function MetadataControls({
         </div>
         {catalog && (
           <>
-            <Field label="Spotify artwork URL">
+            <div className="metadata-artwork-status">
+              <span
+                className="metadata-artwork-badge"
+                data-state={artworkStatusState}
+              >
+                {artworkStatusLabel}
+              </span>
+              {hasOverride && (
+                <span className="metadata-artwork-status-note">
+                  Protected from provider refreshes
+                </span>
+              )}
+            </div>
+            <Field
+              label="Spotify artwork URL"
+              htmlFor={artworkInputId}
+              error={overrideError || undefined}
+              errorId={overrideError ? artworkErrorId : undefined}
+            >
               <Input
+                id={artworkInputId}
+                type="url"
                 value={override}
-                onChange={(e) => setOverride(e.target.value)}
+                onChange={(e) => {
+                  setOverride(e.target.value);
+                  if (overrideError) setOverrideError('');
+                }}
                 placeholder="https://i.scdn.co/image/…"
+                aria-invalid={overrideError ? true : undefined}
+                aria-describedby={overrideError ? artworkErrorId : undefined}
               />
             </Field>
             <div className="ui-actions">
-              <button disabled={busy} onClick={() => void saveOverride()}>
-                Save artwork override
-              </button>
-              {catalog.overrides && (
-                <button disabled={busy} onClick={() => void saveOverride(true)}>
-                  Remove override
-                </button>
+              <Button
+                variant="primary"
+                disabled={busy}
+                onClick={() => void saveCustomUrl()}
+              >
+                Save artwork URL
+              </Button>
+              <Button
+                variant="secondary"
+                disabled={busy || isHidden}
+                onClick={() => void hideArtwork()}
+              >
+                Hide artwork
+              </Button>
+              {hasOverride && (
+                <Button
+                  variant="quiet"
+                  disabled={busy}
+                  onClick={() => void restoreArtwork()}
+                >
+                  Restore Spotify artwork
+                </Button>
               )}
             </div>
             <p className="ui-muted">
-              Leave the URL empty to hide artwork. Overrides are included in
-              backups and can be removed.
+              Overrides are included in backups and can be restored to Spotify
+              artwork at any time.
             </p>
           </>
         )}

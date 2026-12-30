@@ -253,6 +253,7 @@ describe('CompareEras year and chapter presets', () => {
     const presetsGroup = await screen.findByRole('group', {
       name: 'Quick era presets',
     });
+    expect(presetsGroup).toHaveClass('ui-chips', 'is-segmented');
     const thisVsLast = within(presetsGroup).getByRole('button', {
       name: 'This year vs last',
     });

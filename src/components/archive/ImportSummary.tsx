@@ -91,7 +91,8 @@ export default function ImportSummary({
     client
       .fetchQuery({
         queryKey: ['milestones', history],
-        queryFn: () => api<Milestones>('/api/milestones?' + history),
+        queryFn: ({ signal }) =>
+          api<Milestones>('/api/milestones?' + history, { signal }),
         staleTime: 0,
       })
       .then(

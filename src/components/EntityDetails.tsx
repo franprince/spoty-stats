@@ -193,9 +193,10 @@ export function EntityDetails({
 
   const detail = useQuery({
     queryKey: ['entity', current.kind, current.item.key, query],
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       api<Detail>(
         `/api/entity?${query}&kind=${current.kind}&key=${encodeURIComponent(current.item.key)}`,
+        { signal },
       ),
     // When Artist options moves the details to a new key (or the filters
     // change), the deck keeps showing the last details until the new ones

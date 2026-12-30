@@ -1271,6 +1271,45 @@ describe('Coverage for keyboards and screen readers', () => {
     expect(dayButton('2025-12-31: 0 records')).toHaveFocus();
   });
 
+  it('clamps PageDown from January 31 to February 29 in a leap year when January and February are on the tape', async () => {
+    const user = userEvent.setup();
+    const leapReport: DashboardReport = {
+      ...tapeReport,
+      coverage: {
+        ...tapeReport.coverage,
+        first: '2024-01-01T12:00:00.000Z',
+        last: '2024-12-31T12:00:00.000Z',
+      },
+    };
+    mount(
+      respondCoverage(
+        { '2024': [on('2024-01-01'), on('2024-12-31')] },
+        '2024-01-01',
+        '2024-12-31',
+      ),
+      leapReport,
+    );
+    await tower();
+    await monthsHeading(2024);
+
+    const dayButtons = () => [
+      ...document.querySelectorAll<HTMLButtonElement>(
+        '.cov-days-grid > button',
+      ),
+    ];
+    expect(dayButtons()).toHaveLength(366);
+    expect(dayButtons().filter((btn) => btn.tabIndex === 0)).toHaveLength(1);
+
+    const jan31_2024 = dayButton('2024-01-31: 0 records');
+    act(() => jan31_2024.focus());
+    await user.keyboard('{PageDown}');
+    const feb29_2024 = dayButton('2024-02-29: 0 records');
+    expect(feb29_2024).toHaveFocus();
+    expect(feb29_2024).toHaveAttribute('tabindex', '0');
+    expect(jan31_2024).toHaveAttribute('tabindex', '-1');
+    expect(dayButtons().filter((btn) => btn.tabIndex === 0)).toHaveLength(1);
+  });
+
   it('moves Up and Down by the columns the day strip shows and keeps the arrows inside a month', async () => {
     const user = userEvent.setup();
     // jsdom has no layout: say the strip shows 16 columns.

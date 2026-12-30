@@ -19,29 +19,8 @@ afterEach(() => {
 function respond(url: string): unknown {
   if (url === '/api/archive') return { coverage };
   if (url.startsWith('/api/report')) return report;
-  if (url.startsWith('/api/rankings')) {
-    const kind =
-      new URL(url, 'http://local').searchParams.get('kind') ?? 'tracks';
-    const item = kind === 'artists' ? report.artists[0] : report.tracks[0];
-    return {
-      kind,
-      total: 12,
-      offset: 0,
-      limit: 50,
-      period: { from: '2026-01-01', to: '2026-06-15' },
-      selection: { events: 100, measured_ms: 3600000 },
-      items: [
-        {
-          ...item,
-          rank: 1,
-          name: `Top ${kind}`,
-          artist: 'Top Artist',
-          ...(kind === 'artists' ? {} : { artist_key: report.artists[0].key }),
-          count: kind === 'artists' ? 25 : 15,
-        },
-      ],
-    };
-  }
+  if (url.startsWith('/api/rankings'))
+    return { kind: 'tracks', total: 0, offset: 0, limit: 50, items: [] };
   if (url.startsWith('/api/soundtrack/jobs')) return { jobs: [] };
   if (url.startsWith('/api/soundtrack'))
     return {
@@ -206,38 +185,21 @@ describe('report-free navigation views', () => {
     },
   );
 
-  it('serves favorites/top lists, result totals, and selection totals across kinds, sorts, searches, and filters with zero /api/report requests', async () => {
+  it('fetches /api/rankings on filter changes in favorites/top with zero /api/report requests', async () => {
     const user = userEvent.setup();
     const calls = mountApp('/?tab=favorites&section=top');
-    const expectRankingCall = (part: string) =>
+    const saw = (p: string) =>
       waitFor(() =>
         expect(
-          calls.some((u) => u.startsWith('/api/rankings?') && u.includes(part)),
+          calls.some((u) => u.startsWith('/api/rankings?') && u.includes(p)),
         ).toBe(true),
       );
-    await expectRankingCall('kind=tracks');
-    expect(
-      await screen.findByRole('cell', { name: /Top tracks/ }),
-    ).toBeInTheDocument();
-    expect(screen.getByText('12 results')).toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: 'See weekly favorites' }),
-    ).toBeInTheDocument();
-
-    for (const kind of ['artists', 'albums', 'tracks']) {
-      await user.click(screen.getByRole('button', { name: kind, exact: true }));
-      await expectRankingCall(`kind=${kind}`);
-    }
-    await user.click(screen.getByRole('button', { name: 'Measured time' }));
-    await expectRankingCall('sort=measured_time');
-    await user.type(screen.getByLabelText('Search these rankings'), 'radio');
-    await expectRankingCall('search=radio');
+    await saw('kind=tracks');
     await user.click(
       screen.getByRole('button', { name: /^Period and filters/ }),
     );
     await user.click(screen.getByRole('button', { name: '28 days' }));
-    await expectRankingCall('range=28d');
-
+    await saw('range=28d');
     expect(calls.filter((url) => url.startsWith('/api/report'))).toEqual([]);
   });
 

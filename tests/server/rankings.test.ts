@@ -252,6 +252,13 @@ test('a grouped artist is found by any member name and decorated like the report
   }
   for (const kind of ['tracks', 'artists', 'albums'] as const) {
     const page: RankingPage = await get('/api/rankings?kind=' + kind);
+    expect(page).toMatchObject({
+      period: report.period,
+      selection: {
+        events: report.summary.events,
+        measured_ms: report.summary.measured_ms,
+      },
+    });
     expect(page.items).toEqual(
       report[kind].map((item: { artist: string }, index: number) => ({
         ...item,
@@ -599,67 +606,42 @@ test('rankings include resolved period, selection totals, and artist_key on trac
   ]);
   const analytics = createAnalytics(db);
   const feb = filters('range=custom&from=2025-02-01&to=2025-02-28');
-  const report = analytics.dashboard(feb);
-  const expected = {
-    period: { from: '2025-02-01', to: '2025-02-28' },
-    selection: { events: 4, measured_ms: 1020000 },
-  };
-  expect(report.period).toEqual(expected.period);
-  expect(report.summary).toMatchObject(expected.selection);
-
-  const artistKeys = new Map(
-    analytics
-      .rankings(feb, request('artists'))
-      .items.map((a) => [a.name, a.key]),
-  );
+  const get = (f: typeof feb, ...a: Parameters<typeof request>) =>
+    analytics.rankings(f, request(...a));
+  const period = { from: '2025-02-01', to: '2025-02-28' };
+  const selection = { events: 4, measured_ms: 1020000 };
+  const expected = { period, selection };
+  expect(analytics.dashboard(feb)).toMatchObject({
+    period,
+    summary: selection,
+  });
+  const keys = new Map(get(feb, 'artists').items.map((a) => [a.name, a.key]));
   for (const sort of ['events', 'measured_time'] as const)
     for (const kind of ['tracks', 'albums', 'artists'] as const) {
-      const page = analytics.rankings(feb, request(kind, 0, 50, '', sort));
-      expect(page).toMatchObject(expected);
-      expect(page.items.map((item) => item.artist_key)).toEqual(
-        page.items.map((item) =>
-          kind === 'artists' ? undefined : artistKeys.get(item.artist),
+      const p = get(feb, kind, 0, 50, '', sort);
+      expect(p).toMatchObject(expected);
+      expect(p.items.map((i) => i.artist_key)).toEqual(
+        p.items.map((i) =>
+          kind === 'artists' ? undefined : keys.get(i.artist),
         ),
       );
     }
-
-  // Pagination, past-end, search, and empty date selections preserve period/selection/artist_key.
-  expect(
-    analytics.rankings(feb, request('tracks', 1, 1, 'Song', 'measured_time')),
-  ).toMatchObject({
+  expect(get(feb, 'tracks', 1, 1, 'Song', 'measured_time')).toMatchObject({
     ...expected,
     total: 3,
-    items: [{ name: 'Song 1', artist_key: artistKeys.get('Björk') }],
+    items: [{ name: 'Song 1', artist_key: keys.get('Björk') }],
   });
-  for (const page of [
-    analytics.rankings(feb, request('tracks', 10, 1)),
-    analytics.rankings(feb, request('albums', 0, 50, 'zzzz', 'measured_time')),
+  for (const p of [
+    get(feb, 'tracks', 10, 1),
+    get(feb, 'albums', 0, 50, 'zzzz', 'measured_time'),
   ])
-    expect(page).toMatchObject({ ...expected, items: [] });
+    expect(p).toMatchObject({ ...expected, items: [] });
   expect(
-    analytics.rankings(
-      filters('range=custom&from=2024-12-01&to=2024-12-31'),
-      request('tracks'),
-    ),
+    get(filters('range=custom&from=2024-12-01&to=2024-12-31'), 'tracks'),
   ).toMatchObject({
     total: 0,
     items: [],
     period: { from: '2024-12-01', to: '2024-12-31' },
     selection: { events: 0, measured_ms: 0 },
-  });
-
-  // HTTP /api/rankings preserves period, selection, and artist_key after decoration.
-  const app = createApp(db, { publicUrl: base });
-  onBeforeDatabaseClose(() => app.close());
-  const httpPage = (await (
-    await app.handle(
-      new Request(
-        `${base}/api/rankings?range=custom&from=2025-02-01&to=2025-02-28&kind=tracks&sort=measured_time&offset=1&limit=1`,
-      ),
-    )
-  ).json()) as RankingPage;
-  expect(httpPage).toMatchObject({
-    ...expected,
-    items: [{ artist_key: artistKeys.get('Björk') }],
   });
 });

@@ -17,8 +17,6 @@ type LeaderItem = Ranking & { artist_key?: string };
 const artist = (n: number, extra: Partial<LeaderItem> = {}): LeaderItem => ({
   key: `artist-${n}`,
   name: `Artist ${n}`,
-  artist: `Artist ${n}`,
-  uri: null,
   count: 100 - n * 5,
   measured_ms: 3600000 * (12 - n),
   measured_events: 10,
@@ -44,22 +42,16 @@ const mount = (
   onClose = vi.fn(),
   sort?: RankingSort,
 ) => {
+  const { first, last } = report.coverage;
   const rendered = renderWithQuery(
     <CountdownModal
       leaders={report[kind] ?? []}
       kind={kind}
       sort={sort}
       period={report.period}
-      archive={
-        report.coverage.first && report.coverage.last
-          ? { first_day: report.coverage.first, last_day: report.coverage.last }
-          : undefined
-      }
+      archive={first && last ? { first_day: first, last_day: last } : undefined}
       filters={report.filters}
-      selection={{
-        events: report.summary.events,
-        measured_ms: report.summary.measured_ms,
-      }}
+      selection={report.summary}
       onClose={onClose}
     />,
   );
@@ -243,18 +235,11 @@ it('shows tracks and albums copy, multi-entry callouts, and honest shares', asyn
   ).toHaveTextContent('22.5% of everything in this selection');
   third.unmount();
 
-  mount(
-    make(7, {
-      summary: { ...base.summary, events: 400, measured_ms: 3600000 * 100 },
-      artists: [
-        artist(1, { count: 40, measured_ms: 3600000 * 25 }),
-        artist(2, { count: 80, measured_ms: 3600000 * 10 }),
-      ],
-    }),
-    'artists',
-    vi.fn(),
-    'measured_time',
-  );
+  const measured = make(7, {
+    summary: { ...base.summary, events: 400, measured_ms: 3.6e8 },
+    artists: [artist(1, { count: 40, measured_ms: 9e7 })],
+  });
+  mount(measured, 'artists', vi.fn(), 'measured_time');
   await user.click(screen.getByRole('button', { name: 'Skip to number one' }));
   expect(
     screen.getByText(/of measured time in this selection/).closest('li'),

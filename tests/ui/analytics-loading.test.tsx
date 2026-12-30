@@ -8,6 +8,7 @@ import type { RankingPage } from '../../src/shared/rankings';
 import type { DashboardReport } from '../../src/shared/types';
 import { json, renderWithQuery } from './fixtures/app-harness';
 import { emptyTimeline } from './fixtures/home-timeline';
+import { report as baseReport } from './fixtures/report';
 
 vi.mock('../../src/components/Insights', () => ({
   Insights: () => <h2>Insights loaded</h2>,
@@ -36,33 +37,23 @@ const report = (events = 10, revision = 1) =>
     summary: { events },
     filters: { timezone: 'UTC' },
   }) as DashboardReport;
-const rankingPage = (events = 10, name = 'Song One', total = 1): RankingPage =>
-  ({
-    kind: 'tracks',
-    total,
-    offset: 0,
-    limit: 50,
-    period: { from: null, to: null },
-    selection: { events, measured_ms: events * 180_000 },
-    items: [
-      {
-        rank: 1,
-        key: 'k1',
-        name,
-        artist: 'Artist One',
-        artist_key: 'artist one',
-        uri: null,
-        count: events,
-        measured_ms: events * 180_000,
-        measured_events: events,
-        first_observed: '2025-01-01',
-      },
-    ],
-  }) as RankingPage;
+const rankingPage = (
+  events = 10,
+  name = 'Song One',
+  total = 1,
+): RankingPage => ({
+  kind: 'tracks',
+  total,
+  offset: 0,
+  limit: 50,
+  period: { from: null, to: null },
+  selection: { events, measured_ms: events * 180_000 },
+  items: [{ ...baseReport.tracks[0], rank: 1, name, count: events }],
+});
 const cacheOptions = { defaultOptions: { queries: { staleTime: Infinity } } };
 function mount(
-  fetchAnalytics: (url: string) => Promise<Response>,
-  getRevision: () => number = () => 1,
+  fetchReport: (url: string) => Promise<Response>,
+  getRevision = () => 1,
 ) {
   vi.stubGlobal(
     'fetch',
@@ -83,7 +74,7 @@ function mount(
                   day: '2026-09-28',
                 }),
               )
-            : fetchAnalytics(url),
+            : fetchReport(url),
     ),
   );
   return renderWithQuery(<App />, cacheOptions).client;
@@ -100,20 +91,8 @@ it('uses a skeleton for a cold ranking and retains mounted results through refre
     lastRankingUrl = url;
     return request.promise;
   });
-  await screen.findByText('Loading rankings…');
-  expect(document.querySelector('.analytics-skeleton')).toBeInTheDocument();
-  await act(async () => {
-    request.resolve(json(rankingPage(10, 'Song One')));
-  });
-  // The first render also loads the lazy Favorites module during parallel suites.
-  await screen.findByRole('cell', { name: /Song One/ }, { timeout: 3000 });
-  request = deferred();
-  await user.click(screen.getByRole('button', { name: 'Measured time' }));
-  expect(lastRankingUrl).toContain('sort=measured_time');
-  await act(async () => {
-    request.resolve(json(rankingPage(10, 'Song One')));
-  });
-  const expectMeasuredSort = () => {
+  const resolve = (res: Response) => act(async () => request.resolve(res));
+  const checkMeasured = () => {
     expect(
       screen.getByRole('button', { name: 'Measured time' }),
     ).toHaveAttribute('aria-pressed', 'true');
@@ -121,41 +100,43 @@ it('uses a skeleton for a cold ranking and retains mounted results through refre
       screen.getByRole('columnheader', { name: 'Time listened' }),
     ).toHaveAttribute('aria-sort', 'descending');
   };
+  await screen.findByText('Loading rankings…');
+  expect(document.querySelector('.analytics-skeleton')).toBeInTheDocument();
+  await resolve(json(rankingPage(10, 'Song One')));
+  // The first render also loads the lazy Favorites module during parallel suites.
+  await screen.findByRole('cell', { name: /Song One/ }, { timeout: 3000 });
+  request = deferred();
+  await user.click(screen.getByRole('button', { name: 'Measured time' }));
+  expect(lastRankingUrl).toContain('sort=measured_time');
+  await resolve(json(rankingPage(10, 'Song One')));
   const cell = await screen.findByRole('cell', { name: /Song One/ });
   expect(screen.getByRole('cell', { name: '10' })).toBeInTheDocument();
-  expectMeasuredSort();
+  checkMeasured();
   const table = screen.getByRole('table');
   request = deferred();
-  act(() => {
-    void cache.invalidateQueries({ queryKey: ['rankings'] });
-  });
+  act(() => void cache.invalidateQueries({ queryKey: ['rankings'] }));
   await screen.findByText('Updating your listening data…');
   expect(lastRankingUrl).toContain('sort=measured_time');
   expect(cell).toBeInTheDocument();
   expect(document.querySelector('.analytics-skeleton')).not.toBeInTheDocument();
-  await act(async () => {
-    // Gateway failures now retry automatically; use a terminal error here.
-    request.resolve(json({ error: 'Invalid selection' }, 400));
-  });
+  await resolve(json({ error: 'Invalid selection' }, 400));
   expect(await screen.findByRole('alert')).toHaveTextContent(
     "Couldn't update. Showing previous results.",
   );
   expect(cell).toBeInTheDocument();
   expect(screen.getByRole('table')).toBe(table);
-  expectMeasuredSort();
+  checkMeasured();
   request = deferred();
   await user.click(screen.getByRole('button', { name: 'Try again' }));
   await screen.findByText('Updating your listening data…');
   expect(lastRankingUrl).toContain('sort=measured_time');
-  await act(async () => {
-    request.resolve(json(rankingPage(12, 'Song Two')));
-  });
+  await resolve(json(rankingPage(12, 'Song Two')));
   expect(
     await screen.findByRole('cell', { name: /Song Two/ }),
   ).toBeInTheDocument();
   expect(screen.getByRole('cell', { name: '12' })).toBeInTheDocument();
   expect(screen.getByRole('table')).toBe(table);
-  expectMeasuredSort();
+  checkMeasured();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   expect(
     screen.queryByText('Updating your listening data…'),
@@ -370,7 +351,7 @@ it('does not calculate a dashboard while managing data', async () => {
   expect(calls.some((url) => url.startsWith('/api/report'))).toBe(false);
 });
 
-it('loads Explore Habits from /api/explore/habits without /api/report and reuses Favorites on return', async () => {
+it('loads Explore Habits from /api/explore/habits without a second /api/report and reuses Favorites on return', async () => {
   const user = userEvent.setup();
   const calls: string[] = [];
   mount(async (url) => {
@@ -386,21 +367,17 @@ it('loads Explore Habits from /api/explore/habits without /api/report and reuses
   await user.click(screen.getByRole('link', { name: 'Explore', exact: true }));
   await user.click(await screen.findByRole('link', { name: /Habits/ }));
   await screen.findByRole('heading', { name: 'Insights loaded' });
-  const reports = calls.filter((url) => url.startsWith('/api/report'));
-  const rankings = calls.filter((url) => url.startsWith('/api/rankings'));
-  const habits = calls.filter((url) => url.startsWith('/api/explore/habits'));
-  // Favorites fetched /api/rankings once; Habits uses /api/explore/habits; zero /api/report.
-  expect(reports).toHaveLength(0);
-  expect(rankings).toHaveLength(1);
-  expect(habits).toHaveLength(1);
+  const count = (p: string) => calls.filter((u) => u.startsWith(p)).length;
+  expect([
+    count('/api/report'),
+    count('/api/rankings'),
+    count('/api/explore/habits'),
+  ]).toEqual([0, 1, 1]);
   await user.click(
     screen.getByRole('link', { name: 'Favorites', exact: true }),
   );
   await screen.findByRole('cell', { name: /Song One/ });
-  expect(calls.filter((url) => url.startsWith('/api/rankings'))).toHaveLength(
-    1,
-  );
-  expect(calls.filter((url) => url.startsWith('/api/report'))).toHaveLength(0);
+  expect([count('/api/rankings'), count('/api/report')]).toEqual([1, 0]);
 });
 
 it.each([
@@ -456,6 +433,30 @@ it('shows the Habits window in the coverage banner without the report', async ()
   expect(
     calls.filter((url) => url.startsWith('/api/explore/habits')),
   ).toHaveLength(1);
+});
+
+it('shows the Top lists 28-day window in the coverage banner without the report', async () => {
+  history.replaceState(null, '', '/?tab=favorites&section=top&range=28d');
+  const calls: string[] = [];
+  mount(async (url) => {
+    calls.push(url);
+    return json(
+      url === '/api/archive'
+        ? { coverage: report().coverage, spotify_attempts: [] }
+        : url.startsWith('/api/rankings')
+          ? {
+              ...rankingPage(10, 'Recent Song'),
+              period: { from: '2026-05-05', to: '2026-06-01' },
+            }
+          : {},
+    );
+  });
+  await screen.findByRole('cell', { name: /Recent Song/ });
+  expect(document.querySelector('.coverage-banner')).toHaveTextContent(
+    'Archive records span Jan 1, 2025 to Jun 1, 2026 (UTC). Selected window: May 5, 2026 through Jun 1, 2026. Coverage may contain gaps.',
+  );
+  expect(calls.some((u) => u.startsWith('/api/report'))).toBe(false);
+  expect(calls.filter((u) => u.startsWith('/api/rankings'))).toHaveLength(1);
 });
 
 it.each([['Habits', '/?tab=explore&section=habits', '/api/explore/habits']])(

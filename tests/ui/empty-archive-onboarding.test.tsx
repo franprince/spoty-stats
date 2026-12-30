@@ -106,15 +106,12 @@ function mockApi(
         albums: [],
       };
     } else if (input.startsWith('/api/rankings')) {
-      const kind =
-        new URL(input, 'http://local').searchParams.get('kind') ?? 'tracks';
       body = {
-        kind,
+        kind: 'tracks',
         total: 0,
         offset: 0,
         limit: 50,
         items: [],
-        period: { from: null, to: null },
         selection: { events: 0, measured_ms: 0 },
       };
     } else if (input.startsWith('/api/report')) {

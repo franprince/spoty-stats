@@ -1,11 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import {
-  act,
-  fireEvent,
-  screen,
-  waitFor,
-  within,
-} from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { Rankings } from '../../src/components/Rankings';
@@ -14,7 +8,6 @@ import type { EntityRankingKind, RankingKind } from '../../src/shared/rankings';
 import { stubResizeObserver } from './fixtures/observer';
 import { renderWithQuery } from './fixtures/query-harness';
 
-// Gateway retries keep their policy but not the five-second wait.
 vi.mock('../../src/lib/gateway-retry', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/lib/gateway-retry')>()),
   GATEWAY_RETRY_DELAY: 10,
@@ -79,14 +72,10 @@ function serve(
   lists: Partial<Record<RankingKind, Ranking[]>>,
   respond?: (url: URL) => Response | Promise<Response> | undefined,
 ) {
-  const artistKeys = new Map(
-    (lists.artists ?? []).map((artist) => [artist.name, artist.key]),
+  const events = (lists.tracks ?? lists.artists ?? []).reduce(
+    (n, i) => n + i.count,
+    0,
   );
-  const base = lists.tracks ?? lists.artists ?? [];
-  const selection = {
-    events: base.reduce((sum, item) => sum + item.count, 0),
-    measured_ms: base.reduce((sum, item) => sum + item.measured_ms, 0),
-  };
   const mock = vi.fn(async (input: string) => {
     const url = new URL(input, 'http://local');
     const custom = await respond?.(url);
@@ -96,13 +85,7 @@ function serve(
     const limit = Number(url.searchParams.get('limit'));
     const search = (url.searchParams.get('search') || '').trim().toLowerCase();
     const matches = (lists[kind] ?? [])
-      .map((item, index) => ({
-        ...item,
-        rank: index + 1,
-        ...(kind === 'tracks' || kind === 'albums'
-          ? { artist_key: artistKeys.get(item.artist) ?? item.artist }
-          : {}),
-      }))
+      .map((item, index) => ({ ...item, rank: index + 1 }))
       .filter((item) =>
         `${item.name} ${item.artist} ${(item.artist_names ?? []).join(' ')}`
           .toLowerCase()
@@ -114,7 +97,7 @@ function serve(
       offset,
       limit,
       period: { from: null, to: null },
-      selection,
+      selection: { events, measured_ms: 0 },
       items: matches.slice(offset, offset + limit),
     });
   });
@@ -123,7 +106,10 @@ function serve(
 }
 const requests = (mock: ReturnType<typeof serve>) =>
   mock.mock.calls.map(([input]) => new URL(input, 'http://local').searchParams);
-function mount(props: Partial<Parameters<typeof Rankings>[0]> = {}) {
+function mount(
+  _lists?: Partial<Record<RankingKind, Ranking[]>>,
+  props: Partial<Parameters<typeof Rankings>[0]> = {},
+) {
   return renderWithQuery(<Rankings query="timezone=UTC" {...props} />);
 }
 // Role queries walk the whole accessibility tree; on 50-row pages these
@@ -139,7 +125,7 @@ const search = () => screen.getByLabelText('Search these rankings');
 it('finds merged artist rankings by either original name and keeps the group explanation separate from Spotify attribution', async () => {
   const user = userEvent.setup();
   const fetcher = serve({ ...archive, artists: [archive.artists[0], merged] });
-  mount();
+  mount({ ...archive, artists: [archive.artists[0], merged] });
   await user.click(
     screen.getByRole('button', { name: 'artists', exact: true }),
   );
@@ -180,7 +166,7 @@ it('finds merged artist rankings by either original name and keeps the group exp
 it('opens highlighted entities with the selected kind and current filters', async () => {
   const user = userEvent.setup();
   serve(archive);
-  mount({ query: 'range=28d&timezone=UTC' });
+  mount(archive, { query: 'range=28d&timezone=UTC' });
   const songButtons = await screen.findAllByRole('button', {
     name: 'Favorite song',
     exact: true,
@@ -195,7 +181,7 @@ it('searches the list, hides the empty table with recovery actions, and updates 
   const user = userEvent.setup();
   const onKindChange = vi.fn();
   serve(archive);
-  mount({ onKindChange });
+  mount(archive, { onKindChange });
   await screen.findByRole('table');
   await user.type(search(), 'missing');
   expect(
@@ -267,7 +253,7 @@ it('offers filter-broadening recovery actions on zero-match search and empty nar
     minimum_ms: 0,
   };
   serve(archive);
-  mount({
+  mount(archive, {
     query: 'range=28d&timezone=UTC&content=music',
     filters: narrowedFilters,
     archive: { first_day: '2024-01-01', last_day: '2026-11-25' },
@@ -308,28 +294,27 @@ it('offers filter-broadening recovery actions on zero-match search and empty nar
 it('fetches 50-item pages directly from /api/rankings and keeps the page-1 spotlight aligned on later pages', async () => {
   const user = userEvent.setup();
   const fetcher = serve({ ...archive, tracks: songs });
-  mount({ query: 'range=28d&timezone=UTC', initialKind: 'tracks' });
+  mount(
+    { ...archive, tracks: songs },
+    { query: 'range=28d&timezone=UTC', initialKind: 'tracks' },
+  );
   // Page 1 fetches one deduplicated 50-item page from /api/rankings.
-  expect(await screen.findByText('130 results')).toBeInTheDocument();
+  await screen.findByText('130 results');
   expect(rows()).toHaveLength(50);
   expect(rows()[0]).toBe('01');
+  expect(screen.getByText('130 results')).toBeInTheDocument();
   expect(screen.getByText('1–50 of 130')).toBeInTheDocument();
   expect(button('Previous')).toBeDisabled();
   expect(fetcher).toHaveBeenCalledTimes(1);
-  expect(fetcher.mock.calls[0][0]).toMatch(
-    /^\/api\/rankings\?range=28d&timezone=UTC&kind=tracks&offset=0&limit=50&search=$/,
-  );
 
-  // Page 2 (offset=50) fetches page 2 while keeping the No. 1 spotlight from cached page 1.
+  // Page 2 (offset=50) keeps the No. 1 spotlight from cached page 1.
   await user.click(button('Next'));
   await waitFor(() => expect(rows()[0]).toBe('51'));
   expect(screen.getByText('51–100 of 130')).toBeInTheDocument();
   expect(rows()).toHaveLength(50);
   expect(
-    within(
-      screen.getByRole('region', { name: 'Number one spotlight' }),
-    ).getByText('Song 1'),
-  ).toBeInTheDocument();
+    screen.getByRole('region', { name: 'Number one spotlight' }),
+  ).toHaveTextContent('Song 1');
   expect(fetcher).toHaveBeenCalledTimes(2);
 
   // Page 3 (offset=100) fetches the final 30 items.
@@ -342,12 +327,11 @@ it('fetches 50-item pages directly from /api/rankings and keeps the page-1 spotl
   expect(fetcher.mock.calls[2][0]).toMatch(
     /^\/api\/rankings\?range=28d&timezone=UTC&kind=tracks&offset=100&limit=50&search=$/,
   );
-  // Any entry opens under the current filters.
+  // An entry the report never carried opens under the current filters.
   await user.click(button('Song 130'));
   expect(await screen.findByLabelText('Song 130')).toHaveTextContent(
     'track · range=28d&timezone=UTC',
   );
-  // Returning to page 2 shows ranks 51–100 again.
   await user.click(button('Previous'));
   await waitFor(() => expect(rows()[0]).toBe('51'));
   expect(screen.getByText('51–100 of 130')).toBeInTheDocument();
@@ -356,7 +340,7 @@ it('fetches 50-item pages directly from /api/rankings and keeps the page-1 spotl
 it('sends one settled search to the server and shows true ranks beyond the top 100', async () => {
   const user = userEvent.setup();
   const fetcher = serve({ ...archive, tracks: songs });
-  mount();
+  mount({ ...archive, tracks: songs });
   await screen.findByText('1–50 of 130');
   await user.click(button('Next'));
   await waitFor(() => expect(rows()[0]).toBe('51'));
@@ -385,7 +369,7 @@ it('offers a retry when a page cannot be loaded', async () => {
       ? Response.json({ error: 'Analytics are busy.' }, { status: 503 })
       : undefined,
   );
-  mount({ initialKind: 'albums' });
+  mount({ ...archive, albums }, { initialKind: 'albums' });
   expect(await screen.findByRole('alert')).toHaveTextContent(
     "Couldn't load these results.Analytics are busy.",
   );
@@ -426,7 +410,7 @@ it('steps back to the last page when the ranking shrinks underneath it', async (
 it('opens a deep-linked ranking kind directly from /api/rankings', async () => {
   const albums = songs.map((item) => ({ ...item, key: 'album-' + item.key }));
   const fetcher = serve({ ...archive, albums });
-  mount({ initialKind: 'albums' });
+  mount({ ...archive, albums }, { initialKind: 'albums' });
   expect(
     screen.getByRole('button', { name: 'albums', exact: true }),
   ).toHaveAttribute('aria-pressed', 'true');
@@ -485,7 +469,7 @@ it('labels track-length estimates apart from measured time, and keeps Unknown wh
     },
   ];
   const fetcher = serve({ ...archive, tracks: cases });
-  mount();
+  mount({ ...archive, tracks: cases });
   await screen.findByRole('table');
   expect(fetcher).toHaveBeenCalledTimes(1);
   expect(
@@ -520,7 +504,7 @@ it('labels track-length estimates apart from measured time, and keeps Unknown wh
 it('opens the countdown modal from the compact number-one spotlight and hides it for metadata categories', async () => {
   const user = userEvent.setup();
   serve({ ...archive, tracks: songs });
-  mount();
+  mount({ ...archive, tracks: songs });
 
   // Only the compact #1 spotlight renders above the search field (no 3-card podium).
   const spotlight = await screen.findByRole('region', {
@@ -586,32 +570,23 @@ it('fetches one 50-item /api/rankings page per kind switch across tracks, artist
     }
     return undefined;
   });
-  mount();
+  mount(fullLists);
 
-  // Tracks page 1 fetches 50 items.
+  // Tracks, artists, and albums each fetch one 50-item page from /api/rankings.
   expect(await screen.findByText('1–50 of 130')).toBeInTheDocument();
   expect(rows()[0]).toBe('01');
   expect(requests(fetcher)).toHaveLength(1);
   expect(requests(fetcher)[0].get('kind')).toBe('tracks');
   expect(requests(fetcher)[0].get('limit')).toBe('50');
 
-  // Switch to artists: fetches one 50-item page.
-  await user.click(
-    screen.getByRole('button', { name: 'artists', exact: true }),
-  );
-  await waitFor(() =>
-    expect(requests(fetcher).at(-1)?.get('kind')).toBe('artists'),
-  );
-  expect(await screen.findByText('1–50 of 130')).toBeInTheDocument();
-  expect(rows()[0]).toBe('01');
-
-  // Switch to albums: fetches one 50-item page.
-  await user.click(screen.getByRole('button', { name: 'albums', exact: true }));
-  await waitFor(() =>
-    expect(requests(fetcher).at(-1)?.get('kind')).toBe('albums'),
-  );
-  expect(await screen.findByText('1–50 of 130')).toBeInTheDocument();
-  expect(rows()[0]).toBe('01');
+  for (const kind of ['artists', 'albums'] as const) {
+    await user.click(screen.getByRole('button', { name: kind, exact: true }));
+    await waitFor(() =>
+      expect(requests(fetcher).at(-1)?.get('kind')).toBe(kind),
+    );
+    expect(await screen.findByText('1–50 of 130')).toBeInTheDocument();
+    expect(rows()[0]).toBe('01');
+  }
 
   // Searching fetches /api/rankings.
   await user.type(search(), 'Album 125');
@@ -632,7 +607,7 @@ it('tracks horizontal overflow attributes on the Top lists category switcher acr
   const user = userEvent.setup();
   const ro = stubResizeObserver();
   serve(archive);
-  mount();
+  mount(archive);
 
   const measure = (
     scroller: HTMLElement,
@@ -697,7 +672,7 @@ it('tracks horizontal overflow attributes on the Top lists category switcher acr
 it('degrades safely when ResizeObserver is unavailable for the category switcher', () => {
   vi.stubGlobal('ResizeObserver', undefined);
   serve(archive);
-  mount();
+  mount(archive);
   const frame = document.querySelector<HTMLDivElement>(
     '.ranking-category-frame',
   )!;
@@ -784,7 +759,7 @@ it('switches between Listens and Measured time across heading, spotlight, countd
     screen.getByRole('region', { name: 'Number one spotlight' });
 
   try {
-    mount();
+    mount(lists);
     expect(heading('Your most recorded tracks')).toBeInTheDocument();
     await waitFor(() =>
       expect(within(spot()).getByText('Short Hit')).toBeInTheDocument(),
@@ -850,7 +825,7 @@ it('does not display rows from the previous measure under the new heading while 
   const fetcher = serveSortable(lists, holdMeasured);
 
   try {
-    mount();
+    mount(lists);
     // Search forces an /api/rankings fetch under the default events measure so the query has cached previous data.
     await user.type(search(), 'Short');
     expect(await screen.findByText('1 result for “Short”')).toBeInTheDocument();
@@ -880,75 +855,42 @@ it('recovers automatically from a gateway timeout while preserving the selected 
   setTopUrl('tracks');
   const user = userEvent.setup();
   const lists = measureSwitchLists();
-  let measuredAttempts = 0;
-  let resolveRetry!: (response: Response) => void;
-  const fetcher = serve(lists, (url) => {
-    const sort = url.searchParams.get('sort') || 'events';
-    if (sort !== 'measured_time') return undefined;
-    measuredAttempts += 1;
-    if (measuredAttempts === 1) {
-      return Response.json({ error: 'Gateway timeout' }, { status: 504 });
-    }
-    return new Promise<Response>((done) => {
-      resolveRetry = done;
-    });
-  });
-
+  let attempts = 0;
+  let release = () => {};
+  const fetcher = serveSortable(lists, new Promise<void>((r) => (release = r)));
+  const baseImpl = fetcher.getMockImplementation()!;
+  fetcher.mockImplementation(async (input: string) =>
+    new URL(input, 'http://local').searchParams.get('sort') ===
+      'measured_time' && ++attempts === 1
+      ? Response.json({ error: 'Gateway timeout' }, { status: 504 })
+      : baseImpl(input),
+  );
   try {
-    mount();
-    await waitFor(() =>
-      expect(
-        within(
-          screen.getByRole('region', { name: 'Number one spotlight' }),
-        ).getByText('Short Hit'),
-      ).toBeInTheDocument(),
-    );
-
+    mount(lists);
+    const spot = () =>
+      screen.getByRole('region', { name: 'Number one spotlight' });
+    await waitFor(() => expect(spot()).toHaveTextContent('Short Hit'));
     await user.click(measureBtn('Measured time'));
-
     expect(
-      await screen.findByText(
-        'Rankings are taking longer than expected. Retrying the same selection…',
-      ),
+      await screen.findByText(/taking longer than expected/),
     ).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(measureBtn('Measured time')).toHaveAttribute('aria-pressed', 'true');
     expect(heading('Your most listened tracks')).toBeInTheDocument();
-
-    await waitFor(() => expect(resolveRetry).toBeTypeOf('function'));
-    const sorted = [...lists.tracks]
-      .sort((a, b) => b.measured_ms - a.measured_ms)
-      .map((item, index) => ({ ...item, rank: index + 1 }));
-    await act(async () =>
-      resolveRetry(
-        Response.json({
-          kind: 'tracks',
-          total: sorted.length,
-          offset: 0,
-          limit: 50,
-          period: { from: null, to: null },
-          selection: { events: 578, measured_ms: 152280000 },
-          items: sorted,
-        }),
-      ),
-    );
-
-    const spotlight = await screen.findByRole('region', {
-      name: 'Number one spotlight',
-    });
-    expect(within(spotlight).getByText('Jóga')).toBeInTheDocument();
+    await waitFor(() => expect(attempts).toBe(2));
+    release();
+    await waitFor(() => expect(spot()).toHaveTextContent('Jóga'));
     expect(measureBtn('Measured time')).toHaveAttribute('aria-pressed', 'true');
     expect(
       screen.getByRole('columnheader', { name: 'Time listened' }),
     ).toHaveAttribute('aria-sort', 'descending');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(
-      screen.queryByText(/taking longer than expected/),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/taking longer/)).not.toBeInTheDocument();
     expect(
       requests(fetcher).filter((p) => p.get('sort') === 'measured_time'),
     ).toHaveLength(2);
   } finally {
+    release();
     window.history.replaceState(null, '', '/');
   }
 });

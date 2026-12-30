@@ -655,47 +655,52 @@ export function createAnalytics(db: Database, clock = Date.now) {
           0,
         ),
       });
-      const page =
-        sort === 'measured_time'
-          ? (() => {
-              const items = (entry.measuredLists[kind] ??= [
-                ...entry.lists[kind],
-              ].sort(byMeasuredTime));
-              return pageRanking(
-                items,
-                () =>
-                  (entry.measuredSearchText[kind] ??= items.map((item) =>
-                    rankingSearchText(kind, item, artistGroupMembers),
-                  )),
-                { ...request, kind },
-              );
-            })()
-          : pageRanking(
-              entry.lists[kind],
-              () =>
-                (entry.searchText[kind] ??= entry.lists[kind].map((item) =>
-                  rankingSearchText(kind, item, artistGroupMembers),
-                )),
-              { ...request, kind },
-            );
-      const items =
-        kind === 'artists' || page.items.length === 0
-          ? page.items
-          : (() => {
-              const artistKeys = (entry.artistKeys ??= new Map(
-                entry.lists.artists.map((artist) => [artist.name, artist.key]),
-              ));
-              return page.items.map((item) => ({
-                ...item,
-                artist_key: artistKeys.get(item.artist) ?? item.artist,
-              }));
-            })();
-      return {
-        ...page,
-        items,
-        period: { from: selected.from, to: selected.to },
-        selection,
+      const finish = (page: RankingPage): RankingPage => {
+        const items =
+          kind === 'artists' || page.items.length === 0
+            ? page.items
+            : (() => {
+                const artistKeys = (entry.artistKeys ??= new Map(
+                  entry.lists.artists.map((a) => [a.name, a.key]),
+                ));
+                return page.items.map((item) => ({
+                  ...item,
+                  artist_key: artistKeys.get(item.artist) ?? item.artist,
+                }));
+              })();
+        return {
+          ...page,
+          items,
+          period: { from: selected.from, to: selected.to },
+          selection,
+        };
       };
+      if (sort === 'measured_time') {
+        const items = (entry.measuredLists[kind] ??= [
+          ...entry.lists[kind],
+        ].sort(byMeasuredTime));
+        return finish(
+          pageRanking(
+            items,
+            () =>
+              (entry.measuredSearchText[kind] ??= items.map((item) =>
+                rankingSearchText(kind, item, artistGroupMembers),
+              )),
+            { ...request, kind },
+          ),
+        );
+      }
+      const items = entry.lists[kind];
+      return finish(
+        pageRanking(
+          items,
+          () =>
+            (entry.searchText[kind] ??= items.map((item) =>
+              rankingSearchText(kind, item, artistGroupMembers),
+            )),
+          { ...request, kind },
+        ),
+      );
     },
     exploreData: (filters: Filters) => {
       const selected = select(filters);

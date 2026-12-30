@@ -361,7 +361,6 @@ it('resets pagination, preserves search, and discards placeholder data when quer
   await user.type(screen.getByLabelText('Search rankings'), 'rock');
   await waitFor(() => expect(readState().loadedLabel).toBe('all:0:rock'));
   await user.click(screen.getByRole('button', { name: 'Next' }));
-  // Paging within the same query retains the previous page as placeholder data.
   expect(readState().offset).toBe(pageSize);
   expect(readState().label).toBe('all:0:rock');
   expect(readState().placeholder).toBe(true);
@@ -371,7 +370,6 @@ it('resets pagination, preserves search, and discards placeholder data when quer
     'rock',
   );
 
-  // Changing the filter query discards placeholder data from the previous query.
   rerender(<Harness kind="tracks" query="timezone=UTC&range=28d" />);
 
   expect(readState().offset).toBe(0);

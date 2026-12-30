@@ -535,14 +535,8 @@ describe('EmptySelectionState integration across App views', () => {
           offset: Number(params.get('offset') || 0),
           limit: Number(params.get('limit') || 50),
           total: isEmpty ? 0 : 1,
-          period: {
-            from: params.get('from') || null,
-            to: params.get('to') || null,
-          },
-          selection: {
-            events: isEmpty ? 0 : 10,
-            measured_ms: isEmpty ? 0 : 1800000,
-          },
+          period: { from: params.get('from'), to: params.get('to') },
+          selection: { events: isEmpty ? 0 : 10, measured_ms: 0 },
           items: isEmpty
             ? []
             : [
@@ -1055,12 +1049,12 @@ describe('EmptySelectionState integration across App views', () => {
       );
     });
     const afterReset = requestedUrls.slice(beforeReset);
-    const rankingRequestsAfterReset = afterReset.filter((u) =>
+    const reportRequestsAfterReset = afterReset.filter((u) =>
       u.startsWith('/api/rankings?'),
     );
-    expect(rankingRequestsAfterReset.length).toBeGreaterThan(0);
+    expect(reportRequestsAfterReset.length).toBeGreaterThan(0);
     expect(
-      rankingRequestsAfterReset.every((u) =>
+      reportRequestsAfterReset.every((u) =>
         u.includes('timezone=Asia%2FTokyo'),
       ),
     ).toBe(true);

@@ -1,5 +1,4 @@
 import { Suspense, useState } from 'react';
-import type { DashboardReport } from '../../shared/types';
 import {
   navigation,
   viewQuery,
@@ -40,7 +39,6 @@ const queryOf = (query: string, id: string) =>
   viewQuery(query, sections.find((item) => item.id === id)!.view.filters);
 
 export function Favorites({
-  report,
   query,
   filters,
   archive,
@@ -55,7 +53,6 @@ export function Favorites({
   onSpokenKindChange,
   onOpenConnections,
 }: FilteredViewProps & {
-  report?: DashboardReport;
   timezone?: string;
   revision?: number;
   section: string;
@@ -72,8 +69,7 @@ export function Favorites({
   // Keep SoundtrackStudio mounted once visited so unsaved settings survive tab switches.
   const [videoVisited, setVideoVisited] = useState(section === 'video');
   if (section === 'video' && !videoVisited) setVideoVisited(true);
-  const activeTimezone = timezone ?? report?.filters.timezone ?? 'UTC';
-  const activeRevision = revision ?? report?.coverage.revision;
+  const activeTimezone = timezone ?? 'UTC';
   return (
     <EntityDetailsProvider query={query} timezone={activeTimezone}>
       <div className="ui-panel-stack">
@@ -142,7 +138,7 @@ export function Favorites({
             >
               <SoundtrackStudio
                 timezone={activeTimezone}
-                revision={activeRevision}
+                revision={revision}
                 active={section === 'video'}
                 filters={filters}
                 archive={archive}

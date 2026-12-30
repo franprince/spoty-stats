@@ -1,5 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { queryOptions, useQuery } from '@tanstack/react-query';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
+import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   isRankingSort,
   type RankingKind,
@@ -89,6 +95,26 @@ export function rankingPageQueryOptions<T extends RankingQueryPage>(
     retry: retryGateway,
     retryDelay: GATEWAY_RETRY_DELAY,
   });
+}
+
+type RankingPeriod = { from: string | null; to: string | null };
+
+/** Reads the resolved period from any cached rankings page for this query without extra requests. */
+export function useRankingPeriod(query: string, enabled: boolean) {
+  const cache = useQueryClient().getQueryCache();
+  const read = useCallback((): RankingPeriod | undefined => {
+    if (!enabled) return undefined;
+    for (const entry of cache.findAll({ queryKey: ['rankings', query] })) {
+      const period = (entry.state.data as { period?: RankingPeriod })?.period;
+      if (period) return period;
+    }
+    return undefined;
+  }, [cache, enabled, query]);
+  const subscribe = useCallback(
+    (onChange: () => void) => (enabled ? cache.subscribe(onChange) : () => {}),
+    [cache, enabled],
+  );
+  return useSyncExternalStore(subscribe, read, read);
 }
 
 export function useRankingQuery<T extends RankingQueryPage>(

@@ -39,7 +39,6 @@ function mount(section: string, rankingKind: 'tracks' | 'artists' = 'tracks') {
   const onKindChange = vi.fn();
   const view = (currentSection: string) => (
     <Favorites
-      report={withWeek}
       query="timezone=UTC"
       section={currentSection}
       rankingKind={rankingKind}
@@ -55,35 +54,29 @@ function mount(section: string, rankingKind: 'tracks' | 'artists' = 'tracks') {
   };
 }
 
-const rankingPage = (
-  source: DashboardReport,
-  events = source.summary.events,
-) => ({
+const rankingPage = (src: DashboardReport, events = src.summary.events) => ({
   kind: 'tracks',
-  total: events > 0 ? source.tracks.length : 0,
+  total: events > 0 ? src.tracks.length : 0,
   offset: 0,
   limit: 50,
-  period: source.period,
-  selection: {
-    events,
-    measured_ms: events > 0 ? source.summary.measured_ms : 0,
-  },
+  period: src.period,
+  selection: { events, measured_ms: events > 0 ? src.summary.measured_ms : 0 },
   items:
-    events > 0
-      ? source.tracks.map((item, i) => ({ ...item, rank: i + 1 }))
-      : [],
+    events > 0 ? src.tracks.map((item, i) => ({ ...item, rank: i + 1 })) : [],
 });
+
+const stubRankings = (
+  src: DashboardReport,
+  getEvents = () => src.summary.events,
+) =>
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => Response.json(rankingPage(src, getEvents()))),
+  );
 
 it('Top lists renders one unified rankings view with a compact spotlight and on-demand countdown', async () => {
   const user = userEvent.setup();
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async (input: string) =>
-      Response.json(
-        input.startsWith('/api/rankings') ? rankingPage(withWeek) : {},
-      ),
-    ),
-  );
+  stubRankings(withWeek);
   mount('top');
   // One unified category switcher and heading, no stacked countdown or full chart.
   expect(
@@ -410,7 +403,6 @@ it('keeps Rankings mounted and preserves the search input when rankingKind chang
   const onKindChange = vi.fn();
   const renderFavorites = (rankingKind: 'tracks' | 'artists') => (
     <Favorites
-      report={withWeek}
       query="timezone=UTC"
       section="top"
       rankingKind={rankingKind}
@@ -438,14 +430,7 @@ it('keeps Rankings mounted and preserves the search input when rankingKind chang
 
 it('renders the weekly favorites link from ranking selection totals without a report', async () => {
   let events = report.summary.events;
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async (input: string) =>
-      Response.json(
-        input.startsWith('/api/rankings') ? rankingPage(report, events) : {},
-      ),
-    ),
-  );
+  stubRankings(report, () => events);
   const { rerender } = renderWithQuery(
     <Favorites
       query="timezone=UTC"

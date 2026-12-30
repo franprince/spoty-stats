@@ -627,12 +627,28 @@ export function CoverageCalendar({
                             item.startMonth === item.endMonth
                               ? startName
                               : `${startName} – ${monthName(loadedYear, item.endMonth)}`;
+                          // A day picked from the URL can fall in this range;
+                          // narrow and short windows only show it down here.
+                          const pickedMonth = selectedDay.startsWith(
+                            `${loadedYear}-`,
+                          )
+                            ? Number(selectedDay.slice(5, 7)) - 1
+                            : -1;
                           return (
                             <li
                               key={`off-${item.startMonth}-${item.endMonth}`}
                               className="cov-off-tape-note"
                             >
                               {range} · Not on the tape
+                              {pickedMonth >= item.startMonth &&
+                                pickedMonth <= item.endMonth && (
+                                  <Selection
+                                    day={selectedDay}
+                                    details={dayDetails}
+                                    near
+                                    onOpenActivityDay={onOpenActivityDay}
+                                  />
+                                )}
                             </li>
                           );
                         }

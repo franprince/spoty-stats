@@ -5,6 +5,7 @@ import {
   BACKFILL_OBSERVATION_ARRIVALS_SQL,
   backfillObservationArrivals,
   bumpRevision,
+  bumpStoriesRevision,
   openDatabase,
   readArchiveCatalogStamp,
   createObservationContextWriter,
@@ -35,53 +36,64 @@ afterEach(closeDatabases);
 afterEach(removeTempDirs);
 
 describe('readRevisionState', () => {
-  test('returns all four seeded revision and lineage keys and reflects updates', () => {
+  test('returns all seeded revision and lineage keys and reflects updates', () => {
     const db = database();
     const initial = readRevisionState(db);
 
     expect(initial.revision).toBe('0');
     expect(initial.catalog_revision).toBe('0');
+    expect(initial.stories_revision).toBe('0');
     expect(initial.revision_lineage).toMatch(/^[0-9a-f]{32}$/);
     expect(initial.catalog_lineage).toMatch(/^[0-9a-f]{32}$/);
+    expect(initial.stories_lineage).toMatch(/^[0-9a-f]{32}$/);
 
     bumpRevision(db);
     writeState(db, 'catalog_revision', '3');
+    bumpStoriesRevision(db);
     const updated = readRevisionState(db);
 
     expect(updated.revision).toBe('1');
     expect(updated.catalog_revision).toBe('3');
+    expect(updated.stories_revision).toBe('1');
     expect(updated.revision_lineage).toMatch(/^[0-9a-f]{32}$/);
     expect(updated.catalog_lineage).toMatch(/^[0-9a-f]{32}$/);
+    expect(updated.stories_lineage).toMatch(/^[0-9a-f]{32}$/);
     expect(updated.revision_lineage).not.toBe(initial.revision_lineage);
     expect(updated.catalog_lineage).not.toBe(initial.catalog_lineage);
+    expect(updated.stories_lineage).not.toBe(initial.stories_lineage);
   });
 
   test('omits missing keys without coercing absent rows', () => {
     const db = database();
     db.run(
-      "DELETE FROM state WHERE key IN ('revision_lineage','catalog_lineage')",
+      "DELETE FROM state WHERE key IN ('revision_lineage','catalog_lineage','stories_lineage')",
     );
     expect(readRevisionState(db)).toEqual({
       revision: '0',
       catalog_revision: '0',
+      stories_revision: '0',
     });
 
-    db.run("DELETE FROM state WHERE key IN ('revision','catalog_revision')");
+    db.run(
+      "DELETE FROM state WHERE key IN ('revision','catalog_revision','stories_revision')",
+    );
     expect(readRevisionState(db)).toEqual({});
   });
 
   test('preserves caller-specific missing-key semantics across stamp readers', () => {
     const db = database();
     db.run(
-      "DELETE FROM state WHERE key IN ('revision_lineage','catalog_lineage')",
+      "DELETE FROM state WHERE key IN ('revision_lineage','catalog_lineage','stories_lineage')",
     );
 
     const stampWithoutLineages = readStamp(db);
     expect(stampWithoutLineages).toEqual({
       revision: 0,
       catalog_revision: 0,
+      stories_revision: 0,
       revision_lineage: undefined,
       catalog_lineage: undefined,
+      stories_lineage: undefined,
     });
 
     const markerWithoutLineages = readBackupMarker(db);
@@ -92,16 +104,22 @@ describe('readRevisionState', () => {
       0,
       null,
       0,
+      null,
+      0,
       '',
     ]);
 
-    db.run("DELETE FROM state WHERE key IN ('revision','catalog_revision')");
+    db.run(
+      "DELETE FROM state WHERE key IN ('revision','catalog_revision','stories_revision')",
+    );
 
     const stampMissingAll = readStamp(db);
     expect(Number.isNaN(stampMissingAll.revision)).toBe(true);
     expect(Number.isNaN(stampMissingAll.catalog_revision)).toBe(true);
+    expect(stampMissingAll.stories_revision).toBe(0);
     expect(stampMissingAll.revision_lineage).toBeUndefined();
     expect(stampMissingAll.catalog_lineage).toBeUndefined();
+    expect(stampMissingAll.stories_lineage).toBeUndefined();
 
     expect(() => readBackupMarker(db)).toThrow(
       'The archive revision is unreadable.',
@@ -136,6 +154,160 @@ describe('readRevisionState', () => {
 
     db.run("DELETE FROM state WHERE key='revision'");
     expect(readArchiveCatalogStamp(db)).toBe(':');
+  });
+
+  test('preserves rotate_revision_lineage across reopens and upgrades with an independent stories lineage trigger', () => {
+    function stateTriggers(db: Database) {
+      return db
+        .query<{ rowid: number; name: string; sql: string }, []>(
+          "SELECT rowid, name, sql FROM sqlite_master WHERE type='trigger' AND tbl_name='state' ORDER BY name",
+        )
+        .all();
+    }
+
+    function schemaVersion(db: Database) {
+      return db
+        .query<{ schema_version: number }, []>('PRAGMA schema_version')
+        .get()!.schema_version;
+    }
+
+    // 1. New database: both triggers exist and reopening does not drop/recreate triggers or bump schema_version.
+    const freshPath = join(createTempDir('spoty-lineage-new-'), 'archive.db');
+    const fresh = openDatabase(freshPath);
+    let freshVersion: number;
+    let freshTriggers: { rowid: number; name: string; sql: string }[];
+    try {
+      freshTriggers = stateTriggers(fresh);
+      expect(freshTriggers.map((t) => t.name)).toEqual([
+        'rotate_revision_lineage',
+        'rotate_stories_lineage',
+      ]);
+      freshVersion = schemaVersion(fresh);
+    } finally {
+      fresh.close();
+    }
+
+    const reopenedFresh = trackDatabase(openDatabase(freshPath));
+    expect(schemaVersion(reopenedFresh)).toBe(freshVersion);
+    expect(stateTriggers(reopenedFresh)).toEqual(freshTriggers);
+
+    // 2. Existing pre-upgrade v2 database: upgrading preserves rotate_revision_lineage untouched and adds rotate_stories_lineage.
+    const legacyPath = join(
+      createTempDir('spoty-lineage-legacy-'),
+      'archive.db',
+    );
+    const legacy = openDatabase(legacyPath);
+    let legacyRevTrigger: { rowid: number; name: string; sql: string };
+    try {
+      legacy.run(`
+        DELETE FROM state WHERE key IN ('stories_revision', 'stories_lineage');
+        DROP TRIGGER IF EXISTS rotate_stories_lineage;
+      `);
+      const before = stateTriggers(legacy);
+      expect(before.map((t) => t.name)).toEqual(['rotate_revision_lineage']);
+      legacyRevTrigger = before[0];
+    } finally {
+      legacy.close();
+    }
+
+    const upgraded = openDatabase(legacyPath);
+    let upgradedVersion: number;
+    let upgradedTriggers: { rowid: number; name: string; sql: string }[];
+    try {
+      upgradedTriggers = stateTriggers(upgraded);
+      expect(upgradedTriggers.map((t) => t.name)).toEqual([
+        'rotate_revision_lineage',
+        'rotate_stories_lineage',
+      ]);
+      expect(upgradedTriggers[0]).toEqual(legacyRevTrigger);
+      upgradedVersion = schemaVersion(upgraded);
+    } finally {
+      upgraded.close();
+    }
+
+    const reopenedUpgraded = trackDatabase(openDatabase(legacyPath));
+    expect(schemaVersion(reopenedUpgraded)).toBe(upgradedVersion);
+    expect(stateTriggers(reopenedUpgraded)).toEqual(upgradedTriggers);
+  });
+
+  test('each counter rotates only its own lineage and aborted transactions preserve lineages in new and existing databases', () => {
+    function assertIsolationAndRollback(db: Database) {
+      const s0 = readRevisionState(db);
+      expect(s0.revision).toBe('0');
+      expect(s0.catalog_revision).toBe('0');
+      expect(s0.stories_revision).toBe('0');
+      expect(s0.revision_lineage).toMatch(/^[0-9a-f]{32}$/);
+      expect(s0.catalog_lineage).toMatch(/^[0-9a-f]{32}$/);
+      expect(s0.stories_lineage).toMatch(/^[0-9a-f]{32}$/);
+
+      // Updating revision rotates only revision_lineage.
+      bumpRevision(db);
+      const s1 = readRevisionState(db);
+      expect(s1.revision).toBe('1');
+      expect(s1.revision_lineage).toMatch(/^[0-9a-f]{32}$/);
+      expect(s1.revision_lineage).not.toBe(s0.revision_lineage);
+      expect(s1.catalog_lineage).toBe(s0.catalog_lineage);
+      expect(s1.stories_lineage).toBe(s0.stories_lineage);
+
+      // Updating catalog_revision rotates only catalog_lineage.
+      writeState(db, 'catalog_revision', '1');
+      const s2 = readRevisionState(db);
+      expect(s2.catalog_revision).toBe('1');
+      expect(s2.catalog_lineage).toMatch(/^[0-9a-f]{32}$/);
+      expect(s2.catalog_lineage).not.toBe(s1.catalog_lineage);
+      expect(s2.revision_lineage).toBe(s1.revision_lineage);
+      expect(s2.stories_lineage).toBe(s1.stories_lineage);
+
+      // Updating stories_revision rotates only stories_lineage.
+      bumpStoriesRevision(db);
+      const s3 = readRevisionState(db);
+      expect(s3.stories_revision).toBe('1');
+      expect(s3.stories_lineage).toMatch(/^[0-9a-f]{32}$/);
+      expect(s3.stories_lineage).not.toBe(s2.stories_lineage);
+      expect(s3.revision_lineage).toBe(s2.revision_lineage);
+      expect(s3.catalog_lineage).toBe(s2.catalog_lineage);
+
+      // No-op updates (same value) do not rotate any lineage.
+      writeState(db, 'revision', s3.revision!);
+      writeState(db, 'catalog_revision', s3.catalog_revision!);
+      writeState(db, 'stories_revision', s3.stories_revision!);
+      expect(readRevisionState(db)).toEqual(s3);
+
+      // Aborted transactions preserve counters and all three lineages.
+      for (const mutate of [
+        () => bumpRevision(db),
+        () => writeState(db, 'catalog_revision', '99'),
+        () => bumpStoriesRevision(db),
+      ]) {
+        expect(() =>
+          db.transaction(() => {
+            mutate();
+            throw new Error('abort');
+          })(),
+        ).toThrow('abort');
+        expect(readRevisionState(db)).toEqual(s3);
+      }
+    }
+
+    // New database.
+    assertIsolationAndRollback(database());
+
+    // Existing pre-upgrade v2 database upgraded on openDatabase.
+    const existingPath = join(
+      createTempDir('spoty-lineage-existing-'),
+      'archive.db',
+    );
+    const preUpgrade = openDatabase(existingPath);
+    try {
+      preUpgrade.run(`
+        DELETE FROM state WHERE key IN ('stories_revision', 'stories_lineage');
+        DROP TRIGGER IF EXISTS rotate_stories_lineage;
+      `);
+    } finally {
+      preUpgrade.close();
+    }
+    const upgraded = trackDatabase(openDatabase(existingPath));
+    assertIsolationAndRollback(upgraded);
   });
 });
 

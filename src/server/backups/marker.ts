@@ -4,8 +4,9 @@ import { readRevisionState } from '../database';
 /**
  * What "unchanged since the last backup" means. The archive revision covers
  * listening records and owner decisions that affect statistics; saved catalog
- * data and manual display editions only move the catalog revision, and life
- * chapters move neither, so all three take part in the comparison.
+ * data and manual display editions move the catalog revision, era names and
+ * artist origins move the stories revision, and life chapters move none of
+ * them, so all four take part in the comparison.
  */
 export function readBackupMarker(db: Database) {
   const state = readRevisionState(db);
@@ -24,6 +25,8 @@ export function readBackupMarker(db: Database) {
       state.revision_lineage ?? null,
       Number(state.catalog_revision),
       state.catalog_lineage ?? null,
+      Number(state.stories_revision ?? 0),
+      state.stories_lineage ?? null,
       chapters.n,
       chapters.latest,
     ]),

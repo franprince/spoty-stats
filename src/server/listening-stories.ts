@@ -43,7 +43,7 @@ import {
   type GenreAllocation,
 } from './genre-attribution';
 import { artistProfileMap } from './artists';
-import { readArchiveCatalogStamp } from './database';
+import { readArchiveCatalogStamp, readRevisionState } from './database';
 import { listEraNames } from './listening-stories-eras';
 import { listArtistOrigins } from './listening-stories-origins';
 import { topK } from './top-k';
@@ -515,9 +515,12 @@ export function createListeningStories(
   let cacheKey = '';
   let cached: ListeningStories | null = null;
   return (filters: Filters): ListeningStories => {
-    const revision = readArchiveCatalogStamp(db);
+    const revisionState = readRevisionState(db);
+    const revision = `${revisionState.revision ?? ''}:${revisionState.catalog_revision ?? ''}`;
     const ck = JSON.stringify([
       revision,
+      revisionState.stories_revision ?? '',
+      revisionState.stories_lineage ?? '',
       filters,
       formatLocalDay(filters.timezone, now()),
     ]);

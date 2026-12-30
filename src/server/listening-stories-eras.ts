@@ -1,6 +1,6 @@
 import type { Database } from 'bun:sqlite';
 import type { EraName } from '../shared/listening-stories';
-import { bumpRevision } from './database';
+import { bumpStoriesRevision } from './database';
 const validMonth = (month: unknown): month is string =>
   typeof month === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(month);
 export function listEraNames(db: Database): EraName[] {
@@ -39,7 +39,7 @@ export function saveEraName(db: Database, input: unknown) {
     db.query(
       'INSERT INTO listening_era_names VALUES (?,?,?) ON CONFLICT(month) DO UPDATE SET name=excluded.name,updated_at=excluded.updated_at',
     ).run(v.month, v.name, v.updated_at);
-    bumpRevision(db);
+    bumpStoriesRevision(db);
     return v;
   })();
 }
@@ -49,7 +49,7 @@ export function deleteEraName(db: Database, month: unknown) {
     const deleted =
       db.query('DELETE FROM listening_era_names WHERE month=?').run(month)
         .changes > 0;
-    if (deleted) bumpRevision(db);
+    if (deleted) bumpStoriesRevision(db);
     return deleted;
   })();
 }

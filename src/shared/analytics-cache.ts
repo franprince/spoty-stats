@@ -4,6 +4,7 @@ export const ANALYTICS_VERSION = 'analytics-load-v7';
 export interface AnalyticsRevision {
   revision: number;
   catalog_revision: number;
+  stories_revision?: number;
   version: string;
   instance: string;
   day: string;
@@ -14,8 +15,10 @@ export interface AnalyticsRevision {
 type Policy = {
   paths: readonly string[];
   catalog: boolean;
+  stories?: boolean | readonly string[];
   clock?: 'today' | 'anniversaries' | 'ignore-period';
 };
+export type PathPolicy = Omit<Policy, 'stories'> & { stories: boolean };
 // Story favorites share their parent key, including invalidation.
 const policies = {
   report: { paths: ['/api/report'], catalog: true },
@@ -60,6 +63,12 @@ const policies = {
       '/api/artist-origins/artists',
     ],
     catalog: true,
+    stories: [
+      '/api/listening-stories',
+      '/api/listening-stories/eras',
+      '/api/listening-stories/origins',
+      '/api/artist-origins/artists',
+    ],
   },
   'home-timeline': { paths: ['/api/home-timeline'], catalog: true },
   'on-repeat': { paths: ['/api/on-repeat'], catalog: true },
@@ -102,9 +111,14 @@ const policies = {
 type Name = keyof typeof policies;
 export type CalculationKind = (typeof policies)[Name]['paths'][number];
 export const analyticsQueryNames = Object.keys(policies) as Name[];
-const byPath = new Map<CalculationKind, Policy>();
-for (const policy of Object.values(policies))
-  for (const path of policy.paths) byPath.set(path, policy);
+const byPath = new Map<CalculationKind, PathPolicy>();
+for (const policy of Object.values(policies) as Policy[])
+  for (const path of policy.paths as readonly CalculationKind[]) {
+    const stories = Array.isArray(policy.stories)
+      ? policy.stories.includes(path)
+      : Boolean(policy.stories);
+    byPath.set(path, { ...policy, stories });
+  }
 export const analyticalPaths = [...byPath.keys()];
 export function pathPolicy(path: CalculationKind) {
   return byPath.get(path)!;

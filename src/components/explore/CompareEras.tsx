@@ -135,12 +135,19 @@ export function CompareEras({
     useState<ComparePeriods>(initialPeriods);
   const [committedPeriods, setCommittedPeriods] =
     useState<ComparePeriods>(initialPeriods);
+  const committedKey = comparePeriodsKey(committedPeriods);
+  const [lastCommittedKey, setLastCommittedKey] = useState(committedKey);
+  if (committedKey !== lastCommittedKey) {
+    setLastCommittedKey(committedKey);
+    setLeaderFilter('all');
+    setShowAll(false);
+  }
   const seedKey = comparePeriodsKey(validSeed);
   const [lastSeedKey, setLastSeedKey] = useState(seedKey);
   if (active && seedKey !== lastSeedKey) {
     setLastSeedKey(seedKey);
     const next = validSeed ?? defaultPeriods();
-    if (comparePeriodsKey(committedPeriods) !== comparePeriodsKey(next)) {
+    if (committedKey !== comparePeriodsKey(next)) {
       setDraftPeriods(next);
       setCommittedPeriods(next);
     }
@@ -180,7 +187,6 @@ export function CompareEras({
     setDraftPeriods(next);
   };
   const draftKey = comparePeriodsKey(draftPeriods);
-  const committedKey = comparePeriodsKey(committedPeriods);
   const flushDraft = () => {
     if (isValidComparePeriods(draftPeriods) && draftKey !== committedKey) {
       commitPeriods(draftPeriods);

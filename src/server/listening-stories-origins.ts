@@ -4,7 +4,7 @@ import type {
   ArtistOrigin,
   OriginArtistSearchResponse,
 } from '../shared/listening-stories';
-import { bumpRevision } from './database';
+import { bumpStoriesRevision } from './database';
 import { ISO_COUNTRIES as countries } from '../shared/countries';
 import type { Analytics } from './explore/shared';
 import { exportArtistSettings } from './artists';
@@ -186,7 +186,7 @@ export function saveArtistOrigin(db: Database, input: unknown) {
     db.query(
       'INSERT INTO artist_origins VALUES (?,?) ON CONFLICT(artist_key) DO UPDATE SET data=excluded.data',
     ).run(origin.artist_key, JSON.stringify(origin));
-    bumpRevision(db);
+    bumpStoriesRevision(db);
     return origin;
   })();
 }
@@ -196,7 +196,7 @@ export function deleteArtistOrigin(db: Database, key: unknown) {
     const deleted =
       db.query('DELETE FROM artist_origins WHERE artist_key=?').run(key)
         .changes > 0;
-    if (deleted) bumpRevision(db);
+    if (deleted) bumpStoriesRevision(db);
     return deleted;
   })();
 }

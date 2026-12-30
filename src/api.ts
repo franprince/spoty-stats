@@ -23,6 +23,7 @@ export type ApiEvent =
     }
   | { type: 'mutation' }
   | { type: 'catalog-mutation' }
+  | { type: 'stories-mutation'; requestId: number }
   | { type: 'session-lost'; session?: object; reason?: SessionEndReason };
 
 const ARCHIVE_MUTATION_PATHS = new Set([
@@ -32,8 +33,6 @@ const ARCHIVE_MUTATION_PATHS = new Set([
   '/api/track-groups',
   '/api/artists/profile',
   '/api/artist-groups',
-  '/api/listening-era-names',
-  '/api/artist-origins',
   '/api/spotify/sync',
 ]);
 
@@ -43,10 +42,15 @@ const CATALOG_MUTATION_PATHS = new Set([
   '/api/metadata/association',
 ]);
 
+const STORIES_MUTATION_PATHS = new Set([
+  '/api/listening-era-names',
+  '/api/artist-origins',
+]);
+
 function mutationScope(
   path: string,
   method: string | undefined,
-): 'archive' | 'catalog' | null {
+): 'archive' | 'catalog' | 'stories' | null {
   const verb = (method || 'GET').toUpperCase();
   if (verb === 'GET' || verb === 'HEAD') return null;
   const pathname = new URL(path, 'http://local').pathname;
@@ -56,6 +60,7 @@ function mutationScope(
   )
     return 'archive';
   if (CATALOG_MUTATION_PATHS.has(pathname)) return 'catalog';
+  if (STORIES_MUTATION_PATHS.has(pathname)) return 'stories';
   return null;
 }
 const listeners = new Set<(event: ApiEvent) => void>();
@@ -160,6 +165,8 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
         emit({ type: 'mutation' });
       } else if (scope === 'catalog') {
         emit({ type: 'catalog-mutation' });
+      } else if (scope === 'stories') {
+        emit({ type: 'stories-mutation', requestId: ++requestSequence });
       } else {
         if (
           res.headers.has('X-Analytics-Instance') &&

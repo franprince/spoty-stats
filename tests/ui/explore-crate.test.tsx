@@ -371,7 +371,7 @@ it('disables URI download and explains when a non-empty crate has zero valid Spo
   }
 });
 
-it('shows partial exportable URI count and exports only unique valid Spotify track URIs', async () => {
+it('counts tracks with valid URIs before deduplicating the exported URI list', async () => {
   const user = userEvent.setup();
   const validUri1 = `spotify:track:${'1'.padStart(22, 'A')}`;
   const validUri2 = `spotify:track:${'2'.padStart(22, 'B')}`;
@@ -389,7 +389,7 @@ it('shows partial exportable URI count and exports only unique valid Spotify tra
   });
   expect(downloadButton).toBeEnabled();
   expect(downloadButton).toHaveAccessibleDescription(
-    '2 of 5 tracks in this queue have a valid Spotify URI.',
+    '3 of 5 tracks in this queue have a valid Spotify URI.',
   );
 
   let capturedBlob: Blob | null = null;
@@ -413,8 +413,9 @@ it('shows partial exportable URI count and exports only unique valid Spotify tra
   }
 });
 
-it('omits the inline download note when every track has a valid unique Spotify URI', async () => {
-  mount();
+it('omits the inline download note when every track has a valid Spotify URI, even with duplicate URIs', async () => {
+  const validUri = `spotify:track:${'1'.padStart(22, 'A')}`;
+  mount([item(1, { uri: validUri }), item(2, { uri: validUri })]);
   await screen.findByRole('group', { name: 'The crate' });
   const downloadButton = screen.getByRole('button', {
     name: 'Download Spotify URI list',

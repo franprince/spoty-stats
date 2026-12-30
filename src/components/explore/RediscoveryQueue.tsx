@@ -34,14 +34,17 @@ const rediscoveryFilters = navigation
 
 const SPOTIFY_TRACK_URI = /^spotify:track:[a-zA-Z0-9]{22}$/;
 
-function extractExportableUris(items: RediscoveryItem[]): string[] {
-  return [
-    ...new Set(
-      items
-        .map((item) => item.uri)
-        .filter((uri): uri is string => !!uri && SPOTIFY_TRACK_URI.test(uri)),
-    ),
-  ];
+function extractExportableUris(items: RediscoveryItem[]): {
+  uris: string[];
+  validTrackCount: number;
+} {
+  const validUris = items
+    .map((item) => item.uri)
+    .filter((uri): uri is string => !!uri && SPOTIFY_TRACK_URI.test(uri));
+  return {
+    uris: [...new Set(validUris)],
+    validTrackCount: validUris.length,
+  };
 }
 
 function downloadUris(uris: string[]) {
@@ -120,7 +123,8 @@ export function RediscoveryQueue({
   const [flipped, setFlipped] = useState(false);
   const root = useRef<HTMLElement>(null);
   const items = rediscovery.data?.items ?? [];
-  const exportableUris = extractExportableUris(items);
+  const { uris: exportableUris, validTrackCount } =
+    extractExportableUris(items);
   const moment = useMoment('explore-rediscovery', root, {
     ready: active && items.length > 0,
   });
@@ -129,10 +133,10 @@ export function RediscoveryQueue({
   const downloadNote =
     count === 0
       ? null
-      : exportableUris.length === 0
+      : validTrackCount === 0
         ? 'No Spotify URIs in this queue. Standard Spotify exports omit track URIs.'
-        : exportableUris.length < count
-          ? `${number(exportableUris.length)} of ${number(count)} tracks in this queue ${exportableUris.length === 1 ? 'has' : 'have'} a valid Spotify URI.`
+        : validTrackCount < count
+          ? `${number(validTrackCount)} of ${number(count)} tracks in this queue ${validTrackCount === 1 ? 'has' : 'have'} a valid Spotify URI.`
           : null;
   const at = count ? ((front % count) + count) % count : 0;
   const item = items[at];

@@ -24,8 +24,9 @@
     line-height: var(--leading-body);
   }
   .duo-presets {
+    display: flex;
     flex: 1 0 100%;
-    gap: var(--space-8);
+    min-width: 0;
   }
   .duo-decks {
     display: grid;

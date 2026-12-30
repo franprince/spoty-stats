@@ -8,8 +8,43 @@
   .metadata-controls details {
     margin-top: var(--space-20);
   }
-  .metadata-controls > details > label {
+  .metadata-controls > details > label,
+  .metadata-controls > details > .ui-field {
     margin: var(--space-16) 0;
+  }
+  .metadata-artwork-status {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-8);
+    margin: var(--space-16) 0 var(--space-12);
+  }
+  .metadata-artwork-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: var(--space-4) var(--space-12);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-pill);
+    background: var(--surface-soft);
+    color: var(--text);
+    font-size: var(--fs-meta);
+    font-weight: var(--weight-strong);
+    line-height: var(--leading-control);
+  }
+  .metadata-artwork-badge[data-state='custom'] {
+    border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .metadata-artwork-badge[data-state='hidden'] {
+    border-color: var(--line-strong);
+    background: var(--surface-soft);
+    color: var(--muted);
+  }
+  .metadata-artwork-status-note {
+    color: var(--muted);
+    font-size: var(--fs-meta);
+    line-height: var(--leading-control);
   }
   .metadata-controls .ui-actions {
     flex-wrap: wrap;

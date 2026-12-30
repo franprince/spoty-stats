@@ -516,7 +516,11 @@ export function EntityDetails({
                         </ul>
                       </details>
                     )}
-                    {catalog.overrides && <p>Artwork has a manual override.</p>}
+                    {catalog.overrides?.image === null ? (
+                      <p>Artwork is hidden by a manual override.</p>
+                    ) : typeof catalog.overrides?.image === 'string' ? (
+                      <p>Using a custom artwork URL override.</p>
+                    ) : null}
                     {!!catalog.artists?.length && (
                       <p>
                         Credited artists:{' '}

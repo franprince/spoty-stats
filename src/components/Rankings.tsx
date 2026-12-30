@@ -116,11 +116,13 @@ export function Rankings({
   initialKind = 'tracks',
   onKindChange,
   onOpenWeekly,
+  onOpenConnections,
 }: FilteredViewProps & {
   report: DashboardReport;
   initialKind?: RankingKind;
   onKindChange?: (kind: RankingKind) => void;
   onOpenWeekly?: () => void;
+  onOpenConnections?: () => void;
 }) {
   const activeFilters: Filters = filters ?? {
     ...filtersFromQuery(query),
@@ -194,6 +196,7 @@ export function Rankings({
             recovery={recovery}
             sort={sort}
             onSortChange={setSort}
+            onOpenConnections={onOpenConnections}
           />
         </SectionShell>
       </section>

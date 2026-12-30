@@ -11,7 +11,11 @@ import {
   type MetadataRankingPage,
 } from '../../shared/metadata-rankings';
 import { decimal, hours, number } from '../../api';
-import { locationSearch, type FilterCapabilities } from '../../navigation';
+import {
+  isPlainLeftClick,
+  locationSearch,
+  type FilterCapabilities,
+} from '../../navigation';
 import { QueryFeedback } from '../QueryFeedback';
 import {
   Empty,
@@ -104,11 +108,13 @@ export function MetadataRankings({
   recovery,
   sort: controlledSort,
   onSortChange: controlledOnSortChange,
+  onOpenConnections,
 }: FilteredViewProps & {
   kind: MetadataRankingKind;
   filters: Filters;
   sort?: RankingSort;
   onSortChange?: (next: RankingSort) => void;
+  onOpenConnections?: () => void;
 }) {
   const words = wording[kind];
   const [uncontrolledSort, setUncontrolledSort] = useRankingSort();
@@ -248,7 +254,18 @@ export function MetadataRankings({
                     href={locationSearch({
                       tab: 'data',
                       section: 'connections',
+                      filters,
                     })}
+                    onClick={(event) => {
+                      if (
+                        !onOpenConnections ||
+                        !isPlainLeftClick(event.nativeEvent)
+                      ) {
+                        return;
+                      }
+                      event.preventDefault();
+                      onOpenConnections();
+                    }}
                   >
                     Your data → Connections &amp; artwork
                   </a>

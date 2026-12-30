@@ -243,7 +243,7 @@ const views = {
   settings: { ...independent, filters: noFilters },
   timeline: { ...independent, prefetch: 'timeline' },
   stories: { ...independent, prefetch: 'stories', layout: 'story' },
-  topLists: { ...reportFree, layout: 'table' },
+  topLists: { ...dashboard, layout: 'table' },
   // Soundtrack video manages its own period and always uses music.
   video: { ...reportFree, ownDates: true, filters: noFilters },
   // On repeat reads /api/on-repeat directly instead of /api/report.

@@ -1,10 +1,17 @@
 import { Suspense, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import type { Filters, Ranking, CatalogKind } from '../shared/types';
+import type {
+  DashboardReport,
+  Filters,
+  Ranking,
+  CatalogKind,
+} from '../shared/types';
 import {
   isMetadataRankingKind,
   rankingKinds,
+  reportRankingLimit,
   type EntityRankingKind,
+  type RankedItem,
   type RankingKind,
   type RankingPage,
   type RankingSort,
@@ -29,6 +36,7 @@ import { lazyWithRetry } from '../lib/lazy-recovery';
 import { TimeListened } from './favorites/TimeListened';
 import {
   fetchRankingPage,
+  pageSize,
   rankingPageQueryKey,
   useRankingQuery,
   useRankingSort,
@@ -71,7 +79,36 @@ const kindDetails: Record<
   },
 };
 
+type Shown = { total: number | null; items: RankedItem[] };
+
+/** A page the loaded report already holds; the total may still be unknown. */
+function reportPage(
+  report: DashboardReport,
+  kind: EntityRankingKind,
+  offset: number,
+): Shown | undefined {
+  if (offset < 0 || offset + pageSize > reportRankingLimit) return undefined;
+  const leaders = (report as Partial<Record<EntityRankingKind, Ranking[]>>)[
+    kind
+  ];
+  if (!leaders) return undefined;
+  return {
+    total:
+      leaders.length < reportRankingLimit
+        ? leaders.length
+        : kind === 'tracks'
+          ? report.summary.unique_tracks
+          : kind === 'artists'
+            ? report.summary.unique_artists
+            : (report.summary.unique_albums ?? null),
+    items: leaders
+      .slice(offset, offset + pageSize)
+      .map((item, index) => ({ ...item, rank: offset + index + 1 })),
+  };
+}
+
 export function Rankings({
+  report,
   query,
   filters,
   archive,
@@ -80,11 +117,15 @@ export function Rankings({
   onKindChange,
   onOpenWeekly,
 }: FilteredViewProps & {
+  report: DashboardReport;
   initialKind?: RankingKind;
   onKindChange?: (kind: RankingKind) => void;
   onOpenWeekly?: () => void;
 }) {
-  const activeFilters: Filters = filters ?? filtersFromQuery(query);
+  const activeFilters: Filters = filters ?? {
+    ...filtersFromQuery(query),
+    ...report.filters,
+  };
   const [kind, setKind] = useState<RankingKind>(initialKind);
   const [sort, setSort] = useRankingSort();
   const [prevInitialKind, setPrevInitialKind] =
@@ -163,6 +204,7 @@ export function Rankings({
       sort={sort}
       onSortChange={setSort}
       heading={heading}
+      report={report}
       query={query}
       filters={activeFilters}
       archive={archive}
@@ -177,6 +219,7 @@ function EntityRankings({
   sort,
   onSortChange,
   heading,
+  report,
   query,
   filters,
   archive,
@@ -187,36 +230,63 @@ function EntityRankings({
   sort: RankingSort;
   onSortChange: (next: RankingSort) => void;
   heading: ReactNode;
+  report: DashboardReport;
   filters: Filters;
   onOpenWeekly?: () => void;
 }) {
+  const {
+    search,
+    term,
+    offset,
+    onSearchChange,
+    rankings,
+    loaded,
+    tableRef,
+    go,
+  } = useRankingQuery<RankingPage>(
+    kind,
+    query,
+    ({ offset, term, sort: activeSort }) => {
+      if (activeSort === 'measured_time' || term) return true;
+      const page = reportPage(report, kind, offset);
+      return !page || page.total === null;
+    },
+    sort,
+  );
+  // Shares the page-1 queryKey with useRankingQuery so React Query deduplicates
+  // it on page 1 while keeping the No. 1 spotlight and countdown aligned on later pages.
+  const measuredLeadersQuery = useQuery({
+    queryKey: rankingPageQueryKey(query, kind, 'measured_time', 0, ''),
+    queryFn: ({ signal }) =>
+      fetchRankingPage<RankingPage>(
+        query,
+        kind,
+        'measured_time',
+        0,
+        '',
+        signal,
+      ),
+    enabled: sort === 'measured_time',
+  });
   const [selected, setSelected] = useState<{
     kind: CatalogKind;
     item: Ranking;
   } | null>(null);
   const [countdownOpen, setCountdownOpen] = useState(false);
-  const { search, term, offset, onSearchChange, rankings, tableRef, go } =
-    useRankingQuery<RankingPage>(kind, query, undefined, sort);
-  // Shares the page-1 queryKey with useRankingQuery so React Query deduplicates
-  // it on page 1 while keeping the No. 1 spotlight and countdown aligned on later pages.
-  const leadersQuery = useQuery({
-    queryKey: rankingPageQueryKey(query, kind, sort, 0, ''),
-    queryFn: ({ signal }) =>
-      fetchRankingPage<RankingPage>(query, kind, sort, 0, '', signal),
-    enabled: !term || countdownOpen,
-  });
   const details = kindDetails[kind];
-  const shown = rankings.data;
-  const stale = rankings.isPlaceholderData;
-  const leadersPage = leadersQuery.data;
-  const leaders = leadersPage?.items ?? [];
+  const leaders =
+    sort === 'measured_time'
+      ? (measuredLeadersQuery.data?.items ?? [])
+      : ((report as Partial<Record<EntityRankingKind, Ranking[]>>)[kind] ?? []);
+  const seed =
+    sort === 'events' && !term ? reportPage(report, kind, offset) : undefined;
+  // Loaded results first, then what the report already holds, then the last page.
+  const shown: Shown | undefined = loaded ?? seed ?? rankings.data;
+  const seeded = !!shown && shown === seed;
+  // An earlier page standing in while this one loads describes another request.
+  const stale = !!shown && !seeded && shown !== loaded;
   const total = shown?.total ?? null;
-  const isEmpty = Boolean(shown && shown.total === 0 && !stale);
-  const resolvedPeriod = shown?.period ?? leadersPage?.period;
-  const selection = shown?.selection ?? leadersPage?.selection;
-  const selectionEmpty = Boolean(
-    !term && !stale && shown && shown.selection?.events === 0,
-  );
+  const isEmpty = total === 0 && !stale;
   const hasNarrowedSelection =
     isEmpty &&
     !term &&
@@ -225,7 +295,7 @@ function EntityRankings({
         filters,
         capabilities: allFilters,
         archive,
-        resolvedPeriod,
+        resolvedPeriod: report.period,
       }),
     );
   const open = (item: Ranking) => setSelected({ kind: details.entity, item });
@@ -236,19 +306,8 @@ function EntityRankings({
     (sort === 'measured_time'
       ? leaders[1].measured_ms === leader.measured_ms
       : leaders[1].count === leader.count);
-  const allTime = !resolvedPeriod?.from && !resolvedPeriod?.to;
-  const hasWeekly = selection ? selection.events > 0 : leaders.length > 0;
-
-  if (selectionEmpty)
-    return (
-      <EmptySelectionState
-        filters={filters}
-        capabilities={allFilters}
-        archive={archive}
-        resolvedPeriod={resolvedPeriod}
-        recovery={recovery}
-      />
-    );
+  const allTime = !report.period?.from && !report.period?.to;
+  const hasWeekly = report.summary.events > 0;
 
   return (
     <section className="ui-panel rankings-panel">
@@ -353,6 +412,8 @@ function EntityRankings({
         }}
         label="Loading rankings…"
         layout="table"
+        // The report's own first page needs no notice while its total arrives.
+        enabled={!(seeded && rankings.isFetching)}
       />
       {shown && (total === null || total > 0 || stale) && (
         <div
@@ -467,7 +528,7 @@ function EntityRankings({
             filters={filters}
             capabilities={allFilters}
             archive={archive}
-            resolvedPeriod={resolvedPeriod}
+            resolvedPeriod={report.period}
             title={`No rankings match “${term}”`}
             narrowedDescription="No rankings match your search in the current filter selection. Clear the search or broaden your filters."
             defaultDescription="No rankings match your search. Try another artist, track, or album, or clear the search."
@@ -480,7 +541,7 @@ function EntityRankings({
             filters={filters}
             capabilities={allFilters}
             archive={archive}
-            resolvedPeriod={resolvedPeriod}
+            resolvedPeriod={report.period}
             title="No rankings for this selection"
             recovery={recovery}
           />
@@ -497,7 +558,7 @@ function EntityRankings({
       <EntityDetailsDialog
         detail={selected}
         query={query}
-        timezone={filters.timezone}
+        timezone={report.filters.timezone}
         onClose={() => setSelected(null)}
       />
       {countdownOpen && (
@@ -508,13 +569,10 @@ function EntityRankings({
         >
           <Suspense fallback={<p role="status">Opening countdown…</p>}>
             <CountdownModal
-              leaders={leaders}
+              report={report}
               kind={kind}
               sort={sort}
-              period={resolvedPeriod}
-              archive={archive}
-              filters={filters}
-              selection={selection}
+              leaders={sort === 'measured_time' ? leaders : undefined}
               onClose={() => setCountdownOpen(false)}
             />
           </Suspense>

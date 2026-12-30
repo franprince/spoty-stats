@@ -588,12 +588,22 @@ test('sort=measured_time ranks by measured_ms, then count, then key, without fol
   expect(body.items[0].artist_key).toBe('artist long');
 });
 
-test('rankings include resolved period, selection totals, and artist_key on tracks and albums', () => {
+test('rankings include resolved period, selection totals, and artist_key on tracks and albums', async () => {
   const db = memory();
   importHistory(db, 'history.json', [
+    play(3, { ts: '2025-01-10T10:00:00Z', ms_played: 120000 }, 'Jan Artist'),
     play(1, { ts: '2025-02-01T10:00:00Z', ms_played: 180000 }, 'Björk'),
     play(1, { ts: '2025-02-02T10:00:00Z', ms_played: 240000 }, 'Björk'),
-    play(2, { ts: '2025-03-10T10:00:00Z', ms_played: 120000 }, 'Other Artist'),
+  ]);
+  importHistory(db, 'recent.json', [
+    {
+      ...recent(2, 200000),
+      played_at: '2025-02-15T10:00:00Z',
+      track: {
+        ...recent(2, 200000).track,
+        artists: [{ name: 'Other Artist' }],
+      },
+    },
   ]);
   const analytics = createAnalytics(db);
   const feb = filters('range=custom&from=2025-02-01&to=2025-02-28');
@@ -602,8 +612,71 @@ test('rankings include resolved period, selection totals, and artist_key on trac
   const artists = analytics.rankings(feb, request('artists'));
 
   expect(tracks.period).toEqual({ from: '2025-02-01', to: '2025-02-28' });
-  expect(tracks.selection).toEqual({ events: 2, measured_ms: 420000 });
-  expect(tracks.items[0].artist_key).toBe(artists.items[0].key);
-  expect(albums.items[0].artist_key).toBe(artists.items[0].key);
-  expect(artists.items[0].artist_key).toBeUndefined();
+  expect(albums.period).toEqual({ from: '2025-02-01', to: '2025-02-28' });
+  expect(artists.period).toEqual({ from: '2025-02-01', to: '2025-02-28' });
+  // Selection totals include unmeasured events in events count and sum measured_ms across all selection rows.
+  expect(tracks.selection).toEqual({ events: 3, measured_ms: 420000 });
+  expect(albums.selection).toEqual({ events: 3, measured_ms: 420000 });
+  expect(artists.selection).toEqual({ events: 3, measured_ms: 420000 });
+  // Tracks and albums expose artist_key matching the artists ranking key; artists omit it.
+  const artistKeyByName = new Map(artists.items.map((a) => [a.name, a.key]));
+  expect(tracks.items.map((item) => item.artist_key)).toEqual(
+    tracks.items.map((item) => artistKeyByName.get(item.artist)),
+  );
+  expect(albums.items.map((item) => item.artist_key)).toEqual(
+    albums.items.map((item) => artistKeyByName.get(item.artist)),
+  );
+  expect(artists.items.every((item) => item.artist_key === undefined)).toBe(
+    true,
+  );
+
+  // Searching narrows page items/total while preserving full selection totals, period, and artist_key.
+  const searched = analytics.rankings(feb, request('tracks', 0, 50, 'Other'));
+  expect(searched.total).toBe(1);
+  expect(searched.period).toEqual({ from: '2025-02-01', to: '2025-02-28' });
+  expect(searched.selection).toEqual({ events: 3, measured_ms: 420000 });
+  expect(searched.items[0].artist_key).toBe(
+    artistKeyByName.get('Other Artist'),
+  );
+
+  const noMatch = analytics.rankings(feb, request('tracks', 0, 50, 'zzzz'));
+  expect(noMatch.total).toBe(0);
+  expect(noMatch.items).toEqual([]);
+  expect(noMatch.period).toEqual({ from: '2025-02-01', to: '2025-02-28' });
+  expect(noMatch.selection).toEqual({ events: 3, measured_ms: 420000 });
+
+  // An empty date selection reports zeroed selection totals with its resolved bounds.
+  const emptyPeriod = filters('range=custom&from=2024-12-01&to=2024-12-31');
+  const emptyTracks = analytics.rankings(emptyPeriod, request('tracks'));
+  expect(emptyTracks.total).toBe(0);
+  expect(emptyTracks.items).toEqual([]);
+  expect(emptyTracks.period).toEqual({ from: '2024-12-01', to: '2024-12-31' });
+  expect(emptyTracks.selection).toEqual({ events: 0, measured_ms: 0 });
+
+  // HTTP /api/rankings returns the same period, selection, and artist_key fields after decoration.
+  const app = createApp(db, { publicUrl: base });
+  onBeforeDatabaseClose(() => app.close());
+  const httpTracks: RankingPage = await (
+    await app.handle(
+      new Request(
+        base +
+          '/api/rankings?kind=tracks&range=custom&from=2025-02-01&to=2025-02-28',
+      ),
+    )
+  ).json();
+  expect(httpTracks.period).toEqual({ from: '2025-02-01', to: '2025-02-28' });
+  expect(httpTracks.selection).toEqual({ events: 3, measured_ms: 420000 });
+  expect(httpTracks.items[0].artist_key).toBe(artistKeyByName.get('Björk'));
+
+  const httpArtists: RankingPage = await (
+    await app.handle(
+      new Request(
+        base +
+          '/api/rankings?kind=artists&range=custom&from=2025-02-01&to=2025-02-28',
+      ),
+    )
+  ).json();
+  expect(httpArtists.period).toEqual({ from: '2025-02-01', to: '2025-02-28' });
+  expect(httpArtists.selection).toEqual({ events: 3, measured_ms: 420000 });
+  expect(httpArtists.items[0].artist_key).toBeUndefined();
 });

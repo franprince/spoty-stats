@@ -82,8 +82,9 @@ export function Favorites({
           resetKey={`${section}:${rankingKind}:${query}`}
         >
           {/* Top lists render immediately; only the lazy sections wait. */}
-          {section === 'top' && (
+          {section === 'top' && report && (
             <Rankings
+              report={report}
               query={queryOf(query, 'top')}
               filters={filters}
               archive={archive}

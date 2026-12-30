@@ -1111,7 +1111,10 @@ function Workspace({
     }
   }
   const topListsView =
-    tab === 'favorites' && section === 'top' && !emptySelection;
+    tab === 'favorites' &&
+    section === 'top' &&
+    !!reportReady &&
+    !emptySelection;
   const activeScope = destinationHasMixedFilterScopes(current)
     ? viewFilterScope(view)
     : null;
@@ -1491,35 +1494,39 @@ function Workspace({
                     recovery={filterRecovery}
                   />
                 )}
-                {tab === 'favorites' && customValid && (
-                  <Favorites
-                    query={query}
-                    filters={filters}
-                    archive={archiveSpan}
-                    timezone={filters.timezone}
-                    revision={
-                      freshness.data?.revision ?? reportReady?.coverage.revision
-                    }
-                    section={section}
-                    rankingKind={rankingKind}
-                    spokenKind={location.spokenKind}
-                    recovery={filterRecovery}
-                    onSection={(id) =>
-                      navigate(rememberedSectionTarget('favorites', id))
-                    }
-                    onKindChange={(kind) => {
-                      const next = { ...readLocation(), rankingKind: kind };
-                      const search = locationSearch({
-                        ...next,
-                        filters: localFiltersRef.current,
-                      });
-                      if (search !== window.location.search)
-                        history.replaceState(null, '', search);
-                      setLocation(next);
-                    }}
-                    onSpokenKindChange={setSpokenKind}
-                  />
-                )}
+                {tab === 'favorites' &&
+                  customValid &&
+                  (!needsReport || !!reportReady) && (
+                    <Favorites
+                      report={reportReady}
+                      query={query}
+                      filters={filters}
+                      archive={archiveSpan}
+                      timezone={filters.timezone}
+                      revision={
+                        freshness.data?.revision ??
+                        reportReady?.coverage.revision
+                      }
+                      section={section}
+                      rankingKind={rankingKind}
+                      spokenKind={location.spokenKind}
+                      recovery={filterRecovery}
+                      onSection={(id) =>
+                        navigate(rememberedSectionTarget('favorites', id))
+                      }
+                      onKindChange={(kind) => {
+                        const next = { ...readLocation(), rankingKind: kind };
+                        const search = locationSearch({
+                          ...next,
+                          filters: localFiltersRef.current,
+                        });
+                        if (search !== window.location.search)
+                          history.replaceState(null, '', search);
+                        setLocation(next);
+                      }}
+                      onSpokenKindChange={setSpokenKind}
+                    />
+                  )}
                 {tab === 'explore' && customValid && (
                   <Explore
                     archive={archiveSpan}

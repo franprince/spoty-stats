@@ -1,13 +1,8 @@
 import { expect, test } from 'bun:test';
 import type { Database } from 'bun:sqlite';
-import type { Filters, Observation } from '../../src/shared/types';
+import type { Filters } from '../../src/shared/types';
 import type { StoryAlbum } from '../../src/shared/listening-stories';
-import type {
-  HomeMonth,
-  HomeSong,
-  HomeSummary,
-  HomeTimeline,
-} from '../../src/shared/home-timeline';
+import type { HomeSong } from '../../src/shared/home-timeline';
 import type { Analytics } from '../../src/server/explore/shared';
 import {
   openDatabase,
@@ -280,15 +275,14 @@ function referenceHomeTimeline(
   analytics: Analytics,
   f: Filters,
   catalog = createCatalog(db),
-): HomeTimeline {
-  const revision = readArchiveCatalogStamp(db);
+) {
   const { data, rows, first, last, start } = loadStoryWindow(analytics, f);
   const art = createStoryArtwork(catalog, artistProfileMap(db));
   const albumKey = createAlbumKeyMemoizer();
-  const musicArtists = new Map<string, string>();
-  const trackLabels = new Map<string, { title: string; artist: string }>();
-  const lastTrackRows = new Map<string, Observation>();
-  const albumLabels = new Map<string, { name: string; artist: string }>();
+  const artists = new Map<string, string>();
+  const tracks = new Map<string, { title: string; artist: string }>();
+  const lastTracks = new Map<string, (typeof rows)[number]>();
+  const albums = new Map<string, { name: string; artist: string }>();
   const newBucket = () => ({
     artists: new Map() as Values,
     songs: new Map<string, HomeSong>(),
@@ -299,42 +293,6 @@ function referenceHomeTimeline(
     days: new Set<string>(),
   });
   type Bucket = ReturnType<typeof newBucket>;
-  const record = (
-    bucket: Bucket,
-    row: Observation,
-    day: string,
-    artist: { key: string; name: string },
-    trackKey: string,
-    rowAlbumKey: string | null,
-  ) => {
-    const ms = row.ms_played ?? 0;
-    bucket.events++;
-    bucket.ms += ms;
-    bucket.measured += row.ms_played === null ? 0 : 1;
-    bucket.days.add(day);
-    add(bucket.artists, artist.key, artist.name, 1, ms);
-    if (row.content_type !== 'music') return;
-    const song = bucket.songs.get(trackKey) ?? {
-      key: trackKey,
-      name: row.title,
-      artist: row.artist,
-      events: 0,
-      measured_ms: 0,
-    };
-    song.events++;
-    song.measured_ms += ms;
-    bucket.songs.set(trackKey, song);
-    if (rowAlbumKey && row.album) {
-      recordStoryAlbum(
-        bucket.albums,
-        albumLabels,
-        rowAlbumKey,
-        row.album,
-        row.artist,
-        ms,
-      );
-    }
-  };
   const buckets = new Map<string, Bucket>();
   let preWindow: Bucket | null = null;
   const preWindowMonths = new Set<string>();
@@ -342,76 +300,81 @@ function referenceHomeTimeline(
     const day = data.local(row.occurred_at).day;
     const month = day.slice(0, 7);
     const artist = data.resolveArtist(row);
-    const trackKey = data.keyForTrack(row);
-    const rowAlbumKey =
-      row.content_type === 'music' && row.album
-        ? albumKey(row.artist, row.album)
-        : null;
-    if (row.content_type === 'music') {
-      if (!musicArtists.has(artist.key))
-        musicArtists.set(artist.key, artist.name);
-      if (!trackLabels.has(trackKey))
-        trackLabels.set(trackKey, { title: row.title, artist: row.artist });
-      lastTrackRows.set(trackKey, row);
-      if (art.canFallback)
-        art.captureCandidate(row, artist.key, trackKey, rowAlbumKey);
+    const tk = data.keyForTrack(row);
+    const isMusic = row.content_type === 'music';
+    const ak = isMusic && row.album ? albumKey(row.artist, row.album) : null;
+    if (isMusic) {
+      if (!artists.has(artist.key)) artists.set(artist.key, artist.name);
+      if (!tracks.has(tk))
+        tracks.set(tk, { title: row.title, artist: row.artist });
+      lastTracks.set(tk, row);
+      if (art.canFallback) art.captureCandidate(row, artist.key, tk, ak);
     }
-    if (start && month < start) {
-      preWindowMonths.add(month);
-      preWindow ??= newBucket();
-      record(preWindow, row, day, artist, trackKey, rowAlbumKey);
-      continue;
-    }
-    let bucket = buckets.get(month);
-    if (!bucket) {
-      bucket = newBucket();
-      buckets.set(month, bucket);
-    }
-    record(bucket, row, day, artist, trackKey, rowAlbumKey);
+    const b =
+      start && month < start
+        ? (preWindowMonths.add(month), (preWindow ??= newBucket()))
+        : (buckets.get(month) ?? buckets.set(month, newBucket()).get(month)!);
+    const ms = row.ms_played ?? 0;
+    b.events++;
+    b.ms += ms;
+    b.measured += row.ms_played === null ? 0 : 1;
+    b.days.add(day);
+    add(b.artists, artist.key, artist.name, 1, ms);
+    if (!isMusic) continue;
+    const song = b.songs.get(tk) ?? {
+      key: tk,
+      name: row.title,
+      artist: row.artist,
+      events: 0,
+      measured_ms: 0,
+    };
+    song.events++;
+    song.measured_ms += ms;
+    b.songs.set(tk, song);
+    if (ak && row.album)
+      recordStoryAlbum(b.albums, albums, ak, row.album, row.artist, ms);
   }
   const whole = newBucket();
   let wholeActiveDays = 0;
-  const mergeMap = <
+  const merge = <
     T extends { key: string; events: number; measured_ms: number },
   >(
     dst: Map<string, T>,
     src: Map<string, T>,
   ) => {
-    for (const item of src.values()) {
-      const existing = dst.get(item.key);
-      if (existing) {
-        existing.events += item.events;
-        existing.measured_ms += item.measured_ms;
-      } else {
-        dst.set(item.key, { ...item });
-      }
+    for (const x of src.values()) {
+      const cur = dst.get(x.key);
+      if (cur) {
+        cur.events += x.events;
+        cur.measured_ms += x.measured_ms;
+      } else dst.set(x.key, { ...x });
     }
   };
-  const mergeBucket = (b: Bucket) => {
+  for (const b of preWindow
+    ? [preWindow, ...buckets.values()]
+    : buckets.values()) {
     whole.events += b.events;
     whole.ms += b.ms;
     whole.measured += b.measured;
     wholeActiveDays += b.days.size;
     for (const a of b.artists.values())
       add(whole.artists, a.key, a.name, a.events, a.measured_ms);
-    mergeMap(whole.songs, b.songs);
-    mergeMap(whole.albums, b.albums);
-  };
-  if (preWindow) mergeBucket(preWindow);
-  for (const bucket of buckets.values()) mergeBucket(bucket);
+    merge(whole.songs, b.songs);
+    merge(whole.albums, b.albums);
+  }
   const mediaKeys = new Set<string>();
   const shown = (b: Bucket | undefined) => {
     const leaders = b
       ? withTies(topValues(b.artists, b.events, b.ms, 10), 6, 10)
       : [];
     const songs = b ? topKByEvents(b.songs.values(), 5) : [];
-    const albums = b ? topKByEvents(b.albums.values(), 6) : [];
+    const albumsList = b ? topKByEvents(b.albums.values(), 6) : [];
     for (const l of leaders) mediaKeys.add('artist:' + l.key);
     for (const s of songs) mediaKeys.add('track:' + s.key);
-    for (const a of albums) mediaKeys.add('album:' + a.key);
-    return { leaders, songs, albums };
+    for (const a of albumsList) mediaKeys.add('album:' + a.key);
+    return { leaders, songs, albums: albumsList };
   };
-  const months: HomeMonth[] = windowMonths(start, last).map((month) => {
+  const months = windowMonths(start, last).map((month) => {
     const b = buckets.get(month);
     const partial = isPartialMonth(month, first, last);
     const activeDays = b?.days.size ?? 0;
@@ -426,7 +389,7 @@ function referenceHomeTimeline(
       ...shown(b),
     };
   });
-  const summary: HomeSummary = {
+  const summary = {
     events: whole.events,
     measured_ms: whole.ms,
     measured_events: whole.measured,
@@ -435,15 +398,15 @@ function referenceHomeTimeline(
     ...shown(rows.length ? whole : undefined),
   };
   const media = art.resolveKeys(mediaKeys, {
-    artists: musicArtists,
-    tracks: trackLabels,
-    lastTracks: lastTrackRows,
-    albums: albumLabels,
+    artists,
+    tracks,
+    lastTracks,
+    albums,
   });
-  for (const month of months) month.albums = art.hydrateAlbums(month.albums);
+  for (const m of months) m.albums = art.hydrateAlbums(m.albums);
   summary.albums = art.hydrateAlbums(summary.albums);
   return {
-    revision,
+    revision: readArchiveCatalogStamp(db),
     period: { from: data.from, to: data.to },
     from: first,
     to: last,
@@ -463,6 +426,41 @@ function withDb(fn: (db: Database) => void) {
   }
 }
 
+const spotId = (n: number) => String(n).padStart(22, '0');
+const track = (
+  when: string,
+  title: string,
+  artist: string,
+  n: number,
+  album?: string,
+  ms?: number,
+) =>
+  baseEvent(when.includes('T') ? when : `${when}T10:00:00Z`, title, artist, {
+    ...(album !== undefined ? { master_metadata_album_album_name: album } : {}),
+    ...(ms !== undefined ? { ms_played: ms } : {}),
+    spotify_track_uri: `spotify:track:${spotId(n)}`,
+  });
+
+function analyticsWithDays(db: Database, days: readonly string[]): Analytics {
+  const base = createAnalytics(db);
+  const rows = base.exploreData(filters()).rows;
+  const overrides = new Map(rows.map((row, i) => [row.occurred_at, days[i]]));
+  return {
+    ...base,
+    exploreData(f) {
+      const d = base.exploreData(f);
+      return {
+        ...d,
+        local(at) {
+          const orig = d.local(at);
+          const day = overrides.get(at);
+          return day ? { ...orig, day } : orig;
+        },
+      };
+    },
+  };
+}
+
 function assertTimelineParity(
   db: Database,
   f = filters(),
@@ -477,107 +475,65 @@ function assertTimelineParity(
 
 test('byte-for-byte JSON parity on tied event counts with localeCompare ordering and LEADER_CAP', () => {
   withDb((db) => {
-    const records = [
-      // Top 5 distinct counts, then 7 artists tied at 1 play (with Unicode keys)
-      // to exercise localeCompare tie-breaking and withTies capping at 10.
-      ...Array.from({ length: 5 }, (_, i) =>
-        event(`2025-01-0${i + 1}`, 'Zeta', 'Zeta song'),
+    const counts = [
+      [5, 'Zeta'],
+      [4, 'Éclair'],
+      [3, 'Delta'],
+      [2, 'Charlie'],
+      [2, 'Bravo'],
+    ] as const;
+    const tied = ['Über', 'Alpha', 'Álpha', 'Omega', 'Mu', 'Kappa', 'Iota'];
+    importHistory(db, 'ties.json', [
+      ...counts.flatMap(([n, artist]) =>
+        Array.from({ length: n }, (_, i) =>
+          event(`2025-01-0${i + 1}`, artist, `${artist} song`),
+        ),
       ),
-      ...Array.from({ length: 4 }, (_, i) =>
-        event(`2025-01-0${i + 1}`, 'Éclair', 'Éclair song'),
+      ...tied.map((artist, i) =>
+        event(`2025-01-${10 + i}`, artist, `Track ${i}`),
       ),
-      ...Array.from({ length: 3 }, (_, i) =>
-        event(`2025-01-0${i + 1}`, 'Delta', 'Delta song'),
-      ),
-      ...Array.from({ length: 2 }, (_, i) =>
-        event(`2025-01-0${i + 1}`, 'Charlie', 'Charlie song'),
-      ),
-      ...Array.from({ length: 2 }, (_, i) =>
-        event(`2025-01-0${i + 1}`, 'Bravo', 'Bravo song'),
-      ),
-      event('2025-01-10', 'Über', 'Track U'),
-      event('2025-01-11', 'Alpha', 'Track A'),
-      event('2025-01-12', 'Álpha', 'Track A2'),
-      event('2025-01-13', 'Omega', 'Track O'),
-      event('2025-01-14', 'Mu', 'Track M'),
-      event('2025-01-15', 'Kappa', 'Track K'),
-      event('2025-01-16', 'Iota', 'Track I'),
-    ];
-    importHistory(db, 'ties.json', records);
-    const actual = assertTimelineParity(db);
-    expect(actual.months[0].leaders).toHaveLength(10);
+    ]);
+    expect(assertTimelineParity(db).months[0].leaders).toHaveLength(10);
   });
 });
 
 test('byte-for-byte JSON parity on pre-window truncated archives and empty in-window months', () => {
   withDb((db) => {
     importHistory(db, 'truncated.json', [
-      // Pre-window rows (> 240 months before 2025-06)
-      baseEvent('2004-01-05T10:00:00Z', 'Old Song', 'Old Artist', {
-        master_metadata_album_album_name: 'Old Album First',
-        spotify_track_uri: 'spotify:track:oldtrack00000000000001',
-      }),
-      baseEvent('2004-01-05T12:00:00Z', 'Old Song Later', 'Old Artist', {
-        master_metadata_album_album_name: 'Old Album Second',
-        spotify_track_uri: 'spotify:track:oldtrack00000000000001',
-      }),
-      baseEvent('2004-03-10T10:00:00Z', 'Another Old', 'Old Artist', {
-        master_metadata_album_album_name: 'Old Album Two',
-        spotify_track_uri: 'spotify:track:oldtrack00000000000002',
-      }),
-      // In-window rows with empty months in between
-      baseEvent('2025-01-15T10:00:00Z', 'New Song', 'New Artist', {
-        master_metadata_album_album_name: 'New Album',
-        spotify_track_uri: 'spotify:track:newtrack00000000000001',
-      }),
-      baseEvent('2025-06-20T10:00:00Z', 'New Song', 'New Artist', {
-        master_metadata_album_album_name: 'New Album',
-        spotify_track_uri: 'spotify:track:newtrack00000000000001',
-      }),
+      track('2004-01-05', 'Old Song', 'Old Artist', 1, 'Old Album First'),
+      track('2004-01-05T12:00:00Z', 'Old Later', 'Old Artist', 1, 'Old Alb 2'),
+      track('2004-03-10', 'Another Old', 'Old Artist', 2, 'Old Album Two'),
+      track('2025-01-15', 'New Song', 'New Artist', 3, 'New Album'),
+      track('2025-06-20', 'New Song', 'New Artist', 3, 'New Album'),
     ]);
     const actual = assertTimelineParity(db);
     expect(actual.truncated).toBe(true);
-    expect(actual.summary.months).toBe(4);
-    expect(actual.summary.active_days).toBe(4);
-    expect(actual.months.filter((m) => m.events === 0).length).toBeGreaterThan(
-      0,
-    );
+    expect(actual.summary).toMatchObject({ months: 4, active_days: 4 });
+    expect(actual.months.some((m) => m.events === 0)).toBe(true);
   });
 });
 
 test('byte-for-byte JSON parity on non-music rows mixed with music rows and null ms_played', () => {
   withDb((db) => {
+    const ep = (
+      day: string,
+      name: string,
+      show: string,
+      n: number,
+      ms = 6e5,
+    ) => ({
+      ts: `${day}T08:00:00Z`,
+      ms_played: ms,
+      episode_name: name,
+      episode_show_name: show,
+      spotify_episode_uri: `spotify:episode:${spotId(n)}`,
+    });
     importHistory(db, 'mixed.json', [
-      // Podcast-only creator (should be in leaders, not in media)
-      {
-        ts: '2025-02-01T08:00:00Z',
-        ms_played: 600000,
-        episode_name: 'Episode 1',
-        episode_show_name: 'Podcast Only Show',
-        spotify_episode_uri: 'spotify:episode:ep00000000000000000001',
-      },
-      {
-        ts: '2025-02-02T08:00:00Z',
-        ms_played: 600000,
-        episode_name: 'Episode 2',
-        episode_show_name: 'Podcast Only Show',
-        spotify_episode_uri: 'spotify:episode:ep00000000000000000002',
-      },
-      // Artist appearing first in non-music, then in music
-      {
-        ts: '2025-02-03T08:00:00Z',
-        ms_played: 120000,
-        episode_name: 'Talk Ep',
-        episode_show_name: 'Hybrid Artist',
-        spotify_episode_uri: 'spotify:episode:ep00000000000000000003',
-      },
-      baseEvent('2025-02-04T09:00:00Z', 'Hybrid Track', 'Hybrid Artist', {
-        spotify_track_uri: 'spotify:track:hyb0000000000000000001',
-      }),
-      baseEvent('2025-02-05T09:00:00Z', 'Unmeasured Song', 'Music Artist', {
-        ms_played: 0,
-        spotify_track_uri: 'spotify:track:mus0000000000000000001',
-      }),
+      ep('2025-02-01', 'Episode 1', 'Podcast Only Show', 1),
+      ep('2025-02-02', 'Episode 2', 'Podcast Only Show', 2),
+      ep('2025-02-03', 'Talk Ep', 'Hybrid Artist', 3, 120000),
+      track('2025-02-04', 'Hybrid Track', 'Hybrid Artist', 4),
+      track('2025-02-05', 'Unmeasured Song', 'Music Artist', 5, undefined, 0),
     ]);
     db.query(
       `UPDATE observations SET ms_played = NULL WHERE title = 'Unmeasured Song'`,
@@ -594,106 +550,61 @@ test('byte-for-byte JSON parity on non-music rows mixed with music rows and null
 
 test('byte-for-byte JSON parity on non-monotonic DST days and out-of-order month rows', () => {
   withDb((db) => {
-    importHistory(
-      db,
-      'dst.json',
-      (
-        [
-          ['2025-09-30', 'Sep Song', 'Alpha', 'sep0000000000000000001'],
-          ['2025-10-01', 'Oct Song 1', 'Alpha', 'oct0000000000000000001'],
-          ['2025-10-02', 'Oct Song 2', 'Beta', 'oct0000000000000000002'],
-          ['2025-10-03', 'Oct Song 3', 'Alpha', 'oct0000000000000000003'],
-          ['2025-10-04', 'Oct Song 4', 'Gamma', 'oct0000000000000000004'],
-          ['2025-10-05', 'Oct Song 5', 'Beta', 'oct0000000000000000005'],
-        ] as const
-      ).map(([day, title, artist, id]) =>
-        baseEvent(`${day}T10:00:00Z`, title, artist, {
-          spotify_track_uri: `spotify:track:${id}`,
-        }),
-      ),
-    );
-    const baseAnalytics = createAnalytics(db);
-    // Simulate a DST fall-back where local day steps backwards inside 2025-10
-    // AND a row whose local month steps back into already-finalized 2025-09.
-    const baseData = baseAnalytics.exploreData(filters());
-    const dayByOccurredAt = new Map<number, string>([
-      [baseData.rows[0].occurred_at, '2025-09-30'],
-      [baseData.rows[1].occurred_at, '2025-10-02'],
-      [baseData.rows[2].occurred_at, '2025-10-03'],
-      [baseData.rows[3].occurred_at, '2025-10-02'], // DST fall-back duplicate day
-      [baseData.rows[4].occurred_at, '2025-09-30'], // Out-of-order month row
-      [baseData.rows[5].occurred_at, '2025-10-04'],
+    importHistory(db, 'dst.json', [
+      track('2025-09-30', 'Sep Song', 'Alpha', 10),
+      track('2025-10-01', 'Oct Song 1', 'Alpha', 11),
+      track('2025-10-02', 'Oct Song 2', 'Beta', 12),
+      track('2025-10-03', 'Oct Song 3', 'Alpha', 13),
+      track('2025-10-04', 'Oct Song 4', 'Gamma', 14),
+      track('2025-10-05', 'Oct Song 5', 'Beta', 15),
     ]);
-    const customAnalytics: Analytics = {
-      ...baseAnalytics,
-      exploreData(f) {
-        const d = baseAnalytics.exploreData(f);
-        return {
-          ...d,
-          local(occurredAt: number) {
-            const orig = d.local(occurredAt);
-            const override = dayByOccurredAt.get(occurredAt);
-            return override ? { ...orig, day: override } : orig;
-          },
-        };
-      },
-    };
-    const actual = assertTimelineParity(db, filters(), customAnalytics);
-    const sep = actual.months.find((m) => m.month === '2025-09')!;
-    const oct = actual.months.find((m) => m.month === '2025-10')!;
-    expect(sep.events).toBe(2);
-    expect(sep.active_days).toBe(1);
-    expect(oct.events).toBe(4);
-    expect(oct.active_days).toBe(3);
+    const actual = assertTimelineParity(
+      db,
+      filters(),
+      analyticsWithDays(db, [
+        '2025-09-30',
+        '2025-10-02',
+        '2025-10-03',
+        '2025-10-02',
+        '2025-09-30',
+        '2025-10-04',
+      ]),
+    );
+    expect(actual.months[0]).toMatchObject({
+      month: '2025-09',
+      events: 2,
+      active_days: 1,
+    });
+    expect(actual.months[1]).toMatchObject({
+      month: '2025-10',
+      events: 4,
+      active_days: 3,
+    });
     expect(actual.summary.active_days).toBe(4);
   });
 });
 
 test('byte-for-byte JSON parity on out-of-order summary label precedence across months', () => {
   withDb((db) => {
-    const sharedTrackId = '0000000000000000000301';
     importHistory(db, 'out-of-order-labels.json', [
-      baseEvent('2025-09-29T10:00:00Z', 'Sep Opener', 'Opener', {
-        spotify_track_uri: 'spotify:track:0000000000000000000300',
-      }),
-      baseEvent('2025-10-01T10:00:00Z', 'Oct Title', 'Shared Artist', {
-        master_metadata_album_album_name: 'Oct Album',
-        spotify_track_uri: `spotify:track:${sharedTrackId}`,
-      }),
-      baseEvent('2025-10-02T10:00:00Z', 'Sep Title', 'shared artist', {
-        master_metadata_album_album_name: 'oct album',
-        spotify_track_uri: `spotify:track:${sharedTrackId}`,
-      }),
-      baseEvent('2025-10-03T10:00:00Z', 'Oct Closer', 'Closer', {
-        spotify_track_uri: 'spotify:track:0000000000000000000302',
-      }),
+      track('2025-09-29', 'Sep Opener', 'Opener', 300),
+      track('2025-10-01', 'Oct Title', 'Shared Artist', 301, 'Oct Album'),
+      track('2025-10-02', 'Sep Title', 'shared artist', 301, 'oct album'),
+      track('2025-10-03', 'Oct Closer', 'Closer', 302),
     ]);
-    const baseAnalytics = createAnalytics(db);
-    const baseData = baseAnalytics.exploreData(filters());
     // Row 0 starts 2025-09, row 1 introduces the shared track in 2025-10,
     // and row 2 steps back into already-started 2025-09 with a different title/spelling.
-    const dayByOccurredAt = new Map<number, string>([
-      [baseData.rows[0].occurred_at, '2025-09-29'],
-      [baseData.rows[1].occurred_at, '2025-10-01'],
-      [baseData.rows[2].occurred_at, '2025-09-30'],
-      [baseData.rows[3].occurred_at, '2025-10-03'],
-    ]);
-    const customAnalytics: Analytics = {
-      ...baseAnalytics,
-      exploreData(f) {
-        const d = baseAnalytics.exploreData(f);
-        return {
-          ...d,
-          local(occurredAt: number) {
-            const orig = d.local(occurredAt);
-            const override = dayByOccurredAt.get(occurredAt);
-            return override ? { ...orig, day: override } : orig;
-          },
-        };
-      },
-    };
-    const actual = assertTimelineParity(db, filters(), customAnalytics);
-    const trackKey = `spotify:track:${sharedTrackId}`;
+    const actual = assertTimelineParity(
+      db,
+      filters(),
+      analyticsWithDays(db, [
+        '2025-09-29',
+        '2025-10-01',
+        '2025-09-30',
+        '2025-10-03',
+      ]),
+    );
+    const trackKey = `spotify:track:${spotId(301)}`;
     const sep = actual.months.find((m) => m.month === '2025-09')!;
     const oct = actual.months.find((m) => m.month === '2025-10')!;
     expect(sep.songs.find((s) => s.key === trackKey)?.name).toBe('Sep Title');
@@ -712,82 +623,54 @@ test('byte-for-byte JSON parity on out-of-order summary label precedence across 
 
 test('byte-for-byte JSON parity on varying spellings across months and catalog artwork fallback', () => {
   withDb((db) => {
-    const fallbackTrackId = '0000000000000000000101';
-    const unresolvedTrackId = '0000000000000000000102';
-    const hiddenAlbumArtistId = '0000000000000000000201';
+    const fallbackId = spotId(101);
+    const unresolvedId = spotId(102);
+    const hiddenId = spotId(201);
     importHistory(db, 'spellings.json', [
-      // Month 1: first-seen spellings for month 1 and summary
-      baseEvent('2025-01-01T10:00:00Z', 'Title M1 First', 'Spelling Artist', {
-        master_metadata_album_album_name: 'Album M1 First',
-        spotify_track_uri: `spotify:track:${unresolvedTrackId}`,
-      }),
-      baseEvent('2025-01-02T10:00:00Z', 'Title M1 Second', 'spelling artist', {
-        master_metadata_album_album_name: 'album m1 first',
-        spotify_track_uri: `spotify:track:${unresolvedTrackId}`,
-      }),
-      baseEvent('2025-01-03T10:00:00Z', 'Cover Track', 'Fallback Artist', {
-        master_metadata_album_album_name: 'Fallback Album',
-        spotify_track_uri: `spotify:track:${fallbackTrackId}`,
-      }),
-      // Month 2: different casing/spelling for same normalized album & track URI
-      baseEvent('2025-02-01T10:00:00Z', 'Title M2 First', 'SPELLING ARTIST', {
-        master_metadata_album_album_name: 'ALBUM M1 FIRST',
-        spotify_track_uri: `spotify:track:${unresolvedTrackId}`,
-      }),
-      baseEvent('2025-02-02T10:00:00Z', 'Title M2 Latest', 'Spelling Artist', {
-        master_metadata_album_album_name: 'Album M1 First',
-        spotify_track_uri: `spotify:track:${unresolvedTrackId}`,
-      }),
-      baseEvent('2025-02-03T10:00:00Z', 'Hidden Cover Track', 'Hidden Artist', {
-        master_metadata_album_album_name: 'Hidden Album',
-        spotify_track_uri: 'spotify:track:0000000000000000000103',
-      }),
+      track('2025-01-01', 'Title M1 First', 'Spelling Artist', 102, 'Album M1'),
+      track('2025-01-02', 'Title M1 2nd', 'spelling artist', 102, 'album m1'),
+      track('2025-01-03', 'Cover Track', 'Fallback Artist', 101, 'Fall Album'),
+      track('2025-02-01', 'Title M2 First', 'SPELLING ARTIST', 102, 'ALBUM M1'),
+      track('2025-02-02', 'Title M2 Last', 'Spelling Artist', 102, 'Album M1'),
+      track('2025-02-03', 'Hidden Track', 'Hidden Artist', 103, 'Hidden Album'),
     ]);
-    // Seed catalog with track cover for fallback and hidden artist override
+    const img = (id: string) => `https://i.scdn.co/image/${id}`;
     mergeCatalog(
       db,
       'track',
-      fallbackTrackId,
+      fallbackId,
       {
         name: 'Cover Track',
         artist: 'Fallback Artist',
-        album: 'Fallback Album',
-        image: `https://i.scdn.co/image/${fallbackTrackId}`,
+        album: 'Fall Album',
+        image: img(fallbackId),
       },
       'spotify-api',
     );
     mergeCatalog(
       db,
       'artist',
-      hiddenAlbumArtistId,
-      {
-        name: 'Hidden Artist',
-        image: `https://i.scdn.co/image/${hiddenAlbumArtistId}`,
-      },
+      hiddenId,
+      { name: 'Hidden Artist', image: img(hiddenId) },
       'spotify-api',
     );
-    setImageOverride(db, 'artist', hiddenAlbumArtistId, null);
+    setImageOverride(db, 'artist', hiddenId, null);
 
     const actual = assertTimelineParity(db);
-    // Month 1 keeps first-seen month 1 spelling; month 2 keeps first-seen month 2 spelling.
     expect(actual.months[0].songs[0].name).toBe('Title M1 First');
     expect(actual.months[1].songs[0].name).toBe('Title M2 First');
-    // Summary keeps whole-archive first-seen spelling.
     expect(actual.summary.songs[0].name).toBe('Title M1 First');
-    expect(actual.summary.albums[0].name).toBe('Album M1 First');
-    // Unresolved track in media keeps the latest row spelling.
-    expect(actual.media[`track:spotify:track:${unresolvedTrackId}`].name).toBe(
-      'Title M2 Latest',
+    expect(actual.summary.albums[0].name).toBe('Album M1');
+    expect(actual.media[`track:spotify:track:${unresolvedId}`].name).toBe(
+      'Title M2 Last',
     );
-    // Fallback artist & album resolve image from saved track cover.
-    expect(actual.media['artist:fallback artist'].image).toBe(
-      `https://i.scdn.co/image/${fallbackTrackId}`,
-    );
-    expect(actual.media['artist:fallback artist'].artwork_kind).toBe('album');
+    expect(actual.media['artist:fallback artist']).toMatchObject({
+      image: img(fallbackId),
+      artwork_kind: 'album',
+    });
     expect(
-      actual.months[0].albums.find((a) => a.name === 'Fallback Album')?.image,
-    ).toBe(`https://i.scdn.co/image/${fallbackTrackId}`);
-    // Hidden artist override suppresses image.
+      actual.months[0].albums.find((a) => a.name === 'Fall Album')?.image,
+    ).toBe(img(fallbackId));
     expect(actual.media['artist:hidden artist'].image).toBeNull();
   });
 });

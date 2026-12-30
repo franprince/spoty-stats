@@ -26,12 +26,22 @@ import { useEntityDetails } from '../entity-details-context';
 import { identityColor } from '../motion/identityColor';
 import { MomentReplay } from '../motion/MomentReplay';
 import { Turntable } from '../motion/Turntable';
+import { useMotionPreference } from '../motion/motion-preference';
 import { useMoment } from '../motion/useMoment';
 import { yearChoices, type RecordedSpan } from '../filters/period-years';
 import { orderPeriodChapters } from '../filters/period-chapters';
 import { parseChapters } from '../../shared/chapters';
 import type { EraSummary } from '../../shared/explore';
 import type { ComparePeriods } from './discography/Liner';
+import {
+  filterAndSortLeaders,
+  LEADER_FILTERS,
+  LEADER_SORTS,
+  leaderFilterLabel,
+  type Leader,
+  type LeaderFilter,
+  type LeaderSort,
+} from './compare-leaders';
 import {
   matchDeckPreset,
   quickPairPresets,
@@ -42,7 +52,6 @@ import './compare.css';
 
 type Which = 'earlier' | 'later';
 type EraIssue = 'incomplete' | 'inverted' | null;
-type Leader = EraSummary['leaders'][number];
 /** A deck's grooves: its era's top artists, eight at most. */
 const GROOVES = 8;
 const eraIssueOf = (from: string, to: string): EraIssue => {
@@ -82,6 +91,7 @@ export function CompareEras({
   query,
   seed,
   onPeriodsChange,
+  onFilterChapter,
   onArtistJourney,
 }: {
   active: boolean;
@@ -90,20 +100,27 @@ export function CompareEras({
   /** Both periods, as handed over by a Discography record or URL. */
   seed?: ComparePeriods;
   onPeriodsChange?: (periods: ComparePeriods) => void;
+  onFilterChapter?: (from: string, to: string) => void;
   onArtistJourney: (key: string) => void;
 }) {
   const details = useEntityDetails();
   const openEntity = details?.openEntityDetails;
+  const { reducedMotion } = useMotionPreference();
   const lastBound = archive?.last_day ?? null;
   const archiveYear = yearOf(lastBound);
   const last = date(lastBound);
   const id = useId();
+  const sortId = `${id}-leader-sort`;
   const earlierFromRef = useRef<HTMLInputElement>(null);
   const laterFromRef = useRef<HTMLInputElement>(null);
+  const leadersHeadingRef = useRef<HTMLDivElement>(null);
+  const allFilterRef = useRef<HTMLButtonElement>(null);
   const fromInputRefs = { earlier: earlierFromRef, later: laterFromRef };
   const [swapped, setSwapped] = useState(false);
   const order: Which[] = swapped ? ['later', 'earlier'] : ['earlier', 'later'];
   const [showAll, setShowAll] = useState(false);
+  const [leaderFilter, setLeaderFilter] = useState<LeaderFilter>('all');
+  const [leaderSort, setLeaderSort] = useState<LeaderSort>('biggest_shift');
   const defaultPeriods = (): ComparePeriods => ({
     earlier_from: `${archiveYear - 1}-01-01`,
     earlier_to: `${archiveYear - 1}-12-31`,
@@ -201,6 +218,41 @@ export function CompareEras({
     ready: active && !!comparison.data,
   });
   const leaders = comparison.data?.leaders ?? [];
+  const filteredLeaders = filterAndSortLeaders(
+    leaders,
+    leaderFilter,
+    leaderSort,
+  );
+  const activeFilterLabel = leaderFilterLabel(leaderFilter);
+  const selectLeaderFilter = (next: LeaderFilter) => {
+    setLeaderFilter(next);
+    setShowAll(false);
+  };
+  const toggleRelationshipFilter = (target: LeaderFilter) => {
+    const next = leaderFilter === target ? 'all' : target;
+    selectLeaderFilter(next);
+    if (next !== 'all') {
+      leadersHeadingRef.current?.scrollIntoView?.({
+        block: 'start',
+        behavior: reducedMotion ? 'auto' : 'smooth',
+      });
+    }
+  };
+  const resetLeaderFilter = () => {
+    selectLeaderFilter('all');
+    allFilterRef.current?.focus();
+  };
+  const openArtist = (item: Leader) =>
+    openEntity
+      ? openEntity({
+          kind: 'artist',
+          item: {
+            key: item.key,
+            name: item.name,
+            catalog: item.catalog,
+          },
+        })
+      : onArtistJourney(item.key);
   const maxCount = Math.max(
     1,
     ...leaders.map((item) => Math.max(item.earlier, item.later)),
@@ -437,10 +489,33 @@ export function CompareEras({
                       {sentence(era.measured_events, 'event')} with measured
                       time · {sentence(era.active_days, 'recorded day')}
                     </small>
-                    {lead && (
-                      <small>
-                        On top: <b>{lead.name}</b>
-                      </small>
+                    {(lead || onFilterChapter) && (
+                      <div className="duo-readout-actions">
+                        {lead && (
+                          <span className="duo-readout-lead">
+                            On top:{' '}
+                            <button
+                              type="button"
+                              className="ui-button is-text duo-lead-link"
+                              aria-label={`${lead.name}, top artist in ${eraName.toLowerCase()}`}
+                              onClick={() => openArtist(lead)}
+                            >
+                              {lead.name}
+                            </button>
+                          </span>
+                        )}
+                        {onFilterChapter && (
+                          <Button
+                            variant="link"
+                            className="duo-top-lists-link"
+                            aria-label={`Open in Top lists for ${eraName.toLowerCase()}`}
+                            onClick={() => onFilterChapter(era.from, era.to)}
+                          >
+                            Open in Top lists
+                            <ArrowRight size={13} aria-hidden="true" />
+                          </Button>
+                        )}
+                      </div>
                     )}
                   </div>
                 )}
@@ -467,7 +542,13 @@ export function CompareEras({
                     {comparison.data.relationship.overlap_percent}% artist
                     overlap
                   </strong>
-                  <p>
+                  <button
+                    type="button"
+                    className="explore-relationship-trigger"
+                    aria-pressed={leaderFilter === 'shared'}
+                    disabled={!leaders.length}
+                    onClick={() => toggleRelationshipFilter('shared')}
+                  >
                     {sentence(
                       comparison.data.relationship.shared_artists,
                       'artist',
@@ -476,25 +557,37 @@ export function CompareEras({
                       ? 'appears'
                       : 'appear'}{' '}
                     in both selections.
-                  </p>
+                  </button>
                 </div>
                 <div className="explore-relationship-detail">
-                  <span>
+                  <button
+                    type="button"
+                    className="explore-relationship-trigger explore-relationship-stat"
+                    aria-pressed={leaderFilter === 'new'}
+                    disabled={!leaders.length}
+                    onClick={() => toggleRelationshipFilter('new')}
+                  >
                     <strong>
                       {number(comparison.data.relationship.new_artists)}
                     </strong>{' '}
                     new in the later era
-                  </span>
-                  <span>
+                  </button>
+                  <button
+                    type="button"
+                    className="explore-relationship-trigger explore-relationship-stat"
+                    aria-pressed={leaderFilter === 'earlier_only'}
+                    disabled={!leaders.length}
+                    onClick={() => toggleRelationshipFilter('earlier_only')}
+                  >
                     <strong>
                       {number(comparison.data.relationship.past_artists)}
                     </strong>{' '}
                     only in the earlier era
-                  </span>
+                  </button>
                 </div>
               </div>
             )}
-            <div className="explore-list-heading">
+            <div ref={leadersHeadingRef} className="explore-list-heading">
               <div>
                 <span className="ui-kicker is-accent">ARTIST CONNECTIONS</span>
                 <h3>Artists that changed most</h3>
@@ -503,101 +596,155 @@ export function CompareEras({
                 Earlier <ArrowRight size={14} aria-hidden="true" /> Later
               </span>
             </div>
-            {leaders.length ? (
-              <div className="explore-leader-grid">
-                {leaders.slice(0, showAll ? undefined : 8).map((item) => (
-                  <article
-                    className="explore-leader"
-                    key={item.key}
-                    style={{ '--c': identityColor(item.key) } as CSSProperties}
+            {leaders.length > 0 && (
+              <div className="explore-leader-toolbar">
+                <Chips
+                  label="Filter artist shifts"
+                  className="explore-leader-filters"
+                >
+                  {LEADER_FILTERS.map((option) => (
+                    <Chip
+                      key={option.id}
+                      ref={option.id === 'all' ? allFilterRef : undefined}
+                      selected={leaderFilter === option.id}
+                      onClick={() => selectLeaderFilter(option.id)}
+                    >
+                      {option.label}
+                    </Chip>
+                  ))}
+                </Chips>
+                <div className="explore-leader-sort-group">
+                  <label htmlFor={sortId} className="explore-leader-sort-label">
+                    <span>Sort</span>
+                    <Select
+                      id={sortId}
+                      className="is-compact explore-leader-sort"
+                      value={leaderSort}
+                      onChange={(event) =>
+                        setLeaderSort(event.target.value as LeaderSort)
+                      }
+                    >
+                      {LEADER_SORTS.map((option) => (
+                        <option key={option.id} value={option.id}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </Select>
+                  </label>
+                  <span
+                    className="explore-leader-count"
+                    role="status"
+                    aria-live="polite"
                   >
-                    <Artwork
-                      item={item.catalog}
-                      name={item.name}
-                      artistKey={item.key}
-                    />
-                    <div className="explore-leader-content">
-                      <button
-                        type="button"
-                        className="ui-button is-text"
-                        onClick={() =>
-                          openEntity
-                            ? openEntity({
-                                kind: 'artist',
-                                item: {
-                                  key: item.key,
-                                  name: item.name,
-                                  catalog: item.catalog,
-                                },
-                              })
-                            : onArtistJourney(item.key)
+                    {leaderFilter === 'all'
+                      ? sentence(leaders.length, 'top shift')
+                      : `${number(filteredLeaders.length)} of ${number(leaders.length)} top shifts`}
+                  </span>
+                </div>
+              </div>
+            )}
+            {leaders.length ? (
+              filteredLeaders.length ? (
+                <div className="explore-leader-grid">
+                  {filteredLeaders
+                    .slice(0, showAll ? undefined : 8)
+                    .map((item) => (
+                      <article
+                        className="explore-leader"
+                        key={item.key}
+                        style={
+                          { '--c': identityColor(item.key) } as CSSProperties
                         }
                       >
-                        {item.name}
-                      </button>
-                      <span className="explore-leader-rank">
-                        Rank {item.earlier_rank ?? '—'}{' '}
-                        <ArrowRight size={12} aria-hidden="true" />{' '}
-                        {item.later_rank ?? '—'}
-                      </span>
-                      <div
-                        className="explore-pair-bars"
-                        aria-label={`${item.earlier} earlier and ${item.later} later events`}
-                      >
-                        <span
-                          className="explore-bar-earlier"
-                          style={{
-                            width: `${(item.earlier / maxCount) * 100}%`,
-                          }}
+                        <Artwork
+                          item={item.catalog}
+                          name={item.name}
+                          artistKey={item.key}
                         />
+                        <div className="explore-leader-content">
+                          <button
+                            type="button"
+                            className="ui-button is-text"
+                            onClick={() => openArtist(item)}
+                          >
+                            {item.name}
+                          </button>
+                          <span className="explore-leader-rank">
+                            Rank {item.earlier_rank ?? '—'}{' '}
+                            <ArrowRight size={12} aria-hidden="true" />{' '}
+                            {item.later_rank ?? '—'}
+                          </span>
+                          <div
+                            className="explore-pair-bars"
+                            aria-label={`${item.earlier} earlier and ${item.later} later events`}
+                          >
+                            <span
+                              className="explore-bar-earlier"
+                              style={{
+                                width: `${(item.earlier / maxCount) * 100}%`,
+                              }}
+                            />
+                            <span
+                              className="explore-bar-later"
+                              style={{
+                                width: `${(item.later / maxCount) * 100}%`,
+                              }}
+                            />
+                          </div>
+                          <div className="explore-leader-footer">
+                            <span className="explore-leader-counts">
+                              {number(item.earlier)} earlier ·{' '}
+                              {number(item.later)} later
+                            </span>
+                            <button
+                              type="button"
+                              className="text-button explore-journey-link"
+                              aria-label={`Discovery journey for ${item.name}`}
+                              onClick={() => onArtistJourney(item.key)}
+                            >
+                              Discovery journey{' '}
+                              <ArrowRight size={12} aria-hidden="true" />
+                            </button>
+                          </div>
+                        </div>
                         <span
-                          className="explore-bar-later"
-                          style={{
-                            width: `${(item.later / maxCount) * 100}%`,
-                          }}
-                        />
-                      </div>
-                      <div className="explore-leader-footer">
-                        <span className="explore-leader-counts">
-                          {number(item.earlier)} earlier · {number(item.later)}{' '}
-                          later
-                        </span>
-                        <button
-                          type="button"
-                          className="text-button explore-journey-link"
-                          aria-label={`Discovery journey for ${item.name}`}
-                          onClick={() => onArtistJourney(item.key)}
+                          className={`explore-change ${item.change >= 0 ? 'rise' : 'fall'}`}
                         >
-                          Discovery journey{' '}
-                          <ArrowRight size={12} aria-hidden="true" />
-                        </button>
-                      </div>
-                    </div>
-                    <span
-                      className={`explore-change ${item.change >= 0 ? 'rise' : 'fall'}`}
-                    >
-                      {item.change >= 0 ? (
-                        <TrendingUp size={15} aria-hidden="true" />
-                      ) : (
-                        <TrendingDown size={15} aria-hidden="true" />
-                      )}
-                      {item.change > 0 ? '+' : ''}
-                      {number(item.change)}
-                    </span>
-                  </article>
-                ))}
-              </div>
+                          {item.change >= 0 ? (
+                            <TrendingUp size={15} aria-hidden="true" />
+                          ) : (
+                            <TrendingDown size={15} aria-hidden="true" />
+                          )}
+                          {item.change > 0 ? '+' : ''}
+                          {number(item.change)}
+                        </span>
+                      </article>
+                    ))}
+                </div>
+              ) : (
+                <section className="ui-empty is-inset explore-leader-empty">
+                  <h4>
+                    No {activeFilterLabel.toLowerCase()} artists in the top{' '}
+                    {number(leaders.length)} shifts
+                  </h4>
+                  <p>
+                    This list shows up to the {number(leaders.length)} artists
+                    with the largest play-count changes between these eras.
+                  </p>
+                  <Button onClick={resetLeaderFilter}>Reset filter</Button>
+                </section>
+              )
             ) : (
               <p>No recorded events in either era.</p>
             )}
-            {leaders.length > 8 && (
+            {filteredLeaders.length > 8 && (
               <button
                 className="explore-more"
                 onClick={() => setShowAll(!showAll)}
               >
                 {showAll
                   ? 'Show fewer artists'
-                  : `Show all ${leaders.length} artists`}
+                  : `Show all ${filteredLeaders.length} artists`}
               </button>
             )}
             {!!leaders.length && (

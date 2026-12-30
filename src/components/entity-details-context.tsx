@@ -14,6 +14,8 @@ import {
 export type EntityDetailsController = {
   openEntityDetails: (target: EntityDetailTarget) => void;
   openArtistJourney?: (artistKey: string) => void;
+  openActivityDay?: (day: string) => void;
+  openLifeChapter?: (chapterId: string) => void;
 };
 
 const EntityDetailsContext = createContext<EntityDetailsController | null>(
@@ -28,11 +30,15 @@ export function EntityDetailsProvider({
   query,
   timezone,
   onOpenJourney,
+  onOpenActivityDay,
+  onOpenLifeChapter,
   children,
 }: {
   query: string;
   timezone: string;
   onOpenJourney?: (artistKey: string) => void;
+  onOpenActivityDay?: (day: string) => void;
+  onOpenLifeChapter?: (chapterId: string) => void;
   children: ReactNode;
 }) {
   const existing = useContext(EntityDetailsContext);
@@ -57,12 +63,36 @@ export function EntityDetailsProvider({
     [onOpenJourney],
   );
 
+  const openActivityDay = useMemo(
+    () =>
+      onOpenActivityDay
+        ? (day: string) => {
+            setDetail(null);
+            onOpenActivityDay(day);
+          }
+        : undefined,
+    [onOpenActivityDay],
+  );
+
+  const openLifeChapter = useMemo(
+    () =>
+      onOpenLifeChapter
+        ? (chapterId: string) => {
+            setDetail(null);
+            onOpenLifeChapter(chapterId);
+          }
+        : undefined,
+    [onOpenLifeChapter],
+  );
+
   const value = useMemo<EntityDetailsController>(
     () => ({
       openEntityDetails,
       openArtistJourney,
+      openActivityDay,
+      openLifeChapter,
     }),
-    [openEntityDetails, openArtistJourney],
+    [openEntityDetails, openArtistJourney, openActivityDay, openLifeChapter],
   );
 
   if (existing) return children;
@@ -76,6 +106,8 @@ export function EntityDetailsProvider({
         timezone={timezone}
         onClose={closeEntityDetails}
         onOpenJourney={openArtistJourney}
+        onOpenActivityDay={openActivityDay}
+        onOpenLifeChapter={openLifeChapter}
       />
     </EntityDetailsContext>
   );

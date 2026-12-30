@@ -333,6 +333,12 @@
     color: var(--accent);
     border-color: var(--accent);
   }
+  .explore-download:disabled,
+  .explore-download:disabled:hover {
+    border-color: var(--line-strong);
+    background: var(--surface);
+    color: var(--muted);
+  }
   .explore-reference svg {
     color: var(--accent);
   }

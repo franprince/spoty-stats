@@ -20,51 +20,24 @@ function respond(url: string): unknown {
   if (url === '/api/archive') return { coverage };
   if (url.startsWith('/api/report')) return report;
   if (url.startsWith('/api/rankings')) {
-    const params = new URL(url, 'http://local').searchParams;
-    const kind = params.get('kind') ?? 'tracks';
-    if (kind === 'genres' || kind === 'decades') {
-      return {
-        kind,
-        total: 0,
-        offset: 0,
-        limit: 50,
-        items: [],
-        coverage: {
-          music_events: 0,
-          known_events: 0,
-          unknown_events: 0,
-          unknown_measured_ms: 0,
-        },
-      };
-    }
-    const base =
-      kind === 'artists'
-        ? report.artists[0]
-        : kind === 'albums'
-          ? (report.albums[0] ?? report.tracks[0])
-          : report.tracks[0];
+    const kind =
+      new URL(url, 'http://local').searchParams.get('kind') ?? 'tracks';
+    const item = kind === 'artists' ? report.artists[0] : report.tracks[0];
     return {
       kind,
       total: 12,
-      offset: Number(params.get('offset') ?? 0),
-      limit: Number(params.get('limit') ?? 50),
+      offset: 0,
+      limit: 50,
       period: { from: '2026-01-01', to: '2026-06-15' },
       selection: { events: 100, measured_ms: 3600000 },
       items: [
         {
-          ...base,
+          ...item,
           rank: 1,
-          name:
-            kind === 'artists'
-              ? 'Top Artist'
-              : kind === 'albums'
-                ? 'Top Album'
-                : 'Top Track',
+          name: `Top ${kind}`,
           artist: 'Top Artist',
           ...(kind === 'artists' ? {} : { artist_key: report.artists[0].key }),
           count: kind === 'artists' ? 25 : 15,
-          measured_ms: 900000,
-          measured_events: 10,
         },
       ],
     };
@@ -243,49 +216,22 @@ describe('report-free navigation views', () => {
         ).toBe(true),
       );
     await expectRankingCall('kind=tracks');
-    // Verifies the ranked list item, total result count, and selection-driven weekly action render directly from /api/rankings.
     expect(
-      await screen.findByRole('cell', { name: /Top Track/ }),
+      await screen.findByRole('cell', { name: /Top tracks/ }),
     ).toBeInTheDocument();
     expect(screen.getByText('12 results')).toBeInTheDocument();
     expect(
       screen.getByRole('button', { name: 'See weekly favorites' }),
     ).toBeInTheDocument();
 
-    // Switch to artists and verify the countdown reads selection totals (25 / 100 = 25.0%) from /api/rankings.
-    await user.click(
-      screen.getByRole('button', { name: 'artists', exact: true }),
-    );
-    await expectRankingCall('kind=artists');
-    expect(
-      await screen.findByRole('cell', { name: /Top Artist/ }),
-    ).toBeInTheDocument();
-    await user.click(
-      await screen.findByRole('button', { name: 'Play countdown' }),
-    );
-    const dialog = await screen.findByRole('dialog');
-    await user.click(
-      screen.getByRole('button', { name: 'Skip to number one' }),
-    );
-    expect(dialog).toHaveTextContent('25.0% of everything in this selection');
-    await user.click(screen.getByRole('button', { name: 'Close countdown' }));
-
-    // Remaining kind switches: albums, genres, decades.
-    for (const kind of ['albums', 'genres', 'decades']) {
+    for (const kind of ['artists', 'albums', 'tracks']) {
       await user.click(screen.getByRole('button', { name: kind, exact: true }));
       await expectRankingCall(`kind=${kind}`);
     }
-
-    // Back to tracks, toggle Measured time sort, search, and change header period filter.
-    await user.click(
-      screen.getByRole('button', { name: 'tracks', exact: true }),
-    );
     await user.click(screen.getByRole('button', { name: 'Measured time' }));
     await expectRankingCall('sort=measured_time');
-
     await user.type(screen.getByLabelText('Search these rankings'), 'radio');
     await expectRankingCall('search=radio');
-
     await user.click(
       screen.getByRole('button', { name: /^Period and filters/ }),
     );

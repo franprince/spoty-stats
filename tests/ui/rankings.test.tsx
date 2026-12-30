@@ -70,14 +70,11 @@ function serve(
   const artistKeys = new Map(
     (lists.artists ?? []).map((artist) => [artist.name, artist.key]),
   );
-  const events = (lists.tracks ?? lists.artists ?? []).reduce(
-    (sum, item) => sum + item.count,
-    0,
-  );
-  const measured_ms = (lists.tracks ?? lists.artists ?? []).reduce(
-    (sum, item) => sum + item.measured_ms,
-    0,
-  );
+  const base = lists.tracks ?? lists.artists ?? [];
+  const selection = {
+    events: base.reduce((sum, item) => sum + item.count, 0),
+    measured_ms: base.reduce((sum, item) => sum + item.measured_ms, 0),
+  };
   const mock = vi.fn(async (input: string) => {
     const url = new URL(input, 'http://local');
     const custom = await respond?.(url);
@@ -105,7 +102,7 @@ function serve(
       offset,
       limit,
       period: { from: null, to: null },
-      selection: { events, measured_ms },
+      selection,
       items: matches.slice(offset, offset + limit),
     });
   });

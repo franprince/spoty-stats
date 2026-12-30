@@ -36,28 +36,29 @@ const report = (events = 10, revision = 1) =>
     summary: { events },
     filters: { timezone: 'UTC' },
   }) as DashboardReport;
-const rankingPage = (events = 10, name = 'Song One'): RankingPage => ({
-  kind: 'tracks',
-  total: 1,
-  offset: 0,
-  limit: 50,
-  period: { from: null, to: null },
-  selection: { events, measured_ms: events * 180_000 },
-  items: [
-    {
-      rank: 1,
-      key: 'k1',
-      name,
-      artist: 'Artist One',
-      artist_key: 'artist one',
-      uri: null,
-      count: events,
-      measured_ms: events * 180_000,
-      measured_events: events,
-      first_observed: '2025-01-01',
-    },
-  ],
-});
+const rankingPage = (events = 10, name = 'Song One', total = 1): RankingPage =>
+  ({
+    kind: 'tracks',
+    total,
+    offset: 0,
+    limit: 50,
+    period: { from: null, to: null },
+    selection: { events, measured_ms: events * 180_000 },
+    items: [
+      {
+        rank: 1,
+        key: 'k1',
+        name,
+        artist: 'Artist One',
+        artist_key: 'artist one',
+        uri: null,
+        count: events,
+        measured_ms: events * 180_000,
+        measured_events: events,
+        first_observed: '2025-01-01',
+      },
+    ],
+  }) as RankingPage;
 const cacheOptions = { defaultOptions: { queries: { staleTime: Infinity } } };
 function mount(
   fetchAnalytics: (url: string) => Promise<Response>,
@@ -112,15 +113,17 @@ it('uses a skeleton for a cold ranking and retains mounted results through refre
   await act(async () => {
     request.resolve(json(rankingPage(10, 'Song One')));
   });
+  const expectMeasuredSort = () => {
+    expect(
+      screen.getByRole('button', { name: 'Measured time' }),
+    ).toHaveAttribute('aria-pressed', 'true');
+    expect(
+      screen.getByRole('columnheader', { name: 'Time listened' }),
+    ).toHaveAttribute('aria-sort', 'descending');
+  };
   const cell = await screen.findByRole('cell', { name: /Song One/ });
   expect(screen.getByRole('cell', { name: '10' })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Measured time' })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
-  expect(
-    screen.getByRole('columnheader', { name: 'Time listened' }),
-  ).toHaveAttribute('aria-sort', 'descending');
+  expectMeasuredSort();
   const table = screen.getByRole('table');
   request = deferred();
   act(() => {
@@ -139,13 +142,7 @@ it('uses a skeleton for a cold ranking and retains mounted results through refre
   );
   expect(cell).toBeInTheDocument();
   expect(screen.getByRole('table')).toBe(table);
-  expect(screen.getByRole('button', { name: 'Measured time' })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
-  expect(
-    screen.getByRole('columnheader', { name: 'Time listened' }),
-  ).toHaveAttribute('aria-sort', 'descending');
+  expectMeasuredSort();
   request = deferred();
   await user.click(screen.getByRole('button', { name: 'Try again' }));
   await screen.findByText('Updating your listening data…');
@@ -158,13 +155,7 @@ it('uses a skeleton for a cold ranking and retains mounted results through refre
   ).toBeInTheDocument();
   expect(screen.getByRole('cell', { name: '12' })).toBeInTheDocument();
   expect(screen.getByRole('table')).toBe(table);
-  expect(screen.getByRole('button', { name: 'Measured time' })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
-  expect(
-    screen.getByRole('columnheader', { name: 'Time listened' }),
-  ).toHaveAttribute('aria-sort', 'descending');
+  expectMeasuredSort();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   expect(
     screen.queryByText('Updating your listening data…'),
@@ -188,9 +179,10 @@ it('never shows another filter result or a late old-filter response as the curre
           : oldRefresh.promise,
   );
   await act(async () => {
-    initial.resolve(json(rankingPage(10, 'All History Song')));
+    initial.resolve(json(rankingPage(10, 'All History Song', 10)));
   });
   await screen.findByRole('cell', { name: /All History Song/ });
+  expect(screen.getByText('10 results')).toBeInTheDocument();
   act(() => {
     void cache.invalidateQueries({ queryKey: ['rankings'] });
   });
@@ -198,22 +190,19 @@ it('never shows another filter result or a late old-filter response as the curre
   // The period and filters sit behind one control in the top bar.
   await user.click(screen.getByRole('button', { name: /^Period and filters/ }));
   await user.click(screen.getByRole('button', { name: '28 days' }));
-  await waitFor(() =>
-    expect(screen.getByRole('table').closest('.ranking-table')).toHaveAttribute(
-      'aria-busy',
-      'true',
-    ),
-  );
+  await screen.findByText('Loading rankings…');
+  expect(screen.queryByText(/All History Song/)).not.toBeInTheDocument();
+  expect(screen.queryByText('10 results')).not.toBeInTheDocument();
   await act(async () => {
-    oldRefresh.resolve(json(rankingPage(11, 'Late Old Song')));
+    oldRefresh.resolve(json(rankingPage(11, 'Late Old Song', 11)));
   });
-  expect(
-    screen.queryByRole('cell', { name: /Late Old Song/ }),
-  ).not.toBeInTheDocument();
+  expect(screen.queryByText(/Late Old Song/)).not.toBeInTheDocument();
+  expect(screen.queryByText('11 results')).not.toBeInTheDocument();
   await act(async () => {
-    newFilter.resolve(json(rankingPage(3, 'Recent 28d Song')));
+    newFilter.resolve(json(rankingPage(3, 'Recent 28d Song', 3)));
   });
   await screen.findByRole('cell', { name: /Recent 28d Song/ });
+  expect(screen.getByText('3 results')).toBeInTheDocument();
 });
 
 it('retries an initial error without presenting missing data as an empty archive', async () => {

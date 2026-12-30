@@ -70,7 +70,7 @@ const rankingPage = (
   },
   items:
     events > 0
-      ? source.tracks.map((item, index) => ({ ...item, rank: index + 1 }))
+      ? source.tracks.map((item, i) => ({ ...item, rank: i + 1 }))
       : [],
 });
 

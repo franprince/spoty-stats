@@ -27,12 +27,16 @@ function EntityDetailsDialogImpl({
   timezone,
   onClose,
   onOpenJourney,
+  onOpenActivityDay,
+  onOpenLifeChapter,
 }: {
   detail: EntityDetailTarget | null;
   query: string;
   timezone: string;
   onClose: () => void;
   onOpenJourney?: (artistKey: string) => void;
+  onOpenActivityDay?: (day: string) => void;
+  onOpenLifeChapter?: (chapterId: string) => void;
 }) {
   const controller = useEntityDetails();
   const openerRef = useRef<HTMLElement | null>(null);
@@ -59,6 +63,24 @@ function EntityDetailsDialogImpl({
       ? (artistKey: string) => {
           onClose();
           controller.openArtistJourney?.(artistKey);
+        }
+      : undefined);
+
+  const handleOpenActivityDay =
+    onOpenActivityDay ??
+    (controller?.openActivityDay
+      ? (day: string) => {
+          onClose();
+          controller.openActivityDay?.(day);
+        }
+      : undefined);
+
+  const handleOpenLifeChapter =
+    onOpenLifeChapter ??
+    (controller?.openLifeChapter
+      ? (chapterId: string) => {
+          onClose();
+          controller.openLifeChapter?.(chapterId);
         }
       : undefined);
 
@@ -93,6 +115,8 @@ function EntityDetailsDialogImpl({
           close={onClose}
           returnFocusTo={openerRef}
           onOpenJourney={handleOpenJourney}
+          onOpenActivityDay={handleOpenActivityDay}
+          onOpenLifeChapter={handleOpenLifeChapter}
         />
       </Suspense>
     </ErrorBoundary>
@@ -107,5 +131,7 @@ export const EntityDetailsDialog = memo(
       prev.query === next.query &&
       prev.timezone === next.timezone &&
       prev.onClose === next.onClose &&
-      prev.onOpenJourney === next.onOpenJourney),
+      prev.onOpenJourney === next.onOpenJourney &&
+      prev.onOpenActivityDay === next.onOpenActivityDay &&
+      prev.onOpenLifeChapter === next.onOpenLifeChapter),
 );

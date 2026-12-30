@@ -2306,3 +2306,101 @@ it('closes the EntityDetailsProvider dialog before running Activity and Life cha
   expect(onOpenActivityDay).toHaveBeenCalledWith('2025-11-20');
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
+
+it('shows distinct custom URL and hidden artwork notices in Catalog & options and syncs MetadataControls', async () => {
+  const user = userEvent.setup();
+  const trackId = '1M9TBUjYiUhtjJWAZtlddn';
+  const customUrl = 'https://i.scdn.co/image/ab67616d0000b273a1b2c3d4e5f60718';
+  const baseTrackDetail: Detail = {
+    kind: 'track',
+    key: `spotify:track:${trackId}`,
+    name: 'Gamma Knife',
+    artist: 'King Gizzard',
+    music_track: true,
+    catalog: {
+      kind: 'track',
+      id: trackId,
+      name: 'Gamma Knife',
+      artist: 'King Gizzard',
+      album: 'Nonagon Infinity',
+      album_id: null,
+      image: customUrl,
+      genres: [],
+      release_date: '2016-04-29',
+      source: 'spotify-api',
+      recovered_at: '2026-12-27T00:00:00Z',
+      fetched_at: '2026-12-27T00:00:00Z',
+      overrides: { image: customUrl },
+    },
+    events: 24,
+    measured_ms: 24 * 260000,
+    measured_events: 24,
+    first: '2025-01-03T12:00:00Z',
+    last: '2026-02-20T12:00:00Z',
+    tracks: [],
+    albums: [],
+    selection_events: 1000,
+    months: [month('2026-02', 24, 1)],
+  };
+
+  serve({ '/api/entity': baseTrackDetail });
+  open({
+    kind: 'track',
+    entity: {
+      ...item('track', `spotify:track:${trackId}`, 'Gamma Knife'),
+      uri: `spotify:track:${trackId}`,
+    },
+  });
+
+  const dialog = await screen.findByRole('dialog', { name: 'Gamma Knife' });
+  expect(
+    await within(dialog).findByText('Using a custom artwork URL override.'),
+  ).toBeInTheDocument();
+  await user.click(within(dialog).getByText('Refresh or correct artwork'));
+  expect(within(dialog).getByText('Custom URL active')).toBeInTheDocument();
+  expect(within(dialog).getByLabelText('Spotify artwork URL')).toHaveValue(
+    customUrl,
+  );
+  expect(
+    within(dialog).getByRole('button', { name: 'Restore Spotify artwork' }),
+  ).toBeInTheDocument();
+
+  cleanup();
+
+  serve({
+    '/api/entity': {
+      ...baseTrackDetail,
+      catalog: {
+        ...baseTrackDetail.catalog!,
+        image: null,
+        overrides: { image: null },
+      },
+    },
+  });
+  open({
+    kind: 'track',
+    entity: {
+      ...item('track', `spotify:track:${trackId}`, 'Gamma Knife'),
+      uri: `spotify:track:${trackId}`,
+    },
+  });
+
+  const hiddenDialog = await screen.findByRole('dialog', {
+    name: 'Gamma Knife',
+  });
+  expect(
+    await within(hiddenDialog).findByText(
+      'Artwork is hidden by a manual override.',
+    ),
+  ).toBeInTheDocument();
+  await user.click(
+    within(hiddenDialog).getByText('Refresh or correct artwork'),
+  );
+  expect(within(hiddenDialog).getByText('Artwork hidden')).toBeInTheDocument();
+  expect(
+    within(hiddenDialog).getByLabelText('Spotify artwork URL'),
+  ).toHaveValue('');
+  expect(
+    within(hiddenDialog).getByRole('button', { name: 'Hide artwork' }),
+  ).toBeDisabled();
+});

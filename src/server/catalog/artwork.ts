@@ -14,6 +14,10 @@ export function setImageOverride(
 ) {
   if (!['track', 'artist', 'album'].includes(kind) || !validId(id))
     throw new Error('Invalid Spotify identity.');
+  if (!remove && typeof image === 'string' && !image.trim())
+    throw new Error(
+      'Enter a supported HTTPS Spotify image URL, or send null to hide artwork.',
+    );
   if (!remove && image !== null && !safeImage(image))
     throw new Error('Use a supported HTTPS Spotify image URL.');
   return db.transaction(() => {

@@ -91,23 +91,30 @@ function mount(
 it('uses a skeleton for a cold ranking and retains mounted results through refresh, failure and retry', async () => {
   const user = userEvent.setup();
   let request = deferred();
-  const cache = mount((url) =>
-    url.startsWith('/api/rankings')
-      ? request.promise
-      : Promise.resolve(json({})),
-  );
+  let lastUrl = '';
+  const cache = mount((url) => {
+    if (!url.startsWith('/api/rankings')) return Promise.resolve(json({}));
+    lastUrl = url;
+    return request.promise;
+  });
   await screen.findByText('Loading rankings…');
   expect(document.querySelector('.analytics-skeleton')).toBeInTheDocument();
   await act(async () => {
     request.resolve(json(rankingPage(10, 'Song One')));
   });
   // The first render also loads the lazy Favorites module during parallel suites.
-  const cell = await screen.findByRole(
-    'cell',
-    { name: /Song One/ },
-    { timeout: 3000 },
-  );
+  await screen.findByRole('cell', { name: /Song One/ }, { timeout: 3000 });
+  request = deferred();
+  await user.click(screen.getByRole('button', { name: 'Measured time' }));
+  await act(async () => {
+    request.resolve(json(rankingPage(10, 'Song One')));
+  });
+  const cell = await screen.findByRole('cell', { name: /Song One/ });
   expect(screen.getByRole('cell', { name: '10' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Measured time' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
   const table = screen.getByRole('table');
   request = deferred();
   act(() => {
@@ -125,9 +132,14 @@ it('uses a skeleton for a cold ranking and retains mounted results through refre
   );
   expect(cell).toBeInTheDocument();
   expect(screen.getByRole('table')).toBe(table);
+  expect(screen.getByRole('button', { name: 'Measured time' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
   request = deferred();
   await user.click(screen.getByRole('button', { name: 'Try again' }));
   await screen.findByText('Updating your listening data…');
+  expect(lastUrl).toContain('sort=measured_time');
   await act(async () => {
     request.resolve(json(rankingPage(12, 'Song Two')));
   });
@@ -136,6 +148,10 @@ it('uses a skeleton for a cold ranking and retains mounted results through refre
   ).toBeInTheDocument();
   expect(screen.getByRole('cell', { name: '12' })).toBeInTheDocument();
   expect(screen.getByRole('table')).toBe(table);
+  expect(screen.getByRole('button', { name: 'Measured time' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   expect(
     screen.queryByText('Updating your listening data…'),

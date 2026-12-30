@@ -89,3 +89,7 @@ and production build. The real production-image harness preserved every archive
 array exactly after replacement and passed idempotent reimport. It removed all
 five owned resources and left zero remaining. Integration also added real HTTP
 upload-stream coverage and a concurrent-commit full-backup snapshot regression.
+
+## CI runtime follow-up
+
+Build before the full suite so clean runs test the Vite manifest and public page assets. Keep the Python harness tests and lint as gates. Run the container checks on a second public runner with fail-fast disabled. Preserve the single private verification job and the push-only smoke check.

@@ -1,6 +1,6 @@
 import type { Database } from 'bun:sqlite';
 import type { Filters, Observation } from '../shared/types';
-import type { StoryAlbum } from '../shared/listening-stories';
+import type { StoryAlbum, StoryValue } from '../shared/listening-stories';
 import type {
   HomeMonth,
   HomeSummary,
@@ -14,15 +14,10 @@ import { artistProfileMap } from './artists';
 import { readArchiveCatalogStamp } from './database';
 import { createAlbumKeyMemoizer } from './importer';
 import {
-  add,
   isPartialMonth,
   isSupportedMonth,
   loadStoryWindow,
-  recordStoryAlbum,
-  topKByEvents,
-  topValues,
   windowMonths,
-  type Values,
 } from './story-values';
 import { createStoryArtwork } from './story-artwork';
 
@@ -41,6 +36,41 @@ export function withTies<T extends { events: number }>(
   let end = limit;
   while (end < items.length && end < cap && items[end].events === last) end++;
   return items.slice(0, end);
+}
+
+function topK(
+  source: number | readonly number[],
+  counts: readonly number[],
+  keys: readonly string[],
+  limit: number,
+): number[] {
+  const isArr = typeof source !== 'number';
+  const len = isArr ? source.length : source;
+  const best: number[] = [];
+  for (let idx = 0; idx < len; idx++) {
+    const id = isArr ? source[idx] : idx;
+    const c = counts[id];
+    let i = best.length;
+    if (i === limit) {
+      const worst = best[limit - 1];
+      const wc = counts[worst];
+      if (c < wc) continue;
+      if (c === wc && keys[id].localeCompare(keys[worst]) >= 0) continue;
+      i = limit - 1;
+    }
+    while (i > 0) {
+      const prev = best[i - 1];
+      const pc = counts[prev];
+      if (c > pc || (c === pc && keys[id].localeCompare(keys[prev]) < 0)) {
+        best[i] = prev;
+        i--;
+      } else {
+        break;
+      }
+    }
+    best[i] = id;
+  }
+  return best;
 }
 
 /** The same monthly buckets and event shares as Listening stories, without genres, origins or favorites. */
@@ -66,178 +96,603 @@ export function createHomeTimeline(
       filters,
     );
     const art = createStoryArtwork(catalog, artistProfileMap(db));
-    const albumKey = createAlbumKeyMemoizer();
+    const albumKey = data.albumKey ?? createAlbumKeyMemoizer();
+
+    // Interned artist arrays
+    const artistIds = new Map<string, number>();
+    const artistKeys: string[] = [];
+    const artistWholeNames: string[] = [];
+    const artistMusicNames: (string | undefined)[] = [];
+    const artistWholeEvents: number[] = [];
+    const artistWholeMs: number[] = [];
+    const artistMonthEpoch: number[] = [];
+    const artistMonthEvents: number[] = [];
+    const artistMonthMs: number[] = [];
+    const artistMonthNames: string[] = [];
+    const touchedArtists: number[] = [];
+
+    // Interned track arrays (music only)
+    const trackIds = new Map<string, number>();
+    const trackKeys: string[] = [];
+    const trackWholeTitles: string[] = [];
+    const trackWholeArtists: string[] = [];
+    const trackLastRows: Observation[] = [];
+    const trackWholeEvents: number[] = [];
+    const trackWholeMs: number[] = [];
+    const trackMonthEpoch: number[] = [];
+    const trackMonthEvents: number[] = [];
+    const trackMonthMs: number[] = [];
+    const trackMonthTitles: string[] = [];
+    const trackMonthArtists: string[] = [];
+    const touchedTracks: number[] = [];
+
+    // Interned album arrays (music only, non-empty album)
+    const albumIds = new Map<string, number>();
+    const albumKeys: string[] = [];
+    const albumWholeNames: string[] = [];
+    const albumWholeArtists: string[] = [];
+    const albumLatestNames: string[] = [];
+    const albumLatestArtists: string[] = [];
+    const albumWholeEvents: number[] = [];
+    const albumWholeMs: number[] = [];
+    const albumMonthEpoch: number[] = [];
+    const albumMonthEvents: number[] = [];
+    const albumMonthMs: number[] = [];
+    const touchedAlbums: number[] = [];
+
+    // Whole-archive accumulators
+    let wholeEvents = 0;
+    let wholeMs = 0;
+    let wholeMeasured = 0;
+    let wholeActiveDays = 0;
+
+    // Pre-window accumulators (lazy, only allocated when truncated)
+    let preWindowMonths: Set<string> | null = null;
+    let preWindowDays: Set<string> | null = null;
+    let preWindowAlbumsSeen: Set<number> | null = null;
+
+    // Active in-window month state
+    const finalizedMonths = new Map<string, HomeMonth>();
+    let outOfOrderMonths: Set<string> | null = null;
+    let hasOutOfOrder = false;
+    let summaryArtistNames: readonly string[] = artistWholeNames;
+    let summaryTrackTitles: readonly string[] = trackWholeTitles;
+    let summaryTrackArtists: readonly string[] = trackWholeArtists;
+    let summaryAlbumNames: readonly string[] = albumWholeNames;
+    let summaryAlbumArtists: readonly string[] = albumWholeArtists;
+    let currentMonth = '';
+    let epoch = 1;
+    let monthEvents = 0;
+    let monthMs = 0;
+    let monthMeasured = 0;
+    let monthLastDay = '';
+    let monthActiveDays = 0;
+    let monthDayMask = 0;
+    let monthDaysSet: Set<string> | null = null;
+
+    const selectRankings = (
+      monthly: boolean,
+      totalEvents: number,
+      totalMs: number,
+      albNames: readonly string[],
+      albArtists: readonly string[],
+    ) => {
+      const aEvents = monthly ? artistMonthEvents : artistWholeEvents;
+      const aMs = monthly ? artistMonthMs : artistWholeMs;
+      const aNames = monthly ? artistMonthNames : summaryArtistNames;
+      const tEvents = monthly ? trackMonthEvents : trackWholeEvents;
+      const tMs = monthly ? trackMonthMs : trackWholeMs;
+      const tTitles = monthly ? trackMonthTitles : summaryTrackTitles;
+      const tArtists = monthly ? trackMonthArtists : summaryTrackArtists;
+      const bEvents = monthly ? albumMonthEvents : albumWholeEvents;
+      const bMs = monthly ? albumMonthMs : albumWholeMs;
+      const aSrc = monthly ? touchedArtists : artistKeys.length;
+      const tSrc = monthly ? touchedTracks : trackKeys.length;
+      const bSrc = monthly ? touchedAlbums : albumKeys.length;
+      const leaders = withTies(
+        topK(aSrc, aEvents, artistKeys, LEADER_CAP).map((id): StoryValue => {
+          const ev = aEvents[id];
+          const m = aMs[id];
+          return {
+            key: artistKeys[id],
+            name: aNames[id],
+            events: ev,
+            measured_ms: m,
+            share: totalEvents ? ev / totalEvents : 0,
+            time_share: totalMs ? m / totalMs : 0,
+          };
+        }),
+        LEADERS,
+        LEADER_CAP,
+      );
+      const songs: HomeSong[] = topK(tSrc, tEvents, trackKeys, SONGS).map(
+        (id) => ({
+          key: trackKeys[id],
+          name: tTitles[id],
+          artist: tArtists[id],
+          events: tEvents[id],
+          measured_ms: tMs[id],
+        }),
+      );
+      const albums: StoryAlbum[] = topK(bSrc, bEvents, albumKeys, ALBUMS).map(
+        (id) => ({
+          key: albumKeys[id],
+          name: albNames[id],
+          artist: albArtists[id],
+          image: null,
+          events: bEvents[id],
+          measured_ms: bMs[id],
+        }),
+      );
+      return { leaders, songs, albums };
+    };
+
+    const buildMonth = (
+      month: string,
+      activeDays: number,
+      albNames: readonly string[],
+      albArtists: readonly string[],
+    ): HomeMonth => {
+      const partial = isPartialMonth(month, first, last);
+      return {
+        month,
+        events: monthEvents,
+        measured_ms: monthMs,
+        measured_events: monthMeasured,
+        active_days: activeDays,
+        partial,
+        supported: isSupportedMonth(partial, monthEvents, activeDays),
+        ...selectRankings(true, monthEvents, monthMs, albNames, albArtists),
+      };
+    };
+
+    const resetMonthState = () => {
+      monthEvents = 0;
+      monthMs = 0;
+      monthMeasured = 0;
+      monthLastDay = '';
+      monthActiveDays = 0;
+      monthDayMask = 0;
+      monthDaysSet = null;
+      touchedArtists.length = 0;
+      touchedTracks.length = 0;
+      touchedAlbums.length = 0;
+    };
+
+    const accumulateMonthRow = (
+      row: Observation,
+      artistId: number,
+      artistName: string,
+      trackId: number,
+      albumId: number,
+      albNames: string[],
+      albArtists: string[],
+    ) => {
+      const ms = row.ms_played ?? 0;
+      monthEvents++;
+      monthMs += ms;
+      if (row.ms_played !== null) monthMeasured++;
+      if (artistMonthEpoch[artistId] !== epoch) {
+        artistMonthEpoch[artistId] = epoch;
+        artistMonthEvents[artistId] = 1;
+        artistMonthMs[artistId] = ms;
+        artistMonthNames[artistId] = artistName;
+        touchedArtists.push(artistId);
+      } else {
+        artistMonthEvents[artistId]++;
+        artistMonthMs[artistId] += ms;
+      }
+      if (trackId !== -1) {
+        if (trackMonthEpoch[trackId] !== epoch) {
+          trackMonthEpoch[trackId] = epoch;
+          trackMonthEvents[trackId] = 1;
+          trackMonthMs[trackId] = ms;
+          trackMonthTitles[trackId] = row.title;
+          trackMonthArtists[trackId] = row.artist;
+          touchedTracks.push(trackId);
+        } else {
+          trackMonthEvents[trackId]++;
+          trackMonthMs[trackId] += ms;
+        }
+      }
+      if (albumId !== -1) {
+        if (albumMonthEpoch[albumId] !== epoch) {
+          albumMonthEpoch[albumId] = epoch;
+          albumMonthEvents[albumId] = 1;
+          albumMonthMs[albumId] = ms;
+          albNames[albumId] = row.album!;
+          albArtists[albumId] = row.artist;
+          touchedAlbums.push(albumId);
+        } else {
+          albumMonthEvents[albumId]++;
+          albumMonthMs[albumId] += ms;
+        }
+      }
+    };
+
+    const flushActiveMonth = () => {
+      const activeDays =
+        monthDaysSet !== null ? monthDaysSet.size : monthActiveDays;
+      wholeActiveDays += activeDays;
+      finalizedMonths.set(
+        currentMonth,
+        buildMonth(
+          currentMonth,
+          activeDays,
+          albumLatestNames,
+          albumLatestArtists,
+        ),
+      );
+      epoch++;
+      resetMonthState();
+    };
+
+    const recordMonthDay = (day: string, month: string) => {
+      if (monthDaysSet !== null) {
+        monthDaysSet.add(day);
+        return;
+      }
+      if (day === monthLastDay) return;
+      const dd = day.charCodeAt(8) * 10 + day.charCodeAt(9) - 528;
+      if (day > monthLastDay) {
+        monthLastDay = day;
+        monthActiveDays++;
+        if (dd >= 1 && dd <= 31) {
+          monthDayMask |= 1 << (dd - 1);
+        } else {
+          monthDaysSet = new Set<string>([day]);
+        }
+      } else {
+        // Non-monotonic local day (e.g. DST fall-back): fall back to Set<string>.
+        monthDaysSet = new Set<string>();
+        for (let d = 1; d <= 31; d++) {
+          if (monthDayMask & (1 << (d - 1))) {
+            monthDaysSet.add(d < 10 ? `${month}-0${d}` : `${month}-${d}`);
+          }
+        }
+        monthDaysSet.add(day);
+      }
+    };
+
+    for (let r = 0; r < rows.length; r++) {
+      const row = rows[r];
+      const day = data.local(row.occurred_at).day;
+      const month = day.slice(0, 7);
+      const ms = row.ms_played ?? 0;
+      const measured = row.ms_played === null ? 0 : 1;
+      const isMusic = row.content_type === 'music';
+
+      const artist = data.resolveArtist(row);
+      let artistId = artistIds.get(artist.key);
+      if (artistId === undefined) {
+        artistId = artistKeys.length;
+        artistIds.set(artist.key, artistId);
+        artistKeys.push(artist.key);
+        artistWholeNames.push(artist.name);
+        artistMusicNames.push(isMusic ? artist.name : undefined);
+        artistWholeEvents.push(1);
+        artistWholeMs.push(ms);
+        artistMonthEpoch.push(0);
+        artistMonthEvents.push(0);
+        artistMonthMs.push(0);
+        artistMonthNames.push('');
+      } else {
+        artistWholeEvents[artistId]++;
+        artistWholeMs[artistId] += ms;
+        if (isMusic && artistMusicNames[artistId] === undefined) {
+          artistMusicNames[artistId] = artist.name;
+        }
+      }
+
+      wholeEvents++;
+      wholeMs += ms;
+      wholeMeasured += measured;
+
+      let trackId = -1;
+      let albumId = -1;
+      if (isMusic) {
+        const trackKey = data.keyForTrack(row);
+        let tid = trackIds.get(trackKey);
+        if (tid === undefined) {
+          tid = trackKeys.length;
+          trackIds.set(trackKey, tid);
+          trackKeys.push(trackKey);
+          trackWholeTitles.push(row.title);
+          trackWholeArtists.push(row.artist);
+          trackLastRows.push(row);
+          trackWholeEvents.push(1);
+          trackWholeMs.push(ms);
+          trackMonthEpoch.push(0);
+          trackMonthEvents.push(0);
+          trackMonthMs.push(0);
+          trackMonthTitles.push('');
+          trackMonthArtists.push('');
+        } else {
+          trackWholeEvents[tid]++;
+          trackWholeMs[tid] += ms;
+          trackLastRows[tid] = row;
+        }
+        trackId = tid;
+
+        let rowAlbumKey: string | null = null;
+        if (row.album) {
+          rowAlbumKey = albumKey(row.artist, row.album);
+          if (rowAlbumKey) {
+            let aid = albumIds.get(rowAlbumKey);
+            if (aid === undefined) {
+              aid = albumKeys.length;
+              albumIds.set(rowAlbumKey, aid);
+              albumKeys.push(rowAlbumKey);
+              albumWholeNames.push(row.album);
+              albumWholeArtists.push(row.artist);
+              albumLatestNames.push(row.album);
+              albumLatestArtists.push(row.artist);
+              albumWholeEvents.push(1);
+              albumWholeMs.push(ms);
+              albumMonthEpoch.push(0);
+              albumMonthEvents.push(0);
+              albumMonthMs.push(0);
+            } else {
+              albumWholeEvents[aid]++;
+              albumWholeMs[aid] += ms;
+            }
+            albumId = aid;
+          }
+        }
+
+        if (art.canFallback) {
+          art.captureCandidate(row, artist.key, trackKey, rowAlbumKey);
+        }
+      }
+
+      // Rows before the month window still count toward the summary.
+      if (start && month < start) {
+        if (currentMonth !== '') hasOutOfOrder = true;
+        (preWindowMonths ??= new Set()).add(month);
+        (preWindowDays ??= new Set()).add(day);
+        if (albumId !== -1) {
+          const seen = (preWindowAlbumsSeen ??= new Set());
+          if (!seen.has(albumId)) {
+            seen.add(albumId);
+            albumLatestNames[albumId] = row.album!;
+            albumLatestArtists[albumId] = row.artist;
+          }
+        }
+        continue;
+      }
+
+      if (month !== currentMonth) {
+        if (currentMonth !== '') {
+          if (month < currentMonth) {
+            // Out-of-order month row: defer reconciliation without overwriting finalized months.
+            hasOutOfOrder = true;
+            (outOfOrderMonths ??= new Set()).add(month);
+            continue;
+          }
+          flushActiveMonth();
+        }
+        currentMonth = month;
+      }
+
+      recordMonthDay(day, month);
+      accumulateMonthRow(
+        row,
+        artistId,
+        artist.name,
+        trackId,
+        albumId,
+        albumLatestNames,
+        albumLatestArtists,
+      );
+    }
+
+    if (currentMonth !== '') flushActiveMonth();
+    if (preWindowDays !== null) wholeActiveDays += preWindowDays.size;
+
+    // Reconcile any out-of-order in-window months safely from rows.
+    if (outOfOrderMonths !== null) {
+      for (const targetMonth of outOfOrderMonths) {
+        const existing = finalizedMonths.get(targetMonth);
+        if (existing) wholeActiveDays -= existing.active_days;
+        const days = new Set<string>();
+        const localAlbumNames: string[] = [];
+        const localAlbumArtists: string[] = [];
+        resetMonthState();
+        for (let r = 0; r < rows.length; r++) {
+          const row = rows[r];
+          const day = data.local(row.occurred_at).day;
+          if (day.slice(0, 7) !== targetMonth) continue;
+          days.add(day);
+          const artist = data.resolveArtist(row);
+          const artistId = artistIds.get(artist.key)!;
+          const isMusic = row.content_type === 'music';
+          const trackId = isMusic ? trackIds.get(data.keyForTrack(row))! : -1;
+          const rowAlbumKey =
+            isMusic && row.album ? albumKey(row.artist, row.album) : null;
+          const albumId = rowAlbumKey ? albumIds.get(rowAlbumKey)! : -1;
+          accumulateMonthRow(
+            row,
+            artistId,
+            artist.name,
+            trackId,
+            albumId,
+            localAlbumNames,
+            localAlbumArtists,
+          );
+        }
+        wholeActiveDays += days.size;
+        finalizedMonths.set(
+          targetMonth,
+          buildMonth(
+            targetMonth,
+            days.size,
+            localAlbumNames,
+            localAlbumArtists,
+          ),
+        );
+        epoch++;
+      }
+    }
+
+    if (hasOutOfOrder) {
+      const bucketOrderByMonth = new Map<string, number>();
+      const artistBestOrder = new Int32Array(artistKeys.length).fill(
+        0x7fffffff,
+      );
+      const trackBestOrder = new Int32Array(trackKeys.length).fill(0x7fffffff);
+      const albumBestOrder = new Int32Array(albumKeys.length).fill(0x7fffffff);
+      const nextArtistNames = artistWholeNames.slice();
+      const nextTrackTitles = trackWholeTitles.slice();
+      const nextTrackArtists = trackWholeArtists.slice();
+      const nextAlbumNames = albumWholeNames.slice();
+      const nextAlbumArtists = albumWholeArtists.slice();
+      const seenAlbumBuckets = new Map<number, Set<number>>();
+      for (let r = 0; r < rows.length; r++) {
+        const row = rows[r];
+        const month = data.local(row.occurred_at).day.slice(0, 7);
+        let order = 0;
+        if (!(start && month < start)) {
+          const existingOrder = bucketOrderByMonth.get(month);
+          if (existingOrder !== undefined) {
+            order = existingOrder;
+          } else {
+            order = bucketOrderByMonth.size + 1;
+            bucketOrderByMonth.set(month, order);
+          }
+        }
+        const artist = data.resolveArtist(row);
+        const artistId = artistIds.get(artist.key)!;
+        if (order < artistBestOrder[artistId]) {
+          artistBestOrder[artistId] = order;
+          nextArtistNames[artistId] = artist.name;
+        }
+        if (row.content_type !== 'music') continue;
+        const trackId = trackIds.get(data.keyForTrack(row))!;
+        if (order < trackBestOrder[trackId]) {
+          trackBestOrder[trackId] = order;
+          nextTrackTitles[trackId] = row.title;
+          nextTrackArtists[trackId] = row.artist;
+        }
+        const rowAlbumKey = row.album ? albumKey(row.artist, row.album) : null;
+        if (rowAlbumKey) {
+          const albumId = albumIds.get(rowAlbumKey)!;
+          if (order < albumBestOrder[albumId]) {
+            albumBestOrder[albumId] = order;
+            nextAlbumNames[albumId] = row.album!;
+            nextAlbumArtists[albumId] = row.artist;
+          }
+          let seen = seenAlbumBuckets.get(order);
+          if (!seen) {
+            seen = new Set<number>();
+            seenAlbumBuckets.set(order, seen);
+          }
+          if (!seen.has(albumId)) {
+            seen.add(albumId);
+            albumLatestNames[albumId] = row.album!;
+            albumLatestArtists[albumId] = row.artist;
+          }
+        }
+      }
+      summaryArtistNames = nextArtistNames;
+      summaryTrackTitles = nextTrackTitles;
+      summaryTrackArtists = nextTrackArtists;
+      summaryAlbumNames = nextAlbumNames;
+      summaryAlbumArtists = nextAlbumArtists;
+    }
+
+    const mediaKeys = new Set<string>();
+    const addMediaKeys = (
+      leaders: readonly StoryValue[],
+      songs: readonly HomeSong[],
+      albums: readonly StoryAlbum[],
+    ) => {
+      for (const l of leaders) mediaKeys.add('artist:' + l.key);
+      for (const s of songs) mediaKeys.add('track:' + s.key);
+      for (const a of albums) mediaKeys.add('album:' + a.key);
+    };
+
+    const months: HomeMonth[] = [];
+    for (const month of windowMonths(start, last)) {
+      const existing = finalizedMonths.get(month);
+      if (existing) {
+        addMediaKeys(existing.leaders, existing.songs, existing.albums);
+        months.push(existing);
+      } else {
+        const partial = isPartialMonth(month, first, last);
+        months.push({
+          month,
+          events: 0,
+          measured_ms: 0,
+          measured_events: 0,
+          active_days: 0,
+          partial,
+          supported: isSupportedMonth(partial, 0, 0),
+          leaders: [],
+          songs: [],
+          albums: [],
+        });
+      }
+    }
+
+    const summaryRankings = rows.length
+      ? selectRankings(
+          false,
+          wholeEvents,
+          wholeMs,
+          summaryAlbumNames,
+          summaryAlbumArtists,
+        )
+      : { leaders: [], songs: [], albums: [] };
+    if (rows.length) {
+      addMediaKeys(
+        summaryRankings.leaders,
+        summaryRankings.songs,
+        summaryRankings.albums,
+      );
+    }
+
+    const summary: HomeSummary = {
+      events: wholeEvents,
+      measured_ms: wholeMs,
+      measured_events: wholeMeasured,
+      active_days: wholeActiveDays,
+      months: finalizedMonths.size + (preWindowMonths?.size ?? 0),
+      ...summaryRankings,
+    };
+
     const musicArtists = new Map<string, string>();
     const trackLabels = new Map<string, { title: string; artist: string }>();
     const lastTrackRows = new Map<string, Observation>();
     const albumLabels = new Map<string, { name: string; artist: string }>();
-    type Bucket = {
-      artists: Values;
-      songs: Map<string, HomeSong>;
-      albums: Map<string, StoryAlbum>;
-      events: number;
-      ms: number;
-      measured: number;
-      days: Set<string>;
-    };
-    const newBucket = (): Bucket => ({
-      artists: new Map(),
-      songs: new Map(),
-      albums: new Map(),
-      events: 0,
-      ms: 0,
-      measured: 0,
-      days: new Set(),
-    });
-    const record = (
-      bucket: Bucket,
-      row: (typeof rows)[number],
-      day: string,
-      artist: { key: string; name: string },
-      trackKey: string,
-      rowAlbumKey: string | null,
-    ) => {
-      const ms = row.ms_played ?? 0;
-      bucket.events++;
-      bucket.ms += ms;
-      bucket.measured += row.ms_played === null ? 0 : 1;
-      bucket.days.add(day);
-      add(bucket.artists, artist.key, artist.name, 1, ms);
-      if (row.content_type !== 'music') return;
-      const song = bucket.songs.get(trackKey) ?? {
-        key: trackKey,
-        name: row.title,
-        artist: row.artist,
-        events: 0,
-        measured_ms: 0,
-      };
-      song.events++;
-      song.measured_ms += ms;
-      bucket.songs.set(trackKey, song);
-      if (rowAlbumKey && row.album) {
-        recordStoryAlbum(
-          bucket.albums,
-          albumLabels,
-          rowAlbumKey,
-          row.album,
-          row.artist,
-          ms,
-        );
-      }
-    };
-    const buckets = new Map<string, Bucket>();
-    let preWindow: Bucket | null = null;
-    const preWindowMonths = new Set<string>();
-    for (const row of rows) {
-      const day = data.local(row.occurred_at).day,
-        month = day.slice(0, 7);
-      const artist = data.resolveArtist(row),
-        trackKey = data.keyForTrack(row);
-      const rowAlbumKey =
-        row.content_type === 'music' && row.album
-          ? albumKey(row.artist, row.album)
-          : null;
-      if (row.content_type === 'music') {
-        if (!musicArtists.has(artist.key))
-          musicArtists.set(artist.key, artist.name);
-        if (!trackLabels.has(trackKey))
-          trackLabels.set(trackKey, { title: row.title, artist: row.artist });
-        lastTrackRows.set(trackKey, row);
-        if (art.canFallback)
-          art.captureCandidate(row, artist.key, trackKey, rowAlbumKey);
-      }
-      // Rows before the month window still count toward the summary.
-      if (start && month < start) {
-        preWindowMonths.add(month);
-        preWindow ??= newBucket();
-        record(preWindow, row, day, artist, trackKey, rowAlbumKey);
-        continue;
-      }
-      let bucket = buckets.get(month);
-      if (!bucket) {
-        bucket = newBucket();
-        buckets.set(month, bucket);
-      }
-      record(bucket, row, day, artist, trackKey, rowAlbumKey);
-    }
-    const whole = newBucket();
-    let wholeActiveDays = 0;
-    const mergeBucket = (b: Bucket) => {
-      whole.events += b.events;
-      whole.ms += b.ms;
-      whole.measured += b.measured;
-      wholeActiveDays += b.days.size;
-      for (const artist of b.artists.values())
-        add(
-          whole.artists,
-          artist.key,
-          artist.name,
-          artist.events,
-          artist.measured_ms,
-        );
-      for (const song of b.songs.values()) {
-        const existing = whole.songs.get(song.key);
-        if (existing) {
-          existing.events += song.events;
-          existing.measured_ms += song.measured_ms;
-        } else {
-          whole.songs.set(song.key, { ...song });
+    for (const mediaKey of mediaKeys) {
+      if (mediaKey.startsWith('artist:')) {
+        const k = mediaKey.slice(7);
+        const id = artistIds.get(k);
+        if (id !== undefined && artistMusicNames[id] !== undefined) {
+          musicArtists.set(k, artistMusicNames[id]);
+        }
+      } else if (mediaKey.startsWith('track:')) {
+        const k = mediaKey.slice(6);
+        const id = trackIds.get(k);
+        if (id !== undefined) {
+          trackLabels.set(k, {
+            title: trackWholeTitles[id],
+            artist: trackWholeArtists[id],
+          });
+          lastTrackRows.set(k, trackLastRows[id]);
+        }
+      } else if (mediaKey.startsWith('album:')) {
+        const k = mediaKey.slice(6);
+        const id = albumIds.get(k);
+        if (id !== undefined) {
+          albumLabels.set(k, {
+            name: albumLatestNames[id],
+            artist: albumLatestArtists[id],
+          });
         }
       }
-      for (const album of b.albums.values()) {
-        const existing = whole.albums.get(album.key);
-        if (existing) {
-          existing.events += album.events;
-          existing.measured_ms += album.measured_ms;
-        } else {
-          whole.albums.set(album.key, { ...album });
-        }
-      }
-    };
-    if (preWindow) mergeBucket(preWindow);
-    for (const bucket of buckets.values()) mergeBucket(bucket);
-    const mediaKeys = new Set<string>();
-    const shown = (b: Bucket | undefined) => {
-      const leaders = b
-        ? withTies(
-            topValues(b.artists, b.events, b.ms, LEADER_CAP),
-            LEADERS,
-            LEADER_CAP,
-          )
-        : [];
-      const songs = b ? topKByEvents(b.songs.values(), SONGS) : [];
-      const albums = b ? topKByEvents(b.albums.values(), ALBUMS) : [];
-      for (const l of leaders) mediaKeys.add('artist:' + l.key);
-      for (const s of songs) mediaKeys.add('track:' + s.key);
-      for (const a of albums) mediaKeys.add('album:' + a.key);
-      return { leaders, songs, albums };
-    };
-    const months: HomeMonth[] = [];
-    for (const month of windowMonths(start, last)) {
-      const b = buckets.get(month);
-      const partial = isPartialMonth(month, first, last);
-      const { leaders, songs, albums } = shown(b);
-      months.push({
-        month,
-        events: b?.events ?? 0,
-        measured_ms: b?.ms ?? 0,
-        measured_events: b?.measured ?? 0,
-        active_days: b?.days.size ?? 0,
-        partial,
-        supported: isSupportedMonth(partial, b?.events ?? 0, b?.days.size ?? 0),
-        leaders,
-        songs,
-        albums,
-      });
     }
-    const summary: HomeSummary = {
-      events: whole.events,
-      measured_ms: whole.ms,
-      measured_events: whole.measured,
-      active_days: wholeActiveDays,
-      months: buckets.size + preWindowMonths.size,
-      ...shown(rows.length ? whole : undefined),
-    };
+
     const media = art.resolveKeys(mediaKeys, {
       artists: musicArtists,
       tracks: trackLabels,

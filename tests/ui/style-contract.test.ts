@@ -20,8 +20,8 @@ const motion = cssFiles.filter((path) =>
 const UI = cssFiles.filter((path) => path.startsWith('src/components/ui/'));
 const normalize = (text: string) => text.trim().replace(/\s+/g, ' ');
 
-function parseSheet(path: string) {
-  const root = parse(read(path), { from: path });
+function parseCss(css: string, from?: string) {
+  const root = parse(css, from ? { from } : undefined);
   const rules: Rule[] = [];
   const declarations: {
     selector: string;
@@ -54,6 +54,8 @@ function parseSheet(path: string) {
   });
   return { root, rules, declarations };
 }
+
+const parseSheet = (path: string) => parseCss(read(path), path);
 
 const styles = new Map(cssFiles.map((path) => [path, parseSheet(path)]));
 const sheet = (path: string) => styles.get(path)!;
@@ -2015,36 +2017,113 @@ it('gives selects in the Favorites horizontal field row auto width so labels sta
   expect(selectDecls.width).toBe('auto');
 });
 
-it('gives selects in story-panel horizontal field rows auto width so labels stay on one line', () => {
-  const declarations = sheet(
-    'src/components/listening-stories.css',
-  ).declarations;
+type SheetDeclaration = ReturnType<typeof parseCss>['declarations'][number];
+
+const isUpTo480MediaBranch = (branch: string) => {
+  const normalized = normalize(branch).toLowerCase();
+  if (/\b(?:not|or)\b/.test(normalized)) return false;
+  const maxWidth = normalized.match(/\(\s*max-width\s*:\s*([\d.]+)px\s*\)/);
+  if (maxWidth && Number(maxWidth[1]) <= 480) return true;
+  const rangeLte = normalized.match(/\(\s*width\s*<=\s*([\d.]+)px\s*\)/);
+  if (rangeLte && Number(rangeLte[1]) <= 480) return true;
+  const rangeLt = normalized.match(/\(\s*width\s*<\s*([\d.]+)px\s*\)/);
+  if (rangeLt && Number(rangeLt[1]) <= 480) return true;
+  return false;
+};
+
+const isUpTo480Media = (at: string[]) =>
+  at.some((rule) => {
+    if (!rule.startsWith('@media ')) return false;
+    const branches = list.comma(rule.slice('@media '.length));
+    return branches.length > 0 && branches.every(isUpTo480MediaBranch);
+  });
+
+function assertStoryPanelHorizontalFieldRowContract(
+  declarations: SheetDeclaration[],
+) {
+  const above480 = (selector: string) =>
+    declarations.filter(
+      (d) =>
+        d.at.includes('@layer sections') &&
+        !isUpTo480Media(d.at) &&
+        list.comma(d.selector).includes(selector),
+    );
+
+  const labelDecls = above480('.story-panel > .story-fields > label');
   const fieldDecls = Object.fromEntries(
-    declarations
-      .filter(
-        (d) =>
-          d.at.includes('@layer sections') &&
-          list
-            .comma(d.selector)
-            .includes('.story-panel > .story-fields > label'),
-      )
-      .map((d) => [d.name, d.value]),
+    labelDecls.map((d) => [d.name, d.value]),
   );
   expect(fieldDecls['flex-direction']).toBe('row');
   expect(fieldDecls['align-items']).toBe('center');
+  expect(
+    labelDecls.filter(
+      (d) =>
+        (d.name === 'flex-direction' && d.value !== 'row') ||
+        (d.name === 'align-items' && d.value !== 'center'),
+    ),
+  ).toEqual([]);
 
+  const selectRows = above480('.story-panel > .story-fields > label > select');
   const selectDecls = Object.fromEntries(
-    declarations
-      .filter(
-        (d) =>
-          d.at.includes('@layer sections') &&
-          list
-            .comma(d.selector)
-            .includes('.story-panel > .story-fields > label > select'),
-      )
-      .map((d) => [d.name, d.value]),
+    selectRows.map((d) => [d.name, d.value]),
   );
   expect(selectDecls.width).toBe('auto');
+  expect(
+    selectRows.filter((d) => d.name === 'width' && d.value !== 'auto'),
+  ).toEqual([]);
+}
+
+it('gives selects in story-panel horizontal field rows auto width so labels stay on one line', () => {
+  assertStoryPanelHorizontalFieldRowContract(
+    sheet('src/components/listening-stories.css').declarations,
+  );
+});
+
+it('only exempts <= 480px media queries from the story-panel horizontal field row contract', () => {
+  const base = `
+    @layer sections {
+      .story-panel > .story-fields > label {
+        flex-direction: row;
+        align-items: center;
+      }
+      .story-panel > .story-fields > label > select {
+        width: auto;
+      }
+  `;
+
+  const allowedMobile = `${base}
+      @media (max-width: 480px) {
+        .story-panel > .story-fields > label {
+          flex-direction: column;
+          align-items: stretch;
+        }
+        .story-panel > .story-fields > label > select {
+          width: 100%;
+        }
+      }
+    }
+  `;
+  expect(() =>
+    assertStoryPanelHorizontalFieldRowContract(
+      parseCss(allowedMobile).declarations,
+    ),
+  ).not.toThrow();
+
+  for (const override of [
+    `@media (max-width: 750px) { .story-panel > .story-fields > label { flex-direction: column; } }`,
+    `@media (max-width: 481px) { .story-panel > .story-fields > label { align-items: stretch; } }`,
+    `@media (max-width: 750px) { .story-panel > .story-fields > label > select { width: 100%; } }`,
+    `@media (min-width: 481px) { .story-panel > .story-fields > label > select { width: 100%; } }`,
+    `@media (max-width: 480px), (pointer: coarse) { .story-panel > .story-fields > label { flex-direction: column; } }`,
+  ]) {
+    expect(
+      () =>
+        assertStoryPanelHorizontalFieldRowContract(
+          parseCss(`${base}${override}}`).declarations,
+        ),
+      override,
+    ).toThrow();
+  }
 });
 
 it('centralizes three-state horizontal overflow mask-image fades in ui-overflow-fade primitive', () => {

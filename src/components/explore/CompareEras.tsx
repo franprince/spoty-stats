@@ -309,20 +309,22 @@ export function CompareEras({
             {comparison.data && <MomentReplay moment={moment} />}
           </div>
           {pairPresets.length > 0 && (
-            <Chips label="Quick era presets" className="duo-presets">
-              {pairPresets.map((preset) => (
-                <Chip
-                  key={preset.id}
-                  selected={
-                    comparePeriodsKey(draftPeriods) ===
-                    comparePeriodsKey(preset.periods)
-                  }
-                  onClick={() => updateDraft(preset.periods)}
-                >
-                  {preset.label}
-                </Chip>
-              ))}
-            </Chips>
+            <div className="duo-presets">
+              <Chips label="Quick era presets" className="is-segmented">
+                {pairPresets.map((preset) => (
+                  <Chip
+                    key={preset.id}
+                    selected={
+                      comparePeriodsKey(draftPeriods) ===
+                      comparePeriodsKey(preset.periods)
+                    }
+                    onClick={() => updateDraft(preset.periods)}
+                  >
+                    {preset.label}
+                  </Chip>
+                ))}
+              </Chips>
+            </div>
           )}
         </div>
         <div className="duo-decks">
@@ -600,7 +602,7 @@ export function CompareEras({
               <div className="explore-leader-toolbar">
                 <Chips
                   label="Filter artist shifts"
-                  className="explore-leader-filters"
+                  className="is-segmented explore-leader-filters"
                 >
                   {LEADER_FILTERS.map((option) => (
                     <Chip

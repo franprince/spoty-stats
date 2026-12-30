@@ -245,6 +245,7 @@ describe('CompareEras filters, sorting, and drill-downs', () => {
     const filterGroup = screen.getByRole('group', {
       name: 'Filter artist shifts',
     });
+    expect(filterGroup).toHaveClass('ui-chips', 'is-segmented');
 
     await user.click(
       within(filterGroup).getByRole('button', { name: 'Rising' }),

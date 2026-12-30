@@ -147,7 +147,7 @@ export function Rankings({
         <h2>{title}</h2>
       </div>
       <div
-        className="ranking-category-frame"
+        className="ui-overflow-fade-frame ranking-category-frame"
         data-more-start={categoryMore.start ? '' : undefined}
         data-more-end={categoryMore.end ? '' : undefined}
       >

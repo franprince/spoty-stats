@@ -75,6 +75,8 @@ export function EntityDetails({
   close,
   returnFocusTo,
   onOpenJourney,
+  onOpenActivityDay,
+  onOpenLifeChapter,
 }: {
   kind: CatalogKind;
   item: EntityDetailItem;
@@ -83,6 +85,8 @@ export function EntityDetails({
   close: () => void;
   returnFocusTo?: RefObject<HTMLElement | null>;
   onOpenJourney?: (artistKey: string) => void;
+  onOpenActivityDay?: (day: string) => void;
+  onOpenLifeChapter?: (chapterId: string) => void;
 }) {
   const rootKey = `${kind}:${item.key}`;
   const [nav, setNav] = useState<{
@@ -392,6 +396,7 @@ export function EntityDetails({
                   name={data.name ?? activeItem.name}
                   query={query}
                   color={identityColor(data.key ?? activeItem.key)}
+                  onOpenLifeChapter={onOpenLifeChapter}
                 />
               )}
               {data && activeKind !== 'album' && (
@@ -401,6 +406,7 @@ export function EntityDetails({
                   name={data.name ?? activeItem.name}
                   query={query}
                   onThisDay={data.on_this_day}
+                  onOpenActivityDay={onOpenActivityDay}
                 />
               )}
               {data && activeKind !== 'track' && (

@@ -96,7 +96,11 @@ test('pages every ranked track in the report order, with ties in one stable orde
   // The report keeps its 100 leaders and they are the head of the same ranking.
   expect(report.tracks).toHaveLength(100);
   expect(report.tracks).toEqual(
-    paged.slice(0, 100).map(({ rank, ...item }) => (void rank, item)),
+    paged
+      .slice(0, 100)
+      .map(
+        ({ rank, artist_key, ...item }) => (void rank, void artist_key, item),
+      ),
   );
   expect(report.summary.unique_tracks).toBe(130);
   expect(analytics.rankings(filters(), request('artists')).total).toBe(
@@ -243,9 +247,17 @@ test('a grouped artist is found by any member name and decorated like the report
   for (const kind of ['tracks', 'artists', 'albums'] as const) {
     const page: RankingPage = await get('/api/rankings?kind=' + kind);
     expect(page.items).toEqual(
-      report[kind].map((item: object, index: number) => ({
+      report[kind].map((item: { artist: string }, index: number) => ({
         ...item,
         rank: index + 1,
+        ...(kind === 'artists'
+          ? {}
+          : {
+              artist_key:
+                report.artists.find(
+                  (a: { name: string }) => a.name === item.artist,
+                )?.key ?? item.artist,
+            }),
       })),
     );
   }
@@ -305,6 +317,8 @@ test('ranking requests are validated and canonicalized before the cache', async 
     offset: 0,
     limit: 100,
     items: [],
+    period: { from: null, to: null },
+    selection: { events: 0, measured_ms: 0 },
   });
 });
 
@@ -402,7 +416,9 @@ test('unmeasured listens add a separate track-length estimate without changing t
         .items.map((item) => [item.estimated_ms, item.estimated_events]),
     ).toEqual(tracks.map((item) => [item.estimated_ms, item.estimated_events]));
   expect(report.tracks).toEqual(
-    tracks.map(({ rank, ...item }) => (void rank, item)),
+    tracks.map(
+      ({ rank, artist_key, ...item }) => (void rank, void artist_key, item),
+    ),
   );
   // Per-entry estimates add up to the summary, which uses the same rule.
   const sum = (key: 'estimated_ms' | 'estimated_events') =>
@@ -564,4 +580,30 @@ test('sort=measured_time ranks by measured_ms, then count, then key, without fol
   expect(ok.status).toBe(200);
   const body = (await ok.json()) as RankingPage;
   expect(body.items[0].name).toBe('Song 2');
+  expect(body.period).toEqual({ from: null, to: null });
+  expect(body.selection).toEqual({
+    events: 12,
+    measured_ms: 4 * 100000 + 2 * 600000 + 2 * 250000 + 500000,
+  });
+  expect(body.items[0].artist_key).toBe('artist long');
+});
+
+test('rankings include resolved period, selection totals, and artist_key on tracks and albums', () => {
+  const db = memory();
+  importHistory(db, 'history.json', [
+    play(1, { ts: '2025-02-01T10:00:00Z', ms_played: 180000 }, 'Björk'),
+    play(1, { ts: '2025-02-02T10:00:00Z', ms_played: 240000 }, 'Björk'),
+    play(2, { ts: '2025-03-10T10:00:00Z', ms_played: 120000 }, 'Other Artist'),
+  ]);
+  const analytics = createAnalytics(db);
+  const feb = filters('range=custom&from=2025-02-01&to=2025-02-28');
+  const tracks = analytics.rankings(feb, request('tracks'));
+  const albums = analytics.rankings(feb, request('albums'));
+  const artists = analytics.rankings(feb, request('artists'));
+
+  expect(tracks.period).toEqual({ from: '2025-02-01', to: '2025-02-28' });
+  expect(tracks.selection).toEqual({ events: 2, measured_ms: 420000 });
+  expect(tracks.items[0].artist_key).toBe(artists.items[0].key);
+  expect(albums.items[0].artist_key).toBe(artists.items[0].key);
+  expect(artists.items[0].artist_key).toBeUndefined();
 });

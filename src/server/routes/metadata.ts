@@ -46,6 +46,7 @@ export async function routeMetadata(
       body.id,
       body.image,
       req.method === 'DELETE',
+      catalog,
     );
     return json({ updated: true });
   }

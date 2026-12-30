@@ -10,10 +10,9 @@ import { ErrorBoundary } from '../ui';
 import { lazyWithRetry } from '../../lib/lazy-recovery';
 
 // The share card and its PNG exporter load only when the card is asked for.
-const MonthCard = lazyWithRetry(
-  () => import('./MonthCard').then((module) => ({ default: module.MonthCard })),
-  { key: 'home-month-card' },
-);
+const MonthCard = lazyWithRetry(() => import('./MonthCard'), 'MonthCard', {
+  key: 'home-month-card',
+});
 
 /**
  * Under the deck, with a month on it: what only a month has (its story, its

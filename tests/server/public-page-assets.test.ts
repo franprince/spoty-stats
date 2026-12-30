@@ -54,8 +54,8 @@ describe('public page build files', () => {
         'Could not sign out',
         'route-moments',
         'route-explore',
+        'route-data',
         'route-sign-in',
-        'archive-filters',
         'Main navigation',
       ];
       for (const marker of forbiddenMarkers) {

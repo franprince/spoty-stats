@@ -19,10 +19,12 @@ export function Moments({
   recovery,
   day,
   onDayChange,
+  onOpenActivityDay,
 }: PanelProps & {
   section: string;
   day?: string;
   onDayChange?: (day: string | null) => void;
+  onOpenActivityDay?: (day: string) => void;
 }) {
   const current = sections.find((item) => item.id === section) ?? sections[0];
   const props = {
@@ -79,6 +81,7 @@ export function Moments({
               {...props}
               day={day}
               onDayChange={onDayChange}
+              onOpenActivityDay={onOpenActivityDay}
               onAllHistory={toAllHistory}
               carried={carried}
             />

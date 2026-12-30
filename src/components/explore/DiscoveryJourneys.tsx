@@ -1,7 +1,8 @@
 import { identityColor } from '../motion/identityColor';
 import { calendarJourney } from '../motion/journey';
 import { QueryFeedback } from '../QueryFeedback';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import type { PointerEvent } from 'react';
 import { ArrowRight, CalendarHeart, ChevronLeft, Search } from 'lucide-react';
 import { number } from '../../api';
 import { navigation, writeUrlParam } from '../../navigation';
@@ -46,6 +47,7 @@ export function DiscoveryJourneys({
 }) {
   const details = useEntityDetails();
   const openEntity = details?.openEntityDetails;
+  const picksLabelId = useId();
   const [journeySearch, setJourneySearch] = useState('');
   const debouncedSearch = useDebouncedValue(journeySearch.trim());
   const [searchForKey, setSearchForKey] = useState(debouncedSearch);
@@ -85,6 +87,10 @@ export function DiscoveryJourneys({
     key: string;
     month: string;
   } | null>(null);
+  const scrubbingRef = useRef<{
+    active: boolean;
+    pointerId: number | undefined;
+  }>({ active: false, pointerId: undefined });
   const selectedIndex =
     selectedMonth?.key === journey?.key
       ? Math.max(
@@ -93,6 +99,62 @@ export function DiscoveryJourneys({
         )
       : 0;
   const selected = months[selectedIndex];
+  const selectMonthFromPointer = (event: PointerEvent<SVGSVGElement>) => {
+    if (!journey || months.length === 0) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const scale =
+      rect.height > 0
+        ? Math.min(rect.width / 720, rect.height / 180)
+        : rect.width / 720;
+    const plotWidth = 720 * scale;
+    const plotLeft = rect.left + (rect.width - plotWidth) / 2;
+    const index =
+      months.length === 1
+        ? 0
+        : Math.min(
+            months.length - 1,
+            Math.floor(
+              Math.max(0, Math.min(1, (event.clientX - plotLeft) / plotWidth)) *
+                months.length,
+            ),
+          );
+    const month = months[index];
+    if (month) setSelectedMonth({ key: journey.key, month: month.month });
+  };
+  const handleChartPointerDown = (event: PointerEvent<SVGSVGElement>) => {
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    if (!journey || months.length === 0) return;
+    scrubbingRef.current = { active: true, pointerId: event.pointerId };
+    try {
+      event.currentTarget.setPointerCapture?.(event.pointerId);
+    } catch {
+      // Synthetic pointer events without an active pointer id cannot be captured.
+    }
+    selectMonthFromPointer(event);
+  };
+  const handleChartPointerMove = (event: PointerEvent<SVGSVGElement>) => {
+    if (
+      !scrubbingRef.current.active ||
+      scrubbingRef.current.pointerId !== event.pointerId
+    )
+      return;
+    selectMonthFromPointer(event);
+  };
+  const handleChartPointerEnd = (event: PointerEvent<SVGSVGElement>) => {
+    if (
+      !scrubbingRef.current.active ||
+      scrubbingRef.current.pointerId !== event.pointerId
+    )
+      return;
+    scrubbingRef.current = { active: false, pointerId: undefined };
+    try {
+      if (event.currentTarget.hasPointerCapture?.(event.pointerId))
+        event.currentTarget.releasePointerCapture?.(event.pointerId);
+    } catch {
+      // Ignore release errors if pointer capture was already lost.
+    }
+  };
   if (!active) return null;
   return (
     <section className="ui-panel ui-section-body is-tool explore-journeys">
@@ -149,23 +211,34 @@ export function DiscoveryJourneys({
         aria-busy={journeys.isPlaceholderData}
       >
         {!!journeys.data?.choices.length && (
-          <div className="explore-artist-strip" aria-label="Artist choices">
-            {journeys.data.choices.slice(0, 6).map((item) => (
-              <button
-                className={journey?.key === item.key ? 'selected' : ''}
-                key={item.key}
-                onClick={() => selectArtist(item.key)}
-                aria-pressed={journey?.key === item.key}
-              >
-                <Artwork
-                  item={item.catalog}
-                  name={item.name}
-                  artistKey={item.key}
-                  linked={false}
-                />
-                <span>{item.name}</span>
-              </button>
-            ))}
+          <div className="explore-artist-picks">
+            <span className="explore-artist-picks-label" id={picksLabelId}>
+              {debouncedSearch ? 'Top matches' : 'Quick picks'}
+            </span>
+            <div
+              className="explore-artist-strip"
+              role="group"
+              aria-labelledby={picksLabelId}
+            >
+              {journeys.data.choices.slice(0, 6).map((item) => (
+                <button
+                  type="button"
+                  className={journey?.key === item.key ? 'selected' : ''}
+                  key={item.key}
+                  onClick={() => selectArtist(item.key)}
+                  aria-pressed={journey?.key === item.key}
+                  title={item.name}
+                >
+                  <Artwork
+                    item={item.catalog}
+                    name={item.name}
+                    artistKey={item.key}
+                    linked={false}
+                  />
+                  <span>{item.name}</span>
+                </button>
+              ))}
+            </div>
           </div>
         )}
         {isEmpty &&
@@ -206,6 +279,7 @@ export function DiscoveryJourneys({
                 />
                 {!journey.catalog?.image && (
                   <ArtworkLookup
+                    key={`artist:${journey.catalog?.id ?? journey.key}`}
                     kind="artist"
                     id={journey.catalog?.id ?? null}
                   />
@@ -251,6 +325,10 @@ export function DiscoveryJourneys({
               viewBox="0 0 720 180"
               role="img"
               aria-label="Monthly recorded events, including months with no recorded artist events"
+              onPointerDown={handleChartPointerDown}
+              onPointerMove={handleChartPointerMove}
+              onPointerUp={handleChartPointerEnd}
+              onPointerCancel={handleChartPointerEnd}
             >
               {months.map((month, index) => (
                 <rect
@@ -331,12 +409,25 @@ export function DiscoveryJourneys({
             </div>
             {journey.returns.length ? (
               <div className="explore-return-grid">
-                {journey.returns.map((item) => (
-                  <div key={item.day}>
-                    <strong>{number(item.days_away)} days</strong>
-                    <span>away before {item.day}</span>
-                  </div>
-                ))}
+                {journey.returns.map((item) => {
+                  const returnMonth = item.day.slice(0, 7);
+                  return (
+                    <button
+                      type="button"
+                      key={item.day}
+                      aria-pressed={selected?.month === returnMonth}
+                      onClick={() =>
+                        setSelectedMonth({
+                          key: journey.key,
+                          month: returnMonth,
+                        })
+                      }
+                    >
+                      <strong>{number(item.days_away)} days</strong>
+                      <span>away before {item.day}</span>
+                    </button>
+                  );
+                })}
               </div>
             ) : (
               <p className="explore-footnote">

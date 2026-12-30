@@ -1,8 +1,9 @@
 import type { ListeningInsights } from '../../shared/insights';
 import { number } from '../../api';
 import type { EntityName } from './types';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import type { CSSProperties } from 'react';
+import { useHorizontalOverflow } from '../ui';
 import { percent } from './format';
 import { useRovingGrid } from '../use-roving-grid';
 
@@ -30,8 +31,9 @@ export function WeeklyPulse({
   name: EntityName;
 }) {
   const [selectedCell, setSelectedCell] = useState<number | null>(null);
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const [more, setMore] = useState({ start: false, end: false });
+  const { ref, node, more } = useHorizontalOverflow<HTMLDivElement>(
+    heatmap.length,
+  );
   const maxCell = Math.max(1, ...heatmap.map((cell) => cell.count));
   const peakIndex = heatmap.reduce(
     (peak, cell, index, cells) =>
@@ -49,41 +51,20 @@ export function WeeklyPulse({
   // horizontally, without scrolling the page or overriding a manual selection.
   useLayoutEffect(() => {
     if (selectedCell !== null) return;
-    const scroller = scrollRef.current;
-    if (!scroller || scroller.scrollWidth <= scroller.clientWidth + 1) return;
-    const peak = scroller.querySelector<HTMLElement>(
+    if (!node || node.scrollWidth <= node.clientWidth + 1) return;
+    const peak = node.querySelector<HTMLElement>(
       '.heatmap-cell[aria-pressed="true"]',
     );
     if (!peak) return;
-    const frame = scroller.getBoundingClientRect();
+    const frame = node.getBoundingClientRect();
     const box = peak.getBoundingClientRect();
-    const corner = scroller.querySelector<HTMLElement>('.heatmap-corner');
+    const corner = node.querySelector<HTMLElement>('.heatmap-corner');
     const stickyWidth = corner?.getBoundingClientRect().width ?? 0;
-    const left = box.left - frame.left + scroller.scrollLeft;
-    scroller.scrollTo?.({
+    const left = box.left - frame.left + node.scrollLeft;
+    node.scrollTo?.({
       left: Math.max(0, left - (frame.width + stickyWidth - box.width) / 2),
     });
-  }, [peakIndex, selectedCell, heatmap.length]);
-
-  useEffect(() => {
-    const scroller = scrollRef.current;
-    if (!scroller || typeof ResizeObserver === 'undefined') return;
-    const read = () => {
-      const start = scroller.scrollLeft > 1;
-      const end =
-        scroller.scrollLeft + scroller.clientWidth < scroller.scrollWidth - 1;
-      setMore((was) =>
-        was.start === start && was.end === end ? was : { start, end },
-      );
-    };
-    const observer = new ResizeObserver(read);
-    observer.observe(scroller);
-    scroller.addEventListener('scroll', read, { passive: true });
-    return () => {
-      observer.disconnect();
-      scroller.removeEventListener('scroll', read);
-    };
-  }, [heatmap.length]);
+  }, [node, peakIndex, selectedCell, heatmap.length]);
 
   return (
     <section className="ui-panel">
@@ -117,7 +98,7 @@ export function WeeklyPulse({
         data-more-start={more.start ? '' : undefined}
         data-more-end={more.end ? '' : undefined}
       >
-        <div ref={scrollRef} className="heatmap-scroll">
+        <div ref={ref} className="heatmap-scroll">
           <div
             className="listening-heatmap"
             aria-label="Listening events by weekday and hour"

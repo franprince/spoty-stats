@@ -1,4 +1,5 @@
 import type { Database } from 'bun:sqlite';
+import { isValidIsoDate } from '../../shared/calendar';
 import { rollingRanges } from '../../shared/types';
 import type {
   ContentType,
@@ -13,6 +14,7 @@ import type {
 } from '../../shared/types';
 import {
   isMetadataRankingKind,
+  type EntityRankingKind,
   type RankingKind,
   type RankingPage,
 } from '../../shared/rankings';
@@ -48,13 +50,16 @@ import { buildWeeklyFavorites } from './weekly';
 import { createHistorySearch } from './history-search';
 import {
   buildEntityDetails,
-  buildEntityDetailsIndex,
   buildEntityOnThisDayIndex,
-  type EntityDetailsIndex,
+  buildMonthlyRankIndex,
+  estimateEntityDetailsBytes,
+  normalizeEntityKey,
   type EntityOnThisDayIndex,
+  type MonthlyRankIndex,
 } from './details';
 import {
   byEvents,
+  byMeasuredTime,
   pageRanking,
   rankingSearchText,
   rankSelection,
@@ -74,19 +79,28 @@ export function createAnalytics(db: Database, clock = Date.now) {
     lists: RankedSelection;
     /** Normalized search text per entry, built on the first search of a kind. */
     searchText: Partial<Record<RankingKind, string[]>>;
+    /** Measured-time orderings and search text, built lazily when requested. */
+    measuredLists: Partial<
+      Record<EntityRankingKind, RankedSelection[EntityRankingKind]>
+    >;
+    measuredSearchText: Partial<Record<EntityRankingKind, string[]>>;
   };
   // Full rankings are counted once per selection, then shared by the report
   // and by every page and search of /api/rankings.
   const rankedCache = new MemoryCache<Ranked>(16 * 1024 * 1024, 4);
-  // Entity row buckets and monthly chart ranks are built lazily on the first
-  // detail lookup for a selection and entity kind, then reused across clicks.
-  const entityDetailsCache = new MemoryCache<EntityDetailsIndex>(
-    16 * 1024 * 1024,
-    9,
-  );
+  // Per-entity detail responses are computed on demand and cached in a small
+  // LRU so switching between artists, tracks, and albums avoids rescanning and
+  // cross-kind evictions.
+  const entityDetailsCache = new MemoryCache<EntityDetails>(1024 * 1024, 64);
   // Artwork-free on-this-day top-three index per selection and local date,
   // shared across artist and track detail lookups without rescanning rows.
   const onThisDayCache = new MemoryCache<EntityOnThisDayIndex>(1024 * 1024, 8);
+  // Compact per-selection, per-kind monthly count distributions shared across
+  // uncached entity detail clicks so monthly ranks avoid rescanning the archive.
+  const monthlyRankCache = new MemoryCache<MonthlyRankIndex>(
+    2 * 1024 * 1024,
+    12,
+  );
   const calendars = new MemoryCache<ReturnType<typeof calendar>>(2, 2);
   function localCalendar(timezone: string) {
     let local = calendars.get(timezone);
@@ -144,6 +158,7 @@ export function createAnalytics(db: Database, clock = Date.now) {
     rankedCache.clear();
     entityDetailsCache.clear();
     onThisDayCache.clear();
+    monthlyRankCache.clear();
     historySearch.clear();
     albumKey = createAlbumKeyMemoizer();
     aliases = trackGroupAliases(db);
@@ -299,22 +314,139 @@ export function createAnalytics(db: Database, clock = Date.now) {
     } else {
       let lo = 0;
       let hi = contentRows.length;
-      const fromMs = from ? Date.parse(from + 'T00:00:00Z') : Number.NaN;
-      const toMs = to ? Date.parse(to + 'T00:00:00Z') : Number.NaN;
-      if ((!from || !Number.isNaN(fromMs)) && (!to || !Number.isNaN(toMs))) {
-        if (from) lo = lowerBound(contentRows, fromMs - MS_PER_DAY);
-        if (to) hi = upperBound(contentRows, toMs + 2 * MS_PER_DAY);
+      let innerLo = 0;
+      let innerHi = contentRows.length;
+      const fromMs =
+        from && isValidIsoDate(from)
+          ? Date.parse(from + 'T00:00:00Z')
+          : Number.NaN;
+      const toMs =
+        to && isValidIsoDate(to) ? Date.parse(to + 'T00:00:00Z') : Number.NaN;
+      const validBounds =
+        (!from || !Number.isNaN(fromMs)) && (!to || !Number.isNaN(toMs));
+      if (validBounds) {
+        if (from) {
+          lo = lowerBound(contentRows, fromMs - MS_PER_DAY);
+          innerLo = lowerBound(contentRows, fromMs + MS_PER_DAY);
+        }
+        if (to) {
+          innerHi = lowerBound(contentRows, toMs);
+          hi = upperBound(contentRows, toMs + 2 * MS_PER_DAY);
+        }
       }
-      rows = [];
-      for (let i = lo; i < hi; i++) {
-        const row = contentRows[i];
-        if (
-          filters.minimum_ms !== 0 &&
-          (row.ms_played === null || row.ms_played < filters.minimum_ms)
-        )
-          continue;
-        const day = local(row.occurred_at).day;
-        if ((!from || day >= from) && (!to || day <= to)) rows.push(row);
+      if (!validBounds || innerLo >= innerHi) {
+        rows = [];
+        for (let i = lo; i < hi; i++) {
+          const row = contentRows[i];
+          if (
+            filters.minimum_ms !== 0 &&
+            (row.ms_played === null || row.ms_played < filters.minimum_ms)
+          )
+            continue;
+          const day = local(row.occurred_at).day;
+          if ((!from || day >= from) && (!to || day <= to)) rows.push(row);
+        }
+      } else if (filters.minimum_ms === 0) {
+        let sliceStart = innerLo;
+        let leftMatches: Observation[] | null = null;
+        if (from) {
+          for (let i = lo; i < innerLo; i++) {
+            const row = contentRows[i];
+            if (local(row.occurred_at).day >= from) {
+              if (leftMatches !== null) leftMatches.push(row);
+              else if (sliceStart === innerLo) sliceStart = i;
+            } else if (sliceStart !== innerLo && leftMatches === null) {
+              leftMatches = contentRows.slice(sliceStart, i);
+            }
+          }
+        }
+        let rightEnd = innerHi;
+        let rightEnded = false;
+        let rightMatches: Observation[] | null = null;
+        if (to) {
+          for (let i = innerHi; i < hi; i++) {
+            const row = contentRows[i];
+            if (local(row.occurred_at).day <= to) {
+              if (rightMatches !== null) {
+                rightMatches.push(row);
+              } else if (!rightEnded) {
+                rightEnd = i + 1;
+              } else {
+                rightMatches = contentRows.slice(innerHi, rightEnd);
+                rightMatches.push(row);
+              }
+            } else {
+              rightEnded = true;
+            }
+          }
+        }
+        if (leftMatches === null && rightMatches === null) {
+          rows = contentRows.slice(sliceStart, rightEnd);
+        } else {
+          const leftCount = leftMatches
+            ? leftMatches.length
+            : innerLo - sliceStart;
+          const innerCount = innerHi - innerLo;
+          const rightCount = rightMatches
+            ? rightMatches.length
+            : rightEnd - innerHi;
+          rows = new Array<Observation>(leftCount + innerCount + rightCount);
+          let out = 0;
+          if (leftMatches) {
+            for (let i = 0; i < leftMatches.length; i++) {
+              rows[out++] = leftMatches[i];
+            }
+          } else {
+            for (let i = sliceStart; i < innerLo; i++) {
+              rows[out++] = contentRows[i];
+            }
+          }
+          for (let i = innerLo; i < innerHi; i++) {
+            rows[out++] = contentRows[i];
+          }
+          if (rightMatches) {
+            for (let i = 0; i < rightMatches.length; i++) {
+              rows[out++] = rightMatches[i];
+            }
+          } else {
+            for (let i = innerHi; i < rightEnd; i++) {
+              rows[out++] = contentRows[i];
+            }
+          }
+        }
+      } else {
+        const minMs = filters.minimum_ms;
+        rows = [];
+        if (from) {
+          for (let i = lo; i < innerLo; i++) {
+            const row = contentRows[i];
+            if (
+              row.ms_played !== null &&
+              row.ms_played >= minMs &&
+              local(row.occurred_at).day >= from
+            ) {
+              rows.push(row);
+            }
+          }
+        }
+        for (let i = innerLo; i < innerHi; i++) {
+          const row = contentRows[i];
+          if (row.ms_played !== null && row.ms_played >= minMs) {
+            rows.push(row);
+          }
+        }
+        if (to) {
+          for (let i = innerHi; i < hi; i++) {
+            const row = contentRows[i];
+            if (
+              row.ms_played !== null &&
+              row.ms_played >= minMs &&
+              local(row.occurred_at).day <= to
+            ) {
+              rows.push(row);
+            }
+          }
+        }
       }
     }
     const result = { rows, contentRows, from, to };
@@ -332,7 +464,12 @@ export function createAnalytics(db: Database, clock = Date.now) {
         firstArtistTimestamps: firstArtistForContent(filters.content),
         albumKey,
       });
-      entry = { lists, searchText: {} };
+      entry = {
+        lists,
+        searchText: {},
+        measuredLists: {},
+        measuredSearchText: {},
+      };
       // Entries mostly reference strings held by the observation snapshot; the
       // weight covers the objects, album keys and the lazily built search text.
       const entries = Object.values(lists).reduce(
@@ -476,6 +613,15 @@ export function createAnalytics(db: Database, clock = Date.now) {
     };
   }
   return {
+    cachedCoverage: (): Coverage | null => {
+      const revision = Number(readState(db, 'revision'));
+      return lastRevision === revision && archiveCoverage
+        ? {
+            ...archiveCoverage,
+            sources: archiveCoverage.sources.map((s) => ({ ...s })),
+          }
+        : null;
+    },
     statisticalEvents: (): readonly Observation[] => {
       loadSnapshot();
       return statisticalAll;
@@ -491,12 +637,25 @@ export function createAnalytics(db: Database, clock = Date.now) {
     chapterSummary,
     /** One page of a selection's full ranking, searched across every entry. */
     rankings: (filters: Filters, request: RankingRequest): RankingPage => {
-      const { kind } = request;
+      const { kind, sort } = request;
       // Genres and decades follow the catalog revision as well; they are
       // never held in the ranked selection (see ../metadata-rankings).
       if (isMetadataRankingKind(kind))
         throw new Error('This ranking is counted from the saved catalog.');
       const { entry } = ranked(filters);
+      if (sort === 'measured_time') {
+        const items = (entry.measuredLists[kind] ??= [
+          ...entry.lists[kind],
+        ].sort(byMeasuredTime));
+        return pageRanking(
+          items,
+          () =>
+            (entry.measuredSearchText[kind] ??= items.map((item) =>
+              rankingSearchText(kind, item, artistGroupMembers),
+            )),
+          { ...request, kind },
+        );
+      }
       const items = entry.lists[kind];
       return pageRanking(
         items,
@@ -528,45 +687,78 @@ export function createAnalytics(db: Database, clock = Date.now) {
       key: string,
     ): EntityDetails | null => {
       const selected = select(filters);
-      const indexKey = `${kind}:${selected.key}`;
-      let index = entityDetailsCache.get(indexKey);
-      if (!index) {
-        index = buildEntityDetailsIndex(
-          kind,
-          selected.rows,
-          keyForTrack,
-          resolveArtist,
-          selected.local,
-          albumKey,
-        );
-        entityDetailsCache.set(indexKey, index, index.estimatedBytes);
-      }
-      let onThisDay: EntityOnThisDayIndex | undefined;
-      if (kind !== 'album') {
-        onThisDay = onThisDayCache.get(selected.key);
-        if (!onThisDay) {
-          onThisDay = buildEntityOnThisDayIndex(
-            selected.rows,
-            selected.today,
-            selected.local,
-            resolveArtist,
-            keyForTrack,
-          );
-          onThisDayCache.set(selected.key, onThisDay, onThisDay.estimatedBytes);
-        }
-      }
-      return buildEntityDetails(
+      const normalizedKey = normalizeEntityKey(
         filters,
         kind,
         key,
-        index,
+        aliases,
+        resolveArtist,
+      );
+      const cacheKey = `${kind}:${normalizedKey}:${selected.key}`;
+      const cached = entityDetailsCache.get(cacheKey);
+      if (cached) return cached;
+      const getOnThisDay =
+        kind !== 'album'
+          ? () => {
+              let onThisDay = onThisDayCache.get(selected.key);
+              if (!onThisDay) {
+                onThisDay = buildEntityOnThisDayIndex(
+                  selected.rows,
+                  selected.today,
+                  selected.local,
+                  resolveArtist,
+                  keyForTrack,
+                );
+                onThisDayCache.set(
+                  selected.key,
+                  onThisDay,
+                  onThisDay.estimatedBytes,
+                );
+              }
+              return onThisDay;
+            }
+          : undefined;
+      const monthlyRankKey = `${kind}:${selected.key}`;
+      const getMonthlyRanks = () => {
+        let monthlyRanks = monthlyRankCache.get(monthlyRankKey);
+        if (!monthlyRanks) {
+          monthlyRanks = buildMonthlyRankIndex(
+            selected.rows,
+            kind,
+            keyForTrack,
+            resolveArtist,
+            selected.local,
+            albumKey,
+          );
+          monthlyRankCache.set(
+            monthlyRankKey,
+            monthlyRanks,
+            monthlyRanks.estimatedBytes,
+          );
+        }
+        return monthlyRanks;
+      };
+      const detail = buildEntityDetails(
+        filters,
+        kind,
+        normalizedKey,
+        selected.rows,
         aliases,
         keyForTrack,
         resolveArtist,
         selected.local,
         albumKey,
-        onThisDay,
+        getOnThisDay,
+        getMonthlyRanks,
       );
+      if (detail) {
+        entityDetailsCache.set(
+          cacheKey,
+          detail,
+          estimateEntityDetailsBytes(detail),
+        );
+      }
+      return detail;
     },
     history: (filters: Filters, offset: number, limit: number, search = '') => {
       const term = normalize(search);

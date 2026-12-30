@@ -1,13 +1,6 @@
 import { addExclusion } from '../../src/server/exclusions';
 import { afterEach, expect, test } from 'bun:test';
-import {
-  mkdtempSync,
-  readdirSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { openDatabase, readState } from '../../src/server/database';
 import {
@@ -17,6 +10,7 @@ import {
   soundtrackEvent as event,
   trackDatabase,
 } from './fixtures/database';
+import { createTempDir, removeTempDirs } from './fixtures/temp-dir';
 import { importHistory } from '../../src/server/importer';
 import {
   artistResolver,
@@ -29,7 +23,9 @@ import { sharedCalendar } from '../../src/server/analytics';
 import { genreAllocator } from '../../src/server/genre-attribution';
 import {
   buildSoundtrackPreviewSnapshot,
+  createSoundtrackPreviewContext,
   soundtrackOptions,
+  SoundtrackValidationError,
   soundtrackSetup,
 } from '../../src/server/soundtrack';
 import { createVideos } from '../../src/server/videos';
@@ -42,12 +38,8 @@ import type {
   SoundtrackStep,
 } from '../../src/shared/soundtrack';
 
-const directories: string[] = [];
 afterEach(closeDatabases);
-afterEach(() => {
-  for (const dir of directories.splice(0))
-    rmSync(dir, { recursive: true, force: true });
-});
+afterEach(removeTempDirs);
 const options: SoundtrackOptions = {
   period: 'full',
   from: '',
@@ -308,8 +300,7 @@ test('options reject malformed dates, ranges, enums and empty periods while full
 });
 
 async function manager(settings: Parameters<typeof createVideos>[2] = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'spotystats-video-test-'));
-  directories.push(dir);
+  const dir = createTempDir('spotystats-video-test-');
   const path = join(dir, 'archive.db');
   const db = fixture(path);
   const videos = await createVideos(db, path, settings);
@@ -437,6 +428,7 @@ test('video HTTP routes enforce sign-in and origin checks, and bound full histor
   });
   for (const path of [
     '/api/soundtrack',
+    '/api/soundtrack/choices',
     '/api/soundtrack/jobs/00000000-0000-4000-8000-000000000000/download',
   ]) {
     expect(
@@ -546,7 +538,7 @@ function referenceFullSortSoundtrack(
   const hasExcludedGenre = (row: (typeof music)[number]) =>
     Boolean(
       allocate &&
-      [...allocate(row, artistFor(row)).keys()].some((g) => excluded.has(g)),
+      allocate(row, artistFor(row)).some((entry) => excluded.has(entry.tag)),
     );
   if (allocate) {
     const tally = new Map<string, [number, number]>();
@@ -743,5 +735,370 @@ test('optimized computeSoundtrack matches reference full-sort across modes, metr
     const expected = referenceFullSortSoundtrack(db, input);
     expect(actual).toEqual(expected);
     expect(JSON.stringify(actual)).toBe(JSON.stringify(expected));
+  }
+});
+
+const podcastEvent = (ts: string, index: number) => ({
+  ts,
+  ms_played: 600_000,
+  episode_name: `Episode ${index}`,
+  episode_show_name: 'Show',
+  spotify_episode_uri: `spotify:episode:${String(index).padStart(22, '0')}`,
+});
+
+test('soundtrackSetup handles leading/trailing podcasts, podcast-only and single-play archives, and warm timezone switches without scanning middle events', () => {
+  // 1. Podcast-only archive returns null bounds and empty choices.
+  const podcastOnly = memory();
+  importHistory(podcastOnly, 'podcasts.json', [
+    podcastEvent('2023-01-01T10:00:00Z', 1),
+    podcastEvent('2023-06-01T10:00:00Z', 2),
+  ]);
+  expect(soundtrackSetup(podcastOnly, 'UTC')).toMatchObject({
+    timezone: 'UTC',
+    first: null,
+    last: null,
+    from: null,
+    to: null,
+    genres: [],
+    artists: [],
+  });
+
+  // 2. Single music play surrounded by leading and trailing podcasts.
+  const singlePlay = memory();
+  importHistory(singlePlay, 'single.json', [
+    podcastEvent('2023-01-01T10:00:00Z', 1),
+    event('2023-05-10T23:30:00Z', 'Solo Artist'),
+    podcastEvent('2024-01-01T10:00:00Z', 2),
+  ]);
+  expect(soundtrackSetup(singlePlay, 'UTC')).toMatchObject({
+    timezone: 'UTC',
+    first: '2023-05-10T23:30:00.000Z',
+    last: '2023-05-10T23:30:00.000Z',
+    from: '2023-05-10',
+    to: '2023-05-10',
+    artists: [{ key: 'solo artist', name: 'Solo Artist' }],
+  });
+  expect(soundtrackSetup(singlePlay, 'Asia/Tokyo')).toMatchObject({
+    timezone: 'Asia/Tokyo',
+    first: '2023-05-10T23:30:00.000Z',
+    last: '2023-05-10T23:30:00.000Z',
+    from: '2023-05-11',
+    to: '2023-05-11',
+    artists: [{ key: 'solo artist', name: 'Solo Artist' }],
+  });
+
+  // 3. Multi-play archive with leading/trailing podcasts and warm choiceLists timezone switch.
+  const db = memory();
+  importHistory(db, 'mixed.json', [
+    podcastEvent('2022-12-31T12:00:00Z', 1),
+    event('2023-01-01T01:30:00Z', 'Alpha'),
+    event('2023-03-01T12:00:00Z', 'Beta'),
+    event('2023-06-01T12:00:00Z', 'Beta'),
+    event('2023-09-01T12:00:00Z', 'Gamma'),
+    event('2024-03-16T01:00:00Z', 'Alpha'),
+    podcastEvent('2024-12-31T12:00:00Z', 2),
+  ]);
+  mergeCatalog(
+    db,
+    'artist',
+    'b'.repeat(22),
+    { name: 'Beta', genres: ['Rock'] },
+    'spotify-api',
+  );
+
+  const rawEvents = statisticalEvents(db);
+  const trackedAccesses: number[] = [];
+  const trackedEvents = new Proxy(rawEvents, {
+    get(target, prop, receiver) {
+      if (typeof prop === 'string' && /^\d+$/.test(prop)) {
+        trackedAccesses.push(Number(prop));
+      }
+      return Reflect.get(target, prop, receiver);
+    },
+  });
+
+  // Cold call populates choiceLists and scans all events.
+  const cold = soundtrackSetup(db, 'UTC', {
+    statisticalEvents: () => trackedEvents,
+  });
+  expect(cold).toMatchObject({
+    timezone: 'UTC',
+    first: '2023-01-01T01:30:00.000Z',
+    last: '2024-03-16T01:00:00.000Z',
+    from: '2023-01-01',
+    to: '2024-03-16',
+    genres: ['rock'],
+    artists: [
+      { key: 'alpha', name: 'Alpha' },
+      { key: 'beta', name: 'Beta' },
+      { key: 'gamma', name: 'Gamma' },
+    ],
+  });
+
+  // Warm call with a different timezone hits choiceLists and only reads boundary elements.
+  trackedAccesses.length = 0;
+  const warm = soundtrackSetup(db, 'America/Argentina/Buenos_Aires', {
+    statisticalEvents: () => trackedEvents,
+  });
+  expect(warm).toMatchObject({
+    timezone: 'America/Argentina/Buenos_Aires',
+    first: '2023-01-01T01:30:00.000Z',
+    last: '2024-03-16T01:00:00.000Z',
+    from: '2022-12-31',
+    to: '2024-03-15',
+    genres: cold.genres,
+    artists: cold.artists,
+  });
+  // Only indices 0, 1 (leading podcast + first music) and 6, 5 (trailing podcast + last music)
+  // should be read; middle indices 2, 3, 4 must remain untouched.
+  expect(trackedAccesses).not.toContain(2);
+  expect(trackedAccesses).not.toContain(3);
+  expect(trackedAccesses).not.toContain(4);
+});
+
+test('computeSoundtrack custom windows handle exact fromBound/toBound edges, empty windows, and cached genre exclusions', () => {
+  const db = memory();
+  // Custom window under test: from = '2024-06-10', to = '2024-06-10'.
+  // fromBound = 2024-06-09T00:00:00.000Z (included in [fromBound, toBound)).
+  // toBound   = 2024-06-12T00:00:00.000Z (excluded from [fromBound, toBound)).
+  const track = (ts: string, artist: string, id: number) => ({
+    ...event(ts, artist, 1_800_000),
+    spotify_track_uri: `spotify:track:${String(id).padStart(22, '0')}`,
+  });
+  importHistory(db, 'bounds.json', [
+    // Anchor outside the window on both sides so bounds span 2024-01-01..2024-12-31.
+    track('2024-01-01T12:00:00Z', 'Anchor', 1),
+    // Just before fromBound.
+    track('2024-06-08T23:59:59.999Z', 'BeforeBound', 2),
+    // Exact fromBound (duplicate timestamps).
+    track('2024-06-09T00:00:00.000Z', 'ExactFromA', 3),
+    track('2024-06-09T00:00:00.000Z', 'ExactFromB', 4),
+    // Inside [fromBound, toBound) and on 2024-06-10 in Pacific/Kiritimati (UTC+14).
+    track('2024-06-09T10:00:00.000Z', 'KiritimatiStart', 5),
+    // Inside on 2024-06-10 UTC.
+    track('2024-06-10T12:00:00.000Z', 'MiddayRock', 6),
+    track('2024-06-10T15:00:00.000Z', 'MiddayJazz', 7),
+    // Inside [fromBound, toBound) and on 2024-06-10 in Pacific/Niue (UTC-11).
+    track('2024-06-11T10:59:59.000Z', 'NiueEnd', 8),
+    // Just before toBound.
+    track('2024-06-11T23:59:59.999Z', 'JustBeforeTo', 9),
+    // Exact toBound (duplicate timestamps) — must be excluded.
+    track('2024-06-12T00:00:00.000Z', 'ExactToA', 10),
+    track('2024-06-12T00:00:00.000Z', 'ExactToB', 11),
+    // DST transition window in America/New_York (spring forward 2024-03-10).
+    track('2024-03-10T04:59:59.000Z', 'DstBefore', 12),
+    track('2024-03-10T05:00:00.000Z', 'DstStart', 13),
+    track('2024-03-11T03:59:59.000Z', 'DstEnd', 14),
+    track('2024-03-11T04:00:00.000Z', 'DstAfter', 15),
+    track('2024-12-31T12:00:00Z', 'Anchor', 16),
+  ]);
+  mergeCatalog(
+    db,
+    'artist',
+    'r'.repeat(22),
+    { name: 'MiddayRock', genres: ['Rock'] },
+    'spotify-api',
+  );
+  mergeCatalog(
+    db,
+    'artist',
+    'j'.repeat(22),
+    { name: 'MiddayJazz', genres: ['Jazz'] },
+    'spotify-api',
+  );
+
+  const context = createSoundtrackPreviewContext(db);
+
+  // Warm the cached majority-exclusion entry for ['rock'] with a full-period build,
+  // so subsequent custom-window queries with exclude_genres: ['rock'] execute the
+  // cached-genre-exclusion branch using lowerBound.
+  expect(context.build({ ...options, exclude_genres: ['rock'] }).data).toEqual(
+    referenceFullSortSoundtrack(db, { ...options, exclude_genres: ['rock'] }),
+  );
+
+  const windowCases: Partial<SoundtrackOptions>[] = [
+    // Unfiltered custom windows across extreme timezones and DST.
+    { period: 'custom', from: '2024-06-10', to: '2024-06-10', timezone: 'UTC' },
+    {
+      period: 'custom',
+      from: '2024-06-10',
+      to: '2024-06-10',
+      timezone: 'Pacific/Kiritimati',
+    },
+    {
+      period: 'custom',
+      from: '2024-06-10',
+      to: '2024-06-10',
+      timezone: 'Pacific/Niue',
+    },
+    {
+      period: 'custom',
+      from: '2024-03-10',
+      to: '2024-03-10',
+      timezone: 'America/New_York',
+    },
+    // Cached genre-exclusion custom windows.
+    {
+      period: 'custom',
+      from: '2024-06-10',
+      to: '2024-06-10',
+      timezone: 'UTC',
+      exclude_genres: ['rock'],
+    },
+    {
+      period: 'custom',
+      from: '2024-06-09',
+      to: '2024-06-11',
+      timezone: 'UTC',
+      exclude_genres: ['rock'],
+    },
+  ];
+
+  for (const patch of windowCases) {
+    const input: SoundtrackOptions = { ...options, ...patch };
+    const expected = referenceFullSortSoundtrack(db, input);
+    const uncached = buildSoundtrackPreviewSnapshot(db, input).data;
+    const cached = context.build(input).data;
+    expect(uncached).toEqual(expected);
+    expect(cached).toEqual(expected);
+  }
+
+  // Empty custom windows throw SoundtrackValidationError in both unfiltered and cached-exclusion paths.
+  for (const exclude_genres of [[], ['rock']]) {
+    const emptyWindow: SoundtrackOptions = {
+      ...options,
+      period: 'custom',
+      from: '2024-04-01',
+      to: '2024-04-30',
+      exclude_genres,
+    };
+    expect(() => buildSoundtrackPreviewSnapshot(db, emptyWindow)).toThrow(
+      SoundtrackValidationError,
+    );
+    expect(() => context.build(emptyWindow)).toThrow(SoundtrackValidationError);
+  }
+});
+
+test('computeSoundtrack custom windows avoid full-archive scans for both unfiltered and cached genre-exclusion previews', () => {
+  const db = memory();
+  const records: ReturnType<typeof event>[] = [];
+  const startMs = Date.parse('2024-01-01T12:00:00Z');
+  for (let dayOffset = 0; dayOffset < 366; dayOffset++) {
+    const ts = new Date(startMs + dayOffset * 86_400_000).toISOString();
+    // Leave April empty so we can also verify empty-window binary-search bounds.
+    if (ts.startsWith('2024-04-')) continue;
+    const isRock = dayOffset % 2 === 0;
+    records.push({
+      ...event(ts, isRock ? 'RockBand' : 'JazzTrio', 1_800_000),
+      spotify_track_uri: `spotify:track:${String(dayOffset + 1).padStart(22, '0')}`,
+    });
+  }
+  importHistory(db, 'year.json', records);
+  mergeCatalog(
+    db,
+    'artist',
+    'r'.repeat(22),
+    { name: 'RockBand', genres: ['Rock'] },
+    'spotify-api',
+  );
+  mergeCatalog(
+    db,
+    'artist',
+    'j'.repeat(22),
+    { name: 'JazzTrio', genres: ['Jazz'] },
+    'spotify-api',
+  );
+
+  let rawMusicLength = 0;
+  let windowCount = 0;
+  const accessedIndices = new Set<number>();
+  let accessCount = 0;
+  const resetTracking = () => {
+    accessedIndices.clear();
+    accessCount = 0;
+  };
+
+  const context = createSoundtrackPreviewContext(db, {
+    musicEvents: (exclusions) => {
+      const rawMusic = statisticalEvents(db, { exclusions }).filter(
+        (row) => row.content_type === 'music',
+      );
+      rawMusicLength = rawMusic.length;
+      const fromBound = Date.parse('2024-06-10') - 86_400_000;
+      const toBound = Date.parse('2024-06-10') + 2 * 86_400_000;
+      windowCount = rawMusic.filter(
+        (row) => row.occurred_at >= fromBound && row.occurred_at < toBound,
+      ).length;
+      return new Proxy(rawMusic, {
+        get(target, prop, receiver) {
+          if (typeof prop === 'string' && /^\d+$/.test(prop)) {
+            accessedIndices.add(Number(prop));
+            accessCount++;
+          }
+          return Reflect.get(target, prop, receiver);
+        },
+      });
+    },
+  });
+
+  // 1. Unfiltered small custom window: only boundary endpoints, two binary searches,
+  // and the rows inside [fromBound, toBound) should be read.
+  const unfilteredWindow: SoundtrackOptions = {
+    ...options,
+    period: 'custom',
+    from: '2024-06-10',
+    to: '2024-06-10',
+    timezone: 'UTC',
+  };
+  const unfilteredResult = context.build(unfilteredWindow).data;
+  expect(unfilteredResult).toEqual(
+    referenceFullSortSoundtrack(db, unfilteredWindow),
+  );
+  expect(rawMusicLength).toBeGreaterThan(300);
+  const maxBoundedReads =
+    2 + 2 * Math.ceil(Math.log2(rawMusicLength + 1)) + windowCount;
+  expect(accessedIndices.size).toBeLessThanOrEqual(maxBoundedReads);
+  expect(accessCount).toBeLessThanOrEqual(maxBoundedReads);
+
+  // 2. Warm the cached majority-exclusion entry for ['rock'] (cold miss scans all music).
+  resetTracking();
+  const coldGenreInput: SoundtrackOptions = {
+    ...options,
+    exclude_genres: ['rock'],
+  };
+  expect(context.build(coldGenreInput).data).toEqual(
+    referenceFullSortSoundtrack(db, coldGenreInput),
+  );
+  expect(accessedIndices.size).toBe(rawMusicLength);
+
+  // 3. Cached genre-exclusion small custom window must also avoid scanning the full archive.
+  resetTracking();
+  const cachedGenreWindow: SoundtrackOptions = {
+    ...unfilteredWindow,
+    exclude_genres: ['rock'],
+  };
+  const cachedGenreResult = context.build(cachedGenreWindow).data;
+  expect(cachedGenreResult).toEqual(
+    referenceFullSortSoundtrack(db, cachedGenreWindow),
+  );
+  expect(accessedIndices.size).toBeLessThanOrEqual(maxBoundedReads);
+  expect(accessCount).toBeLessThanOrEqual(maxBoundedReads);
+
+  // 4. Empty custom windows also stay bounded to endpoint + binary-search reads.
+  const maxEmptyReads = 2 + 2 * Math.ceil(Math.log2(rawMusicLength + 1));
+  for (const exclude_genres of [[], ['rock']]) {
+    resetTracking();
+    expect(() =>
+      context.build({
+        ...options,
+        period: 'custom',
+        from: '2024-04-10',
+        to: '2024-04-10',
+        timezone: 'UTC',
+        exclude_genres,
+      }),
+    ).toThrow(SoundtrackValidationError);
+    expect(accessedIndices.size).toBeLessThanOrEqual(maxEmptyReads);
+    expect(accessCount).toBeLessThanOrEqual(maxEmptyReads);
   }
 });

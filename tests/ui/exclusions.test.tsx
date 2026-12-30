@@ -95,7 +95,7 @@ it('excludes a song from details with two-step confirmation, keeps failed action
     />,
   );
   const invalidate = vi.spyOn(client, 'invalidateQueries');
-  await user.click(screen.getByRole('tab', { name: 'Catalog & options' }));
+  expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
   const trigger = await screen.findByRole('button', {
     name: 'Exclude song Accidental song',
   });
@@ -231,7 +231,7 @@ it('offers artist exclusion for music and no song control for podcasts', async (
     />,
   );
   expect(await screen.findByText('first recorded')).toBeInTheDocument();
-  await user.click(screen.getByRole('tab', { name: 'Catalog & options' }));
+  expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
   expect(
     screen.queryByRole('button', { name: /Exclude song/ }),
   ).not.toBeInTheDocument();
@@ -405,9 +405,6 @@ it('shows a post-close undo toast through EntityDetailsProvider, focuses Undo, a
     screen.getByRole('button', { name: 'Open Accidental song' }),
   );
   await user.click(
-    await screen.findByRole('tab', { name: 'Catalog & options' }),
-  );
-  await user.click(
     await screen.findByRole('button', { name: 'Exclude song Accidental song' }),
   );
   await user.click(screen.getByRole('button', { name: 'Confirm exclude' }));
@@ -541,9 +538,6 @@ it('replaces an open toast on a second exclusion and restores focus to #main-con
   // Exclude first song through a nested EntityDetailsDialog.
   await user.click(screen.getByRole('button', { name: 'Row Accidental song' }));
   await user.click(
-    await screen.findByRole('tab', { name: 'Catalog & options' }),
-  );
-  await user.click(
     await screen.findByRole('button', { name: 'Exclude song Accidental song' }),
   );
   await user.click(screen.getByRole('button', { name: 'Confirm exclude' }));
@@ -555,9 +549,6 @@ it('replaces an open toast on a second exclusion and restores focus to #main-con
   // Exclude second song while the first toast is still open -> toast replaces and focuses Undo.
   await user.click(
     screen.getByRole('button', { name: 'Row Second accidental song' }),
-  );
-  await user.click(
-    await screen.findByRole('tab', { name: 'Catalog & options' }),
   );
   await user.click(
     await screen.findByRole('button', {
@@ -629,9 +620,6 @@ it('pauses toast auto-dismiss while focused or hovered and dismisses once idle',
 
   await user.click(
     screen.getByRole('button', { name: 'Open Accidental song' }),
-  );
-  await user.click(
-    await screen.findByRole('tab', { name: 'Catalog & options' }),
   );
   await user.click(
     await screen.findByRole('button', { name: 'Exclude song Accidental song' }),
@@ -726,9 +714,6 @@ it('recovers focus to the connected opener or #main-content and auto-dismisses t
   const opener = screen.getByRole('button', { name: 'Open Accidental song' });
   await user.click(opener);
   await user.click(
-    await screen.findByRole('tab', { name: 'Catalog & options' }),
-  );
-  await user.click(
     await screen.findByRole('button', { name: 'Exclude song Accidental song' }),
   );
   await user.click(screen.getByRole('button', { name: 'Confirm exclude' }));
@@ -760,9 +745,6 @@ it('recovers focus to the connected opener or #main-content and auto-dismisses t
 
   // Case 2: Opener is disconnected -> keyboard Undo restores focus to #main-content and auto-dismisses.
   await user.click(opener);
-  await user.click(
-    await screen.findByRole('tab', { name: 'Catalog & options' }),
-  );
   await user.click(
     await screen.findByRole('button', { name: 'Exclude song Accidental song' }),
   );

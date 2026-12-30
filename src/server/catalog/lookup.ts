@@ -171,7 +171,11 @@ export function createCatalog(db: Database) {
     }
   };
 
-  const addAlias = (aliasKey: string, targetKey: string) => {
+  const addAlias = (
+    aliasKey: string,
+    targetKey: string,
+    dirtyAliases: Set<string>,
+  ) => {
     addRefcountedEntry(
       aliasContributors,
       aliasesByTarget,
@@ -180,10 +184,14 @@ export function createCatalog(db: Database) {
       targetKey,
       aliasKey,
     );
-    recomputeAlias(aliasKey);
+    dirtyAliases.add(aliasKey);
   };
 
-  const removeAlias = (aliasKey: string, targetKey: string) => {
+  const removeAlias = (
+    aliasKey: string,
+    targetKey: string,
+    dirtyAliases: Set<string>,
+  ) => {
     if (
       removeRefcountedEntry(
         aliasContributors,
@@ -194,15 +202,18 @@ export function createCatalog(db: Database) {
         aliasKey,
       )
     ) {
-      recomputeAlias(aliasKey);
+      dirtyAliases.add(aliasKey);
     }
   };
 
-  const refreshAliasesForTarget = (targetKey: string) => {
+  const queueAliasesForTarget = (
+    targetKey: string,
+    dirtyAliases: Set<string>,
+  ) => {
     const targetAliases = aliasesByTarget.get(targetKey);
     if (!targetAliases) return;
     for (const aliasKey of targetAliases) {
-      recomputeAlias(aliasKey);
+      dirtyAliases.add(aliasKey);
     }
   };
 
@@ -263,18 +274,21 @@ export function createCatalog(db: Database) {
     if (tracks.length === 0) albumTracks.delete(key);
   };
 
-  const recomputeArtistIdentity = (artistId: string) => {
+  const recomputeArtistIdentity = (
+    artistId: string,
+    dirtyAliases: Set<string>,
+  ) => {
     const key = `artist:${artistId}`;
     const real = realById.get(key);
     if (real) {
       byId.set(key, real);
-      refreshAliasesForTarget(key);
+      queueAliasesForTarget(key, dirtyAliases);
       return;
     }
     const credits = artistCreditContributors.get(artistId);
     if (!credits || credits.size === 0) {
       byId.delete(key);
-      refreshAliasesForTarget(key);
+      queueAliasesForTarget(key, dirtyAliases);
       return;
     }
     let bestOwner: string | null = null;
@@ -307,44 +321,69 @@ export function createCatalog(db: Database) {
       },
     };
     byId.set(key, synthetic);
-    refreshAliasesForTarget(key);
+    queueAliasesForTarget(key, dirtyAliases);
   };
 
-  const addArtistCredits = (item: CatalogItem) => {
-    const ownerKey = `${item.kind}:${item.id}`;
-    const source = item.fields?.artists?.source ?? item.source;
-    const fetched_at =
-      item.fields?.artists?.fetched_at ?? item.fetched_at ?? null;
-    const seenIds = new Set<string>();
-    for (const artist of item.artists ?? []) {
+  const addArtistCredits = (
+    item: CatalogItem,
+    dirtyArtistIds: Set<string>,
+    dirtyAliases: Set<string>,
+  ) => {
+    const artists = item.artists;
+    if (!artists?.length) return;
+    let ownerKey: string | null = null;
+    let source: CatalogSource | null = null;
+    let fetched_at: string | null = null;
+    let seenIds: Set<string> | null = null;
+    for (const artist of artists) {
       if (!artist.name.trim()) continue;
-      if (!seenIds.has(artist.id)) {
-        seenIds.add(artist.id);
-        let credits = artistCreditContributors.get(artist.id);
-        if (!credits) {
-          credits = new Map();
-          artistCreditContributors.set(artist.id, credits);
+      const targetKey = `artist:${artist.id}`;
+      if (!realById.has(targetKey)) {
+        if (!seenIds) {
+          seenIds = new Set();
+          ownerKey = `${item.kind}:${item.id}`;
+          source = item.fields?.artists?.source ?? item.source;
+          fetched_at =
+            item.fields?.artists?.fetched_at ?? item.fetched_at ?? null;
         }
-        credits.set(ownerKey, {
-          name: artist.name,
-          source,
-          recovered_at: item.recovered_at,
-          fetched_at,
-        });
-        recomputeArtistIdentity(artist.id);
+        if (!seenIds.has(artist.id)) {
+          seenIds.add(artist.id);
+          let credits = artistCreditContributors.get(artist.id);
+          if (!credits) {
+            credits = new Map();
+            artistCreditContributors.set(artist.id, credits);
+          }
+          credits.set(ownerKey!, {
+            name: artist.name,
+            source: source!,
+            recovered_at: item.recovered_at,
+            fetched_at,
+          });
+          dirtyArtistIds.add(artist.id);
+        }
       }
       addArtistName(artist.name, artist.id);
-      addAlias(`artist:${normalize(artist.name)}`, `artist:${artist.id}`);
+      addAlias(`artist:${normalize(artist.name)}`, targetKey, dirtyAliases);
     }
   };
 
-  const removeArtistCredits = (item: CatalogItem) => {
+  const removeArtistCredits = (
+    item: CatalogItem,
+    dirtyArtistIds: Set<string>,
+    dirtyAliases: Set<string>,
+  ) => {
+    const artists = item.artists;
+    if (!artists?.length) return;
     const ownerKey = `${item.kind}:${item.id}`;
     const removedIds = new Set<string>();
-    for (const artist of item.artists ?? []) {
+    for (const artist of artists) {
       if (!artist.name.trim()) continue;
       removeArtistName(artist.name, artist.id);
-      removeAlias(`artist:${normalize(artist.name)}`, `artist:${artist.id}`);
+      removeAlias(
+        `artist:${normalize(artist.name)}`,
+        `artist:${artist.id}`,
+        dirtyAliases,
+      );
       removedIds.add(artist.id);
     }
     for (const artistId of removedIds) {
@@ -353,11 +392,15 @@ export function createCatalog(db: Database) {
         credits.delete(ownerKey);
         if (credits.size === 0) artistCreditContributors.delete(artistId);
       }
-      recomputeArtistIdentity(artistId);
+      dirtyArtistIds.add(artistId);
     }
   };
 
-  const applyItem = (item: CatalogItem) => {
+  const applyItem = (
+    item: CatalogItem,
+    dirtyArtistIds: Set<string>,
+    dirtyAliases: Set<string>,
+  ) => {
     const key = `${item.kind}:${item.id}`;
     const prev = realById.get(key);
 
@@ -365,20 +408,21 @@ export function createCatalog(db: Database) {
       if (prev) {
         removeArtistName(prev.name, prev.id);
         if (prev.source !== 'owner-selection')
-          removeAlias(`artist:${normalize(prev.name)}`, key);
+          removeAlias(`artist:${normalize(prev.name)}`, key, dirtyAliases);
       }
       realById.set(key, item);
       byId.set(key, item);
+      artistCreditContributors.delete(item.id);
       addArtistName(item.name, item.id);
       if (item.source !== 'owner-selection')
-        addAlias(`artist:${normalize(item.name)}`, key);
-      refreshAliasesForTarget(key);
+        addAlias(`artist:${normalize(item.name)}`, key, dirtyAliases);
+      queueAliasesForTarget(key, dirtyAliases);
       return;
     }
 
     if (item.kind === 'album') {
       const wasNewAlbum = !prev;
-      if (prev) removeArtistCredits(prev);
+      if (prev) removeArtistCredits(prev, dirtyArtistIds, dirtyAliases);
       realById.set(key, item);
       byId.set(key, item);
       if (wasNewAlbum) {
@@ -390,14 +434,15 @@ export function createCatalog(db: Database) {
               addAlias(
                 `album:${normalize(track.artist)}:${normalize(track.album)}`,
                 key,
+                dirtyAliases,
               );
             }
           }
         }
       } else {
-        refreshAliasesForTarget(key);
+        queueAliasesForTarget(key, dirtyAliases);
       }
-      addArtistCredits(item);
+      addArtistCredits(item, dirtyArtistIds, dirtyAliases);
       return;
     }
 
@@ -415,14 +460,16 @@ export function createCatalog(db: Database) {
           removeAlias(
             `album:${normalize(prev.artist)}:${normalize(prev.album)}`,
             `album:${prev.album_id}`,
+            dirtyAliases,
           );
         }
       }
       removeAlias(
         `track:${normalize(prev.artist)}:${normalize(prev.name)}`,
         key,
+        dirtyAliases,
       );
-      removeArtistCredits(prev);
+      removeArtistCredits(prev, dirtyArtistIds, dirtyAliases);
     }
 
     realById.set(key, item);
@@ -432,7 +479,11 @@ export function createCatalog(db: Database) {
     if (hasTrackArtworkOrOverride(item)) artworkTrackByUri.set(uriKey, item);
     else artworkTrackByUri.delete(uriKey);
     addAlbumTrack(item);
-    addAlias(`track:${normalize(item.artist)}:${normalize(item.name)}`, key);
+    addAlias(
+      `track:${normalize(item.artist)}:${normalize(item.name)}`,
+      key,
+      dirtyAliases,
+    );
     if (item.album_id && item.album) {
       let set = tracksByAlbumId.get(item.album_id);
       if (!set) {
@@ -444,6 +495,7 @@ export function createCatalog(db: Database) {
         addAlias(
           `album:${normalize(item.artist)}:${normalize(item.album)}`,
           `album:${item.album_id}`,
+          dirtyAliases,
         );
       }
     }
@@ -453,7 +505,24 @@ export function createCatalog(db: Database) {
         recomputeArtworkTrackByKey(trackKey);
       }
     }
-    addArtistCredits(item);
+    addArtistCredits(item, dirtyArtistIds, dirtyAliases);
+  };
+
+  const applyItems = (items: CatalogItem[]) => {
+    const dirtyArtistIds = new Set<string>();
+    const dirtyAliases = new Set<string>();
+    for (const item of items) {
+      if (item.kind === 'artist') applyItem(item, dirtyArtistIds, dirtyAliases);
+    }
+    for (const item of items) {
+      if (item.kind !== 'artist') applyItem(item, dirtyArtistIds, dirtyAliases);
+    }
+    for (const artistId of dirtyArtistIds) {
+      recomputeArtistIdentity(artistId, dirtyAliases);
+    }
+    for (const aliasKey of dirtyAliases) {
+      recomputeAlias(aliasKey);
+    }
   };
 
   const reloadAssociations = () => {
@@ -517,7 +586,7 @@ export function createCatalog(db: Database) {
     associationsByTrackKey = new Map();
     associationsByTrackId = new Map();
     const items = exportCatalog(db).map(displayCatalog);
-    for (const item of items) applyItem(item);
+    applyItems(items);
     reloadAssociations();
   };
 
@@ -576,7 +645,7 @@ export function createCatalog(db: Database) {
                   : 0,
         );
       }
-      for (const item of deltaItems) applyItem(item);
+      applyItems(deltaItems);
     }
 
     albumArtworkCache = new Map();
@@ -746,16 +815,17 @@ export function createCatalog(db: Database) {
       artist,
     );
     const covers = new Map<string, { count: number; track: string }>();
-    if (!album?.image && !isImageHidden(album)) {
+    if (!safeImage(album?.image) && !isImageHidden(album)) {
       for (const track of loadedAlbumTracks.get(key) ?? []) {
         if (album && track.album_id !== album.id) continue;
         // A track-specific manual image must not become an album-wide override.
-        if (track.overrides?.image !== undefined) continue;
+        if (isImageHidden(track) || safeImage(track.overrides?.image) !== null)
+          continue;
         const saved = track.album_id
           ? loadedById.get('album:' + track.album_id)
           : null;
         if (isImageHidden(saved)) continue;
-        const image = saved?.image ?? track.image;
+        const image = safeImage(saved?.image) ?? safeImage(track.image);
         if (!image) continue;
         const cover = covers.get(image) ?? { count: 0, track: track.id };
         cover.count++;

@@ -81,10 +81,12 @@ export function LifeChapters({
   chapter: controlledChapter,
   onChapterChange,
   onCompare,
+  onFilterChapter,
 }: ActiveFilteredViewProps & {
   chapter?: string;
   onChapterChange?: (chapterId: string | null) => void;
   onCompare?: (periods: ComparePeriods) => void;
+  onFilterChapter?: (from: string, to: string) => void;
 }) {
   const client = useQueryClient();
   const { reducedMotion } = useMotionPreference();
@@ -264,8 +266,9 @@ export function LifeChapters({
   }
   const chapterReport = useQuery({
     queryKey: ['chapter-report', chapterQuery.toString()],
-    queryFn: () => api<ChapterSummary>('/api/chapter-summary?' + chapterQuery),
-    enabled: active && reportable,
+    queryFn: ({ signal }) =>
+      api<ChapterSummary>('/api/chapter-summary?' + chapterQuery, { signal }),
+    enabled: active && settled && reportable,
   });
 
   async function save(draft: ChapterDraft, from: 'add' | 'record') {
@@ -575,6 +578,7 @@ export function LifeChapters({
               onSave={(draft) => void save(draft, 'record')}
               onDelete={(id) => remove(id, 'record')}
               onCompare={(periods) => onCompare?.(periods)}
+              onFilterChapter={onFilterChapter}
             />
           </>
         )}

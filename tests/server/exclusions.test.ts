@@ -1,6 +1,4 @@
 import { afterEach, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDatabase, readState } from '../../src/server/database';
 import {
@@ -9,8 +7,10 @@ import {
   memory,
   trackDatabase,
 } from './fixtures/database';
+import { createTempDir, removeTempDirs } from './fixtures/temp-dir';
 import {
   addExclusion,
+  exportExclusions,
   listExclusions,
   removeExclusion,
 } from '../../src/server/exclusions';
@@ -37,12 +37,8 @@ import {
 } from '../../src/server/soundtrack';
 import { createApp } from '../../src/server/http';
 
-const directories: string[] = [];
 afterEach(closeDatabases);
-afterEach(() => {
-  for (const dir of directories.splice(0))
-    rmSync(dir, { recursive: true, force: true });
-});
+afterEach(removeTempDirs);
 const uri = (letter: string) => 'spotify:track:' + letter.repeat(22);
 const event = (day: string, letter = 'a', artist = 'Alpha', extra = {}) =>
   baseEvent(day, 'Song ' + letter, artist, {
@@ -331,9 +327,29 @@ test('backups round-trip exclusions, accept older versions and roll back malform
   ).toThrow();
 });
 
+test('exportExclusions remains exported for backups and lists all exclusions', () => {
+  const db = memory();
+  importHistory(db, 'history.json', [
+    event('2026-01-01'),
+    event('2026-01-02', 'b', 'Beta'),
+  ]);
+  expect(exportExclusions(db)).toEqual([]);
+
+  const trackRule = addExclusion(db, { kind: 'track', key: uri('a') });
+  const artistRule = addExclusion(db, { kind: 'artist', key: 'beta' });
+  const expected = listExclusions(db);
+
+  expect(exportExclusions(db)).toEqual(expected);
+  expect(exportExclusions(db)).toEqual(
+    [trackRule, artistRule].sort((a, b) => a.id.localeCompare(b.id)),
+  );
+  expect(exportBackup(db).exclusions).toEqual(exportExclusions(db));
+  // @ts-expect-error exportExclusions no longer accepts an observations filter argument
+  expect(exportExclusions(db, [])).toEqual(expected);
+});
+
 test('exclusions survive a database reopen', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'spoty-exclusions-'));
-  directories.push(dir);
+  const dir = createTempDir('spoty-exclusions-');
   const path = join(dir, 'archive.db');
   const db = openDatabase(path);
   try {
@@ -622,8 +638,7 @@ test('addExclusion finds local tracks stored with an empty URI', () => {
 });
 
 test('local track exclusion uses observations_music_local covering index with early exit and handles NULL/empty URIs', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'spoty-local-index-'));
-  directories.push(dir);
+  const dir = createTempDir('spoty-local-index-');
   const dbPath = join(dir, 'archive.db');
   const firstOpen = openDatabase(dbPath);
   firstOpen.close();

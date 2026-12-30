@@ -149,6 +149,9 @@ export function calculationFor(url: URL): Calculation | null {
     const params = new URLSearchParams({ timezone: tz });
     return buildCalculation(kind, params, { timezone: tz });
   }
+  if (kind === '/api/soundtrack/choices') {
+    return buildCalculation(kind, new URLSearchParams());
+  }
   if (kind === '/api/track-groups') {
     const parsed = parseTrackGroupsRequest(url.searchParams);
     const params = new URLSearchParams();
@@ -166,6 +169,9 @@ export function calculationFor(url: URL): Calculation | null {
     const search = normalize(url.searchParams.get('search') || '');
     if (search) params.set('search', search);
     return buildCalculation(kind, params);
+  }
+  if (kind === '/api/archive/coverage') {
+    return buildCalculation(kind, new URLSearchParams());
   }
   const filters = parseFilters(url.searchParams);
   const params = new URLSearchParams(
@@ -199,8 +205,8 @@ export function calculationFor(url: URL): Calculation | null {
   if (kind === '/api/explore/coverage') {
     const year = parseOptionalCoverageYear(url.searchParams);
     const compact = parseCoverageCompact(url.searchParams);
+    if (compact) params.set('compact', '1');
     if (year !== undefined) params.set('year', String(year));
-    else if (compact) params.set('compact', '1');
   }
   if (kind === '/api/explore/journeys')
     for (const [key, value] of Object.entries(
@@ -219,6 +225,7 @@ export function calculationFor(url: URL): Calculation | null {
   if (kind === '/api/listening-stories/genre-artists') {
     const selection = genreArtistsSelection(url.searchParams);
     params.set('genre', selection.genre);
+    params.set('metric', selection.metric);
   }
   if (kind === '/api/artist-origins/artists') {
     // Artist search always reads music; other Content values share one entry.

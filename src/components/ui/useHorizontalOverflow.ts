@@ -39,5 +39,5 @@ export function useHorizontalOverflow<T extends HTMLElement = HTMLDivElement>(
     };
   }, [node, measureKey]);
 
-  return { ref, more };
+  return { ref, node, more };
 }

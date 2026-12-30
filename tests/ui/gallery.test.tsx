@@ -138,6 +138,8 @@ it('keeps period, year and filters behind one button that names the selection', 
     '2023',
   );
   expect(toggle).toHaveTextContent('2023 · Music');
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await user.click(toggle);
   await user.click(screen.getByRole('button', { name: /More filters/ }));
   await user.selectOptions(screen.getByLabelText('Content'), 'podcast');
   expect(toggle).toHaveTextContent('2023 · Podcasts');

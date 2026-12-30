@@ -15,10 +15,9 @@ export function ImportHistory() {
     queryFn: () =>
       api<ImportPage>(`/api/imports?offset=${offset}&limit=${pageSize}`),
     placeholderData: keepPreviousData,
-    refetchInterval: 30000,
   });
   return (
-    <section className="ui-panel archive-wide">
+    <section className="ui-panel">
       <h2>Import history</h2>
       {/* Only a failed first load: a failed background refetch keeps the
           rows already shown without a banner. */}

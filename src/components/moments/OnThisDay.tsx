@@ -74,6 +74,7 @@ export function OnThisDay({
   archiveEmpty,
   day,
   onDayChange,
+  onOpenActivityDay,
   onAllHistory,
   recovery,
   carried,
@@ -82,6 +83,8 @@ export function OnThisDay({
   day?: string;
   /** Updates the selected month-day (`null` for today). */
   onDayChange?: (day: string | null) => void;
+  /** Opens Your data -> Activity scoped to a single local day. */
+  onOpenActivityDay?: (day: string) => void;
   /** Switches to All history, keeping the shown day (null for today). */
   onAllHistory?: (day: string | null, todayDay: string | null) => void;
   /** Set when this panel opens from that switch, with the day/anchor to keep. */
@@ -448,6 +451,7 @@ export function OnThisDay({
             playing={moment.state === 'play'}
             rewind={moment.canReplay ? moment.replay : undefined}
             open={open}
+            onOpenActivityDay={onOpenActivityDay}
           />
         </>
       )}

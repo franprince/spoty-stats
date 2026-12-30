@@ -5,6 +5,7 @@ import type { Database } from 'bun:sqlite';
 import type {
   SoundtrackArtist,
   SoundtrackBounds,
+  SoundtrackChoices,
   SoundtrackData,
   SoundtrackOptions,
   SoundtrackSetup,
@@ -18,7 +19,11 @@ import {
   exportArtistSettings,
 } from './artists';
 import { createCatalog } from './catalog';
-import { genreAllocator, unknownGenre } from './genre-attribution';
+import {
+  genreAllocator,
+  unknownGenre,
+  type GenreAllocation,
+} from './genre-attribution';
 import {
   readArchiveCatalogStamp,
   readRevisionState,
@@ -26,6 +31,7 @@ import {
 } from './database';
 import { listExclusions } from './exclusions';
 import { statisticalEvents } from './activity-estimates';
+import { lowerBound } from './observation-bounds';
 
 export class SoundtrackValidationError extends Error {}
 
@@ -39,9 +45,22 @@ type PreviewMusicEvent = Pick<
   'content_type' | 'occurred_at' | 'title' | 'artist' | 'uri' | 'ms_played'
 >;
 
+export type SoundtrackBoundsOptions = {
+  statisticalEvents?: () => readonly Pick<
+    Observation,
+    'content_type' | 'occurred_at'
+  >[];
+};
+
 export type SoundtrackSetupOptions = {
   statisticalEvents?: () => readonly SoundtrackEvent[];
   catalog?: ReturnType<typeof createCatalog>;
+};
+
+export type SoundtrackPreviewContextOptions = {
+  musicEvents?: (
+    exclusions: ReturnType<typeof listExclusions>,
+  ) => readonly PreviewMusicEvent[];
 };
 
 export type SoundtrackPreviewContext = {
@@ -64,14 +83,34 @@ function musicEvents(db: Database): StatisticalEvent[] {
     (event) => event.content_type === 'music',
   );
 }
-function boundsFromMusic(
+function musicTimestampRange(
+  events: readonly Pick<Observation, 'content_type' | 'occurred_at'>[],
+): { first: number | null; last: number | null } {
+  let firstIdx = -1;
+  for (let i = 0; i < events.length; i++) {
+    if (events[i].content_type === 'music') {
+      firstIdx = i;
+      break;
+    }
+  }
+  if (firstIdx === -1) return { first: null, last: null };
+  const first = events[firstIdx].occurred_at;
+  let last = first;
+  for (let i = events.length - 1; i > firstIdx; i--) {
+    if (events[i].content_type === 'music') {
+      last = events[i].occurred_at;
+      break;
+    }
+  }
+  return { first, last };
+}
+function boundsFromTimestamps(
   db: Database,
   tz: string,
-  events: readonly Pick<Observation, 'occurred_at'>[],
+  first: number | null,
+  last: number | null,
   revision?: number,
 ): SoundtrackBounds {
-  const first = events[0]?.occurred_at ?? null;
-  const last = events.at(-1)?.occurred_at ?? null;
   const local = sharedCalendar(tz);
   return {
     revision: revision ?? Number(readState(db, 'revision')),
@@ -81,6 +120,20 @@ function boundsFromMusic(
     from: first === null ? null : local(first).day,
     to: last === null ? null : local(last).day,
   };
+}
+function boundsFromMusic(
+  db: Database,
+  tz: string,
+  events: readonly Pick<Observation, 'occurred_at'>[],
+  revision?: number,
+): SoundtrackBounds {
+  return boundsFromTimestamps(
+    db,
+    tz,
+    events[0]?.occurred_at ?? null,
+    events.at(-1)?.occurred_at ?? null,
+    revision,
+  );
 }
 export function soundtrackOptions(
   input: unknown,
@@ -194,19 +247,20 @@ export function soundtrackOptions(
     exclude_artists: [...new Set(excludedArtists as string[])].sort(),
   };
 }
-type Choices = Pick<SoundtrackSetup, 'genres' | 'artists'>;
-const choiceLists = new WeakMap<Database, { stamp: string } & Choices>();
+const choiceLists = new WeakMap<
+  Database,
+  { stamp: string } & SoundtrackChoices
+>();
 /**
  * What the studio offers to exclude: every known genre among the counted
  * music listens, in alphabetical order, and the 500 most played artists.
- * The studio asks on every poll, so the lists are kept until the archive or
- * the catalog changes.
+ * Kept in memory until the archive or catalog changes.
  */
 function choicesFromMusic(
   db: Database,
-  music: readonly SoundtrackEvent[],
+  events: readonly SoundtrackEvent[],
   catalog?: ReturnType<typeof createCatalog>,
-): Choices {
+): SoundtrackChoices {
   const stamp = readArchiveCatalogStamp(db);
   const kept = choiceLists.get(db);
   if (kept?.stamp === stamp)
@@ -220,15 +274,19 @@ function choicesFromMusic(
   );
   const allocate = genreAllocator(catalog ?? createCatalog(db), profiles);
   const artistFor = artistResolver(db, settings);
-  const seenAllocations = new Set<Map<string, number>>();
+  const seenAllocations = new Set<GenreAllocation>();
   const genres = new Set<string>();
   const plays = new Map<string, { key: string; name: string; count: number }>();
-  for (const row of music) {
+  for (let i = 0; i < events.length; i++) {
+    const row = events[i];
+    if (row.content_type !== 'music') continue;
     const artist = artistFor(row);
     const allocation = allocate(row, artist);
     if (!seenAllocations.has(allocation)) {
       seenAllocations.add(allocation);
-      for (const genre of allocation.keys()) genres.add(genre);
+      for (let j = 0; j < allocation.length; j++) {
+        genres.add(allocation[j].tag);
+      }
     }
     const item = plays.get(artist.key);
     if (item) {
@@ -248,6 +306,32 @@ function choicesFromMusic(
   choiceLists.set(db, { stamp, ...choices });
   return choices;
 }
+/** Compute date bounds for the studio without scanning genre or artist choices. */
+export function soundtrackBounds(
+  db: Database,
+  zone: unknown,
+  options: SoundtrackBoundsOptions = {},
+): SoundtrackBounds {
+  const tz = timezone(zone);
+  const loadStatisticalEvents =
+    options.statisticalEvents ?? (() => statisticalEvents(db));
+  const events = loadStatisticalEvents();
+  const { first, last } = musicTimestampRange(events);
+  return boundsFromTimestamps(db, tz, first, last);
+}
+/** Compute timezone-independent exclusion choices (known genres and top 500 artists). */
+export function soundtrackChoices(
+  db: Database,
+  options: SoundtrackSetupOptions = {},
+): SoundtrackChoices {
+  const stamp = readArchiveCatalogStamp(db);
+  const kept = choiceLists.get(db);
+  if (kept?.stamp === stamp)
+    return { genres: kept.genres, artists: kept.artists };
+  const loadStatisticalEvents =
+    options.statisticalEvents ?? (() => statisticalEvents(db));
+  return choicesFromMusic(db, loadStatisticalEvents(), options.catalog);
+}
 /** Compute both bounds and choice lists from a single statisticalEvents pass. */
 export function soundtrackSetup(
   db: Database,
@@ -257,12 +341,11 @@ export function soundtrackSetup(
   const tz = timezone(zone);
   const loadStatisticalEvents =
     options.statisticalEvents ?? (() => statisticalEvents(db));
-  const music = loadStatisticalEvents().filter(
-    (event) => event.content_type === 'music',
-  );
+  const events = loadStatisticalEvents();
+  const { first, last } = musicTimestampRange(events);
   return {
-    ...boundsFromMusic(db, tz, music),
-    ...choicesFromMusic(db, music, options.catalog),
+    ...boundsFromTimestamps(db, tz, first, last),
+    ...choicesFromMusic(db, events, options.catalog),
   };
 }
 const monthEnd = (day: string) =>
@@ -307,6 +390,8 @@ function computeSoundtrack(
     : null;
   const fromBound = Date.parse(options.from) - 86400000;
   const toBound = Date.parse(options.to) + 2 * 86400000;
+  const startIdx = lowerBound(music, fromBound);
+  const endIdx = lowerBound(music, toBound);
 
   type FilteredRow = {
     day: string;
@@ -331,7 +416,7 @@ function computeSoundtrack(
   let totalUnknown = 0;
 
   if (allocate) {
-    const excludedAllocations = new Map<Map<string, number>, boolean>();
+    const excludedAllocations = new Map<GenreAllocation, boolean>();
     const hasExcludedGenre = (
       row: PreviewMusicEvent,
       artist: { key: string; name: string },
@@ -340,8 +425,8 @@ function computeSoundtrack(
       let hit = excludedAllocations.get(allocation);
       if (hit === undefined) {
         hit = false;
-        for (const genre of allocation.keys()) {
-          if (excluded.has(genre)) {
+        for (let j = 0; j < allocation.length; j++) {
+          if (excluded.has(allocation[j].tag)) {
             hit = true;
             break;
           }
@@ -367,8 +452,8 @@ function computeSoundtrack(
         cachedMajorityExcluded,
       );
       for (const key of cachedMajorityExcluded) dropped.add(key);
-      for (const row of music) {
-        if (row.occurred_at < fromBound || row.occurred_at >= toBound) continue;
+      for (let i = startIdx; i < endIdx; i++) {
+        const row = music[i];
         const artist = artistFor(row);
         if (dropped.has(artist.key)) continue;
         if (hasExcludedGenre(row, artist)) continue;
@@ -445,8 +530,8 @@ function computeSoundtrack(
       }
     }
   } else {
-    for (const row of music) {
-      if (row.occurred_at < fromBound || row.occurred_at >= toBound) continue;
+    for (let i = startIdx; i < endIdx; i++) {
+      const row = music[i];
       const artist = artistFor(row);
       if (dropped.has(artist.key)) continue;
       const day = local(row.occurred_at).day;
@@ -710,7 +795,7 @@ function computeSoundtrack(
 type PreviewCacheState = {
   revisionKey: string | null;
   revision: number;
-  music: PreviewMusicEvent[];
+  music: readonly PreviewMusicEvent[];
   artistFor: ReturnType<typeof artistResolver> | null;
   artistProfiles: Map<string, string> | null;
   exclusions: string;
@@ -764,6 +849,7 @@ function loadPreviewMusicEvents(
  */
 export function createSoundtrackPreviewContext(
   db: Database,
+  options: SoundtrackPreviewContextOptions = {},
 ): SoundtrackPreviewContext {
   let state = emptyPreviewCacheState();
   const runInTransaction = db.transaction((input: unknown) => {
@@ -789,7 +875,9 @@ export function createSoundtrackPreviewContext(
     ) {
       const revision = Number(revState.revision);
       const exclusionsList = listExclusions(db);
-      const music = loadPreviewMusicEvents(db, exclusionsList);
+      const music = options.musicEvents
+        ? options.musicEvents(exclusionsList)
+        : loadPreviewMusicEvents(db, exclusionsList);
       const artistFor = artistResolver(db);
       const artistProfiles = artistProfileMap(db);
       const exclusions = JSON.stringify(exclusionsList);

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { AnalyticsSkeleton } from './QueryFeedback';
 import {
   comparePeriodsKey,
+  isValidChapterRecordId,
   isValidComparePeriods,
   locationSearch,
   navigation,
@@ -20,61 +21,41 @@ import type { FilteredViewProps } from './ui';
 import { lazyWithRetry } from '../lib/lazy-recovery';
 import { EntityDetailsProvider } from './entity-details-context';
 const CompareEras = lazyWithRetry(
-  () =>
-    import('./explore/CompareEras').then((module) => ({
-      default: module.CompareEras,
-    })),
+  () => import('./explore/CompareEras'),
+  'CompareEras',
   { key: 'explore-compare' },
 );
 const LifeChapters = lazyWithRetry(
-  () =>
-    import('./explore/LifeChapters').then((module) => ({
-      default: module.LifeChapters,
-    })),
+  () => import('./explore/LifeChapters'),
+  'LifeChapters',
   { key: 'explore-chapters' },
 );
 const RediscoveryQueue = lazyWithRetry(
-  () =>
-    import('./explore/RediscoveryQueue').then((module) => ({
-      default: module.RediscoveryQueue,
-    })),
+  () => import('./explore/RediscoveryQueue'),
+  'RediscoveryQueue',
   { key: 'explore-rediscovery' },
 );
 const DiscoveryJourneys = lazyWithRetry(
-  () =>
-    import('./explore/DiscoveryJourneys').then((module) => ({
-      default: module.DiscoveryJourneys,
-    })),
+  () => import('./explore/DiscoveryJourneys'),
+  'DiscoveryJourneys',
   { key: 'explore-journeys' },
 );
-const Habits = lazyWithRetry(
-  () =>
-    import('./explore/Habits').then((module) => ({
-      default: module.Habits,
-    })),
-  { key: 'explore-habits' },
-);
+const Habits = lazyWithRetry(() => import('./explore/Habits'), 'Habits', {
+  key: 'explore-habits',
+});
 const ListeningStories = lazyWithRetry(
-  () =>
-    import('./ListeningStories').then((module) => ({
-      default: module.ListeningStories,
-    })),
+  () => import('./ListeningStories'),
+  'ListeningStories',
   { key: 'explore-stories' },
 );
 const ListeningContext = lazyWithRetry(
-  () =>
-    import('./explore/ListeningContext').then((module) => ({
-      default: module.ListeningContext,
-    })),
+  () => import('./explore/ListeningContext'),
+  'ListeningContext',
   { key: 'explore-context' },
 );
-const Sessions = lazyWithRetry(
-  () =>
-    import('./explore/Sessions').then((module) => ({
-      default: module.Sessions,
-    })),
-  { key: 'explore-sessions' },
-);
+const Sessions = lazyWithRetry(() => import('./explore/Sessions'), 'Sessions', {
+  key: 'explore-sessions',
+});
 import './explore.css';
 
 const sections = navigation.find((n) => n.id === 'explore')!.sections;
@@ -99,6 +80,8 @@ export function Explore({
   onStoryMonthChange,
   onStoryMetricChange,
   onChapterChange,
+  onFilterChapter,
+  onOpenActivityDay,
   archiveEmpty,
   journeyLaunch,
   onReturnFromJourney,
@@ -121,6 +104,8 @@ export function Explore({
   onStoryMonthChange?: (month: string) => void;
   onStoryMetricChange?: (metric: StoryMetric) => void;
   onChapterChange?: (chapterId: string | null) => void;
+  onFilterChapter?: (from: string, to: string) => void;
+  onOpenActivityDay?: (day: string) => void;
   archiveEmpty?: boolean;
   journeyLaunch?: {
     key: string;
@@ -130,7 +115,11 @@ export function Explore({
   onReturnFromJourney?: (from: { tab: Destination; section: string }) => void;
   onSection: (
     id: string,
-    params?: { artist?: string; compare?: ComparePeriods | null },
+    params?: {
+      artist?: string;
+      compare?: ComparePeriods | null;
+      chapter?: string;
+    },
   ) => void;
 }) {
   // Tools stay mounted once visited so their drafts survive tab switches.
@@ -283,6 +272,11 @@ export function Explore({
             : undefined,
         )
       }
+      onOpenActivityDay={onOpenActivityDay}
+      onOpenLifeChapter={(chapterId) => {
+        if (!isValidChapterRecordId(chapterId)) return;
+        onSection('chapters', { chapter: chapterId });
+      }}
     >
       <div className="ui-panel-stack">
         {visited.has('habits') && (
@@ -331,6 +325,7 @@ export function Explore({
                 active={section === 'compare'}
                 archive={archive}
                 query={queryOf('compare')}
+                onFilterChapter={onFilterChapter}
                 onArtistJourney={(key) =>
                   openJourney(key, undefined, {
                     section: 'compare',
@@ -357,6 +352,7 @@ export function Explore({
               chapter={chapter}
               onChapterChange={onChapterChange}
               onCompare={openCompare}
+              onFilterChapter={onFilterChapter}
             />
           </SectionShell>
         )}
@@ -454,6 +450,7 @@ export function Explore({
               filters={filters}
               archive={archive}
               recovery={recovery}
+              onOpenActivityDay={onOpenActivityDay}
             />
           </SectionShell>
         )}

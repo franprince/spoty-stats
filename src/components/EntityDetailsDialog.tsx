@@ -6,10 +6,8 @@ import { Dialog, ErrorBoundary } from './ui';
 import { useEntityDetails } from './entity-details-context';
 
 const EntityDetails = lazyWithRetry(
-  () =>
-    import('./EntityDetails').then((module) => ({
-      default: module.EntityDetails,
-    })),
+  () => import('./EntityDetails'),
+  'EntityDetails',
   { key: 'entity-details' },
 );
 
@@ -30,6 +28,8 @@ function EntityDetailsDialogImpl({
   timezone,
   onClose,
   onOpenJourney,
+  onOpenActivityDay,
+  onOpenLifeChapter,
   onExcluded,
 }: {
   detail: EntityDetailTarget | null;
@@ -37,6 +37,8 @@ function EntityDetailsDialogImpl({
   timezone: string;
   onClose: () => void;
   onOpenJourney?: (artistKey: string) => void;
+  onOpenActivityDay?: (day: string) => void;
+  onOpenLifeChapter?: (chapterId: string) => void;
   onExcluded?: (exclusion: ListeningExclusion) => void;
 }) {
   const controller = useEntityDetails();
@@ -64,6 +66,24 @@ function EntityDetailsDialogImpl({
       ? (artistKey: string) => {
           onClose();
           controller.openArtistJourney?.(artistKey);
+        }
+      : undefined);
+
+  const handleOpenActivityDay =
+    onOpenActivityDay ??
+    (controller?.openActivityDay
+      ? (day: string) => {
+          onClose();
+          controller.openActivityDay?.(day);
+        }
+      : undefined);
+
+  const handleOpenLifeChapter =
+    onOpenLifeChapter ??
+    (controller?.openLifeChapter
+      ? (chapterId: string) => {
+          onClose();
+          controller.openLifeChapter?.(chapterId);
         }
       : undefined);
 
@@ -108,6 +128,8 @@ function EntityDetailsDialogImpl({
           close={onClose}
           returnFocusTo={openerRef}
           onOpenJourney={handleOpenJourney}
+          onOpenActivityDay={handleOpenActivityDay}
+          onOpenLifeChapter={handleOpenLifeChapter}
           onExcluded={handleExcluded}
         />
       </Suspense>
@@ -124,5 +146,7 @@ export const EntityDetailsDialog = memo(
       prev.timezone === next.timezone &&
       prev.onClose === next.onClose &&
       prev.onOpenJourney === next.onOpenJourney &&
+      prev.onOpenActivityDay === next.onOpenActivityDay &&
+      prev.onOpenLifeChapter === next.onOpenLifeChapter &&
       prev.onExcluded === next.onExcluded),
 );

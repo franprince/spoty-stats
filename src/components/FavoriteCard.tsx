@@ -253,8 +253,13 @@ export function FavoriteCard({
         )}
       </div>
       <p className="weekly-export-status" role="status">
-        {message || error}
+        {message}
       </p>
+      {error && (
+        <p className="weekly-export-error ui-notice is-error" role="alert">
+          {error}
+        </p>
+      )}
     </article>
   );
 }

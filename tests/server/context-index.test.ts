@@ -1,8 +1,6 @@
 import { Database } from 'bun:sqlite';
 import { afterEach, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import {
   openDatabase,
   syncObservationContext,
@@ -14,6 +12,7 @@ import {
   trackDatabase,
 } from './fixtures/database';
 import { instrumentQueries } from './fixtures/instrumentation';
+import { createTempDir, removeTempDirs } from './fixtures/temp-dir';
 import { createAnalytics } from '../../src/server/analytics';
 import {
   CONTEXT_INDEX_BYTES,
@@ -28,6 +27,7 @@ import { addExclusion } from '../../src/server/exclusions';
 import type { Observation } from '../../src/shared/types';
 
 afterEach(closeDatabases);
+afterEach(removeTempDirs);
 
 function seedExtendedObservations(
   db: ReturnType<typeof openDatabase>,
@@ -101,7 +101,9 @@ test('retains a 100k-event extended archive under 8 MiB (< 3 MiB) and serves all
     predicates: {
       effectiveEventQueries: (sql) => sql.includes('effective_events'),
       contextTableScans: (sql) =>
-        sql.includes('JOIN observation_context') && !sql.includes('COUNT(*)'),
+        sql.includes('FROM observation_context') && !sql.includes('COUNT(*)'),
+      observationsFallbackQueries: (sql) =>
+        sql.includes('FROM observations WHERE id IN'),
     },
   });
 
@@ -129,6 +131,7 @@ test('retains a 100k-event extended archive under 8 MiB (< 3 MiB) and serves all
     expect(index.bytes()).toBeLessThan(CONTEXT_INDEX_BYTES);
     expect(queries.counts.effectiveEventQueries).toBe(0);
     expect(queries.counts.contextTableScans).toBe(1);
+    expect(queries.counts.observationsFallbackQueries).toBe(0);
     expect(parseCalls).toBe(0);
 
     // Warm requests across all three views and timezones execute zero SQLite
@@ -144,6 +147,7 @@ test('retains a 100k-event extended archive under 8 MiB (< 3 MiB) and serves all
 
     expect(queries.counts.effectiveEventQueries).toBe(0);
     expect(queries.counts.contextTableScans).toBe(0);
+    expect(queries.counts.observationsFallbackQueries).toBe(0);
     expect(parseCalls).toBe(0);
     expect(placesUtc.eligible).toBe(100_000);
     expect(placesUtc.devices.supplied).toBe(100_000);
@@ -336,207 +340,201 @@ test('widens a column from Uint16Array to Uint32Array when unique labels exceed 
 }, 20_000);
 
 test('observation_context stays in sync across imports, reopen backfill, direct SQL inserts, and raw_json updates', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'spoty-ctx-sync-'));
+  const dir = createTempDir('spoty-ctx-sync-');
   const dbPath = join(dir, 'archive.db');
+  const db1 = openDatabase(dbPath);
   try {
-    const db1 = openDatabase(dbPath);
-    try {
-      // 1. Schema version remains 2.
-      expect(
-        db1
-          .query<{ version: number }, []>('SELECT version FROM schema_info')
-          .get()?.version,
-      ).toBe(2);
+    // 1. Schema version remains 2.
+    expect(
+      db1
+        .query<{ version: number }, []>('SELECT version FROM schema_info')
+        .get()?.version,
+    ).toBe(2);
 
-      // 2. Import populates observation_context directly from parsed objects.
-      importHistory(db1, 'extended.json', [
-        {
-          ts: '2026-01-05T10:00:00Z',
-          ms_played: 180000,
-          master_metadata_track_name: 'Song A',
-          master_metadata_album_artist_name: 'Alpha',
-          spotify_track_uri: 'spotify:track:1111111111111111111111',
-          platform: '  iOS 17.4  ',
-          shuffle: true,
-          offline: false,
-          reason_start: 'clickrow',
-          reason_end: 'trackdone',
-          conn_country: 'AR',
-        },
-      ]);
-      const importedRow = db1
-        .query<
-          {
-            platform: string;
-            shuffle: string;
-            offline: string;
-            reason_start: string;
-            reason_end: string;
-            country: string;
-          },
-          []
-        >(
-          'SELECT platform, shuffle, offline, reason_start, reason_end, country FROM observation_context',
-        )
-        .get();
-      expect(importedRow).toEqual({
-        platform: 'iOS 17.4',
-        shuffle: 'Yes',
-        offline: 'No',
+    // 2. Import populates observation_context directly from parsed objects.
+    importHistory(db1, 'extended.json', [
+      {
+        ts: '2026-01-05T10:00:00Z',
+        ms_played: 180000,
+        master_metadata_track_name: 'Song A',
+        master_metadata_album_artist_name: 'Alpha',
+        spotify_track_uri: 'spotify:track:1111111111111111111111',
+        platform: '  iOS 17.4  ',
+        shuffle: true,
+        offline: false,
         reason_start: 'clickrow',
         reason_end: 'trackdone',
-        country: 'AR',
-      });
+        conn_country: 'AR',
+      },
+    ]);
+    const importedRow = db1
+      .query<
+        {
+          platform: string;
+          shuffle: string;
+          offline: string;
+          reason_start: string;
+          reason_end: string;
+          country: string;
+        },
+        []
+      >(
+        'SELECT platform, shuffle, offline, reason_start, reason_end, country FROM observation_context',
+      )
+      .get();
+    expect(importedRow).toEqual({
+      platform: 'iOS 17.4',
+      shuffle: 'Yes',
+      offline: 'No',
+      reason_start: 'clickrow',
+      reason_end: 'trackdone',
+      country: 'AR',
+    });
 
-      // 3. Simulate an existing v2 archive before observation_context existed.
-      db1.run('DELETE FROM observation_context');
-      expect(
-        db1
-          .query<{ n: number }, []>(
-            'SELECT COUNT(*) AS n FROM observation_context',
-          )
-          .get()?.n,
-      ).toBe(0);
-    } finally {
-      db1.close();
-    }
-
-    // Reopening the v2 archive automatically backfills observation_context.
-    const db2 = trackDatabase(openDatabase(dbPath));
+    // 3. Simulate an existing v2 archive before observation_context existed.
+    db1.run('DELETE FROM observation_context');
     expect(
-      db2
+      db1
         .query<{ n: number }, []>(
           'SELECT COUNT(*) AS n FROM observation_context',
         )
         .get()?.n,
-    ).toBe(1);
+    ).toBe(0);
+  } finally {
+    db1.close();
+  }
 
-    // 4. Direct SQL INSERT into observations is lazily synced on read.
+  // Reopening the v2 archive automatically backfills observation_context.
+  const db2 = trackDatabase(openDatabase(dbPath));
+  expect(
     db2
-      .prepare(
-        `INSERT INTO observations (
+      .query<{ n: number }, []>('SELECT COUNT(*) AS n FROM observation_context')
+      .get()?.n,
+  ).toBe(1);
+
+  // 4. Direct SQL INSERT into observations is lazily synced on read.
+  db2
+    .prepare(
+      `INSERT INTO observations (
           id, source, content_type, occurred_at, timestamp_kind, precision,
           title, artist, album, uri, ms_played, track_duration_ms, skipped,
           reason_end, match_key, identity_key, occurrence, raw_json
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
-        'direct-1',
-        'extended',
-        'music',
-        Date.UTC(2026, 0, 6, 12, 0, 0),
-        'end',
-        'second',
-        'Direct Song',
-        'Beta',
-        null,
-        'spotify:track:direct1',
-        180000,
-        180000,
-        0,
-        'fwdbtn',
-        'mk-direct-1',
-        'ik-direct-1',
-        1,
-        JSON.stringify({
-          platform: 'Linux',
-          shuffle: false,
-          offline: true,
-          reason_start: 'playbtn',
-          reason_end: 'fwdbtn',
-          conn_country: 'US',
-        }),
-      );
-    db2.run(
-      "UPDATE state SET value = CAST(value AS INTEGER) + 1 WHERE key = 'revision'",
+    )
+    .run(
+      'direct-1',
+      'extended',
+      'music',
+      Date.UTC(2026, 0, 6, 12, 0, 0),
+      'end',
+      'second',
+      'Direct Song',
+      'Beta',
+      null,
+      'spotify:track:direct1',
+      180000,
+      180000,
+      0,
+      'fwdbtn',
+      'mk-direct-1',
+      'ik-direct-1',
+      1,
+      JSON.stringify({
+        platform: 'Linux',
+        shuffle: false,
+        offline: true,
+        reason_start: 'playbtn',
+        reason_end: 'fwdbtn',
+        conn_country: 'US',
+      }),
     );
+  db2.run(
+    "UPDATE state SET value = CAST(value AS INTEGER) + 1 WHERE key = 'revision'",
+  );
 
-    const analytics = createAnalytics(db2);
-    const ctx = createContext(db2, analytics, createContextIndex(db2));
-    const afterInsert = ctx(filters('timezone=UTC'));
-    expect(afterInsert.eligible).toBe(2);
-    expect(afterInsert.fields.platform.values).toEqual(
-      expect.arrayContaining([
-        { name: 'iOS', count: 1 },
-        { name: 'Linux', count: 1 },
-      ]),
-    );
-    expect(afterInsert.fields.platform.raw).toEqual(
-      expect.arrayContaining([
-        { name: 'iOS 17.4', label: 'iOS', count: 1 },
-        { name: 'Linux', label: 'Linux', count: 1 },
-      ]),
-    );
+  const analytics = createAnalytics(db2);
+  const ctx = createContext(db2, analytics, createContextIndex(db2));
+  const afterInsert = ctx(filters('timezone=UTC'));
+  expect(afterInsert.eligible).toBe(2);
+  expect(afterInsert.fields.platform.values).toEqual(
+    expect.arrayContaining([
+      { name: 'iOS', count: 1 },
+      { name: 'Linux', count: 1 },
+    ]),
+  );
+  expect(afterInsert.fields.platform.raw).toEqual(
+    expect.arrayContaining([
+      { name: 'iOS 17.4', label: 'iOS', count: 1 },
+      { name: 'Linux', label: 'Linux', count: 1 },
+    ]),
+  );
 
-    // 5. Direct SQL UPDATE of raw_json invalidates and refreshes observation_context.
-    db2.run(`UPDATE observations SET raw_json = ? WHERE id = 'direct-1'`, [
-      JSON.stringify({ platform: 'macOS', conn_country: 'DE' }),
-    ]);
-    db2.run(
-      "UPDATE state SET value = CAST(value AS INTEGER) + 1 WHERE key = 'revision'",
+  // 5. Direct SQL UPDATE of raw_json invalidates and refreshes observation_context.
+  db2.run(`UPDATE observations SET raw_json = ? WHERE id = 'direct-1'`, [
+    JSON.stringify({ platform: 'macOS', conn_country: 'DE' }),
+  ]);
+  db2.run(
+    "UPDATE state SET value = CAST(value AS INTEGER) + 1 WHERE key = 'revision'",
+  );
+  const reader = trackDatabase(
+    new Database(dbPath, { readonly: true, strict: true }),
+  );
+  reader.run('PRAGMA query_only=ON');
+  for (const budget of [0, CONTEXT_INDEX_BYTES]) {
+    const report = createContext(
+      reader,
+      createAnalytics(reader),
+      createContextIndex(reader, budget),
     );
-    const reader = trackDatabase(
-      new Database(dbPath, { readonly: true, strict: true }),
-    );
-    reader.run('PRAGMA query_only=ON');
-    for (const budget of [0, CONTEXT_INDEX_BYTES]) {
-      const report = createContext(
-        reader,
-        createAnalytics(reader),
-        createContextIndex(reader, budget),
-      );
-      expect(
-        report(filters('timezone=UTC')).fields.platform.values,
-      ).toContainEqual({ name: 'macOS', count: 1 });
-    }
-    const afterValidUpdate = createContext(
-      db2,
-      analytics,
-      createContextIndex(db2),
-    )(filters('timezone=UTC'));
-    expect(afterValidUpdate.fields.platform.values).toEqual(
-      expect.arrayContaining([
-        { name: 'iOS', count: 1 },
-        { name: 'macOS', count: 1 },
-      ]),
-    );
-    expect(afterValidUpdate.fields.platform.raw).toEqual(
-      expect.arrayContaining([
-        { name: 'iOS 17.4', label: 'iOS', count: 1 },
-        { name: 'macOS', label: 'macOS', count: 1 },
-      ]),
-    );
-
-    // SQLite REPLACE may skip delete triggers on the old row.
-    syncObservationContext(db2);
-    db2.run(`INSERT OR REPLACE INTO observations
-      SELECT * FROM observations WHERE id = 'direct-1'`);
     expect(
-      db2
-        .query(
-          "SELECT 1 FROM observation_context WHERE observation_id='direct-1'",
-        )
-        .get(),
-    ).toBeNull();
-
-    // 6. Malformed raw_json update clears all six context fields to ''.
-    db2.run(
-      "UPDATE observations SET raw_json = '{bad json' WHERE id = 'direct-1'",
-    );
-    db2.run(
-      "UPDATE state SET value = CAST(value AS INTEGER) + 1 WHERE key = 'revision'",
-    );
-    const afterCorruptUpdate = createContext(
-      db2,
-      analytics,
-      createContextIndex(db2),
-    )(filters('timezone=UTC'));
-    expect(afterCorruptUpdate.eligible).toBe(2);
-    expect(afterCorruptUpdate.fields.platform.supplied).toBe(1);
-    expect(afterCorruptUpdate.fields.country.supplied).toBe(1);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
+      report(filters('timezone=UTC')).fields.platform.values,
+    ).toContainEqual({ name: 'macOS', count: 1 });
   }
+  const afterValidUpdate = createContext(
+    db2,
+    analytics,
+    createContextIndex(db2),
+  )(filters('timezone=UTC'));
+  expect(afterValidUpdate.fields.platform.values).toEqual(
+    expect.arrayContaining([
+      { name: 'iOS', count: 1 },
+      { name: 'macOS', count: 1 },
+    ]),
+  );
+  expect(afterValidUpdate.fields.platform.raw).toEqual(
+    expect.arrayContaining([
+      { name: 'iOS 17.4', label: 'iOS', count: 1 },
+      { name: 'macOS', label: 'macOS', count: 1 },
+    ]),
+  );
+
+  // SQLite REPLACE may skip delete triggers on the old row.
+  syncObservationContext(db2);
+  db2.run(`INSERT OR REPLACE INTO observations
+      SELECT * FROM observations WHERE id = 'direct-1'`);
+  expect(
+    db2
+      .query(
+        "SELECT 1 FROM observation_context WHERE observation_id='direct-1'",
+      )
+      .get(),
+  ).toBeNull();
+
+  // 6. Malformed raw_json update clears all six context fields to ''.
+  db2.run(
+    "UPDATE observations SET raw_json = '{bad json' WHERE id = 'direct-1'",
+  );
+  db2.run(
+    "UPDATE state SET value = CAST(value AS INTEGER) + 1 WHERE key = 'revision'",
+  );
+  const afterCorruptUpdate = createContext(
+    db2,
+    analytics,
+    createContextIndex(db2),
+  )(filters('timezone=UTC'));
+  expect(afterCorruptUpdate.eligible).toBe(2);
+  expect(afterCorruptUpdate.fields.platform.supplied).toBe(1);
+  expect(afterCorruptUpdate.fields.country.supplied).toBe(1);
 });
 
 test('narrow date filters visit only rows inside the filtered window rather than scanning statisticalAll', () => {
@@ -749,5 +747,249 @@ test('caches an empty ContextScan in prepare without querying SQLite when source
     expect(visited).toBe(0);
   } finally {
     db.query = originalQuery;
+  }
+});
+
+test('ignores reconciled rows in observation_context and handles chunked read-only missing-row fallback with malformed JSON', () => {
+  const dir = createTempDir('spoty-ctx-fallback-');
+  const dbPath = join(dir, 'archive.db');
+  const db = trackDatabase(openDatabase(dbPath));
+  const total = 1_250;
+  const platforms = ['iOS 17.4', 'OSX 14.3', 'Android OS 14'];
+  const reasonsStart = ['clickrow', 'playbtn', 'fwdbtn'];
+  const reasonsEnd = ['trackdone', 'fwdbtn', 'endplay'];
+  const countries = ['US', 'AR', 'GB'];
+  const expectedLabelsFor = (i: number): string[] => [
+    platforms[i % platforms.length],
+    i % 2 === 0 ? 'Yes' : 'No',
+    i % 5 === 0 ? 'Yes' : 'No',
+    reasonsStart[i % reasonsStart.length],
+    reasonsEnd[i % reasonsEnd.length],
+    countries[i % countries.length],
+  ];
+
+  seedExtendedObservations(db, total, (i, ts) =>
+    i === 10
+      ? '{not valid json'
+      : JSON.stringify({
+          ts: new Date(ts).toISOString(),
+          platform: platforms[i % platforms.length],
+          shuffle: i % 2 === 0,
+          offline: i % 5 === 0,
+          reason_start: reasonsStart[i % reasonsStart.length],
+          reason_end: reasonsEnd[i % reasonsEnd.length],
+          conn_country: countries[i % countries.length],
+        }),
+  );
+  syncObservationContext(db);
+
+  // Reconcile 50 rows that still exist in observation_context.
+  db.run('BEGIN');
+  const recStmt = db.prepare(
+    "INSERT INTO reconciliation (observation_id, status, preferred_id, reason) VALUES (?, 'matched', 'ext-0', 'duplicate')",
+  );
+  for (let i = 1; i <= 50; i++) {
+    recStmt.run(`ext-${i}`);
+  }
+  // Delete 1,100 rows (> 500 chunk size) from observation_context, including malformed ext-10.
+  // Effective missing rows: ext-0 and ext-51..ext-1099 (1,050 rows -> 3 chunks: 500 + 500 + 50).
+  db.run(
+    'DELETE FROM observation_context WHERE CAST(substr(observation_id, 5) AS INTEGER) < 1100',
+  );
+  db.run("UPDATE state SET value = '2' WHERE key = 'revision'");
+  db.run('COMMIT');
+
+  // Reopen read-only with PRAGMA query_only=ON to ensure no writes occur.
+  const reader = trackDatabase(
+    new Database(dbPath, { readonly: true, strict: true }),
+  );
+  reader.run('PRAGMA query_only=ON');
+
+  const analytics = createAnalytics(reader);
+  const f = filters('timezone=UTC');
+  const data = analytics.exploreData(f);
+  expect(data.statisticalAll).toHaveLength(total - 50);
+
+  // Valid missing rows spanning all three 500-row fallback chunks, plus a non-missing row.
+  const chunkSampleIndices = [0, 51, 549, 550, 777, 1049, 1050, 1099, 1100];
+  const assertExpectedLabels = (actual: Map<string, string[]>) => {
+    expect(actual.size).toBe(total - 50);
+    expect(actual.has('ext-1')).toBe(false);
+    for (const idx of chunkSampleIndices) {
+      expect(actual.get(`ext-${idx}`)).toEqual(expectedLabelsFor(idx));
+    }
+  };
+
+  const queries = instrumentQueries(reader, {
+    predicates: {
+      observationsFallbackQueries: (sql) =>
+        sql.includes('FROM observations WHERE id IN'),
+    },
+  });
+
+  try {
+    const cachedIndex = createContextIndex(reader);
+    const uncachedIndex = createContextIndex(reader, 1);
+
+    const cachedContext = createContext(reader, analytics, cachedIndex)(f);
+    expect(queries.counts.observationsFallbackQueries).toBe(3);
+
+    queries.reset();
+    const uncachedContext = createContext(reader, analytics, uncachedIndex)(f);
+    expect(queries.counts.observationsFallbackQueries).toBe(3);
+
+    expect(cachedContext).toEqual(uncachedContext);
+    expect(cachedContext.eligible).toBe(total - 50);
+    for (const field of [
+      'platform',
+      'shuffle',
+      'offline',
+      'reason_start',
+      'reason_end',
+      'country',
+    ] as const) {
+      expect(cachedContext.fields[field].supplied).toBe(total - 50);
+      expect(uncachedContext.fields[field].supplied).toBe(total - 50);
+    }
+
+    const cachedPlaces = createContextPlaces(analytics, cachedIndex)(f);
+    const uncachedPlaces = createContextPlaces(analytics, uncachedIndex)(f);
+    expect(cachedPlaces).toEqual(uncachedPlaces);
+
+    const cachedStarts = createContextStarts(analytics, cachedIndex)(f);
+    const uncachedStarts = createContextStarts(analytics, uncachedIndex)(f);
+    expect(cachedStarts).toEqual(uncachedStarts);
+
+    // Verify cached prepare() scan exposes all six expected labels for every chunk.
+    const preparedScan = cachedIndex.prepare(data.statisticalAll)!;
+    expect(preparedScan).toBeDefined();
+    const preparedLabels = new Map<string, string[]>();
+    preparedScan.forEachRow(data.statisticalAll, (row, slot) => {
+      preparedLabels.set(
+        row.id,
+        preparedScan.columns.map(
+          (col, idx) => preparedScan.dicts[idx][col[slot]],
+        ),
+      );
+    });
+    assertExpectedLabels(preparedLabels);
+
+    // Verify uncached streamFiltered() exposes all six expected labels for every chunk.
+    queries.reset();
+    const streamedLabels = new Map<string, string[]>();
+    uncachedIndex.streamFiltered(data.statisticalAll, (row, labels) => {
+      streamedLabels.set(row.id, [...labels]);
+    });
+    expect(queries.counts.observationsFallbackQueries).toBe(3);
+    assertExpectedLabels(streamedLabels);
+
+    // Verify each() ignores reconciled rows and returns all six expected labels for every chunk
+    // on both cached (cold and warm) and over-limit uncached paths.
+    queries.reset();
+    const eachCachedIndex = createContextIndex(reader);
+    const eachCachedCold = new Map<string, string[]>();
+    eachCachedIndex.each(data.statisticalAll, (id, labels) => {
+      eachCachedCold.set(id, [...labels]);
+    });
+    expect(queries.counts.observationsFallbackQueries).toBe(3);
+    expect(eachCachedIndex.retained()).toBe(true);
+    assertExpectedLabels(eachCachedCold);
+
+    queries.reset();
+    const eachCachedWarm = new Map<string, string[]>();
+    eachCachedIndex.each(data.statisticalAll, (id, labels) => {
+      eachCachedWarm.set(id, [...labels]);
+    });
+    expect(queries.counts.observationsFallbackQueries).toBe(0);
+    assertExpectedLabels(eachCachedWarm);
+
+    queries.reset();
+    const eachUncached = new Map<string, string[]>();
+    createContextIndex(reader, 1).each(data.statisticalAll, (id, labels) => {
+      eachUncached.set(id, [...labels]);
+    });
+    expect(queries.counts.observationsFallbackQueries).toBe(3);
+    assertExpectedLabels(eachUncached);
+    expect(eachCachedCold).toEqual(eachUncached);
+    expect(eachCachedWarm).toEqual(eachUncached);
+  } finally {
+    queries.restore();
+  }
+
+  // Corrupt a non-reconciled missing row and verify read-only fallback resolves all 6 fields to ''
+  // while valid missing rows from every chunk still resolve all 6 expected labels.
+  db.run("UPDATE observations SET raw_json = '{bad json' WHERE id = 'ext-100'");
+  db.run("UPDATE state SET value = '3' WHERE key = 'revision'");
+  const freshAnalytics = createAnalytics(reader);
+  const freshSource = freshAnalytics.exploreData(f).statisticalAll;
+  const corruptedCached = new Map<string, string[]>();
+  createContextIndex(reader).each(freshSource, (id, labels) => {
+    corruptedCached.set(id, [...labels]);
+  });
+  const corruptedUncached = new Map<string, string[]>();
+  createContextIndex(reader, 1).each(freshSource, (id, labels) => {
+    corruptedUncached.set(id, [...labels]);
+  });
+  expect(corruptedCached.get('ext-100')).toEqual(['', '', '', '', '', '']);
+  expect(corruptedUncached.get('ext-100')).toEqual(['', '', '', '', '', '']);
+  for (const idx of [0, 550, 1050]) {
+    expect(corruptedCached.get(`ext-${idx}`)).toEqual(expectedLabelsFor(idx));
+    expect(corruptedUncached.get(`ext-${idx}`)).toEqual(expectedLabelsFor(idx));
+  }
+});
+
+test('resets cached observation_context statement cleanly after early scan exit so subsequent scans read all rows without fallback', () => {
+  const db = memory();
+  seedExtendedObservations(db, 100, (i, ts) =>
+    JSON.stringify({
+      ts: new Date(ts).toISOString(),
+      platform: `Platform ${i}`,
+      conn_country: 'US',
+    }),
+  );
+  syncObservationContext(db);
+
+  // Reconcile the last row so matched === maxRows triggers an early exit before EOF.
+  db.run(
+    "INSERT INTO reconciliation (observation_id, status, preferred_id, reason) VALUES ('ext-99', 'matched', 'ext-0', 'duplicate')",
+  );
+  db.run("UPDATE state SET value = '2' WHERE key = 'revision'");
+
+  const analytics = createAnalytics(db);
+  const f = filters('timezone=UTC');
+  const data = analytics.exploreData(f);
+
+  const queries = instrumentQueries(db, {
+    predicates: {
+      contextTableScans: (sql) =>
+        sql.includes('FROM observation_context') && !sql.includes('COUNT(*)'),
+      observationsFallbackQueries: (sql) =>
+        sql.includes('FROM observations WHERE id IN'),
+    },
+  });
+
+  try {
+    // First index exits early when matched === maxRows (99 of 100 rows).
+    const first = createContextIndex(db);
+    expect(first.prepare(data.statisticalAll)).toBeDefined();
+
+    // Second index exits early mid-scan due to tight dictionary budget.
+    const tight = createContextIndex(db, 1_200);
+    expect(tight.prepare(data.statisticalAll)).toBeUndefined();
+
+    // Third index on the same db must still read all 99 rows from observation_context
+    // with zero fallback queries to observations.
+    const third = createContextIndex(db);
+    const scan = third.prepare(data.statisticalAll);
+    expect(scan).toBeDefined();
+    expect(queries.counts.contextTableScans).toBe(3);
+    expect(queries.counts.observationsFallbackQueries).toBe(0);
+
+    const firstRes = createContext(db, analytics, first)(f);
+    const thirdRes = createContext(db, analytics, third)(f);
+    expect(thirdRes).toEqual(firstRes);
+    expect(thirdRes.eligible).toBe(99);
+  } finally {
+    queries.restore();
   }
 });

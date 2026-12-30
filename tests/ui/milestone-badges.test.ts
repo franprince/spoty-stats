@@ -192,6 +192,9 @@ describe('milestone badges', () => {
   });
   it('formats a day as month and day', () => {
     expect(monthDay('2026-10-02')).toBe('Oct 2');
+    expect(monthDay('2024-01-01')).toBe('Jan 1');
+    expect(monthDay('2024-02-29')).toBe('Feb 29');
+    expect(monthDay('2024-12-31')).toBe('Dec 31');
   });
 });
 

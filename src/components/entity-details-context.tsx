@@ -30,6 +30,8 @@ import {
 export type EntityDetailsController = {
   openEntityDetails: (target: EntityDetailTarget) => void;
   openArtistJourney?: (artistKey: string) => void;
+  openActivityDay?: (day: string) => void;
+  openLifeChapter?: (chapterId: string) => void;
   notifyExcluded?: (
     exclusion: ListeningExclusion,
     opener?: HTMLElement | null,
@@ -183,11 +185,15 @@ export function EntityDetailsProvider({
   query,
   timezone,
   onOpenJourney,
+  onOpenActivityDay,
+  onOpenLifeChapter,
   children,
 }: {
   query: string;
   timezone: string;
   onOpenJourney?: (artistKey: string) => void;
+  onOpenActivityDay?: (day: string) => void;
+  onOpenLifeChapter?: (chapterId: string) => void;
   children: ReactNode;
 }) {
   const existing = useContext(EntityDetailsContext);
@@ -340,13 +346,45 @@ export function EntityDetailsProvider({
     [onOpenJourney],
   );
 
+  const openActivityDay = useMemo(
+    () =>
+      onOpenActivityDay
+        ? (day: string) => {
+            modalOpenerRef.current = null;
+            setDetail(null);
+            onOpenActivityDay(day);
+          }
+        : undefined,
+    [onOpenActivityDay],
+  );
+
+  const openLifeChapter = useMemo(
+    () =>
+      onOpenLifeChapter
+        ? (chapterId: string) => {
+            modalOpenerRef.current = null;
+            setDetail(null);
+            onOpenLifeChapter(chapterId);
+          }
+        : undefined,
+    [onOpenLifeChapter],
+  );
+
   const value = useMemo<EntityDetailsController>(
     () => ({
       openEntityDetails,
       openArtistJourney,
+      openActivityDay,
+      openLifeChapter,
       notifyExcluded,
     }),
-    [openEntityDetails, openArtistJourney, notifyExcluded],
+    [
+      openEntityDetails,
+      openArtistJourney,
+      openActivityDay,
+      openLifeChapter,
+      notifyExcluded,
+    ],
   );
 
   if (existing) return children;
@@ -360,6 +398,8 @@ export function EntityDetailsProvider({
         timezone={timezone}
         onClose={closeEntityDetails}
         onOpenJourney={openArtistJourney}
+        onOpenActivityDay={openActivityDay}
+        onOpenLifeChapter={openLifeChapter}
         onExcluded={handleOwnExcluded}
       />
       {toast && (

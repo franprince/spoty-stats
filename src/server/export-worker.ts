@@ -179,9 +179,102 @@ function selectCatalog(db: Database, keys: CatalogSelectionKeys) {
   };
 }
 
+export interface PartialExportQueries {
+  fromClause: string;
+  parameters: (number | string)[];
+  metadata: string;
+  observations: string;
+  imports: string;
+  importObservations: string;
+  sourceRecords: string;
+}
+
+export function buildPartialExportQueries(
+  filters: ArchiveExportFilters,
+  checkpoint: number,
+  watermark: number,
+): PartialExportQueries {
+  const useArrivals = filters.incremental && checkpoint > 0;
+  const fromClause = useArrivals
+    ? 'observations o JOIN observation_arrivals a ON a.observation_id=o.id'
+    : 'observations o';
+  const clauses: string[] = [];
+  const parameters: (number | string)[] = [];
+  if (useArrivals) {
+    clauses.push('a.seq>?', 'a.seq<=?');
+    parameters.push(checkpoint, watermark);
+  }
+  if (filters.source !== 'all') {
+    clauses.push('o.source=?');
+    parameters.push(filters.source);
+  }
+  if (filters.from) {
+    clauses.push('o.occurred_at>=?');
+    parameters.push(Date.parse(filters.from + 'T00:00:00Z'));
+  }
+  if (filters.to) {
+    clauses.push('o.occurred_at<?');
+    parameters.push(Date.parse(filters.to + 'T00:00:00Z') + 86400000);
+  }
+  const whereSql = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+  const metadata = `SELECT o.content_type,o.uri,o.title,o.artist,o.occurred_at
+     FROM ${fromClause}
+     ${whereSql}`;
+
+  if (clauses.length === 0) {
+    return {
+      fromClause,
+      parameters,
+      metadata,
+      observations: 'SELECT o.* FROM observations o ORDER BY o.id',
+      imports: `SELECT * FROM imports WHERE id IN (
+        SELECT import_id FROM import_observations
+        UNION SELECT import_id FROM source_records WHERE observation_id IS NOT NULL
+      ) ORDER BY id`,
+      importObservations: `SELECT io.* FROM import_observations io
+        ORDER BY io.import_id,io.observation_id`,
+      sourceRecords: `SELECT s.import_id,s.row_number,s.observation_id,
+          CASE WHEN s.raw_json=o.raw_json THEN NULL ELSE s.raw_json END AS raw_json
+        FROM source_records s JOIN observations o ON o.id=s.observation_id
+        ORDER BY s.import_id,s.row_number`,
+    };
+  }
+
+  return {
+    fromClause,
+    parameters,
+    metadata,
+    observations: `WITH selected AS MATERIALIZED (
+        SELECT o.* FROM ${fromClause} ${whereSql}
+      )
+      SELECT * FROM selected ORDER BY id`,
+    imports: `WITH selected AS MATERIALIZED (
+        SELECT o.id FROM ${fromClause} ${whereSql}
+      )
+      SELECT * FROM imports WHERE id IN (
+        SELECT io.import_id FROM selected o CROSS JOIN import_observations io ON io.observation_id=o.id
+        UNION SELECT s.import_id FROM selected o CROSS JOIN source_records s ON s.observation_id=o.id
+      ) ORDER BY id`,
+    importObservations: `WITH selected AS MATERIALIZED (
+        SELECT o.id FROM ${fromClause} ${whereSql}
+      )
+      SELECT io.* FROM selected o
+      CROSS JOIN import_observations io ON io.observation_id=o.id
+      ORDER BY io.import_id,io.observation_id`,
+    sourceRecords: `WITH selected AS MATERIALIZED (
+        SELECT o.id,o.raw_json FROM ${fromClause} ${whereSql}
+      )
+      SELECT s.import_id,s.row_number,s.observation_id,
+        CASE WHEN s.raw_json=o.raw_json THEN NULL ELSE s.raw_json END AS raw_json
+      FROM selected o
+      CROSS JOIN source_records s ON s.observation_id=o.id
+      ORDER BY s.import_id,s.row_number`,
+  };
+}
+
 function collectMetadataKeys(
   db: Database,
-  whereClause: string,
+  metadataSql: string,
   parameters: (number | string)[],
 ) {
   const resolveOriginArtist = artistResolver(db);
@@ -193,12 +286,7 @@ function collectMetadataKeys(
   const uris = new Set<string>();
   const names = new Set<string>();
   const candidates = new Set<string>();
-  const stmt = db.prepare<MetadataRow, (number | string)[]>(
-    `SELECT o.content_type,o.uri,o.title,o.artist,o.occurred_at
-     FROM observations o
-     JOIN observation_arrivals a ON a.observation_id=o.id
-     WHERE ${whereClause}`,
-  );
+  const stmt = db.prepare<MetadataRow, (number | string)[]>(metadataSql);
   try {
     for (const row of stmt.iterate(...parameters)) {
       originArtistKeys.add(resolveOriginArtist(row).key);
@@ -255,22 +343,8 @@ async function streamPartialExport(
     : 0;
   if (!Number.isSafeInteger(checkpoint) || checkpoint < 0)
     throw new Error('Invalid export checkpoint.');
-  const clauses = ['a.seq>?', 'a.seq<=?'];
-  const parameters: (number | string)[] = [checkpoint, watermark];
-  if (filters.source !== 'all') {
-    clauses.push('o.source=?');
-    parameters.push(filters.source);
-  }
-  if (filters.from) {
-    clauses.push('o.occurred_at>=?');
-    parameters.push(Date.parse(filters.from + 'T00:00:00Z'));
-  }
-  if (filters.to) {
-    clauses.push('o.occurred_at<?');
-    parameters.push(Date.parse(filters.to + 'T00:00:00Z') + 86400000);
-  }
-  const whereClause = clauses.join(' AND ');
-  const keys = collectMetadataKeys(db, whereClause, parameters);
+  const queries = buildPartialExportQueries(filters, checkpoint, watermark);
+  const keys = collectMetadataKeys(db, queries.metadata, queries.parameters);
 
   const header = {
     format: 'spoty-stats-archive',
@@ -301,28 +375,17 @@ async function streamPartialExport(
   const observations = await writeJsonArrayFromQuery(
     writer,
     db,
-    `SELECT o.* FROM observations o
-     JOIN observation_arrivals a ON a.observation_id=o.id
-     WHERE ${whereClause}
-     ORDER BY o.id`,
-    parameters,
+    queries.observations,
+    queries.parameters,
   );
-
-  const selectedIds = `SELECT o.id FROM observations o
-    JOIN observation_arrivals a ON a.observation_id=o.id
-    WHERE ${whereClause}`;
 
   const wImports = writer.write(',"imports":');
   if (wImports) await wImports;
   await writeJsonArrayFromQuery(
     writer,
     db,
-    `WITH selected AS (${selectedIds})
-     SELECT * FROM imports WHERE id IN (
-       SELECT io.import_id FROM import_observations io JOIN selected o ON o.id=io.observation_id
-       UNION SELECT s.import_id FROM source_records s JOIN selected o ON o.id=s.observation_id
-     ) ORDER BY id`,
-    parameters,
+    queries.imports,
+    queries.parameters,
   );
 
   const wLinks = writer.write(',"import_observations":');
@@ -330,28 +393,17 @@ async function streamPartialExport(
   await writeJsonArrayFromQuery(
     writer,
     db,
-    `WITH selected AS (${selectedIds})
-     SELECT io.* FROM import_observations io
-     JOIN selected o ON o.id=io.observation_id
-     ORDER BY io.import_id,io.observation_id`,
-    parameters,
+    queries.importObservations,
+    queries.parameters,
   );
-
-  const selectedWithRaw = `SELECT o.id,o.raw_json FROM observations o
-    JOIN observation_arrivals a ON a.observation_id=o.id
-    WHERE ${whereClause}`;
 
   const wSources = writer.write(',"source_records":');
   if (wSources) await wSources;
   await writeJsonArrayFromQuery(
     writer,
     db,
-    `WITH selected AS (${selectedWithRaw})
-     SELECT s.import_id,s.row_number,s.observation_id,
-       CASE WHEN s.raw_json=o.raw_json THEN NULL ELSE s.raw_json END AS raw_json
-     FROM source_records s JOIN selected o ON o.id=s.observation_id
-     ORDER BY s.import_id,s.row_number`,
-    parameters,
+    queries.sourceRecords,
+    queries.parameters,
   );
 
   const wEnd = writer.write(',"rejected_records":[]}');

@@ -1959,3 +1959,96 @@ it('gives selects in the Favorites horizontal field row auto width so labels sta
   );
   expect(selectDecls.width).toBe('auto');
 });
+
+it('gives selects in story-panel horizontal field rows auto width so labels stay on one line', () => {
+  const declarations = sheet(
+    'src/components/listening-stories.css',
+  ).declarations;
+  const fieldDecls = Object.fromEntries(
+    declarations
+      .filter(
+        (d) =>
+          d.at.includes('@layer sections') &&
+          list
+            .comma(d.selector)
+            .includes('.story-panel > .story-fields > label'),
+      )
+      .map((d) => [d.name, d.value]),
+  );
+  expect(fieldDecls['flex-direction']).toBe('row');
+  expect(fieldDecls['align-items']).toBe('center');
+
+  const selectDecls = Object.fromEntries(
+    declarations
+      .filter(
+        (d) =>
+          d.at.includes('@layer sections') &&
+          list
+            .comma(d.selector)
+            .includes('.story-panel > .story-fields > label > select'),
+      )
+      .map((d) => [d.name, d.value]),
+  );
+  expect(selectDecls.width).toBe('auto');
+});
+
+it('centralizes three-state horizontal overflow mask-image fades in ui-overflow-fade primitive', () => {
+  expect(read('src/components/ui/styles.ts')).toContain(
+    "import './overflow-fade.css';",
+  );
+
+  const overflowDecls = sheet(
+    'src/components/ui/overflow-fade.css',
+  ).declarations.filter(
+    (d) => d.at.includes('@layer primitives') && d.name === 'mask-image',
+  );
+  const bySelector = Object.fromEntries(
+    overflowDecls.map((d) => [d.selector, d.value]),
+  );
+
+  expect(bySelector).toEqual({
+    '.ui-overflow-fade[data-more-start]':
+      'linear-gradient( to right, transparent, var(--text) var(--space-32) )',
+    '.ui-overflow-fade[data-more-end]':
+      'linear-gradient( to left, transparent, var(--text) var(--space-32) )',
+    '.ui-overflow-fade[data-more-start][data-more-end]':
+      'linear-gradient( to right, transparent, var(--text) var(--space-32), var(--text) calc(100% - var(--space-32)), transparent )',
+  });
+
+  for (const path of [
+    'src/components/ui/tabs.css',
+    'src/components/listening-stories.css',
+  ]) {
+    expect(
+      sheet(path).declarations.filter((d) => d.name === 'mask-image'),
+    ).toEqual([]);
+  }
+});
+
+it('keeps archive-layout single-column full-width without reviving archive-wide', () => {
+  const archiveDecls = sheet('src/components/archive/archive.css').declarations;
+  const layoutCols = archiveDecls.filter(
+    (d) =>
+      list.comma(d.selector).includes('.archive-layout') &&
+      d.name === 'grid-template-columns',
+  );
+  expect(layoutCols).toEqual([
+    {
+      selector: '.archive-layout',
+      at: ['@layer sections'],
+      name: 'grid-template-columns',
+      value: 'minmax(0, 1fr)',
+    },
+  ]);
+
+  const groupCols = archiveDecls.filter(
+    (d) =>
+      list.comma(d.selector).includes('.archive-group') &&
+      d.name === 'grid-template-columns',
+  );
+  expect(groupCols).toEqual([]);
+
+  for (const path of cssFiles) {
+    expect(read(path), path).not.toMatch(/\.archive-wide\b/);
+  }
+});

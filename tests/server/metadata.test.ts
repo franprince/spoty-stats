@@ -3,6 +3,7 @@ import { readState, writeState } from '../../src/server/database';
 import { createSpotify } from '../../src/server/spotify';
 import { createMetadata } from '../../src/server/metadata';
 import {
+  createCatalog,
   getCatalog,
   displayCatalog,
   mergeCatalog,
@@ -11,6 +12,7 @@ import {
   ingestSpotifyCatalog,
   safeImage,
 } from '../../src/server/catalog';
+import { routeMetadata } from '../../src/server/routes/metadata';
 import { importHistory, exportBackup } from '../../src/server/importer';
 import { getCoverage } from '../../src/server/analytics';
 import { createApp } from '../../src/server/http';
@@ -789,4 +791,254 @@ test('status().recent treats invalid catalog rows as unavailable and falls back 
     ['track', invalidTrackNoObs, null],
     ['album', invalidAlbumMalformed, null],
   ]);
+});
+
+test('POST and DELETE /api/metadata/artwork reuse the active catalog without full reloads and refresh incrementally', async () => {
+  const d = db();
+  const creditedTrackArtistId = '1'.repeat(22);
+  const creditedAlbumArtistId = '2'.repeat(22);
+  const unknownArtistId = '3'.repeat(22);
+
+  // Seed enough catalog rows so single-row updates stay well below the 25% bulk-delta threshold.
+  for (let i = 0; i < 12; i++) {
+    const tid = ('trk' + String(i).padStart(19, '0')).slice(0, 22);
+    mergeCatalog(
+      d,
+      'track',
+      tid,
+      {
+        name: `Track ${i}`,
+        artist: i === 0 ? 'Credited Track Artist' : `Filler Artist ${i}`,
+        artists:
+          i === 0
+            ? [{ id: creditedTrackArtistId, name: 'Credited Track Artist' }]
+            : [],
+      },
+      'spotify-api',
+    );
+  }
+  mergeCatalog(
+    d,
+    'album',
+    aid,
+    {
+      name: 'Credited Album',
+      artist: 'Credited Album Artist',
+      artists: [{ id: creditedAlbumArtistId, name: 'Credited Album Artist' }],
+    },
+    'spotify-api',
+  );
+
+  // Confirm neither credited artist has a stored artist profile row yet.
+  expect(getCatalog(d, 'artist', creditedTrackArtistId)).toBeNull();
+  expect(getCatalog(d, 'artist', creditedAlbumArtistId)).toBeNull();
+
+  const metadata = createMetadata(
+    d,
+    createSpotify(d, { redirectUri: 'http://localhost/callback' }),
+  );
+  const catalog = createCatalog(d);
+  // Warm the active catalog once before measuring live requests.
+  expect(catalog.artistById(creditedTrackArtistId)?.name).toBe(
+    'Credited Track Artist',
+  );
+  expect(catalog.artistById(creditedAlbumArtistId)?.name).toBe(
+    'Credited Album Artist',
+  );
+
+  let fullCatalogScans = 0;
+  let deltaCatalogScans = 0;
+  const origQuery = d.query.bind(d);
+  (d as unknown as { query: typeof d.query }).query = ((
+    sql: string,
+    ...rest: unknown[]
+  ) => {
+    if (sql.includes('SELECT data_json FROM catalog WHERE updated_rev >')) {
+      deltaCatalogScans++;
+    } else if (sql.includes('SELECT data_json FROM catalog ORDER BY kind,id')) {
+      fullCatalogScans++;
+    }
+    return origQuery(sql, ...(rest as []));
+  }) as typeof d.query;
+
+  const artworkUrl = new URL('http://127.0.0.1:3005/api/metadata/artwork');
+  const sendArtwork = (method: 'POST' | 'DELETE', body: unknown) =>
+    routeMetadata(
+      new Request(artworkUrl, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
+      artworkUrl,
+      d,
+      metadata,
+      catalog,
+    );
+
+  // 1. Setting artwork for an unstored credited artist reuses the active catalog (0 full scans).
+  const setRes = await sendArtwork('POST', {
+    kind: 'artist',
+    id: creditedTrackArtistId,
+    image: image2,
+  });
+  expect(setRes?.status).toBe(200);
+  expect(await setRes?.json()).toEqual({ updated: true });
+  expect(fullCatalogScans).toBe(0);
+  expect(getCatalog(d, 'artist', creditedTrackArtistId)).toMatchObject({
+    kind: 'artist',
+    id: creditedTrackArtistId,
+    name: 'Credited Track Artist',
+    source: 'owner-selection',
+    overrides: { image: image2 },
+  });
+
+  // Subsequent active-catalog read reflects the new artwork incrementally (0 full scans, 1 delta scan).
+  expect(catalog.artistById(creditedTrackArtistId)).toMatchObject({
+    id: creditedTrackArtistId,
+    name: 'Credited Track Artist',
+    image: image2,
+    overrides: { image: image2 },
+  });
+  expect(fullCatalogScans).toBe(0);
+  expect(deltaCatalogScans).toBe(1);
+
+  // 2. Removing artwork clears the override without a full reload and refreshes incrementally.
+  const delRes = await sendArtwork('DELETE', {
+    kind: 'artist',
+    id: creditedTrackArtistId,
+  });
+  expect(delRes?.status).toBe(200);
+  expect(await delRes?.json()).toEqual({ updated: true });
+  expect(fullCatalogScans).toBe(0);
+  expect(catalog.artistById(creditedTrackArtistId)).toMatchObject({
+    id: creditedTrackArtistId,
+    name: 'Credited Track Artist',
+    image: null,
+  });
+  expect(catalog.artistById(creditedTrackArtistId)?.overrides).toBeUndefined();
+  expect(fullCatalogScans).toBe(0);
+  expect(deltaCatalogScans).toBe(2);
+
+  // 3. Setting artwork for an unstored album-credited artist also reuses the active catalog.
+  const albumArtistRes = await sendArtwork('POST', {
+    kind: 'artist',
+    id: creditedAlbumArtistId,
+    image,
+  });
+  expect(albumArtistRes?.status).toBe(200);
+  expect(fullCatalogScans).toBe(0);
+  expect(catalog.artistById(creditedAlbumArtistId)).toMatchObject({
+    id: creditedAlbumArtistId,
+    name: 'Credited Album Artist',
+    image,
+    overrides: { image },
+  });
+  expect(fullCatalogScans).toBe(0);
+  expect(deltaCatalogScans).toBe(3);
+
+  // 4. Unknown artist IDs fail without triggering a full catalog reload.
+  await expect(
+    sendArtwork('POST', {
+      kind: 'artist',
+      id: unknownArtistId,
+      image: image2,
+    }),
+  ).rejects.toThrow('Choose a metadata profile or load metadata');
+  expect(fullCatalogScans).toBe(0);
+});
+
+test('live HTTP /api/metadata/artwork requests through createApp reuse the server catalog for unstored credited artists', async () => {
+  const d = db();
+  const warmupArtistId = '4'.repeat(22);
+  const targetArtistId = '5'.repeat(22);
+
+  for (let i = 0; i < 12; i++) {
+    const tid = ('htt' + String(i).padStart(19, '0')).slice(0, 22);
+    mergeCatalog(
+      d,
+      'track',
+      tid,
+      {
+        name: `HTTP Track ${i}`,
+        artist:
+          i === 0
+            ? 'Warmup Artist'
+            : i === 1
+              ? 'Target Credited Artist'
+              : `Other Artist ${i}`,
+        artists:
+          i === 0
+            ? [{ id: warmupArtistId, name: 'Warmup Artist' }]
+            : i === 1
+              ? [{ id: targetArtistId, name: 'Target Credited Artist' }]
+              : [],
+      },
+      'spotify-api',
+    );
+  }
+
+  let fullCatalogScans = 0;
+  const origQuery = d.query.bind(d);
+  (d as unknown as { query: typeof d.query }).query = ((
+    sql: string,
+    ...rest: unknown[]
+  ) => {
+    if (sql.includes('SELECT data_json FROM catalog ORDER BY kind,id')) {
+      fullCatalogScans++;
+    }
+    return origQuery(sql, ...(rest as []));
+  }) as typeof d.query;
+
+  const app = createApp(d, { publicUrl: 'http://127.0.0.1:3005' });
+  try {
+    const postArtwork = (body: unknown) =>
+      app.handle(
+        new Request('http://127.0.0.1:3005/api/metadata/artwork', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        }),
+      );
+    const deleteArtwork = (body: unknown) =>
+      app.handle(
+        new Request('http://127.0.0.1:3005/api/metadata/artwork', {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        }),
+      );
+
+    // First live unstored artist override warms the server's active catalog once.
+    const first = await postArtwork({
+      kind: 'artist',
+      id: warmupArtistId,
+      image,
+    });
+    expect(first.status).toBe(200);
+    expect(fullCatalogScans).toBe(1);
+
+    // Second live unstored artist override reuses the warmed catalog with zero full reloads.
+    const second = await postArtwork({
+      kind: 'artist',
+      id: targetArtistId,
+      image: image2,
+    });
+    expect(second.status).toBe(200);
+    expect(fullCatalogScans).toBe(1);
+    expect(getCatalog(d, 'artist', targetArtistId)).toMatchObject({
+      name: 'Target Credited Artist',
+      overrides: { image: image2 },
+    });
+
+    // Clearing the override through DELETE /api/metadata/artwork also triggers zero full reloads.
+    const cleared = await deleteArtwork({
+      kind: 'artist',
+      id: targetArtistId,
+    });
+    expect(cleared.status).toBe(200);
+    expect(fullCatalogScans).toBe(1);
+    expect(getCatalog(d, 'artist', targetArtistId)?.overrides).toBeUndefined();
+  } finally {
+    await app.close();
+  }
 });

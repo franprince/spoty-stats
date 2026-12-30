@@ -37,6 +37,16 @@ interface MetadataCoverage {
   events_with_artwork: number | null;
 }
 const day = 86400000;
+
+function pickNextTickJob(queued: Job | null, running: Job | null): Job | null {
+  if (!queued) return running;
+  if (!running) return queued;
+  if (queued.priority !== running.priority) {
+    return queued.priority > running.priority ? queued : running;
+  }
+  return queued.updated_at <= running.updated_at ? queued : running;
+}
+
 export function createMetadata(
   db: Database,
   spotify: ReturnType<typeof createSpotify>,
@@ -512,11 +522,18 @@ export function createMetadata(
         return;
       ticking = true;
       try {
-        const job = db
-          .query<Job, [number, number]>(
-            `SELECT * FROM metadata_jobs WHERE provider='spotify-api' AND (status='queued' OR (status='running' AND lease_until<=?)) AND next_attempt<=? ORDER BY priority DESC,updated_at LIMIT 1`,
+        const current = now();
+        const queued = db
+          .query<Job, [number]>(
+            `SELECT * FROM metadata_jobs WHERE provider='spotify-api' AND status='queued' AND next_attempt<=? ORDER BY priority DESC, updated_at LIMIT 1`,
           )
-          .get(now(), now());
+          .get(current);
+        const running = db
+          .query<Job, [number, number]>(
+            `SELECT * FROM metadata_jobs WHERE provider='spotify-api' AND status='running' AND lease_until<=? AND next_attempt<=? ORDER BY priority DESC, updated_at LIMIT 1`,
+          )
+          .get(current, current);
+        const job = pickNextTickJob(queued, running);
         if (job) await run(job.job_key);
       } finally {
         ticking = false;

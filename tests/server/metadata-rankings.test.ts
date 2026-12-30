@@ -18,7 +18,9 @@ import {
 } from '../../src/server/metadata-rankings';
 import { createListeningStories } from '../../src/server/listening-stories';
 import {
+  allocationWeight,
   genreAllocator,
+  isUnknownOnly,
   unknownGenre,
 } from '../../src/server/genre-attribution';
 import { createArtists } from '../../src/server/artists';
@@ -822,10 +824,11 @@ test('genreAllocator two-level cache preserves parity, reference identity, and e
     },
     { key: 'show', name: 'Show' },
   );
-  expect([...podAlloc.entries()]).toEqual([[unknownGenre, 1]]);
+  expect(podAlloc).toEqual([{ key: 'unknown', tag: unknownGenre, weight: 1 }]);
+  expect(isUnknownOnly(podAlloc)).toBe(true);
   expect(snapshotFindCalls).toBe(0);
 
-  // Profiled artist bypasses track lookup and reuses artistIdAllocations map.
+  // Profiled artist bypasses track lookup and reuses artistIdAllocations array.
   const gammaRow = {
     content_type: 'music' as const,
     title: 'Track G',
@@ -835,10 +838,13 @@ test('genreAllocator two-level cache preserves parity, reference identity, and e
   const gammaFirst = allocate(gammaRow, { key: 'gamma', name: 'Gamma' });
   const gammaSecond = allocate(gammaRow, { key: 'gamma', name: 'Gamma' });
   expect(gammaSecond).toBe(gammaFirst);
-  expect([...gammaFirst.entries()]).toEqual([['ambient', 1]]);
+  expect(gammaFirst).toEqual([
+    { key: 'genre:ambient', tag: 'ambient', weight: 1 },
+  ]);
+  expect(isUnknownOnly(gammaFirst)).toBe(false);
   expect(snapshotFindCalls).toBe(0);
 
-  // Multi-credit track deduplicates credits and caches by (artist.key, uri).
+  // Multi-credit track deduplicates credits and caches by non-local URI.
   const collabRow = {
     content_type: 'music' as const,
     title: 'Song 1',
@@ -850,10 +856,10 @@ test('genreAllocator two-level cache preserves parity, reference identity, and e
   const collabSecond = allocate(collabRow, { key: 'alpha', name: 'Alpha' });
   expect(collabSecond).toBe(collabFirst);
   expect(snapshotFindCalls).toBe(findsAfterFirst);
-  expect([...collabFirst.entries()]).toEqual([
-    ['rock', 0.25],
-    ['pop', 0.25],
-    ['jazz', 0.5],
+  expect(collabFirst).toEqual([
+    { key: 'genre:rock', tag: 'rock', weight: 0.25 },
+    { key: 'genre:pop', tag: 'pop', weight: 0.25 },
+    { key: 'genre:jazz', tag: 'jazz', weight: 0.5 },
   ]);
 
   // Null URI with empty title maps cleanly as an inner key and caches on repeat.
@@ -868,13 +874,13 @@ test('genreAllocator two-level cache preserves parity, reference identity, and e
   const emptySecond = allocate(emptyTitleRow, { key: 'alpha', name: 'Alpha' });
   expect(emptySecond).toBe(emptyFirst);
   expect(snapshotFindCalls).toBe(findsAfterEmpty);
-  expect([...emptyFirst.entries()]).toEqual([
-    ['rock', 0.5],
-    ['pop', 0.5],
+  expect(emptyFirst).toEqual([
+    { key: 'genre:rock', tag: 'rock', weight: 0.5 },
+    { key: 'genre:pop', tag: 'pop', weight: 0.5 },
   ]);
 
   // Same artist with null URI and non-empty title uses a separate inner entry,
-  // but shares the fallback allocation map reference.
+  // but shares the fallback allocation array reference.
   const namedFallbackRow = {
     content_type: 'music' as const,
     title: 'Unknown Track',
@@ -896,8 +902,200 @@ test('genreAllocator two-level cache preserves parity, reference identity, and e
     { content_type: 'music', title: 'b:c', artist: 'a', uri: null },
     { key: 'a', name: 'a' },
   );
-  expect([...colonA.entries()]).toEqual([['shoegaze', 1]]);
-  expect([...colonB.entries()]).toEqual([['dub', 1]]);
+  expect(colonA).toEqual([
+    { key: 'genre:shoegaze', tag: 'shoegaze', weight: 1 },
+  ]);
+  expect(colonB).toEqual([{ key: 'genre:dub', tag: 'dub', weight: 1 }]);
+});
+
+test('genreAllocator flat URI cache avoids repeat finds, scopes fallbacks to artist.key, isolates local:music: URIs, and skips empty profile lookups', () => {
+  current = memory();
+  artist(1, 'Alpha', ['Rock', 'Pop']);
+  artist(2, 'Beta', ['Jazz']);
+  artist(3, 'Gamma', ['Ambient']);
+  savedTrack(1, '2020-01-01', 'day', [
+    { id: id(1, 'a'), name: 'Alpha' },
+    { id: id(2, 'a'), name: 'Beta' },
+  ]);
+
+  const realCatalog = createCatalog(current);
+  let findCalls = 0;
+  const spyCatalog: ReturnType<typeof createCatalog> = {
+    ...realCatalog,
+    snapshot: () => {
+      const snap = realCatalog.snapshot();
+      return {
+        ...snap,
+        find: (...args) => {
+          findCalls++;
+          return snap.find(...args);
+        },
+      };
+    },
+  };
+
+  // Empty profiles map must skip profiles.get completely.
+  let emptyProfileGets = 0;
+  const emptyProfiles = new Map<string, string>();
+  const origGet = emptyProfiles.get.bind(emptyProfiles);
+  emptyProfiles.get = ((key: string) => {
+    emptyProfileGets++;
+    return origGet(key);
+  }) as typeof emptyProfiles.get;
+
+  const allocate = genreAllocator(spyCatalog, emptyProfiles);
+
+  // Catalog-resolved non-local URI caches with artistKey: null so repeat plays
+  // (even under a different artist.key) perform zero catalog find calls.
+  const catalogRow = {
+    content_type: 'music' as const,
+    title: 'Song 1',
+    artist: 'Alpha',
+    uri: uri(1),
+  };
+  const firstTrack = allocate(catalogRow, { key: 'alpha', name: 'Alpha' });
+  expect(findCalls).toBe(1);
+  const repeatSameArtist = allocate(catalogRow, {
+    key: 'alpha',
+    name: 'Alpha',
+  });
+  const repeatOtherArtist = allocate(catalogRow, {
+    key: 'beta',
+    name: 'Beta',
+  });
+  expect(repeatSameArtist).toBe(firstTrack);
+  expect(repeatOtherArtist).toBe(firstTrack);
+  expect(findCalls).toBe(1);
+  expect(emptyProfileGets).toBe(0);
+
+  // Unmatched non-local URI caches artist fallback scoped to artist.key.
+  const unmatchedUri = uri(999);
+  const alphaFallback1 = allocate(
+    {
+      content_type: 'music',
+      title: 'Unmatched',
+      artist: 'Alpha',
+      uri: unmatchedUri,
+    },
+    { key: 'alpha', name: 'Alpha' },
+  );
+  const findsAfterAlphaFallback = findCalls;
+  const alphaFallback2 = allocate(
+    {
+      content_type: 'music',
+      title: 'Unmatched',
+      artist: 'Alpha',
+      uri: unmatchedUri,
+    },
+    { key: 'alpha', name: 'Alpha' },
+  );
+  expect(alphaFallback2).toBe(alphaFallback1);
+  expect(findCalls).toBe(findsAfterAlphaFallback);
+  expect(alphaFallback1).toEqual([
+    { key: 'genre:rock', tag: 'rock', weight: 0.5 },
+    { key: 'genre:pop', tag: 'pop', weight: 0.5 },
+  ]);
+
+  // Same unmatched non-local URI under a different artist.key must not reuse
+  // Alpha's fallback allocation; it resolves Beta's fallback and caches it.
+  const betaFallback1 = allocate(
+    {
+      content_type: 'music',
+      title: 'Unmatched',
+      artist: 'Beta',
+      uri: unmatchedUri,
+    },
+    { key: 'beta', name: 'Beta' },
+  );
+  const findsAfterBetaFallback = findCalls;
+  const betaFallback2 = allocate(
+    {
+      content_type: 'music',
+      title: 'Unmatched',
+      artist: 'Beta',
+      uri: unmatchedUri,
+    },
+    { key: 'beta', name: 'Beta' },
+  );
+  expect(betaFallback2).toBe(betaFallback1);
+  expect(betaFallback1).not.toBe(alphaFallback1);
+  expect(findCalls).toBe(findsAfterBetaFallback);
+  expect(betaFallback1).toEqual([
+    { key: 'genre:jazz', tag: 'jazz', weight: 1 },
+  ]);
+
+  // local:music: URIs bypass uriCache and route through the two-level cache.
+  const localAlpha = allocate(
+    {
+      content_type: 'music',
+      title: 'Local Track',
+      artist: 'Alpha',
+      uri: 'local:music:shared-local-id',
+    },
+    { key: 'alpha', name: 'Alpha' },
+  );
+  const localBeta = allocate(
+    {
+      content_type: 'music',
+      title: 'Local Track',
+      artist: 'Beta',
+      uri: 'local:music:shared-local-id',
+    },
+    { key: 'beta', name: 'Beta' },
+  );
+  const findsAfterLocals = findCalls;
+  expect(
+    allocate(
+      {
+        content_type: 'music',
+        title: 'Local Track',
+        artist: 'Alpha',
+        uri: 'local:music:shared-local-id',
+      },
+      { key: 'alpha', name: 'Alpha' },
+    ),
+  ).toBe(localAlpha);
+  expect(
+    allocate(
+      {
+        content_type: 'music',
+        title: 'Local Track',
+        artist: 'Beta',
+        uri: 'local:music:shared-local-id',
+      },
+      { key: 'beta', name: 'Beta' },
+    ),
+  ).toBe(localBeta);
+  expect(findCalls).toBe(findsAfterLocals);
+  expect(localAlpha).toBe(alphaFallback1);
+  expect(localBeta).toBe(betaFallback1);
+
+  // Helpers reflect weights and unknown-only status accurately.
+  expect(allocationWeight(firstTrack, 'rock')).toBe(0.25);
+  expect(allocationWeight(firstTrack, 'jazz')).toBe(0.5);
+  expect(allocationWeight(firstTrack, 'missing')).toBe(0);
+
+  // Explicit artist profile still takes precedence over cached catalog URIs.
+  const profiledAllocate = genreAllocator(
+    spyCatalog,
+    new Map([['alpha', id(3, 'a')]]),
+  );
+  const unprofiledTrack = profiledAllocate(catalogRow, {
+    key: 'beta',
+    name: 'Beta',
+  });
+  const profiledTrack = profiledAllocate(catalogRow, {
+    key: 'alpha',
+    name: 'Alpha',
+  });
+  expect(unprofiledTrack).toEqual([
+    { key: 'genre:rock', tag: 'rock', weight: 0.25 },
+    { key: 'genre:pop', tag: 'pop', weight: 0.25 },
+    { key: 'genre:jazz', tag: 'jazz', weight: 0.5 },
+  ]);
+  expect(profiledTrack).toEqual([
+    { key: 'genre:ambient', tag: 'ambient', weight: 1 },
+  ]);
 });
 
 test('genres ranking matches Stories for null-uri and multi-credit listens', () => {
@@ -936,4 +1134,269 @@ test('genres ranking matches Stories for null-uri and multi-credit listens', () 
       measured_ms: item.measured_ms,
     });
   }
+});
+
+test('sort=measured_time reorders genres, decades, and expanded leaders by measured_ms', () => {
+  current = memory();
+  const shortPlay = () =>
+    play(1, 'Artist Short', {
+      ms_played: 50000,
+      master_metadata_album_album_name: 'Short EP',
+    });
+  importHistory(current, 'history.json', [
+    shortPlay(),
+    shortPlay(),
+    play(2, 'Artist Deep', {
+      ms_played: 200000,
+      master_metadata_album_album_name: 'Deep LP',
+    }),
+    play(3, 'Artist Ambient', {
+      ms_played: 900000,
+      master_metadata_album_album_name: 'Long Suite',
+    }),
+  ]);
+  artist(1, 'Artist Short', ['pop']);
+  artist(2, 'Artist Deep', ['pop']);
+  artist(3, 'Artist Ambient', ['ambient']);
+  savedTrack(1, '2021-01-01', 'day', [
+    { id: id(1, 'a'), name: 'Artist Short' },
+  ]);
+  savedTrack(2, '2022-01-01', 'day', [{ id: id(2, 'a'), name: 'Artist Deep' }]);
+  savedTrack(3, '1997-01-01', 'day', [
+    { id: id(3, 'a'), name: 'Artist Ambient' },
+  ]);
+
+  const analytics = createAnalytics(current);
+  let exploreCalls = 0;
+  const originalExplore = analytics.exploreData;
+  analytics.exploreData = (selection) => {
+    exploreCalls++;
+    return originalExplore(selection);
+  };
+  const { catalog, counts, reset } = createCountingCatalog(current);
+  const rankings = createMetadataRankings(
+    current,
+    analytics,
+    Date.now,
+    catalog,
+  );
+  const query = (
+    kind: MetadataRankingKind,
+    sort: 'events' | 'measured_time',
+    search = '',
+  ) =>
+    rankings(filters(), {
+      ...parseRankingRequest(new URLSearchParams({ kind, sort, search })),
+      kind,
+    });
+  const names = (items: Array<{ name: string }>) => items.map((i) => i.name);
+
+  const gEv = query('genres', 'events') as GenreRankingPage;
+  expect(exploreCalls).toBe(1);
+  expect(counts.snapshot).toBe(1);
+  expect(counts.snapshotFind).toBeGreaterThan(0);
+  reset();
+
+  const gMs = query('genres', 'measured_time') as GenreRankingPage;
+  expect(exploreCalls).toBe(1);
+  expect(counts.directFind).toBe(0);
+  expect(counts.snapshot).toBe(0);
+  expect(counts.snapshotFind).toBe(0);
+  expect(query('genres', 'events')).toEqual(gEv);
+  expect(exploreCalls).toBe(1);
+
+  expect(names(gEv.items)).toEqual(['pop', 'ambient']);
+  expect(names(gEv.items[0].artists)).toEqual(['Artist Short', 'Artist Deep']);
+  expect(gMs.items.map((i) => [i.rank, i.name])).toEqual([
+    [1, 'ambient'],
+    [2, 'pop'],
+  ]);
+  expect(names(gMs.items[1].artists)).toEqual(['Artist Deep', 'Artist Short']);
+
+  const dEv = query('decades', 'events') as DecadeRankingPage;
+  expect(exploreCalls).toBe(2);
+  expect(counts.snapshot).toBe(1);
+  expect(counts.snapshotFind).toBeGreaterThan(0);
+  reset();
+
+  const dMs = query('decades', 'measured_time') as DecadeRankingPage;
+  expect(exploreCalls).toBe(2);
+  expect(counts.snapshot).toBe(0);
+  expect(counts.snapshotFind).toBe(0);
+  expect(counts.directFind).toBe(0);
+  expect(query('decades', 'events')).toEqual(dEv);
+  expect(exploreCalls).toBe(2);
+
+  expect(names(dEv.items)).toEqual(['2020s', '1990s']);
+  expect(names(dEv.items[0].albums)).toEqual(['Short EP', 'Deep LP']);
+  expect(dMs.items.map((i) => [i.rank, i.name])).toEqual([
+    [1, '1990s'],
+    [2, '2020s'],
+  ]);
+  expect(names(dMs.items[1].albums)).toEqual(['Deep LP', 'Short EP']);
+
+  expect(
+    calculationFor(
+      new URL('/api/rankings?kind=genres&sort=measured_time', base),
+    )?.query,
+  ).not.toBe(calculationFor(new URL('/api/rankings?kind=genres', base))?.query);
+});
+
+test('sort toggles keep distinct top-10 leaders, aligned search results, and empty-catalog parity', () => {
+  current = memory();
+  const plays: ReturnType<typeof play>[] = [];
+  // 10 artists/albums with high event counts (2..11 short plays) and low total ms_played.
+  for (let i = 1; i <= 10; i++) {
+    for (let repeat = 0; repeat < i + 1; repeat++) {
+      plays.push(play(i, `Artist ${i}`, { ms_played: 30_000 }));
+    }
+  }
+  // 2 artists/albums with 1 long play each: outside top-10 by events, #1 and #2 by measured_time.
+  plays.push(play(11, 'Artist 11', { ms_played: 1_000_000 }));
+  plays.push(play(12, 'Artist 12', { ms_played: 900_000 }));
+  // A second genre & decade with 1 very long play: #2 by events, #1 by measured_time.
+  plays.push(play(13, 'Artist 13', { ms_played: 5_000_000 }));
+  importHistory(current, 'history.json', plays);
+
+  for (let i = 1; i <= 12; i++) {
+    artist(i, `Artist ${i}`, ['indie']);
+    savedTrack(i, `201${(i % 9) + 1}-06-15`, 'day', [
+      { id: id(i, 'a'), name: `Artist ${i}` },
+    ]);
+  }
+  artist(13, 'Artist 13', ['ambient']);
+  savedTrack(13, '1984-03-20', 'day', [{ id: id(13, 'a'), name: 'Artist 13' }]);
+
+  const rankings = createMetadataRankings(current, createAnalytics(current));
+  const query = (
+    kind: MetadataRankingKind,
+    sort: 'events' | 'measured_time',
+    search = '',
+  ) =>
+    rankings(filters(), {
+      ...parseRankingRequest(new URLSearchParams({ kind, sort, search })),
+      kind,
+    });
+  const names = (items: Array<{ name: string }>) => items.map((i) => i.name);
+
+  const gEv = query('genres', 'events') as GenreRankingPage;
+  const gMs = query('genres', 'measured_time') as GenreRankingPage;
+  expect(gEv.items.map((i) => [i.rank, i.name])).toEqual([
+    [1, 'indie'],
+    [2, 'ambient'],
+  ]);
+  expect(gMs.items.map((i) => [i.rank, i.name])).toEqual([
+    [1, 'ambient'],
+    [2, 'indie'],
+  ]);
+  expect(names(gEv.items[0].artists)).toEqual([
+    'Artist 10',
+    'Artist 9',
+    'Artist 8',
+    'Artist 7',
+    'Artist 6',
+    'Artist 5',
+    'Artist 4',
+    'Artist 3',
+    'Artist 2',
+    'Artist 1',
+  ]);
+  expect(names(gMs.items[1].artists)).toEqual([
+    'Artist 11',
+    'Artist 12',
+    'Artist 10',
+    'Artist 9',
+    'Artist 8',
+    'Artist 7',
+    'Artist 6',
+    'Artist 5',
+    'Artist 4',
+    'Artist 3',
+  ]);
+  expect(gEv.coverage).toEqual(gMs.coverage);
+
+  const gSearchEv = query('genres', 'events', 'indie') as GenreRankingPage;
+  const gSearchMs = query(
+    'genres',
+    'measured_time',
+    'indie',
+  ) as GenreRankingPage;
+  expect(gSearchEv.items.map((i) => [i.rank, i.name])).toEqual([[1, 'indie']]);
+  expect(gSearchMs.items.map((i) => [i.rank, i.name])).toEqual([[2, 'indie']]);
+  expect(names(gSearchEv.items[0].artists)).toEqual(
+    names(gEv.items[0].artists),
+  );
+  expect(names(gSearchMs.items[0].artists)).toEqual(
+    names(gMs.items[1].artists),
+  );
+
+  const dEv = query('decades', 'events') as DecadeRankingPage;
+  const dMs = query('decades', 'measured_time') as DecadeRankingPage;
+  expect(dEv.items.map((i) => [i.rank, i.name])).toEqual([
+    [1, '2010s'],
+    [2, '1980s'],
+  ]);
+  expect(dMs.items.map((i) => [i.rank, i.name])).toEqual([
+    [1, '1980s'],
+    [2, '2010s'],
+  ]);
+  expect(names(dEv.items[0].albums)).toEqual([
+    'Album 10',
+    'Album 9',
+    'Album 8',
+    'Album 7',
+    'Album 6',
+    'Album 5',
+    'Album 4',
+    'Album 3',
+    'Album 2',
+    'Album 1',
+  ]);
+  expect(names(dMs.items[1].albums)).toEqual([
+    'Album 11',
+    'Album 12',
+    'Album 10',
+    'Album 9',
+    'Album 8',
+    'Album 7',
+    'Album 6',
+    'Album 5',
+    'Album 4',
+    'Album 3',
+  ]);
+  expect(dEv.coverage).toEqual(dMs.coverage);
+
+  const dSearch1984Ev = query('decades', 'events', '1984') as DecadeRankingPage;
+  const dSearch1984Ms = query(
+    'decades',
+    'measured_time',
+    '1984',
+  ) as DecadeRankingPage;
+  expect(dSearch1984Ev.items.map((i) => [i.rank, i.name])).toEqual([
+    [2, '1980s'],
+  ]);
+  expect(dSearch1984Ms.items.map((i) => [i.rank, i.name])).toEqual([
+    [1, '1980s'],
+  ]);
+
+  // Empty catalog snapshots return empty items and search results under both sorts.
+  const emptyDb = memory();
+  importHistory(emptyDb, 'empty-catalog.json', [play(1, 'Unmatched')]);
+  const emptyRankings = createMetadataRankings(
+    emptyDb,
+    createAnalytics(emptyDb),
+  );
+  const emptyQuery = (sort: 'events' | 'measured_time', search = '') =>
+    emptyRankings(filters(), {
+      ...parseRankingRequest(
+        new URLSearchParams({ kind: 'decades', sort, search }),
+      ),
+      kind: 'decades',
+    }) as DecadeRankingPage;
+  const emptyEv = emptyQuery('events');
+  const emptyMs = emptyQuery('measured_time');
+  expect(emptyEv.items).toEqual([]);
+  expect(emptyMs.items).toEqual([]);
+  expect(emptyEv.coverage).toEqual(emptyMs.coverage);
+  expect(emptyQuery('measured_time', '2020').items).toEqual([]);
 });

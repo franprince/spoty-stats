@@ -1,12 +1,15 @@
 import { useLayoutEffect, useSyncExternalStore } from 'react';
 
+import {
+  MOTION_EVENT,
+  MOTION_KEY,
+  syncStoredPreference,
+} from '../../preference-storage';
 import { usePreferences } from '../../preferences';
-const preferenceKey = 'spotystats-reduced-motion';
-const preferenceEvent = 'spotystats-motion-change';
 const systemQuery = '(prefers-reduced-motion: reduce)';
 const readPreference = () => {
   try {
-    return localStorage.getItem(preferenceKey) === 'true';
+    return localStorage.getItem(MOTION_KEY) === 'true';
   } catch {
     return false;
   }
@@ -14,11 +17,11 @@ const readPreference = () => {
 const subscribe = (notify: () => void) => {
   const media = window.matchMedia?.(systemQuery);
   media?.addEventListener('change', notify);
-  window.addEventListener(preferenceEvent, notify);
+  window.addEventListener(MOTION_EVENT, notify);
   window.addEventListener('storage', notify);
   return () => {
     media?.removeEventListener('change', notify);
-    window.removeEventListener(preferenceEvent, notify);
+    window.removeEventListener(MOTION_EVENT, notify);
     window.removeEventListener('storage', notify);
   };
 };
@@ -38,13 +41,20 @@ export function useMotionPreference() {
     () => true,
   );
   const setAppReduced = (value: boolean) => {
-    void preferences?.save({ reducedMotion: value }).catch(() => {});
-    try {
-      localStorage.setItem(preferenceKey, String(value));
-    } catch {
-      /* Storage may be unavailable. */
+    if (!preferences) {
+      syncStoredPreference({ reducedMotion: value });
+      return;
     }
-    window.dispatchEvent(new Event(preferenceEvent));
+    void preferences.save({ reducedMotion: value }).then(
+      () => {
+        if (!preferences.syncsStorage) {
+          syncStoredPreference({ reducedMotion: value });
+        }
+      },
+      () => {
+        /* useArchivePreferences restores the confirmed session value and storage. */
+      },
+    );
   };
   return { appReduced, reducedMotion, setAppReduced };
 }

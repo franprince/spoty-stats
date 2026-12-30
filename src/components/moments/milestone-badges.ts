@@ -70,12 +70,14 @@ export function yearSummary(items: Milestone[]): string {
     .join(' · ');
 }
 
+const monthDayFormat = new Intl.DateTimeFormat('en-US', {
+  month: 'short',
+  day: 'numeric',
+  timeZone: 'UTC',
+});
+
 export const monthDay = (day: string) =>
-  new Date(`${day}T00:00:00Z`).toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    timeZone: 'UTC',
-  });
+  monthDayFormat.format(new Date(`${day}T00:00:00Z`));
 
 /** How close a Next goal feels, from the share of the way already covered. */
 export const goalMood = (share: number) =>

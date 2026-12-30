@@ -244,10 +244,12 @@ it('routes Brand clicks from Favorites back to Home without reloading, keeping f
   await user.click(within(nav).getByRole('link', { name: 'Favorites' }));
   expect(window.location.search).toBe('?tab=favorites&section=top');
 
-  await user.click(screen.getByRole('button', { name: /^Period and filters/ }));
+  const toggle = screen.getByRole('button', { name: /^Period and filters/ });
+  await user.click(toggle);
   const yearSelect = screen.getByRole('combobox', { name: 'Calendar year' });
   await waitFor(() => expect(yearSelect).toBeEnabled());
   await user.selectOptions(yearSelect, '2024');
+  await user.click(toggle);
   await user.click(screen.getByRole('button', { name: /More filters/ }));
   await user.selectOptions(
     screen.getByRole('combobox', { name: 'Content' }),

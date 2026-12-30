@@ -15,7 +15,7 @@ export function ArchiveCoverage({ coverage: c }: { coverage: Coverage }) {
     enabled: review,
   });
   return (
-    <section className="ui-panel archive-wide">
+    <section className="ui-panel">
       <h2>Archive coverage</h2>
       <p>
         These dates describe available records, not a guarantee that every

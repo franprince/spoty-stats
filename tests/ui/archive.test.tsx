@@ -1,5 +1,9 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { list, parse } from 'postcss';
+import ts from 'typescript';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import userEvent from '@testing-library/user-event';
 import App from '../../src/App';
@@ -62,6 +66,21 @@ const report = {
 };
 function mount(element: React.ReactNode) {
   return renderWithQuery(element).client;
+}
+function expectFullWidthLoadingPanel(status: Element | null) {
+  expect(status).not.toBeNull();
+  expect(status).toHaveClass('ui-panel');
+  const group = status?.parentElement;
+  expect(group).toHaveClass('archive-group');
+  const layout = group?.parentElement;
+  expect(layout).toHaveClass('archive-layout');
+  for (const el of [status, group, layout]) {
+    const style = (el as HTMLElement).style;
+    expect(style.width).toBe('');
+    expect(style.maxWidth).toBe('');
+    expect(style.gridColumn).toBe('');
+    expect(style.justifySelf).toBe('');
+  }
 }
 function mockApi(handler?: (url: string, init?: RequestInit) => unknown) {
   const mock = vi.fn(async (input: string, init?: RequestInit) => {
@@ -351,7 +370,54 @@ describe('offline app', () => {
       }[section];
       mount(<Section />);
       const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent("Couldn't load archive details.");
       expect(alert).toHaveTextContent('Archive database unavailable.');
+      expect(
+        screen.queryByRole('heading', { name: 'Add your listening history' }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByText(/No catalog cache imported yet/),
+      ).not.toBeInTheDocument();
+      expect(screen.queryByText('Not connected')).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: 'Connect Spotify' }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByText(
+          /Spotify connection has not been configured by this server/,
+        ),
+      ).not.toBeInTheDocument();
+      if (section === 'import') {
+        expect(
+          screen.getByRole('heading', { name: 'Scheduled backups' }),
+        ).toBeInTheDocument();
+        expect(
+          screen.getByRole('heading', { name: 'Import history' }),
+        ).toBeInTheDocument();
+        expect(
+          await screen.findByText(/Scheduled backups are off/),
+        ).toBeInTheDocument();
+      } else if (section === 'library') {
+        expect(
+          screen.getByRole('heading', { name: 'Exclusions' }),
+        ).toBeInTheDocument();
+        expect(
+          screen.getByRole('heading', { name: 'Duplicate songs' }),
+        ).toBeInTheDocument();
+        expect(
+          screen.getByRole('button', { name: 'Review duplicate songs' }),
+        ).toBeEnabled();
+        expect(
+          await screen.findByText('No songs or artists excluded.'),
+        ).toBeInTheDocument();
+      } else {
+        expect(
+          screen.getByRole('heading', { name: 'Complete missing metadata' }),
+        ).toBeInTheDocument();
+        expect(
+          await screen.findByText('Spotify track IDs with a saved artwork URL'),
+        ).toBeInTheDocument();
+      }
       failArchive = false;
       await user.click(
         within(alert).getByRole('button', { name: 'Try again' }),
@@ -361,8 +427,311 @@ describe('offline app', () => {
           screen.queryByText('Archive database unavailable.'),
         ).not.toBeInTheDocument(),
       );
+      const expectedHeading = {
+        import: 'Add your listening history',
+        library: 'Saved artist and album data',
+        connections: 'Spotify connection',
+      }[section];
+      expect(
+        await screen.findByRole('heading', { name: expectedHeading }),
+      ).toBeInTheDocument();
     },
   );
+
+  it('gates ImportSection archive slot behind a loading panel while /api/archive is pending and loads independent panels in parallel', async () => {
+    let resolveArchive!: (response: Response) => void;
+    const pendingArchive = new Promise<Response>((resolve) => {
+      resolveArchive = resolve;
+    });
+    const fetcher = vi.fn((input: string) => {
+      if (input === '/api/archive') return pendingArchive;
+      const value =
+        input === '/api/import-jobs'
+          ? { jobs: [] }
+          : input.startsWith('/api/imports')
+            ? { imports: [], total: 0 }
+            : input.startsWith('/api/backups')
+              ? { enabled: false, backups: [] }
+              : archive;
+      return Promise.resolve(
+        new Response(JSON.stringify(value), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+    });
+    vi.stubGlobal('fetch', fetcher);
+    mount(<ImportSection />);
+
+    const status = screen
+      .getByText('Loading archive details…')
+      .closest('[role="status"]');
+    expectFullWidthLoadingPanel(status);
+    expect(
+      screen.queryByRole('heading', { name: 'Add your listening history' }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText('Export a selection')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: 'Export archive data' }),
+    ).not.toBeInTheDocument();
+
+    expect(
+      screen.getByRole('heading', { name: 'Scheduled backups' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: 'Import history' }),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(fetcher.mock.calls.some(([url]) => url === '/api/backups')).toBe(
+        true,
+      );
+      expect(
+        fetcher.mock.calls.some(([url]) => url.startsWith('/api/imports')),
+      ).toBe(true);
+    });
+    expect(
+      await screen.findByText(/Scheduled backups are off/),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Loading archive details…')).toBeInTheDocument();
+
+    resolveArchive(
+      new Response(JSON.stringify(archive), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Add your listening history',
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Export a selection')).toBeInTheDocument();
+    expect(
+      screen.queryByText('Loading archive details…'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('gates ConnectionsSection archive slot behind a loading panel while /api/archive is pending and loads MetadataPanel in parallel', async () => {
+    let resolveArchive!: (response: Response) => void;
+    const pendingArchive = new Promise<Response>((resolve) => {
+      resolveArchive = resolve;
+    });
+    const connectedArchive = {
+      ...archive,
+      spotify: {
+        ...archive.spotify,
+        configured: true,
+        connected: true,
+        enabled: true,
+      },
+    };
+    const fetcher = vi.fn((input: string) => {
+      if (input === '/api/archive') return pendingArchive;
+      if (input === '/api/metadata') {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              enabled: false,
+              connected: true,
+              running: false,
+              pause_reason: null,
+              cooldown_until: 0,
+              budget: { used: 0, limit: 50 },
+              jobs: [],
+              recent: [],
+              coverage: {
+                tracks: 0,
+                events: 0,
+                tracks_with_artwork: 0,
+                events_with_artwork: 0,
+              },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        );
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify(connectedArchive), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+    });
+    vi.stubGlobal('fetch', fetcher);
+    mount(<ConnectionsSection />);
+
+    const status = screen
+      .getByText('Loading archive details…')
+      .closest('[role="status"]');
+    expectFullWidthLoadingPanel(status);
+    expect(screen.queryByText('Not connected')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Connect Spotify' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(
+        /Spotify connection has not been configured by this server/,
+      ),
+    ).not.toBeInTheDocument();
+
+    expect(
+      screen.getByRole('heading', { name: 'Complete missing metadata' }),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(fetcher.mock.calls.some(([url]) => url === '/api/metadata')).toBe(
+        true,
+      ),
+    );
+    expect(
+      await screen.findByText('Spotify track IDs with a saved artwork URL'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Loading archive details…')).toBeInTheDocument();
+
+    resolveArchive(
+      new Response(JSON.stringify(connectedArchive), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+
+    expect(
+      await screen.findByRole('heading', { name: 'Spotify connection' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Connected')).toBeInTheDocument();
+    expect(
+      screen.queryByText('Loading archive details…'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('gates LibrarySection archive slot behind a loading panel while /api/archive is pending, loads independent panels in parallel, and keeps panels mounted on background refetch', async () => {
+    let resolveFirst!: (response: Response) => void;
+    let resolveRefetch!: (response: Response) => void;
+    let archiveCalls = 0;
+    const populatedArchive = {
+      ...archive,
+      catalog: {
+        entities: [{ kind: 'artist', count: 12, images: 10 }],
+      },
+    };
+    const fetcher = vi.fn((input: string) => {
+      if (input === '/api/archive') {
+        archiveCalls += 1;
+        if (archiveCalls === 1) {
+          return new Promise<Response>((resolve) => {
+            resolveFirst = resolve;
+          });
+        }
+        return new Promise<Response>((resolve) => {
+          resolveRefetch = resolve;
+        });
+      }
+      const value = input.startsWith('/api/exclusions')
+        ? { exclusions: [] }
+        : input.startsWith('/api/track-groups')
+          ? { groups: [] }
+          : {};
+      return Promise.resolve(
+        new Response(JSON.stringify(value), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+    });
+    vi.stubGlobal('fetch', fetcher);
+    const client = mount(<LibrarySection />);
+
+    const status = screen
+      .getByText('Loading archive details…')
+      .closest('[role="status"]');
+    expectFullWidthLoadingPanel(status);
+    expect(
+      screen.queryByText(/No catalog cache imported yet/),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: 'Saved artist and album data' }),
+    ).not.toBeInTheDocument();
+
+    expect(
+      screen.getByRole('heading', { name: 'Exclusions' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: 'Duplicate songs' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Review duplicate songs' }),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        fetcher.mock.calls.some(([url]) => url === '/api/exclusions'),
+      ).toBe(true),
+    );
+    expect(
+      await screen.findByText('No songs or artists excluded.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Loading archive details…')).toBeInTheDocument();
+
+    resolveFirst(
+      new Response(JSON.stringify(populatedArchive), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+
+    expect(
+      await screen.findByText(/12 artist records · 10 saved artwork URLs/),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText('Loading archive details…'),
+    ).not.toBeInTheDocument();
+
+    const refetchPromise = client.refetchQueries({
+      queryKey: ['archive'],
+      exact: true,
+    });
+    await waitFor(() => expect(archiveCalls).toBe(2));
+    expect(
+      screen.getByText(/12 artist records · 10 saved artwork URLs/),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText('Loading archive details…'),
+    ).not.toBeInTheDocument();
+
+    resolveRefetch(
+      new Response(JSON.stringify(populatedArchive), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+    await refetchPromise;
+  });
+
+  it('aborts an in-flight /api/archive request when the section unmounts', async () => {
+    let archiveSignal: AbortSignal | null | undefined;
+    const fetcher = vi.fn((input: string, init?: RequestInit) => {
+      if (input === '/api/archive') {
+        archiveSignal = init?.signal;
+        return new Promise<Response>(() => {});
+      }
+      const value = input.startsWith('/api/imports')
+        ? { imports: [], total: 0 }
+        : input.startsWith('/api/backups')
+          ? { enabled: false, backups: [] }
+          : {};
+      return Promise.resolve(
+        new Response(JSON.stringify(value), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+    });
+    vi.stubGlobal('fetch', fetcher);
+    const { unmount } = renderWithQuery(<ImportSection />);
+    await waitFor(() => expect(archiveSignal).toBeDefined());
+    expect(archiveSignal?.aborted).toBe(false);
+    unmount();
+    expect(archiveSignal?.aborted).toBe(true);
+  });
 
   it('keeps archive details on screen without a banner when a background refetch fails', async () => {
     let failArchive = false;
@@ -404,10 +773,11 @@ describe('offline app', () => {
     ).toBeInTheDocument();
   });
 
-  it('keeps Spotify buttons as they were while pending and shows failures with Try again on Connections', async () => {
+  it('shows inline busy status while Spotify actions are pending and shows failures with Try again on Connections', async () => {
     const user = userEvent.setup();
     let failSync = true;
     let resolveSync: (() => void) | null = null;
+    let resolvePolling: (() => void) | null = null;
     const connectedArchive = {
       ...archive,
       spotify: {
@@ -435,6 +805,11 @@ describe('offline app', () => {
         });
       }
       if (input === '/api/spotify/polling' && init?.method === 'POST') {
+        if (resolvePolling === null) {
+          await new Promise<void>((resolve) => {
+            resolvePolling = resolve;
+          });
+        }
         return new Response(
           JSON.stringify({ error: 'Could not update polling.' }),
           { status: 500, headers: { 'Content-Type': 'application/json' } },
@@ -472,7 +847,7 @@ describe('offline app', () => {
       name: 'Sync recent activity',
     });
     const clickPromise = user.click(syncBtn);
-    // While pending, the buttons keep their labels and no status line appears.
+    // While pending, the buttons keep their labels, disable, and show inline status.
     await waitFor(() =>
       expect(
         screen.getByRole('button', { name: 'Sync recent activity' }),
@@ -484,16 +859,16 @@ describe('offline app', () => {
     expect(
       screen.getByRole('button', { name: 'Pause history polling' }),
     ).toBeDisabled();
-    expect(
-      screen.queryByText(
-        /Updating Spotify connection|Syncing recent activity…/,
-      ),
-    ).not.toBeInTheDocument();
+    const syncStatus = screen.getByText('Updating Spotify connection…');
+    expect(syncStatus).toHaveAttribute('role', 'status');
     resolveSync!();
     await clickPromise;
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Spotify sync timed out.');
     expect(alert.closest('#archive-connections')).toBeInTheDocument();
+    expect(
+      screen.queryByText('Updating Spotify connection…'),
+    ).not.toBeInTheDocument();
     failSync = false;
     await user.click(within(alert).getByRole('button', { name: 'Try again' }));
     await waitFor(() =>
@@ -505,12 +880,24 @@ describe('offline app', () => {
       fetcher.mock.calls.filter(([url]) => url === '/api/spotify/sync').length,
     ).toBe(2);
 
-    // Polling failure clears prior errors and supports Try again.
-    await user.click(
+    // Polling update shows inline status while pending, clears on finish, and supports Try again.
+    const pollingClick = user.click(
       screen.getByRole('button', { name: 'Pause history polling' }),
     );
+    await waitFor(() =>
+      expect(screen.getByText('Updating polling…')).toHaveAttribute(
+        'role',
+        'status',
+      ),
+    );
+    expect(
+      screen.getByRole('button', { name: 'Pause history polling' }),
+    ).toBeDisabled();
+    resolvePolling!();
+    await pollingClick;
     const pollingAlert = await screen.findByRole('alert');
     expect(pollingAlert).toHaveTextContent('Could not update polling.');
+    expect(screen.queryByText('Updating polling…')).not.toBeInTheDocument();
     await user.click(
       within(pollingAlert).getByRole('button', { name: 'Try again' }),
     );
@@ -876,6 +1263,42 @@ describe('offline app', () => {
     expect(await screen.findByLabelText('Export source')).toBeInTheDocument();
   });
 
+  it('passes archive coverage into ExportControls when Export a selection is opened', async () => {
+    const user = userEvent.setup();
+    const populatedArchive = {
+      ...archive,
+      coverage: {
+        ...coverage,
+        first: '2020-01-01T00:00:00.000Z',
+        last: '2025-01-01T00:00:00.000Z',
+        observations: 4323,
+        effective: 4323,
+        sources: [
+          {
+            source: 'extended' as const,
+            count: 4323,
+            first: '2020-01-01T00:00:00.000Z',
+            last: '2025-01-01T00:00:00.000Z',
+          },
+        ],
+      },
+    };
+    mockApi((url) => (url === '/api/archive' ? populatedArchive : undefined));
+    mount(<ImportSection />);
+    await screen.findByRole('heading', {
+      name: 'Add your listening history',
+    });
+
+    await user.click(screen.getByText('Export a selection'));
+    const sourceSelect = await screen.findByLabelText('Export source');
+    expect(sourceSelect).toHaveValue('extended');
+    expect(
+      within(sourceSelect).getByRole('option', {
+        name: 'Extended history (4,323)',
+      }),
+    ).toBeInTheDocument();
+  });
+
   it('refreshes only archive on Spotify polling updates without invalidating cached analytics', async () => {
     const user = userEvent.setup();
     const connectedArchive = {
@@ -1019,5 +1442,513 @@ describe('offline app', () => {
     expect(client.getQueryState(['report', 'range=all'])?.isInvalidated).toBe(
       false,
     );
+  });
+
+  it('does not poll /api/archive, /api/imports, or /api/backups while idle and refreshes on archive invalidation', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const fetcher = vi.fn(async (input: string) => {
+      const value =
+        input === '/api/import-jobs'
+          ? { jobs: [] }
+          : input.startsWith('/api/imports')
+            ? { total: 0, imports: [] }
+            : input.startsWith('/api/backups')
+              ? { enabled: false }
+              : input.startsWith('/api/exclusions')
+                ? { exclusions: [] }
+                : input.startsWith('/api/track-groups')
+                  ? { groups: [] }
+                  : input === '/api/metadata'
+                    ? {
+                        enabled: false,
+                        connected: false,
+                        running: false,
+                        pause_reason: null,
+                        cooldown_until: 0,
+                        budget: { used: 0, limit: 50 },
+                        jobs: [],
+                        recent: [],
+                        coverage: {
+                          tracks: 0,
+                          events: 0,
+                          tracks_with_artwork: 0,
+                          events_with_artwork: 0,
+                        },
+                      }
+                    : archive;
+      return new Response(JSON.stringify(value), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    vi.stubGlobal('fetch', fetcher);
+
+    const client = mount(<ImportSection />);
+    await screen.findByRole('heading', { name: 'Import history' });
+    await waitFor(() => {
+      expect(
+        fetcher.mock.calls.filter(([url]) => url === '/api/archive'),
+      ).toHaveLength(1);
+      expect(
+        fetcher.mock.calls.filter(([url]) => url.startsWith('/api/imports')),
+      ).toHaveLength(1);
+      expect(
+        fetcher.mock.calls.filter(([url]) => url === '/api/backups'),
+      ).toHaveLength(1);
+    });
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(90_000);
+    });
+    expect(
+      fetcher.mock.calls.filter(([url]) => url === '/api/archive'),
+    ).toHaveLength(1);
+    expect(
+      fetcher.mock.calls.filter(([url]) => url.startsWith('/api/imports')),
+    ).toHaveLength(1);
+    expect(
+      fetcher.mock.calls.filter(([url]) => url === '/api/backups'),
+    ).toHaveLength(1);
+
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ['archive'] });
+    });
+    await waitFor(() => {
+      expect(
+        fetcher.mock.calls.filter(([url]) => url === '/api/archive'),
+      ).toHaveLength(2);
+      expect(
+        fetcher.mock.calls.filter(([url]) => url.startsWith('/api/imports')),
+      ).toHaveLength(2);
+      expect(
+        fetcher.mock.calls.filter(([url]) => url === '/api/backups'),
+      ).toHaveLength(2);
+    });
+  });
+
+  it('polls /api/archive while spotify.syncing is true and stops once syncing finishes', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let calls = 0;
+    const fetcher = vi.fn(async (input: string) => {
+      if (input === '/api/archive') {
+        calls += 1;
+        return new Response(
+          JSON.stringify({
+            ...archive,
+            spotify: {
+              ...archive.spotify,
+              configured: true,
+              connected: true,
+              enabled: true,
+              syncing: calls === 1,
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          enabled: false,
+          connected: true,
+          running: false,
+          pause_reason: null,
+          cooldown_until: 0,
+          budget: { used: 0, limit: 50 },
+          jobs: [],
+          recent: [],
+          coverage: {
+            tracks: 0,
+            events: 0,
+            tracks_with_artwork: 0,
+            events_with_artwork: 0,
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+    vi.stubGlobal('fetch', fetcher);
+
+    mount(<ConnectionsSection />);
+    await waitFor(() => expect(calls).toBe(1));
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_100);
+    });
+    await waitFor(() => expect(calls).toBe(2));
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(calls).toBe(2);
+  });
+
+  it('invalidates archive queries when revision, catalog_revision, or instance changes', async () => {
+    history.replaceState(null, '', '/?tab=data&section=library');
+    let stamp = {
+      revision: 1,
+      catalog_revision: 0,
+      version: 'v1',
+      instance: 'server-a',
+      day: '2026-09-28',
+    };
+    const fetcher = mockApi((url) => {
+      if (url.startsWith('/api/analytics/revision')) return stamp;
+      if (url.startsWith('/api/exclusions')) return { exclusions: [] };
+      if (url.startsWith('/api/track-groups')) return { groups: [] };
+      return undefined;
+    });
+
+    try {
+      const client = mount(<App />);
+      await screen.findByRole('heading', { name: 'Library management' });
+      await waitFor(() =>
+        expect(
+          fetcher.mock.calls.filter(([url]) => url === '/api/archive'),
+        ).toHaveLength(1),
+      );
+      await waitFor(() =>
+        expect(
+          fetcher.mock.calls.some(([url]) =>
+            url.startsWith('/api/analytics/revision'),
+          ),
+        ).toBe(true),
+      );
+
+      // Day-only change does not invalidate archive.
+      stamp = { ...stamp, day: '2026-09-29' };
+      await client.refetchQueries({ queryKey: ['analytics-revision'] });
+      expect(
+        fetcher.mock.calls.filter(([url]) => url === '/api/archive'),
+      ).toHaveLength(1);
+
+      // catalog_revision change invalidates archive (keeps CatalogSummary fresh).
+      stamp = { ...stamp, catalog_revision: 1 };
+      await client.refetchQueries({ queryKey: ['analytics-revision'] });
+      await waitFor(() =>
+        expect(
+          fetcher.mock.calls.filter(([url]) => url === '/api/archive'),
+        ).toHaveLength(2),
+      );
+
+      // archive revision change invalidates archive.
+      stamp = { ...stamp, revision: 2 };
+      await client.refetchQueries({ queryKey: ['analytics-revision'] });
+      await waitFor(() =>
+        expect(
+          fetcher.mock.calls.filter(([url]) => url === '/api/archive'),
+        ).toHaveLength(3),
+      );
+
+      // instance change invalidates archive.
+      stamp = { ...stamp, instance: 'server-b' };
+      await client.refetchQueries({ queryKey: ['analytics-revision'] });
+      await waitFor(() =>
+        expect(
+          fetcher.mock.calls.filter(([url]) => url === '/api/archive'),
+        ).toHaveLength(4),
+      );
+    } finally {
+      history.replaceState(null, '', '/');
+    }
+  });
+
+  it('awaits findByRole("alert") before synchronous queryBy* absence assertions', () => {
+    const isSyncQueryByAbsence = (statement: ts.Statement): boolean => {
+      if (!ts.isExpressionStatement(statement)) return false;
+      const call = statement.expression;
+      if (
+        !ts.isCallExpression(call) ||
+        !ts.isPropertyAccessExpression(call.expression) ||
+        call.expression.name.text !== 'toBeInTheDocument'
+      ) {
+        return false;
+      }
+      const notMember = call.expression.expression;
+      if (
+        !ts.isPropertyAccessExpression(notMember) ||
+        notMember.name.text !== 'not'
+      ) {
+        return false;
+      }
+      const expectCall = notMember.expression;
+      if (
+        !ts.isCallExpression(expectCall) ||
+        !ts.isIdentifier(expectCall.expression) ||
+        expectCall.expression.text !== 'expect' ||
+        expectCall.arguments.length === 0
+      ) {
+        return false;
+      }
+      const queryCall = expectCall.arguments[0];
+      return (
+        ts.isCallExpression(queryCall) &&
+        ts.isPropertyAccessExpression(queryCall.expression) &&
+        queryCall.expression.name.text.startsWith('queryBy')
+      );
+    };
+
+    const awaitsFindAlert = (root: ts.Node): boolean => {
+      let found = false;
+      const visit = (node: ts.Node): void => {
+        if (found) return;
+        if (node !== root && ts.isFunctionLike(node)) return;
+        if (ts.isAwaitExpression(node)) {
+          const arg = node.expression;
+          if (
+            ts.isCallExpression(arg) &&
+            ts.isPropertyAccessExpression(arg.expression) &&
+            arg.expression.name.text === 'findByRole' &&
+            arg.arguments.length > 0 &&
+            ts.isStringLiteralLike(arg.arguments[0]) &&
+            arg.arguments[0].text === 'alert'
+          ) {
+            found = true;
+            return;
+          }
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(root);
+      return found;
+    };
+
+    const findSyncAbsenceBeforeAlert = (source: string): number[] => {
+      const sourceFile = ts.createSourceFile(
+        'archive.test.tsx',
+        source,
+        ts.ScriptTarget.Latest,
+        true,
+        ts.ScriptKind.TSX,
+      );
+      const violations: number[] = [];
+      const visit = (node: ts.Node): void => {
+        if (ts.isBlock(node)) {
+          for (let i = 0; i < node.statements.length - 1; i += 1) {
+            if (
+              isSyncQueryByAbsence(node.statements[i]) &&
+              awaitsFindAlert(node.statements[i + 1])
+            ) {
+              violations.push(
+                sourceFile.getLineAndCharacterOfPosition(
+                  node.statements[i].getStart(sourceFile),
+                ).line + 1,
+              );
+            }
+          }
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(sourceFile);
+      return violations;
+    };
+
+    expect(
+      findSyncAbsenceBeforeAlert(`
+        async function badOrder() {
+          expect(screen.queryByText('Updating Spotify connection…')).not.toBeInTheDocument();
+          const alert = await screen.findByRole('alert');
+          expect(screen.queryByText('Updating polling…')).not.toBeInTheDocument();
+          const pollingAlert = await screen.findByRole('alert');
+          return [alert, pollingAlert];
+        }
+      `),
+    ).toEqual([3, 5]);
+
+    const archiveTestSource = readFileSync(
+      join(__dirname, 'archive.test.tsx'),
+      'utf8',
+    );
+    expect(findSyncAbsenceBeforeAlert(archiveTestSource)).toEqual([]);
+  });
+
+  it('keeps archive loading panels full-width on both desktop and mobile viewports', () => {
+    const normalize = (value: string) => value.trim().replace(/\s+/g, ' ');
+    const mediaMatchesViewport = (params: string, viewportPx: number) => {
+      for (const match of params.matchAll(/max-width:\s*(\d+)px/g)) {
+        if (viewportPx > Number(match[1])) return false;
+      }
+      for (const match of params.matchAll(/min-width:\s*(\d+)px/g)) {
+        if (viewportPx < Number(match[1])) return false;
+      }
+      return true;
+    };
+    const isSingleFullWidthTrack = (value: string) =>
+      value === 'minmax(0, 1fr)' || value === '1fr';
+
+    const findFullWidthViolations = (cssSources: string[]) => {
+      const violations: string[] = [];
+      const viewports = [
+        { name: 'desktop', width: 1280 },
+        { name: 'tablet', width: 750 },
+        { name: 'mobile', width: 390 },
+      ];
+      const targets = [
+        '.archive-layout',
+        '.archive-group',
+        '.archive-group > .ui-panel',
+        '.ui-panel',
+      ];
+
+      for (const viewport of viewports) {
+        const resolved = new Map<string, Record<string, string>>(
+          targets.map((selector) => [selector, {}]),
+        );
+
+        for (const css of cssSources) {
+          const root = parse(css);
+          root.walkDecls((decl) => {
+            const parent = decl.parent;
+            if (!parent || parent.type !== 'rule') return;
+            for (
+              let ancestor = parent.parent;
+              ancestor && ancestor.type !== 'root';
+              ancestor = ancestor.parent
+            ) {
+              if (
+                ancestor.type === 'atrule' &&
+                ancestor.name === 'media' &&
+                !mediaMatchesViewport(ancestor.params, viewport.width)
+              ) {
+                return;
+              }
+            }
+            const prop = decl.prop;
+            const value = normalize(decl.value);
+            for (const selector of list.comma(parent.selector).map(normalize)) {
+              const bucket = resolved.get(selector);
+              if (bucket) {
+                bucket[prop] = value;
+              }
+              if (
+                selector.includes("role='status'") ||
+                selector.includes('role="status"')
+              ) {
+                if (
+                  prop === 'max-width' ||
+                  (prop === 'width' && value !== '100%' && value !== 'auto') ||
+                  (prop === 'justify-self' && value !== 'stretch') ||
+                  (prop === 'grid-column' &&
+                    value !== '1 / -1' &&
+                    value !== 'auto')
+                ) {
+                  violations.push(
+                    `${viewport.name}: ${selector} restricts width via ${prop}: ${value}`,
+                  );
+                }
+              }
+            }
+          });
+        }
+
+        const layout = resolved.get('.archive-layout')!;
+        if (layout.display !== 'grid') {
+          violations.push(
+            `${viewport.name}: .archive-layout display must be grid (got ${layout.display ?? 'unset'})`,
+          );
+        }
+        if (
+          !layout['grid-template-columns'] ||
+          !isSingleFullWidthTrack(layout['grid-template-columns'])
+        ) {
+          violations.push(
+            `${viewport.name}: .archive-layout grid-template-columns must be a single full-width track (got ${layout['grid-template-columns'] ?? 'unset'})`,
+          );
+        }
+
+        const group = resolved.get('.archive-group')!;
+        if (group.display !== 'grid') {
+          violations.push(
+            `${viewport.name}: .archive-group display must be grid (got ${group.display ?? 'unset'})`,
+          );
+        }
+        if (
+          group['grid-template-columns'] &&
+          !isSingleFullWidthTrack(group['grid-template-columns'])
+        ) {
+          violations.push(
+            `${viewport.name}: .archive-group grid-template-columns must not split into multiple columns (got ${group['grid-template-columns']})`,
+          );
+        }
+
+        for (const selector of targets) {
+          const decls = resolved.get(selector)!;
+          if (decls['max-width']) {
+            violations.push(
+              `${viewport.name}: ${selector} sets max-width: ${decls['max-width']}`,
+            );
+          }
+          if (decls.width && decls.width !== '100%' && decls.width !== 'auto') {
+            violations.push(
+              `${viewport.name}: ${selector} sets width: ${decls.width}`,
+            );
+          }
+          if (decls['justify-self'] && decls['justify-self'] !== 'stretch') {
+            violations.push(
+              `${viewport.name}: ${selector} sets justify-self: ${decls['justify-self']}`,
+            );
+          }
+          if (decls['justify-items'] && decls['justify-items'] !== 'stretch') {
+            violations.push(
+              `${viewport.name}: ${selector} sets justify-items: ${decls['justify-items']}`,
+            );
+          }
+          if (
+            decls['grid-column'] &&
+            decls['grid-column'] !== '1 / -1' &&
+            decls['grid-column'] !== 'auto'
+          ) {
+            violations.push(
+              `${viewport.name}: ${selector} sets grid-column: ${decls['grid-column']}`,
+            );
+          }
+        }
+      }
+
+      return violations;
+    };
+
+    // Detects the original desktop 2-column grid without full-width spanning.
+    expect(
+      findFullWidthViolations([
+        `
+        .archive-layout {
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        .archive-group { display: grid; }
+        @media (max-width: 1000px) {
+          .archive-layout { grid-template-columns: 1fr; }
+        }
+        `,
+      ]),
+    ).toEqual([
+      'desktop: .archive-layout grid-template-columns must be a single full-width track (got repeat(2, minmax(0, 1fr)))',
+    ]);
+
+    // Detects a mobile width restriction on archive panels or groups.
+    expect(
+      findFullWidthViolations([
+        `
+        .archive-layout { display: grid; grid-template-columns: minmax(0, 1fr); }
+        .archive-group { display: grid; }
+        @media (max-width: 750px) {
+          .archive-group > .ui-panel { max-width: 320px; }
+        }
+        `,
+      ]),
+    ).toEqual([
+      'tablet: .archive-group > .ui-panel sets max-width: 320px',
+      'mobile: .archive-group > .ui-panel sets max-width: 320px',
+    ]);
+
+    const archiveCss = readFileSync(
+      join(__dirname, '../../src/components/archive/archive.css'),
+      'utf8',
+    );
+    const panelCss = readFileSync(
+      join(__dirname, '../../src/components/ui/panel.css'),
+      'utf8',
+    );
+    expect(findFullWidthViolations([panelCss, archiveCss])).toEqual([]);
   });
 });

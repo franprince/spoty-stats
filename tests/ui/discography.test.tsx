@@ -1271,3 +1271,334 @@ it('recovers inverted chapter dates via the inline Swap button between From and 
   expect(through).not.toHaveAttribute('aria-invalid');
   expect(submit).toBeEnabled();
 });
+
+it('shows Filter views by chapter only for saved chapters and passes its date span', async () => {
+  const user = userEvent.setup();
+  const onFilterChapter = vi.fn();
+  stub({ chapters: [TRIP] });
+  renderWithQuery(
+    <LifeChapters
+      active
+      query={ALL}
+      onCompare={vi.fn()}
+      onFilterChapter={onFilterChapter}
+    />,
+  );
+
+  const buttons = await spines();
+  // Default open record is Winter tapes (not a saved chapter): no filter button.
+  expect(
+    within(liner()).queryByRole('button', { name: 'Filter views by chapter' }),
+  ).not.toBeInTheDocument();
+
+  // Pull the saved Trip chapter spine: button renders inside .disco-liner-actions.
+  const tripSpine = buttons.find((b) =>
+    b.getAttribute('aria-label')?.startsWith('Trip,'),
+  )!;
+  await user.click(tripSpine);
+
+  const filterBtn = within(liner()).getByRole('button', {
+    name: 'Filter views by chapter',
+  });
+  expect(filterBtn.closest('.disco-liner-actions')).not.toBeNull();
+  await user.click(filterBtn);
+  expect(onFilterChapter).toHaveBeenCalledTimes(1);
+  expect(onFilterChapter).toHaveBeenCalledWith(TRIP.from_day, TRIP.to_day);
+});
+
+it('waits for eras to settle before fetching chapter summaries on observed-era and excluded-period landings', async () => {
+  // Observed-era landing: pre-warmed chapters must not fire /api/chapter-summary while eras are pending.
+  const observedSummaryCalls: string[] = [];
+  let resolveObservedEras: ((res: Response) => void) | null = null;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((input: string) => {
+      if (input.startsWith('/api/listening-stories/eras'))
+        return new Promise<Response>((resolve) => {
+          resolveObservedEras = resolve;
+        });
+      if (input === '/api/chapters')
+        return Promise.resolve(
+          new Response(JSON.stringify({ chapters: [TRIP] }), { status: 200 }),
+        );
+      if (input.startsWith('/api/chapter-summary')) {
+        observedSummaryCalls.push(input);
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              summary: { events: 321, measured_ms: 7200000 },
+              artists: [{ key: 'alpha', name: 'Alpha' }],
+            }),
+            { status: 200 },
+          ),
+        );
+      }
+      return Promise.resolve(new Response('{}', { status: 404 }));
+    }),
+  );
+
+  const observedClient = createQueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: 30000 } },
+  });
+  observedClient.setQueryData(['chapters'], { chapters: [TRIP] });
+  const firstView = renderWithQuery(
+    <LifeChapters active query={ALL} onCompare={vi.fn()} />,
+    observedClient,
+  );
+
+  await waitFor(() => expect(resolveObservedEras).not.toBeNull());
+  expect(observedSummaryCalls).toHaveLength(0);
+
+  resolveObservedEras!(new Response(JSON.stringify(STORIES), { status: 200 }));
+  await spines();
+  expect(
+    within(liner()).getByRole('heading', { name: 'Winter tapes' }),
+  ).toBeInTheDocument();
+  expect(observedSummaryCalls).toHaveLength(0);
+  firstView.unmount();
+
+  // Excluded-period landing: a saved chapter outside the picked period triggers 0 summary requests.
+  const excludedChapter: LifeChapter = {
+    ...TRIP,
+    id: 'old',
+    title: 'Old trip',
+    from_day: '2024-01-01',
+    to_day: '2024-02-28',
+  };
+  const excludedSummaryCalls: string[] = [];
+  let resolveExcludedEras: ((res: Response) => void) | null = null;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((input: string) => {
+      if (input.startsWith('/api/listening-stories/eras'))
+        return new Promise<Response>((resolve) => {
+          resolveExcludedEras = resolve;
+        });
+      if (input === '/api/chapters')
+        return Promise.resolve(
+          new Response(JSON.stringify({ chapters: [excludedChapter] }), {
+            status: 200,
+          }),
+        );
+      if (input.startsWith('/api/chapter-summary')) {
+        excludedSummaryCalls.push(input);
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              summary: { events: 321, measured_ms: 7200000 },
+              artists: [{ key: 'alpha', name: 'Alpha' }],
+            }),
+            { status: 200 },
+          ),
+        );
+      }
+      return Promise.resolve(new Response('{}', { status: 404 }));
+    }),
+  );
+
+  const excludedClient = createQueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: 30000 } },
+  });
+  excludedClient.setQueryData(['chapters'], { chapters: [excludedChapter] });
+  renderWithQuery(
+    <LifeChapters
+      active
+      query="timezone=UTC&range=12m&content=music&minimum_ms=0"
+      onCompare={vi.fn()}
+    />,
+    excludedClient,
+  );
+
+  await waitFor(() => expect(resolveExcludedEras).not.toBeNull());
+  expect(excludedSummaryCalls).toHaveLength(0);
+
+  resolveExcludedEras!(new Response(JSON.stringify(STORIES), { status: 200 }));
+  await spines();
+  expect(screen.getByText(/Not on this shelf/)).toBeInTheDocument();
+  expect(excludedSummaryCalls).toHaveLength(0);
+});
+
+it('fetches a single clamped chapter summary when a period partially overlaps a saved chapter', async () => {
+  const summaryCalls: string[] = [];
+  let resolveEras: ((res: Response) => void) | null = null;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((input: string) => {
+      if (input.startsWith('/api/listening-stories/eras'))
+        return new Promise<Response>((resolve) => {
+          resolveEras = resolve;
+        });
+      if (input === '/api/chapters')
+        return Promise.resolve(
+          new Response(JSON.stringify({ chapters: [TRIP] }), { status: 200 }),
+        );
+      if (input.startsWith('/api/chapter-summary')) {
+        summaryCalls.push(input);
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              summary: { events: 321, measured_ms: 7200000 },
+              artists: [{ key: 'alpha', name: 'Alpha' }],
+            }),
+            { status: 200 },
+          ),
+        );
+      }
+      return Promise.resolve(new Response('{}', { status: 404 }));
+    }),
+  );
+
+  const client = createQueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: 30000 } },
+  });
+  client.setQueryData(['chapters'], { chapters: [TRIP] });
+  renderWithQuery(
+    <LifeChapters
+      active
+      query="timezone=UTC&range=custom&from=2025-02-15&to=2025-03-10&content=music&minimum_ms=0"
+      onCompare={vi.fn()}
+    />,
+    client,
+  );
+
+  await waitFor(() => expect(resolveEras).not.toBeNull());
+  expect(summaryCalls).toHaveLength(0);
+
+  resolveEras!(
+    new Response(
+      JSON.stringify({
+        from: '2025-02-15',
+        to: '2025-03-10',
+        months: MONTHS.slice(1, 3),
+        turning_points: [],
+        era_names: [],
+        media: {},
+      }),
+      { status: 200 },
+    ),
+  );
+
+  await spines();
+  expect(await within(liner()).findByText(/321 events/)).toBeInTheDocument();
+  expect(summaryCalls).toHaveLength(1);
+  expect(summaryCalls[0]).toContain('range=custom');
+  expect(summaryCalls[0]).toContain('from=2025-02-15');
+  expect(summaryCalls[0]).toContain('to=2025-03-10');
+});
+
+it('still fetches chapter summaries when eras fail to load', async () => {
+  const summaryCalls: string[] = [];
+  let resolveEras: ((res: Response) => void) | null = null;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((input: string) => {
+      if (input.startsWith('/api/listening-stories/eras'))
+        return new Promise<Response>((resolve) => {
+          resolveEras = resolve;
+        });
+      if (input === '/api/chapters')
+        return Promise.resolve(
+          new Response(JSON.stringify({ chapters: [TRIP] }), { status: 200 }),
+        );
+      if (input.startsWith('/api/chapter-summary')) {
+        summaryCalls.push(input);
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              summary: { events: 321, measured_ms: 7200000 },
+              artists: [{ key: 'alpha', name: 'Alpha' }],
+            }),
+            { status: 200 },
+          ),
+        );
+      }
+      return Promise.resolve(new Response('{}', { status: 404 }));
+    }),
+  );
+
+  const client = createQueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: 30000 } },
+  });
+  client.setQueryData(['chapters'], { chapters: [TRIP] });
+  renderWithQuery(
+    <LifeChapters active query={ALL} onCompare={vi.fn()} />,
+    client,
+  );
+
+  await waitFor(() => expect(resolveEras).not.toBeNull());
+  expect(summaryCalls).toHaveLength(0);
+
+  resolveEras!(
+    new Response(JSON.stringify({ error: 'Archive is busy.' }), {
+      status: 500,
+    }),
+  );
+
+  await spines();
+  expect(await within(liner()).findByText(/321 events/)).toBeInTheDocument();
+  expect(summaryCalls).toHaveLength(1);
+  expect(summaryCalls[0]).toContain('from=2025-02-01');
+  expect(summaryCalls[0]).toContain('to=2025-03-31');
+});
+
+it('aborts in-flight chapter summary requests on chapter switch and unmount', async () => {
+  const user = userEvent.setup();
+  const summer: LifeChapter = {
+    ...TRIP,
+    id: 'summer',
+    title: 'Summer',
+    from_day: '2025-07-01',
+    to_day: '2025-08-31',
+  };
+  const summaryRequests: { url: string; signal?: AbortSignal }[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((input: string, init?: RequestInit) => {
+      if (input.startsWith('/api/listening-stories'))
+        return Promise.resolve(
+          new Response(JSON.stringify(STORIES), { status: 200 }),
+        );
+      if (input === '/api/chapters')
+        return Promise.resolve(
+          new Response(JSON.stringify({ chapters: [TRIP, summer] }), {
+            status: 200,
+          }),
+        );
+      if (input.startsWith('/api/chapter-summary')) {
+        summaryRequests.push({
+          url: input,
+          signal: init?.signal ?? undefined,
+        });
+        return new Promise<Response>(() => {});
+      }
+      return Promise.resolve(new Response('{}', { status: 404 }));
+    }),
+  );
+
+  const { unmount } = renderWithQuery(
+    <LifeChapters active query={ALL} onCompare={vi.fn()} />,
+  );
+  const buttons = await spines();
+  const tripSpine = buttons.find((b) =>
+    b.getAttribute('aria-label')?.startsWith('Trip,'),
+  )!;
+  const summerSpine = buttons.find((b) =>
+    b.getAttribute('aria-label')?.startsWith('Summer,'),
+  )!;
+
+  await user.click(tripSpine);
+  await waitFor(() => expect(summaryRequests).toHaveLength(1));
+  expect(summaryRequests[0].signal).toBeDefined();
+  expect(summaryRequests[0].signal?.aborted).toBe(false);
+
+  // Switching to another chapter aborts the first in-flight summary request.
+  await user.click(summerSpine);
+  await waitFor(() => expect(summaryRequests).toHaveLength(2));
+  expect(summaryRequests[0].signal?.aborted).toBe(true);
+  expect(summaryRequests[1].signal).toBeDefined();
+  expect(summaryRequests[1].signal?.aborted).toBe(false);
+
+  // Unmounting aborts the active in-flight summary request.
+  unmount();
+  expect(summaryRequests[1].signal?.aborted).toBe(true);
+});

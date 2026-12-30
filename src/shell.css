@@ -150,6 +150,12 @@
   .app-shell .main[data-section='home'] > .analytics-loading {
     min-height: 100vh;
   }
+  .app-preference-error {
+    margin: 0 0 var(--space-16);
+  }
+  .app-shell .main[data-section='home'] > .app-preference-error {
+    margin-top: var(--space-16);
+  }
   .skip-link {
     position: fixed;
     top: -100px;

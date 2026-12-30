@@ -1,6 +1,8 @@
 import {
+  memo,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -51,16 +53,18 @@ function useBalancedColumns(count: number) {
   return [ref, grid] as const;
 }
 
+const EMPTY_FRESH: ReadonlySet<string> = new Set();
+
 /**
  * One year of reached milestones: its headline badge, which replays its
  * certification, then the rest. Milestones new on this visit wear a New pill.
  */
-export function MilestoneYear({
+export const MilestoneYear = memo(function MilestoneYear({
   year,
   items,
   media,
   open,
-  fresh = new Set(),
+  fresh = EMPTY_FRESH,
   onReplay,
 }: {
   year: string;
@@ -73,7 +77,11 @@ export function MilestoneYear({
   const id = useId();
   const listId = useId();
   const [opened, setOpened] = useState(false);
-  const { headline, badges, songs } = yearBadges(items, media);
+  const { headline, badges, songs } = useMemo(
+    () => yearBadges(items, media),
+    [items, media],
+  );
+  const summary = useMemo(() => yearSummary(items), [items]);
   const first = number(MILESTONE_RULES.song[0]);
   const [badgeList, grid] = useBalancedColumns(
     badges.length + (songs.length > 0 ? 1 : 0),
@@ -84,7 +92,7 @@ export function MilestoneYear({
         <h4 id={id} tabIndex={-1}>
           {year}
         </h4>
-        <p>{yearSummary(items)}</p>
+        <p>{summary}</p>
       </header>
       <div className="ms-year-body">
         <div className="ms-headline">
@@ -142,7 +150,7 @@ export function MilestoneYear({
                   type="button"
                   className="ms-fold"
                   aria-expanded={opened}
-                  aria-controls={listId}
+                  aria-controls={opened ? listId : undefined}
                   aria-label={`${songs.length} songs that reached ${first} counted listens`}
                   onClick={() => setOpened(!opened)}
                 >
@@ -164,11 +172,10 @@ export function MilestoneYear({
           </ol>
         )}
       </div>
-      {songs.length > 0 && (
+      {songs.length > 0 && opened && (
         <ol
           id={listId}
           className="ms-list ms-lines ms-song-list"
-          hidden={!opened}
           aria-label={`Songs that reached ${first} counted listens in ${year}`}
         >
           {songs.map((item) =>
@@ -192,7 +199,7 @@ export function MilestoneYear({
       )}
     </article>
   );
-}
+});
 
 const artistOf = (track: { artist: string }) =>
   track.artist || 'Unknown artist';

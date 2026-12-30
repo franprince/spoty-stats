@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import { ArchiveImportPanel } from '../../src/components/archive/ArchiveImportPanel';
 import { renderWithQuery } from './fixtures/query-harness';
 import {
   importedOn,
+  milestonesHref,
   rangeLines,
   shortCount,
 } from '../../src/components/archive/import-summary';
@@ -95,10 +96,16 @@ function stub({
   return fetcher;
 }
 
-function mount(summary: StoredSummary | null = finished()) {
+function mount(
+  summary: StoredSummary | null = finished(),
+  {
+    query = 'timezone=UTC&content=music&range=12m',
+    onOpenMilestones,
+  }: { query?: string; onOpenMilestones?: () => void } = {},
+) {
   if (summary) localStorage.setItem(SUMMARY, JSON.stringify(summary));
   return renderWithQuery(
-    <ArchiveImportPanel query="timezone=UTC&content=music&range=12m" />,
+    <ArchiveImportPanel query={query} onOpenMilestones={onOpenMilestones} />,
   );
 }
 
@@ -146,6 +153,25 @@ describe('the summary copy', () => {
     );
     expect(importedOn(late, 'UTC')).toBe('Nov 21, 2026');
     expect(importedOn(late, 'Not/AZone')).toBe('Nov 21, 2026');
+  });
+
+  it('builds a filter-preserving Milestones href and falls back safely on invalid params', () => {
+    expect(milestonesHref('')).toBe('?tab=moments&section=milestones');
+    expect(
+      milestonesHref('timezone=UTC&content=all&minimum_ms=30000&range=12m'),
+    ).toBe(
+      '?tab=moments&section=milestones&range=12m&content=all&minimum_ms=30000',
+    );
+    expect(
+      milestonesHref(
+        'range=custom&from=2025-01-01&to=2025-12-31&content=podcast&minimum_ms=30000',
+      ),
+    ).toBe(
+      '?tab=moments&section=milestones&range=custom&from=2025-01-01&to=2025-12-31&content=podcast&minimum_ms=30000',
+    );
+    expect(milestonesHref('range=bogus&content=invalid&minimum_ms=999')).toBe(
+      '?tab=moments&section=milestones',
+    );
   });
 });
 
@@ -218,7 +244,62 @@ describe('the certified summary', () => {
     ]);
     expect(
       screen.getByRole('link', { name: 'See them in Milestones' }),
-    ).toHaveAttribute('href', '/?tab=moments&section=milestones');
+    ).toHaveAttribute('href', '?tab=moments&section=milestones&range=12m');
+  });
+
+  it('preserves non-default content and minimum_ms on the Milestones link and routes plain left-clicks via callback', async () => {
+    localStorage.setItem(seenKey('all'), JSON.stringify(['listens:1000']));
+    stub();
+    const onOpenMilestones = vi.fn();
+    const popstate = vi.fn();
+    window.addEventListener('popstate', popstate);
+    try {
+      mount(finished(), {
+        query: 'timezone=UTC&content=all&minimum_ms=30000&range=12m',
+        onOpenMilestones,
+      });
+      await plaque();
+      const link = screen.getByRole('link', { name: 'See them in Milestones' });
+      expect(link).toHaveAttribute(
+        'href',
+        '?tab=moments&section=milestones&range=12m&content=all&minimum_ms=30000',
+      );
+
+      const plainNotPrevented = fireEvent.click(link, { button: 0 });
+      expect(plainNotPrevented).toBe(false);
+      expect(onOpenMilestones).toHaveBeenCalledTimes(1);
+      expect(popstate).not.toHaveBeenCalled();
+
+      for (const init of [
+        { button: 0, ctrlKey: true },
+        { button: 0, metaKey: true },
+        { button: 0, shiftKey: true },
+        { button: 0, altKey: true },
+        { button: 1 },
+      ]) {
+        const notPrevented = fireEvent.click(link, init);
+        expect(notPrevented).toBe(true);
+      }
+      expect(onOpenMilestones).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener('popstate', popstate);
+    }
+  });
+
+  it('falls back to native link navigation when onOpenMilestones is omitted', async () => {
+    localStorage.setItem(seenKey('podcast'), JSON.stringify(['listens:1000']));
+    stub();
+    mount(finished(), {
+      query: 'timezone=UTC&content=podcast&minimum_ms=30000',
+    });
+    await plaque();
+    const link = screen.getByRole('link', { name: 'See them in Milestones' });
+    expect(link).toHaveAttribute(
+      'href',
+      '?tab=moments&section=milestones&content=podcast&minimum_ms=30000',
+    );
+    const notPrevented = fireEvent.click(link, { button: 0 });
+    expect(notPrevented).toBe(true);
   });
 
   it('celebrates nothing on a first run and seeds every milestone', async () => {

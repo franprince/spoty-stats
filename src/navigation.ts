@@ -667,7 +667,7 @@ export function parseInvalidCustomPeriod(
   };
 }
 
-function parseUrlFilters(params: URLSearchParams): UrlFilters {
+export function parseUrlFilters(params: URLSearchParams): UrlFilters {
   const rawRange = params.get('range');
   let range =
     rawRange && allowedRanges.has(rawRange)

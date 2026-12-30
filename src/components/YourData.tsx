@@ -45,6 +45,7 @@ export function YourData({
   onOpenActivityDay,
   recovery,
   onOpenImport,
+  onOpenMilestones,
 }: FilteredViewProps & {
   section: string;
   timezone: string;
@@ -60,6 +61,7 @@ export function YourData({
   onCoverageDayChange?: (day: string) => void;
   onOpenActivityDay?: (day: string) => void;
   onOpenImport?: () => void;
+  onOpenMilestones?: () => void;
 }) {
   const currentLabel =
     sections.find((item) => item.id === section)?.label ?? 'Your data';
@@ -121,7 +123,9 @@ export function YourData({
           ) : (
             <AnalyticsSkeleton label="Loading coverage…" />
           ))}
-        {section === 'import' && <ImportSection query={query} />}
+        {section === 'import' && (
+          <ImportSection query={query} onOpenMilestones={onOpenMilestones} />
+        )}
         {section === 'library' && <LibrarySection />}
         {section === 'connections' && <ConnectionsSection />}
         {section === 'access' && <AccessSection />}

@@ -1037,6 +1037,8 @@ function Workspace({
       archiveEmpty &&
       !coverageHasReviewRecords);
   const openImport = () => navigate({ tab: 'data', section: 'import' });
+  const openMilestones = () =>
+    navigate({ tab: 'moments', section: 'milestones' });
   const openConnections = () =>
     navigate({ tab: 'data', section: 'connections' });
   const onAllHistory = () => update('range', 'all');
@@ -1582,6 +1584,7 @@ function Workspace({
                     onOpenActivityDay={openActivityDay}
                     recovery={filterRecovery}
                     onOpenImport={openImport}
+                    onOpenMilestones={openMilestones}
                   />
                 )}
               </SectionShell>

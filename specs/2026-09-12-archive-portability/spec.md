@@ -88,3 +88,7 @@ delegating mechanical implementation.
 
 declined — owner selected "Continue to planning" on 2026-09-12. The owner
 already authorized planning and implementation of all three selected tracks.
+
+## CI runtime follow-up
+
+Run every persistence, Redis, UI and server check. Verify built assets from a clean checkout. Bound concurrent work and propagate failures from each command.

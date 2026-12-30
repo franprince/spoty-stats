@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import type { Milestone, MilestoneKind } from '../../src/shared/milestones';
 import type { StoryMedia } from '../../src/shared/listening-stories';

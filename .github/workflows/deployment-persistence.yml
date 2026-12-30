@@ -16,6 +16,13 @@ concurrency:
 
 jobs:
   verify:
+    # Keep one complete job on a private runner. Hosted checks use separate
+    # machines so Docker builds do not contend with the UI suite.
+    name: ${{ matrix.script == 'test:containers' && 'Deployment containers' || 'verify' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        script: ${{ fromJSON(github.event.repository.private && '["ci"]' || '["ci:app","test:containers"]') }}
     if: >-
       ${{ !startsWith(github.head_ref, 'stitch/') || (github.event.action == 'labeled'
       && (github.event.label.name == 'stitch-ci' || (github.event.label.name == 'stitch-ci-pc' && github.event.repository.private == true && github.actor == github.repository_owner)) && github.base_ref == 'develop'
@@ -37,18 +44,7 @@ jobs:
           bun-version: 1.4.5
       - name: Install frozen dependencies
         run: bun install --frozen-lockfile
-      - name: Full test suite
-        run: bun run test
-      - name: Deployment harness unit tests
-        run: python3 -B -m unittest discover -s tests/python -p 'test_deployment_persistence.py' -v
-      - name: Lint
-        run: bun run lint
-      - name: Build
-        run: bun run build
-      - name: Private Redis integration and recovery
-        run: bun run test:redis
-      - name: Production image persistence and replacement
-        run: python3 -B tests/deployment/persistence.py
+      - run: bun run ${{ matrix.script }}
 
   smoke:
     name: Production health

@@ -87,7 +87,8 @@ export function ListeningStories({
 }) {
   const result = useQuery({
     queryKey: ['listening-stories', query],
-    queryFn: () => api<StoryData>('/api/listening-stories?' + query),
+    queryFn: ({ signal }) =>
+      api<StoryData>('/api/listening-stories?' + query, { signal }),
     enabled: active,
   });
   if (!active) return null;

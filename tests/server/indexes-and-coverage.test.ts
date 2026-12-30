@@ -43,6 +43,23 @@ function planDetails(
     .map((row) => row.detail);
 }
 
+function escapeRegex(value: string) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function hasIndexedSearch(
+  details: string[],
+  table: string,
+  indexes: readonly string[],
+  predicate: string,
+) {
+  const indexAlternation = indexes.map(escapeRegex).join('|');
+  const pattern = new RegExp(
+    `\\bSEARCH ${escapeRegex(table)} (?:EXISTS )?USING (?:COVERING )?INDEX (?:${indexAlternation}) \\(${escapeRegex(predicate)}\\)`,
+  );
+  return details.some((detail) => pattern.test(detail));
+}
+
 describe('targeted indexes and import_coverage', () => {
   test('fresh database creates targeted indexes, import_coverage, and trigger at schema v2', () => {
     const db = memory();
@@ -59,7 +76,16 @@ describe('targeted indexes and import_coverage', () => {
       .all()
       .map((row) => row.name);
     expect(indexes).toContain('observations_date_id');
+    expect(indexes).toContain('observations_source_date_id');
     expect(indexes).toContain('observations_source_match');
+    expect(
+      db
+        .query<{ name: string }, []>(
+          "PRAGMA index_info('observations_source_date_id')",
+        )
+        .all()
+        .map((row) => row.name),
+    ).toEqual(['source', 'occurred_at', 'id']);
     expect(indexes).toContain('import_observations_observation');
     expect(indexes).toContain('source_records_observation');
     expect(indexes).not.toContain('observations_date');
@@ -156,6 +182,7 @@ describe('targeted indexes and import_coverage', () => {
       .all()
       .map((row) => row.name);
     expect(indexes).toContain('observations_date_id');
+    expect(indexes).toContain('observations_source_date_id');
     expect(indexes).toContain('observations_source_match');
     expect(indexes).toContain('import_observations_observation');
     expect(indexes).toContain('source_records_observation');
@@ -208,6 +235,7 @@ describe('targeted indexes and import_coverage', () => {
       .all()
       .map((row) => row.name);
     expect(reopenedIndexes).toContain('observations_date_id');
+    expect(reopenedIndexes).toContain('observations_source_date_id');
     expect(reopenedIndexes).not.toContain('observations_date');
     expect(
       reopened
@@ -343,41 +371,135 @@ describe('targeted indexes and import_coverage', () => {
       false,
     );
 
-    const reviewPlan = planDetails(
-      db,
-      `SELECT s.id,'review',NULL,'reason'
+    const reviewSql = `SELECT s.id,'review',NULL,'reason'
       FROM observations s WHERE s.source='standard' AND EXISTS (
         SELECT 1 FROM observations e WHERE e.source='extended' AND e.identity_key=s.identity_key
-      )`,
-    );
+      )`;
+    const reviewPlan = planDetails(db, reviewSql);
     expect(
-      reviewPlan.some((d) =>
-        d.includes('USING INDEX observations_source_match'),
+      hasIndexedSearch(
+        reviewPlan,
+        's',
+        ['observations_source_date_id', 'observations_source_match'],
+        'source=?',
       ),
     ).toBe(true);
     expect(
-      reviewPlan.some((d) => d.includes('USING INDEX observations_identity')),
+      hasIndexedSearch(
+        reviewPlan,
+        'e',
+        ['observations_identity'],
+        'identity_key=?',
+      ),
     ).toBe(true);
     for (const pattern of forbiddenScans)
       expect(reviewPlan.some((d) => pattern.test(d))).toBe(false);
 
-    const coveredPlan = planDetails(
-      db,
-      `SELECT r.id,'covered',NULL,'reason'
+    const coveredSql = `SELECT r.id,'covered',NULL,'reason'
       FROM observations r WHERE r.source='recent' AND EXISTS (
         SELECT 1 FROM import_coverage coverage
         WHERE coverage.content_type=r.content_type
           AND r.occurred_at BETWEEN coverage.first_occurred_at AND coverage.last_occurred_at
-      )`,
-    );
+      )`;
+    const coveredPlan = planDetails(db, coveredSql);
     expect(
-      coveredPlan.some((d) =>
-        d.includes('USING INDEX observations_source_match'),
+      hasIndexedSearch(
+        coveredPlan,
+        'r',
+        ['observations_source_date_id', 'observations_source_match'],
+        'source=?',
       ),
     ).toBe(true);
     expect(coveredPlan.some((d) => d.includes('coverage'))).toBe(true);
     for (const pattern of forbiddenScans)
       expect(coveredPlan.some((d) => pattern.test(d))).toBe(false);
+
+    const sourceDateSql = `SELECT id FROM observations WHERE source='extended' AND occurred_at>=? AND occurred_at<?`;
+    const sourceDatePlan = planDetails(db, sourceDateSql, [1000, 5000]);
+    expect(
+      hasIndexedSearch(
+        sourceDatePlan,
+        'observations',
+        ['observations_source_date_id'],
+        'source=? AND occurred_at>? AND occurred_at<?',
+      ),
+    ).toBe(true);
+    expect(
+      sourceDatePlan.some((d) => d.includes('observations_source_match')),
+    ).toBe(false);
+    for (const pattern of forbiddenScans)
+      expect(sourceDatePlan.some((d) => pattern.test(d))).toBe(false);
+
+    // When observations_source_date_id is added to an existing archive after
+    // observations_source_match, SQLite selects observations_source_date_id and
+    // must still exploit (source=?) on both reconciliation queries.
+    const upgradedOrderDb = memory();
+    upgradedOrderDb.run(`
+      DROP INDEX observations_source_date_id;
+      CREATE INDEX observations_source_date_id ON observations(source, occurred_at, id);
+    `);
+    const upgradedReviewPlan = planDetails(upgradedOrderDb, reviewSql);
+    expect(
+      hasIndexedSearch(
+        upgradedReviewPlan,
+        's',
+        ['observations_source_date_id'],
+        'source=?',
+      ),
+    ).toBe(true);
+    expect(
+      hasIndexedSearch(
+        upgradedReviewPlan,
+        'e',
+        ['observations_identity'],
+        'identity_key=?',
+      ),
+    ).toBe(true);
+    const upgradedCoveredPlan = planDetails(upgradedOrderDb, coveredSql);
+    expect(
+      hasIndexedSearch(
+        upgradedCoveredPlan,
+        'r',
+        ['observations_source_date_id'],
+        'source=?',
+      ),
+    ).toBe(true);
+
+    // Regression guard: if the chosen index stops exploiting the relevant filter
+    // predicates (e.g. falls back to observations_source_match (source=?) for a
+    // source+date query, or loses the leading source predicate on review/covered),
+    // hasIndexedSearch rejects the plan.
+    const degradedDb = memory();
+    degradedDb.run(`
+      DROP INDEX observations_source_date_id;
+      DROP INDEX observations_source_match;
+      CREATE INDEX observations_source_date_id ON observations(occurred_at, source, id);
+      CREATE INDEX observations_source_match ON observations(match_key, source, occurred_at, id);
+    `);
+    expect(
+      hasIndexedSearch(
+        planDetails(degradedDb, reviewSql),
+        's',
+        ['observations_source_date_id', 'observations_source_match'],
+        'source=?',
+      ),
+    ).toBe(false);
+    expect(
+      hasIndexedSearch(
+        planDetails(degradedDb, coveredSql),
+        'r',
+        ['observations_source_date_id', 'observations_source_match'],
+        'source=?',
+      ),
+    ).toBe(false);
+    expect(
+      hasIndexedSearch(
+        planDetails(degradedDb, sourceDateSql, [1000, 5000]),
+        'observations',
+        ['observations_source_date_id'],
+        'source=? AND occurred_at>? AND occurred_at<?',
+      ),
+    ).toBe(false);
 
     const selected = `SELECT o.* FROM observations o
       JOIN observation_arrivals a ON a.observation_id=o.id
@@ -475,6 +597,9 @@ describe('targeted indexes and import_coverage', () => {
     expect(contextPlan.some((d) => d.includes('observations_date_id'))).toBe(
       false,
     );
+    expect(
+      contextPlan.some((d) => d.includes('observations_source_date_id')),
+    ).toBe(false);
     expect(
       contextPlan.some((d) => d.includes('observations_source_match')),
     ).toBe(false);

@@ -79,7 +79,8 @@ export function SpokenContent({
   const timezone = params.get('timezone') || 'UTC';
   const spoken = useQuery({
     queryKey: ['spoken', spokenQuery],
-    queryFn: () => api<SpokenReport>('/api/spoken?' + spokenQuery),
+    queryFn: ({ signal }) =>
+      api<SpokenReport>('/api/spoken?' + spokenQuery, { signal }),
   });
   const [localWanted, setLocalWanted] = useState<SpokenKind>('podcast');
   const wanted = controlledKind ?? localWanted;

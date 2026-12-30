@@ -47,3 +47,70 @@ it('requests Stories while the Explore chunks are still loading', async () => {
   );
   expect(calls.some((u) => u.startsWith('/api/home-timeline'))).toBe(false);
 });
+
+it('aborts the Home timeline prefetch when cancelled via QueryClient', async () => {
+  let timelineSignal: AbortSignal | null | undefined;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/home-timeline?')) {
+        timelineSignal = init?.signal;
+        return new Promise<Response>((_, reject) => {
+          init?.signal?.addEventListener(
+            'abort',
+            () => reject(new DOMException('Aborted', 'AbortError')),
+            { once: true },
+          );
+        });
+      }
+      return Promise.resolve(
+        new Response(
+          JSON.stringify(
+            url === '/api/session' ? { authenticated: true } : { revision: 1 },
+          ),
+        ),
+      );
+    }),
+  );
+
+  const { client } = renderWithQuery(<App />);
+  await waitFor(() => expect(timelineSignal).toBeInstanceOf(AbortSignal));
+  expect(timelineSignal?.aborted).toBe(false);
+
+  await client.cancelQueries({ queryKey: ['home-timeline'] });
+  expect(timelineSignal?.aborted).toBe(true);
+});
+
+it('aborts the Stories prefetch when cancelled via QueryClient', async () => {
+  history.replaceState(null, '', '/?tab=explore&section=stories');
+  let storiesSignal: AbortSignal | null | undefined;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/listening-stories?')) {
+        storiesSignal = init?.signal;
+        return new Promise<Response>((_, reject) => {
+          init?.signal?.addEventListener(
+            'abort',
+            () => reject(new DOMException('Aborted', 'AbortError')),
+            { once: true },
+          );
+        });
+      }
+      return Promise.resolve(
+        new Response(
+          JSON.stringify(
+            url === '/api/session' ? { authenticated: true } : { revision: 1 },
+          ),
+        ),
+      );
+    }),
+  );
+
+  const { client } = renderWithQuery(<App />);
+  await waitFor(() => expect(storiesSignal).toBeInstanceOf(AbortSignal));
+  expect(storiesSignal?.aborted).toBe(false);
+
+  await client.cancelQueries({ queryKey: ['listening-stories'] });
+  expect(storiesSignal?.aborted).toBe(true);
+});

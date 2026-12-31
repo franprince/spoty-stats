@@ -2324,3 +2324,41 @@ it('does not show cached today data while waiting for an initial in-flight analy
     '/api/on-this-day?' + query + '&day=2026-06-15',
   ]);
 });
+
+it('prefers the loaded today response day over a stale cached analytics-revision day when viewing today', async () => {
+  reduceMotion();
+  const query = 'range=all&content=music&timezone=UTC';
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (!url.startsWith('/api/on-this-day'))
+        return homeReply(url, { onThisDay: panel() });
+      return response(
+        panel({
+          day: '2026-12-31',
+          today: true,
+          years: [year(2025, { day: '2025-12-31' })],
+        }),
+      );
+    }),
+  );
+  const client = createQueryClient();
+  client.setQueryData(['analytics-revision', 'UTC'], {
+    revision: 1,
+    catalog_revision: 0,
+    stories_revision: 0,
+    version: 'analytics-load-v7',
+    instance: 'server-a',
+    day: '2026-12-30',
+  });
+  renderWithQuery(
+    <Moments section="on-this-day" query={query} timezone="UTC" />,
+    client,
+  );
+
+  const region = await onThisDay();
+  expect(await within(region).findByText('December 31')).toBeInTheDocument();
+  expect(region.querySelector('.moments-panel-sub')).toHaveTextContent(
+    /December 31 · today/,
+  );
+});

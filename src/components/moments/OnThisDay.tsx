@@ -188,9 +188,9 @@ export function OnThisDay({
     queryFn: load(query),
     enabled: needsToday,
   });
-  const todayDay =
-    revisionDay ??
-    (needsToday ? (today.data?.day ?? carriedTodayDay) : carriedTodayDay);
+  const todayDay = needsToday
+    ? (today.data?.day ?? revisionDay ?? carriedTodayDay)
+    : (revisionDay ?? carriedTodayDay);
   useEffect(() => {
     if (isControlled && picked && todayDay && picked === todayDay.slice(5)) {
       onDayChange?.(null);

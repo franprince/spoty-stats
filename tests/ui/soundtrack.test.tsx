@@ -2124,6 +2124,7 @@ it('shows Use dashboard period only for narrowed filters, copies the range once,
     name: 'Use dashboard period (Last 12 months)',
   });
   expect(shortcut).toHaveClass('ui-button', 'is-quiet', 'is-compact');
+  expect(shortcut).toBeEnabled();
 
   await user.click(shortcut);
   const start = screen.getByLabelText('Video starts');
@@ -2132,8 +2133,46 @@ it('shows Use dashboard period only for narrowed filters, copies the range once,
   expect(end).toBeEnabled();
   expect(start).toHaveValue('2025-09-12');
   expect(end).toHaveValue('2026-09-12');
+  const appliedShortcut = screen.getByRole('button', {
+    name: 'Using dashboard period (Last 12 months)',
+  });
+  expect(appliedShortcut).toBeDisabled();
 
-  // Changing the dashboard filter later does NOT overwrite the studio's copied dates.
+  // Editing a date input re-enables the shortcut.
+  await user.clear(start);
+  await user.type(start, '2025-10-01');
+  expect(
+    screen.getByRole('button', {
+      name: 'Use dashboard period (Last 12 months)',
+    }),
+  ).toBeEnabled();
+
+  // Typing matching dates marks the shortcut as applied again.
+  await user.clear(start);
+  await user.type(start, '2025-09-12');
+  expect(
+    screen.getByRole('button', {
+      name: 'Using dashboard period (Last 12 months)',
+    }),
+  ).toBeDisabled();
+
+  // Selecting Full history re-enables the shortcut.
+  await user.click(screen.getByRole('button', { name: 'Full history' }));
+  const reenabledShortcut = screen.getByRole('button', {
+    name: 'Use dashboard period (Last 12 months)',
+  });
+  expect(reenabledShortcut).toBeEnabled();
+
+  // Re-apply before changing dashboard filters.
+  await user.click(reenabledShortcut);
+  expect(
+    screen.getByRole('button', {
+      name: 'Using dashboard period (Last 12 months)',
+    }),
+  ).toBeDisabled();
+
+  // Changing the dashboard filter later does NOT overwrite the studio's copied dates,
+  // and re-enables the shortcut for the new dashboard period.
   const twentyEightDaysFilters: Filters = {
     ...allHistoryFilters,
     range: '28d',
@@ -2150,7 +2189,7 @@ it('shows Use dashboard period only for narrowed filters, copies the range once,
   expect(end).toHaveValue('2026-09-12');
   expect(
     screen.getByRole('button', { name: 'Use dashboard period (Last 28 days)' }),
-  ).toBeInTheDocument();
+  ).toBeEnabled();
 });
 
 it('keeps the selected life chapter marked when two chapters clamp to the same history dates', async () => {

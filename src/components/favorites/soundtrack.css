@@ -33,6 +33,13 @@
   .soundtrack-dashboard-shortcut.ui-button:hover:not(:disabled) {
     color: var(--text);
   }
+  .soundtrack-dashboard-shortcut.ui-button:disabled {
+    border-color: var(--line);
+    background: var(--surface-soft);
+    color: var(--text);
+    opacity: 1;
+    cursor: default;
+  }
   .soundtrack-date-range {
     grid-column: 1 / -1;
     display: grid;

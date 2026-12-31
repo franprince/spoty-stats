@@ -10,8 +10,12 @@ import {
   type FocusEvent,
   type KeyboardEvent,
 } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import type { HomeMonth, HomeTimeline } from '../../shared/home-timeline';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  homeTimelineQuery,
+  type HomeMonth,
+  type HomeTimelineWall,
+} from '../../shared/home-timeline';
 import type { StoryMedia } from '../../shared/listening-stories';
 import { api } from '../../api';
 import { useReadOnly } from '../../read-only';
@@ -78,10 +82,23 @@ export function RecordWall({
   const hintId = useId();
   const readOnly = !!useReadOnly();
   const { ref, shown } = useShown<HTMLElement>();
+  const client = useQueryClient();
   const timeline = useQuery({
-    queryKey: ['home-timeline', query],
+    queryKey: shared
+      ? ['home-timeline', query]
+      : ['home-timeline', 'wall', query],
     queryFn: ({ signal }) =>
-      api<HomeTimeline>('/api/home-timeline?' + query, { signal }),
+      api<HomeTimelineWall>(
+        '/api/home-timeline?' +
+          homeTimelineQuery(query, { view: shared ? 'overview' : 'wall' }),
+        { signal },
+      ),
+    initialData: shared
+      ? undefined
+      : () => client.getQueryData<HomeTimelineWall>(['home-timeline', query]),
+    initialDataUpdatedAt: shared
+      ? undefined
+      : () => client.getQueryState(['home-timeline', query])?.dataUpdatedAt,
     enabled: shared || shown,
     staleTime: Infinity,
   });

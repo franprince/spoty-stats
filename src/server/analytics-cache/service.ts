@@ -413,6 +413,7 @@ export function createAnalyticsService(
         try {
           const url = new URL('http://analytics.local/api/home-timeline');
           url.searchParams.set('timezone', timezone());
+          url.searchParams.set('view', 'overview');
           const request = calculationFor(url)!;
           if (
             warmedHome?.timezone === request.timezone &&

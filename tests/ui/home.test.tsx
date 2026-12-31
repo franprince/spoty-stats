@@ -131,12 +131,14 @@ it('selects a month on request, groups by year and loads only the timeline', asy
   expect(within(strip()).getByText('2025')).toBeInTheDocument();
   expect(within(strip()).getByText('2024')).toBeInTheDocument();
   // Life chapters and era names ask for their own data once it has answered.
-  expect(calls[0]).toBe('/api/home-timeline?range=all&timezone=UTC');
+  expect(calls[0]).toBe(
+    '/api/home-timeline?range=all&timezone=UTC&view=overview',
+  );
   expect(
     calls.filter(
       (url) => !['/api/chapters', '/api/listening-era-names'].includes(url),
     ),
-  ).toEqual(['/api/home-timeline?range=all&timezone=UTC']);
+  ).toEqual(['/api/home-timeline?range=all&timezone=UTC&view=overview']);
   await user.click(latest);
   expect(latest).toHaveAttribute('aria-pressed', 'true');
   expect(
@@ -1230,4 +1232,113 @@ it('a span of months with no listening is not made the period', async () => {
   expect(onSelectPeriod).not.toHaveBeenCalled();
   expect(timelines()).toHaveLength(1);
   expect(document.querySelector('.kit-wave-span')).toBeNull();
+});
+
+it('fetches view=month once on demand for slim overview months and caches revisits', async () => {
+  const user = userEvent.setup();
+  const overviewPayload: HomeTimeline = {
+    ...timeline,
+    view: 'overview',
+    months: timeline.months.map((m) => ({
+      ...m,
+      leaders: m.leaders.slice(0, 1),
+      songs: [],
+      albums: [],
+    })),
+    media: {
+      'artist:gamma': { image: null, url: null },
+      'artist:alpha': { image: null, url: null },
+    },
+  };
+  const febBase = timeline.months.find((m) => m.month === '2025-02')!;
+  const febFull = {
+    ...febBase,
+    leaders: [febBase.leaders[0], leader('delta', 12, 0.24)],
+    songs: [
+      {
+        key: 'gamma-song',
+        name: 'Gamma Song',
+        artist: 'GAMMA',
+        events: 9,
+        measured_ms: 1800000,
+      },
+    ],
+  };
+  const calls: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      calls.push(url);
+      if (url.includes('view=month') && url.includes('month=2025-02')) {
+        return new Response(
+          JSON.stringify({
+            view: 'month',
+            revision: timeline.revision,
+            period: timeline.period,
+            from: timeline.from,
+            to: timeline.to,
+            month: febFull,
+            media: {
+              'artist:delta': {
+                image: 'https://i.scdn.co/image/delta-portrait',
+                url: null,
+              },
+            },
+          }),
+        );
+      }
+      return homeReply(url, { timeline: overviewPayload });
+    }),
+  );
+  renderWithQuery(<Home query="range=all&timezone=UTC" timezone="UTC" />);
+  const febButton = await screen.findByRole('button', {
+    name: /February 2025: GAMMA 60%/,
+  });
+  expect(calls.filter((u) => u.includes('view=month'))).toHaveLength(0);
+
+  // Clicking February 2025 fetches view=month once and renders full MonthDetail.
+  await user.click(febButton);
+  expect(
+    await screen.findByRole('heading', { name: 'Up next in February 2025' }),
+  ).toBeInTheDocument();
+  expect(screen.getByText('Gamma Song')).toBeInTheDocument();
+  expect(calls.filter((u) => u.includes('view=month'))).toEqual([
+    '/api/home-timeline?range=all&timezone=UTC&view=month&month=2025-02',
+  ]);
+
+  // Returning to summary and revisiting February 2025 uses TanStack Query cache (no second fetch).
+  await user.click(screen.getByRole('button', { name: 'Back to All history' }));
+  await user.click(febButton);
+  expect(
+    await screen.findByRole('heading', { name: 'Up next in February 2025' }),
+  ).toBeInTheDocument();
+  expect(calls.filter((u) => u.includes('view=month'))).toHaveLength(1);
+});
+
+it('skips view=month fetch when overview already carries detail_month (even with zero songs/albums)', async () => {
+  const emptyDetailMonth = month('2025-02', {
+    leaders: [leader('gamma', 30, 0.6)],
+    songs: [],
+    albums: [],
+  });
+  const overviewWithDetail: HomeTimeline = {
+    ...timeline,
+    view: 'overview',
+    detail_month: '2025-02',
+    months: [emptyDetailMonth],
+  };
+  const calls: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      calls.push(url);
+      return homeReply(url, { timeline: overviewWithDetail });
+    }),
+  );
+  renderWithQuery(
+    <Home query="range=all&timezone=UTC" timezone="UTC" month="2025-02" />,
+  );
+  await screen.findByRole('region', { name: 'February 2025' });
+  expect(screen.getByRole('button', { name: 'Save card' })).toBeInTheDocument();
+  expect(calls.filter((u) => u.includes('view=month'))).toHaveLength(0);
 });

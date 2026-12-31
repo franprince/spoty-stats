@@ -45,6 +45,7 @@ type SortedView = {
   searchText: string[];
 };
 type Built = {
+  period: { from: string | null; to: string | null };
   coverage: MetadataCoverage;
   buckets: Bucket[];
   views: Partial<Record<RankingSort, SortedView>>;
@@ -160,7 +161,7 @@ export function createMetadataRankings(
 ) {
   const built = new Map<string, Built>();
   let stamp = '';
-  function genres(rows: Observation[], data: Selection): Built {
+  function genres(rows: Observation[], data: Selection): Omit<Built, 'period'> {
     const profiles = new Map(
       exportArtistSettings(db).artist_profiles.map((profile) => [
         profile.artist_key,
@@ -233,7 +234,7 @@ export function createMetadataRankings(
       views: {},
     };
   }
-  function decades(rows: Observation[]): Built {
+  function decades(rows: Observation[]): Omit<Built, 'period'> {
     const all = tally(),
       unknown = tally();
     const source =
@@ -416,7 +417,10 @@ export function createMetadataRankings(
     if (!entry) {
       const data = analytics.exploreData(selection);
       const rows = data.rows.filter((row) => row.content_type === 'music');
-      entry = request.kind === 'genres' ? genres(rows, data) : decades(rows);
+      entry = {
+        ...(request.kind === 'genres' ? genres(rows, data) : decades(rows)),
+        period: { from: data.from, to: data.to },
+      };
       // A handful of selections at most: both lists are small aggregates.
       if (built.size >= 16) built.delete(built.keys().next().value!);
       built.set(key, entry);
@@ -425,6 +429,7 @@ export function createMetadataRankings(
     return {
       ...pageRanking(items, () => searchText, request),
       coverage: entry.coverage,
+      period: entry.period,
     } as MetadataRankingPage;
   };
 }

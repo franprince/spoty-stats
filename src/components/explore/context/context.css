@@ -1,38 +1,22 @@
 @layer sections {
   /* Listening context views: shared by the switcher and its lazy panels. */
   .context-views-frame {
-    position: relative;
+    --overflow-fade-bg: var(--bg);
     justify-self: start;
-    min-width: 0;
     max-width: 100%;
   }
-  .context-views-frame[data-more-start]::before,
-  .context-views-frame[data-more-end]::after {
-    content: '';
-    position: absolute;
-    width: var(--space-32);
-    pointer-events: none;
-    z-index: 1;
-  }
-  .context-views-frame[data-more-start]::before {
-    inset: 1px auto 1px 1px;
-    border-radius: var(--radius-panel) 0 0 var(--radius-panel);
-    background: linear-gradient(to right, var(--bg), transparent);
-  }
-  .context-views-frame[data-more-end]::after {
-    inset: 1px 1px 1px auto;
-    border-radius: 0 var(--radius-panel) var(--radius-panel) 0;
-    background: linear-gradient(to left, var(--bg), transparent);
-  }
   .context-views {
-    flex-wrap: wrap;
     justify-self: start;
     max-width: 100%;
   }
   .context-views > button {
-    flex: 1 1 auto;
     min-height: 36px;
     text-transform: none;
+  }
+  @media (min-width: 751px) {
+    .context-views > button {
+      flex: 1 1 auto;
+    }
   }
   .context-view {
     display: grid;
@@ -360,23 +344,6 @@
     .context-months ol {
       padding-left: var(--space-16);
     }
-    .context-views-frame {
-      width: 100%;
-    }
-    .context-views {
-      width: 100%;
-      flex-wrap: nowrap;
-      overflow-x: auto;
-      overscroll-behavior-x: contain;
-      scrollbar-width: none;
-      gap: var(--space-2);
-      padding: var(--space-2);
-    }
-    .context-views > .ui-chip {
-      flex: 1 0 auto;
-      padding: var(--space-6) var(--space-8);
-      white-space: nowrap;
-    }
     .context-evidence tr > th[scope='row'],
     .context-evidence tr > td {
       padding: 0;
@@ -386,9 +353,6 @@
   @media (max-width: 480px) {
     .context-split {
       grid-template-columns: 1fr;
-    }
-    .context-views > .ui-chip {
-      padding: var(--space-6) var(--space-4);
     }
   }
 }

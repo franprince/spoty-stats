@@ -63,6 +63,8 @@ interface MetadataPage {
   offset: number;
   limit: number;
   coverage: MetadataCoverage;
+  /** Resolved local calendar bounds of the selection. */
+  period?: { from: string | null; to: string | null };
 }
 export interface GenreRankingPage extends MetadataPage {
   kind: 'genres';

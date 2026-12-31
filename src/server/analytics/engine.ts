@@ -17,6 +17,7 @@ import {
   type EntityRankingKind,
   type RankingKind,
   type RankingPage,
+  type RankingSelectionSummary,
 } from '../../shared/rankings';
 import { exclusionMatcher, listExclusions } from '../exclusions';
 import { readState } from '../database';
@@ -84,6 +85,10 @@ export function createAnalytics(db: Database, clock = Date.now) {
       Record<EntityRankingKind, RankedSelection[EntityRankingKind]>
     >;
     measuredSearchText: Partial<Record<EntityRankingKind, string[]>>;
+    /** Counted events and measured time across the selection, built lazily. */
+    selection?: RankingSelectionSummary;
+    /** Map from track/album key to resolved artist key, built lazily. */
+    artistKeys?: { tracks: Map<string, string>; albums: Map<string, string> };
   };
   // Full rankings are counted once per selection, then shared by the report
   // and by every page and search of /api/rankings.
@@ -642,29 +647,56 @@ export function createAnalytics(db: Database, clock = Date.now) {
       // never held in the ranked selection (see ../metadata-rankings).
       if (isMetadataRankingKind(kind))
         throw new Error('This ranking is counted from the saved catalog.');
-      const { entry } = ranked(filters);
-      if (sort === 'measured_time') {
-        const items = (entry.measuredLists[kind] ??= [
-          ...entry.lists[kind],
-        ].sort(byMeasuredTime));
-        return pageRanking(
-          items,
-          () =>
-            (entry.measuredSearchText[kind] ??= items.map((item) =>
-              rankingSearchText(kind, item, artistGroupMembers),
-            )),
-          { ...request, kind },
-        );
-      }
-      const items = entry.lists[kind];
-      return pageRanking(
-        items,
+      const { selected, entry } = ranked(filters);
+      const measured = sort === 'measured_time';
+      const source = measured
+        ? (entry.measuredLists[kind] ??= [...entry.lists[kind]].sort(
+            byMeasuredTime,
+          ))
+        : entry.lists[kind];
+      const searchCache = measured
+        ? entry.measuredSearchText
+        : entry.searchText;
+      const page = pageRanking(
+        source,
         () =>
-          (entry.searchText[kind] ??= items.map((item) =>
+          (searchCache[kind] ??= source.map((item) =>
             rankingSearchText(kind, item, artistGroupMembers),
           )),
         { ...request, kind },
       );
+      const selection = (entry.selection ??= {
+        events: selected.rows.length,
+        measured_ms: entry.lists.artists.reduce((s, a) => s + a.measured_ms, 0),
+      });
+      let items = page.items;
+      if (kind !== 'artists' && items.length > 0) {
+        if (!entry.artistKeys) {
+          const tracks = new Map<string, string>();
+          const albums = new Map<string, string>();
+          for (const row of selected.rows) {
+            const aKey = resolveArtist(row).key;
+            const tKey = keyForTrack(row);
+            if (!tracks.has(tKey)) tracks.set(tKey, aKey);
+            if (row.album) {
+              const albKey = albumKey(row.artist, row.album);
+              if (!albums.has(albKey)) albums.set(albKey, aKey);
+            }
+          }
+          entry.artistKeys = { tracks, albums };
+        }
+        const keys = entry.artistKeys[kind];
+        items = items.map((i) => ({
+          ...i,
+          artist_key: keys.get(i.key) ?? i.artist,
+        }));
+      }
+      return {
+        ...page,
+        items,
+        period: { from: selected.from, to: selected.to },
+        selection,
+      };
     },
     exploreData: (filters: Filters) => {
       const selected = select(filters);

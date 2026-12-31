@@ -8,8 +8,12 @@ import {
   type ReactNode,
 } from 'react';
 import { RotateCcw } from 'lucide-react';
-import type { CatalogKind, DashboardReport, Ranking } from '../../shared/types';
-import type { RankingSort } from '../../shared/rankings';
+import type { CatalogKind, Filters, Ranking } from '../../shared/types';
+import type {
+  RankingSelectionSummary,
+  RankingSort,
+} from '../../shared/rankings';
+import type { RecordedSpan } from '../filters/period-years';
 import { hours, number } from '../../api';
 import { ArtistThumbnail } from '../artwork/ArtistArt';
 import { Frame } from '../home/Frame';
@@ -50,13 +54,16 @@ const longDay = new Intl.DateTimeFormat('en', {
 const day = (value: string) => longDay.format(new Date(`${value}T12:00:00Z`));
 
 /** "since September 2015", "from Sep 1, 2026 to Sep 28, 2026", and so on. */
-function periodPhrase(report: DashboardReport): string {
-  const from = report.period?.from;
-  const to = report.period?.to;
+function periodPhrase(
+  period?: { from: string | null; to: string | null } | null,
+  firstDay?: string | null,
+): string {
+  const from = period?.from;
+  const to = period?.to;
   if (from && to) return `from ${day(from)} to ${day(to)}`;
   if (from) return `since ${day(from)}`;
   if (to) return `through ${day(to)}`;
-  const first = report.coverage?.first?.slice(0, 7);
+  const first = firstDay?.slice(0, 7);
   return first
     ? `since ${monthYear.format(new Date(`${first}-15T12:00:00Z`))}`
     : 'in all your history';
@@ -94,16 +101,22 @@ function picture(row: ChartRow, kind: ChartKind, width: string) {
 }
 
 export function CountdownModal({
-  report,
+  leaders,
   kind,
   sort = 'events',
-  leaders,
+  period,
+  archive,
+  filters,
+  selection,
   onClose,
 }: {
-  report: DashboardReport;
+  leaders: readonly (Ranking & { artist_key?: string })[];
   kind: ChartKind;
   sort?: RankingSort;
-  leaders?: readonly Ranking[];
+  period?: { from: string | null; to: string | null } | null;
+  archive?: RecordedSpan;
+  filters?: Pick<Filters, 'content'>;
+  selection?: RankingSelectionSummary;
   onClose: () => void;
 }) {
   const [sound, setSound] = useState(false);
@@ -114,7 +127,7 @@ export function CountdownModal({
     onClose();
   }, [onClose]);
 
-  const music = report.filters?.content === 'music';
+  const music = filters?.content === 'music';
   const nouns: Record<ChartKind, { label: string; noun: string }> = {
     artists: { label: 'Artists', noun: 'artists' },
     tracks: music
@@ -122,12 +135,10 @@ export function CountdownModal({
       : { label: 'Tracks', noun: 'tracks' },
     albums: { label: 'Albums', noun: 'albums' },
   };
-  const source =
-    sort === 'measured_time' && leaders ? leaders : (report[kind] ?? []);
-  const rows = chartRows(source, report.artists ?? [], kind, undefined, sort);
+  const rows = chartRows(leaders, kind, undefined, sort);
   const { noun } = nouns[kind];
-  const allTime = !report.period?.from && !report.period?.to;
-  const period = periodPhrase(report);
+  const allTime = !period?.from && !period?.to;
+  const periodText = periodPhrase(period, archive?.first_day);
 
   const countdown = useCountdown(rows.length, { sound });
   const { play, finish, playing } = countdown;
@@ -203,8 +214,8 @@ export function CountdownModal({
                 title={allTime ? 'The all-time countdown' : 'The countdown'}
                 sub={
                   sort === 'measured_time'
-                    ? `Your ${length} most-listened ${noun} by measured time ${period}, counted down to number one.`
-                    : `Your ${length} most-played ${noun} ${period}, counted down to number one.`
+                    ? `Your ${length} most-listened ${noun} by measured time ${periodText}, counted down to number one.`
+                    : `Your ${length} most-played ${noun} ${periodText}, counted down to number one.`
                 }
               />
             }
@@ -215,8 +226,8 @@ export function CountdownModal({
                 kind={kind}
                 sort={sort}
                 allTime={allTime}
-                events={report.summary?.events ?? 0}
-                measuredMs={report.summary?.measured_ms ?? 0}
+                events={selection?.events ?? 0}
+                measuredMs={selection?.measured_ms ?? 0}
               />
             }
             controls={

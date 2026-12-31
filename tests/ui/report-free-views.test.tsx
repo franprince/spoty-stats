@@ -136,6 +136,7 @@ const mountApp = (path: string) =>
 
 describe('report-free navigation views', () => {
   it.each([
+    ['favorites/top', '/?tab=favorites&section=top', '/api/rankings'],
     [
       'favorites/on-repeat',
       '/?tab=favorites&section=on-repeat',
@@ -184,19 +185,23 @@ describe('report-free navigation views', () => {
     },
   );
 
-  it.each([['favorites/top', '/?tab=favorites&section=top']])(
-    '%s fetches /api/report without legacy insights query parameter',
-    async (_name, path) => {
-      const calls = mountApp(path);
-      await waitFor(() =>
-        expect(calls.some((url) => url.startsWith('/api/report'))).toBe(true),
+  it('fetches /api/rankings on filter changes in favorites/top with zero /api/report requests', async () => {
+    const user = userEvent.setup();
+    const calls = mountApp('/?tab=favorites&section=top');
+    const saw = (p: string) =>
+      waitFor(() =>
+        expect(
+          calls.some((u) => u.startsWith('/api/rankings?') && u.includes(p)),
+        ).toBe(true),
       );
-      const reportUrl = calls.find((url) => url.startsWith('/api/report'))!;
-      expect(
-        new URL(reportUrl, 'http://local').searchParams.has('insights'),
-      ).toBe(false);
-    },
-  );
+    await saw('kind=tracks');
+    await user.click(
+      screen.getByRole('button', { name: /^Period and filters/ }),
+    );
+    await user.click(screen.getByRole('button', { name: '28 days' }));
+    await saw('range=28d');
+    expect(calls.filter((u) => u.startsWith('/api/report'))).toEqual([]);
+  });
 
   it('fetches /api/on-repeat on filter changes in favorites/on-repeat with zero /api/report requests', async () => {
     const user = userEvent.setup();

@@ -22,6 +22,7 @@ import {
   retryGateway,
 } from './lib/gateway-retry';
 import { habitsQuery } from './components/explore/habits-query';
+import { useRankingPeriod } from './components/favorites/ranking-query';
 import { formatCalendarDate } from './shared/format';
 import type { DashboardReport, Filters } from './shared/types';
 import type { ArchiveData } from './components/archive/types';
@@ -393,12 +394,17 @@ function Workspace({
     retry: retryGateway,
     retryDelay: GATEWAY_RETRY_DELAY,
   });
-  // Habits reads its own endpoint; the banner shows that response's period.
+  // Habits and Top lists read their own endpoints; the banner shows their resolved period.
   const onHabits = tab === 'explore' && currentSection?.id === 'habits';
   const habits = useQuery({
     ...habitsQuery(viewQuery(query, view.filters)),
     enabled: !!session.data?.authenticated && customValid && onHabits,
   });
+  const onTopLists = tab === 'favorites' && currentSection?.id === 'top';
+  const topListsPeriod = useRankingPeriod(
+    viewQuery(query, view.filters),
+    !!session.data?.authenticated && customValid && onTopLists,
+  );
   const authenticated = !!session.data?.authenticated;
   const chaptersQuery = useQuery({
     queryKey: ['chapters'],
@@ -1032,13 +1038,15 @@ function Workspace({
     : needsReport
       ? report.data?.coverage
       : archiveCoverage.data?.coverage;
-  // Habits shows its own response's window; other report-free views show the
-  // report's only if it is already cached.
+  // Habits and Top lists show their own response's window; other report-free
+  // views show the report's only if it is already cached.
   const selectedWindow = !view.filters.period
     ? undefined
     : onHabits
       ? habits.data?.period
-      : report.data?.period;
+      : onTopLists
+        ? topListsPeriod
+        : report.data?.period;
   const reportReady = needsReport && customValid ? report.data : undefined;
   // Report-free tools cannot see an empty selection, so an empty archive
   // (from the freshness poll) opens their import onboarding instead.
@@ -1127,10 +1135,7 @@ function Workspace({
     }
   }
   const topListsView =
-    tab === 'favorites' &&
-    section === 'top' &&
-    !!reportReady &&
-    !emptySelection;
+    tab === 'favorites' && section === 'top' && !emptySelection;
   const activeScope = destinationHasMixedFilterScopes(current)
     ? viewFilterScope(view)
     : null;
@@ -1514,7 +1519,6 @@ function Workspace({
                   customValid &&
                   (!needsReport || !!reportReady) && (
                     <Favorites
-                      report={reportReady}
                       query={query}
                       filters={filters}
                       archive={archiveSpan}

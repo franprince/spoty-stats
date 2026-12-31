@@ -5,6 +5,7 @@ import '@testing-library/jest-dom/vitest';
 import { viewQuery } from '../../src/navigation';
 import {
   defaultCoverage,
+  defaultRevision,
   mountApp as renderApp,
   spokenSide,
 } from './fixtures/app-harness';
@@ -43,7 +44,11 @@ function respond(url: string): unknown {
 }
 
 const mountApp = (path: string) =>
-  renderApp({ path, responder: respond }).calls;
+  renderApp({
+    path,
+    revision: { ...defaultRevision, review: coverage.review },
+    responder: respond,
+  }).calls;
 
 /** The param names of the last request to `path`. */
 async function paramsOf(calls: string[], path: string) {

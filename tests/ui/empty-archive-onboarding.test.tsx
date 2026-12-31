@@ -85,6 +85,10 @@ function mockApi(
         day: '2026-12-15',
         first_day: populated ? '2024-01-01' : null,
         last_day: populated ? '2024-06-01' : null,
+        first: coverage.first,
+        last: coverage.last,
+        review: coverage.review,
+        rejected: coverage.rejected,
       };
     } else if (input.startsWith('/api/home-timeline')) {
       body = emptyTimeline;
@@ -104,6 +108,15 @@ function mockApi(
         tracks: [],
         artists: [],
         albums: [],
+      };
+    } else if (input.startsWith('/api/rankings')) {
+      body = {
+        kind: 'tracks',
+        total: 0,
+        offset: 0,
+        limit: 50,
+        items: [],
+        selection: { events: 0, measured_ms: 0 },
       };
     } else if (input.startsWith('/api/report')) {
       body = {
@@ -682,7 +695,7 @@ describe('empty-archive onboarding and import routing', () => {
       );
       vi.stubGlobal('fetch', fetcher);
       mountApp(`/?tab=explore&section=${section}`);
-      // The banner reads its coverage from the archive, not the report.
+      // The banner reads its coverage from /api/analytics/revision, not /api/report or /api/archive.
       expect(
         await screen.findByText(/Archive records span/),
       ).toBeInTheDocument();
@@ -693,7 +706,7 @@ describe('empty-archive onboarding and import routing', () => {
         fetcher.mock.calls.some(([url]) => url.startsWith('/api/report')),
       ).toBe(false);
       expect(fetcher.mock.calls.some(([url]) => url === '/api/archive')).toBe(
-        true,
+        false,
       );
     },
   );
@@ -714,7 +727,7 @@ describe('empty-archive onboarding and import routing', () => {
     );
 
     cleanup();
-    mockApi({ populated: true });
+    const topApi = mockApi({ populated: true });
     mountApp('/?tab=favorites&section=top');
     expect(
       await screen.findByRole('heading', {
@@ -724,6 +737,9 @@ describe('empty-archive onboarding and import routing', () => {
     expect(
       screen.queryByRole('heading', { name: 'Your archive is empty' }),
     ).toBeNull();
+    expect(
+      topApi.mock.calls.some(([url]) => url.startsWith('/api/report')),
+    ).toBe(false);
 
     cleanup();
     const onRepeatApi = mockApi({ populated: true });

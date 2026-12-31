@@ -1889,18 +1889,21 @@ it('lets the import retry button wrap long export names inside its spine', () =>
   expect(retryDecls['max-width']).toBe('100%');
 });
 
-it('keeps the listening context view switcher on one scrollable mobile row', () => {
-  const declarations = sheet(
+it('keeps the listening context view switcher on one scrollable mobile row via ui-overflow-fade-frame', () => {
+  const frameDecls = sheet('src/components/ui/overflow-fade.css').declarations;
+  const contextDecls = sheet(
     'src/components/explore/context/context.css',
   ).declarations;
+  const desktopMedia = '@media (min-width: 751px)';
   const mobileMedia = '@media (max-width: 750px)';
   const narrowMedia = '@media (max-width: 480px)';
 
   const frameBase = Object.fromEntries(
-    declarations
+    frameDecls
       .filter(
         (d) =>
-          list.comma(d.selector).includes('.context-views-frame') &&
+          d.at.includes('@layer primitives') &&
+          list.comma(d.selector).includes('.ui-overflow-fade-frame') &&
           !d.at.includes(mobileMedia),
       )
       .map((d) => [d.name, d.value]),
@@ -1909,40 +1912,45 @@ it('keeps the listening context view switcher on one scrollable mobile row', () 
   expect(frameBase['min-width']).toBe('0');
 
   const frameStart = Object.fromEntries(
-    declarations
-      .filter((d) =>
-        list
-          .comma(d.selector)
-          .includes('.context-views-frame[data-more-start]::before'),
+    frameDecls
+      .filter(
+        (d) =>
+          d.at.includes('@layer primitives') &&
+          list
+            .comma(d.selector)
+            .includes('.ui-overflow-fade-frame[data-more-start]::before'),
       )
       .map((d) => [d.name, d.value]),
   );
   expect(frameStart['pointer-events']).toBe('none');
   expect(frameStart.inset).toBe('1px auto 1px 1px');
   expect(frameStart.background).toBe(
-    'linear-gradient(to right, var(--bg), transparent)',
+    'linear-gradient( to right, var(--overflow-fade-bg, var(--surface)), transparent )',
   );
 
   const frameEnd = Object.fromEntries(
-    declarations
-      .filter((d) =>
-        list
-          .comma(d.selector)
-          .includes('.context-views-frame[data-more-end]::after'),
+    frameDecls
+      .filter(
+        (d) =>
+          d.at.includes('@layer primitives') &&
+          list
+            .comma(d.selector)
+            .includes('.ui-overflow-fade-frame[data-more-end]::after'),
       )
       .map((d) => [d.name, d.value]),
   );
   expect(frameEnd['pointer-events']).toBe('none');
   expect(frameEnd.inset).toBe('1px 1px 1px auto');
   expect(frameEnd.background).toBe(
-    'linear-gradient(to left, var(--bg), transparent)',
+    'linear-gradient( to left, var(--overflow-fade-bg, var(--surface)), transparent )',
   );
 
   const mobileFrame = Object.fromEntries(
-    declarations
+    frameDecls
       .filter(
         (d) =>
-          list.comma(d.selector).includes('.context-views-frame') &&
+          d.at.includes('@layer primitives') &&
+          list.comma(d.selector).includes('.ui-overflow-fade-frame') &&
           d.at.includes(mobileMedia),
       )
       .map((d) => [d.name, d.value]),
@@ -1950,10 +1958,13 @@ it('keeps the listening context view switcher on one scrollable mobile row', () 
   expect(mobileFrame.width).toBe('100%');
 
   const mobileViews = Object.fromEntries(
-    declarations
+    frameDecls
       .filter(
         (d) =>
-          list.comma(d.selector).includes('.context-views') &&
+          d.at.includes('@layer primitives') &&
+          list
+            .comma(d.selector)
+            .includes('.ui-overflow-fade-frame > .ui-chips.is-segmented') &&
           d.at.includes(mobileMedia),
       )
       .map((d) => [d.name, d.value]),
@@ -1964,10 +1975,15 @@ it('keeps the listening context view switcher on one scrollable mobile row', () 
   expect(mobileViews['scrollbar-width']).toBe('none');
 
   const mobileChip = Object.fromEntries(
-    declarations
+    frameDecls
       .filter(
         (d) =>
-          list.comma(d.selector).includes('.context-views > .ui-chip') &&
+          d.at.includes('@layer primitives') &&
+          list
+            .comma(d.selector)
+            .includes(
+              '.ui-overflow-fade-frame > .ui-chips.is-segmented > .ui-chip',
+            ) &&
           d.at.includes(mobileMedia),
       )
       .map((d) => [d.name, d.value]),
@@ -1975,15 +1991,54 @@ it('keeps the listening context view switcher on one scrollable mobile row', () 
   expect(mobileChip.flex).toBe('1 0 auto');
 
   const narrowChip = Object.fromEntries(
-    declarations
+    frameDecls
       .filter(
         (d) =>
-          list.comma(d.selector).includes('.context-views > .ui-chip') &&
+          d.at.includes('@layer primitives') &&
+          list
+            .comma(d.selector)
+            .includes(
+              '.ui-overflow-fade-frame > .ui-chips.is-segmented > .ui-chip',
+            ) &&
           d.at.includes(narrowMedia),
       )
       .map((d) => [d.name, d.value]),
   );
   expect(narrowChip.padding).toBe('var(--space-6) var(--space-4)');
+
+  const contextFrame = Object.fromEntries(
+    contextDecls
+      .filter((d) => list.comma(d.selector).includes('.context-views-frame'))
+      .map((d) => [d.name, d.value]),
+  );
+  expect(contextFrame['--overflow-fade-bg']).toBe('var(--bg)');
+
+  expect(
+    contextDecls.filter(
+      (d) =>
+        list.comma(d.selector).includes('.context-views') &&
+        d.name === 'flex-wrap',
+    ),
+  ).toEqual([]);
+
+  const contextDesktopButton = Object.fromEntries(
+    contextDecls
+      .filter(
+        (d) =>
+          list.comma(d.selector).includes('.context-views > button') &&
+          d.at.includes(desktopMedia),
+      )
+      .map((d) => [d.name, d.value]),
+  );
+  expect(contextDesktopButton.flex).toBe('1 1 auto');
+  expect(
+    contextDecls.filter(
+      (d) =>
+        list.comma(d.selector).includes('.context-views > button') &&
+        d.name === 'flex' &&
+        !d.at.includes(desktopMedia),
+    ),
+  ).toEqual([]);
 });
 
 it('gives selects in the Favorites horizontal field row auto width so labels stay on one line', () => {
@@ -2155,6 +2210,17 @@ it('centralizes three-state horizontal overflow mask-image fades in ui-overflow-
   ]) {
     expect(
       sheet(path).declarations.filter((d) => d.name === 'mask-image'),
+    ).toEqual([]);
+  }
+
+  for (const path of [
+    'src/components/favorites/rankings.css',
+    'src/components/explore/context/context.css',
+  ]) {
+    expect(
+      sheet(path).declarations.filter((d) =>
+        /\[data-more-(?:start|end)\]::(?:before|after)/.test(d.selector),
+      ),
     ).toEqual([]);
   }
 });

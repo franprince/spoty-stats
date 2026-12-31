@@ -8,10 +8,13 @@ import type { ChartKind } from '../../src/components/favorites/countdown-copy';
 import { drum } from '../../src/components/motion/countdown-sound';
 import { stepMs } from '../../src/components/motion/countdown-timing';
 import type { DashboardReport, Ranking } from '../../src/shared/types';
+import type { RankingSort } from '../../src/shared/rankings';
 import { report as base } from './fixtures/report';
 import { renderWithQuery } from './fixtures/query-harness';
 
-const artist = (n: number, extra: Partial<Ranking> = {}): Ranking => ({
+type LeaderItem = Ranking & { artist_key?: string };
+
+const artist = (n: number, extra: Partial<LeaderItem> = {}): LeaderItem => ({
   key: `artist-${n}`,
   name: `Artist ${n}`,
   count: 100 - n * 5,
@@ -37,11 +40,22 @@ const mount = (
   report: DashboardReport,
   kind: ChartKind = 'artists',
   onClose = vi.fn(),
+  sort?: RankingSort,
 ) => {
-  const rendered = renderWithQuery(
-    <CountdownModal report={report} kind={kind} onClose={onClose} />,
-  );
-  return { ...rendered, onClose };
+  const { first, last } = report.coverage;
+  const archive =
+    first && last ? { first_day: first, last_day: last } : undefined;
+  const props = {
+    leaders: report[kind] ?? [],
+    kind,
+    sort,
+    period: report.period,
+    archive,
+    filters: report.filters,
+    selection: report.summary,
+    onClose,
+  };
+  return { ...renderWithQuery(<CountdownModal {...props} />), onClose };
 };
 
 const kicker = () => document.querySelector('.countdown-kicker')?.textContent;
@@ -171,11 +185,12 @@ it('lands on number one when motion is turned off mid-count', () => {
 
 it('shows tracks and albums copy, multi-entry callouts, and honest shares', async () => {
   const user = userEvent.setup();
+  const g = { artist_key: 'artist-group:1' };
   const first = mount(
     make(7, {
       tracks: [
-        artist(1, { key: 'song-a', name: 'Song A', artist: 'Artist 1' }),
-        artist(2, { key: 'song-b', name: 'Song B', artist: 'Artist 1' }),
+        artist(1, { ...g, key: 'song-a', name: 'Song A', artist: 'Artist 1' }),
+        artist(2, { ...g, key: 'song-b', name: 'Song B', artist: 'Alt 1' }),
       ],
     }),
     'tracks',
@@ -196,7 +211,7 @@ it('shows tracks and albums copy, multi-entry callouts, and honest shares', asyn
   ).toBeInTheDocument();
   second.unmount();
 
-  mount(
+  const third = mount(
     make(7, {
       artists: [
         artist(1, { count: 90 }),
@@ -209,6 +224,17 @@ it('shows tracks and albums copy, multi-entry callouts, and honest shares', asyn
   expect(
     screen.getByText(/of everything in this selection/).closest('li'),
   ).toHaveTextContent('22.5% of everything in this selection');
+  third.unmount();
+
+  const measured = make(7, {
+    summary: { ...base.summary, events: 400, measured_ms: 3.6e8 },
+    artists: [artist(1, { count: 40, measured_ms: 9e7 })],
+  });
+  mount(measured, 'artists', vi.fn(), 'measured_time');
+  await user.click(screen.getByRole('button', { name: 'Skip to number one' }));
+  expect(screen.getByText(/of measured time/).closest('li')).toHaveTextContent(
+    '25.0% of measured time in this selection',
+  );
 });
 
 it('shares a place between ties and follows the selected period', async () => {

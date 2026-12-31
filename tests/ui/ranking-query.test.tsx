@@ -37,30 +37,16 @@ afterEach(() => {
 function Harness({
   kind,
   query = 'timezone=UTC',
-  shouldFetch,
   sort,
   scrollIntoView,
 }: {
   kind: RankingKind;
   query?: string;
-  shouldFetch?: (params: {
-    offset: number;
-    term: string;
-    sort: RankingSort;
-  }) => boolean;
   sort?: RankingSort;
   scrollIntoView?: (options?: ScrollIntoViewOptions) => void;
 }) {
-  const {
-    search,
-    term,
-    offset,
-    onSearchChange,
-    rankings,
-    loaded,
-    tableRef,
-    go,
-  } = useRankingQuery<TestPage>(kind, query, shouldFetch, sort);
+  const { search, term, offset, onSearchChange, rankings, tableRef, go } =
+    useRankingQuery<TestPage>(kind, query, sort);
   const attachRef = (node: HTMLDivElement | null) => {
     tableRef.current = node;
     if (node && scrollIntoView) {
@@ -81,7 +67,9 @@ function Harness({
           term,
           offset,
           label: rankings.data?.label ?? null,
-          loadedLabel: loaded?.label ?? null,
+          loadedLabel: rankings.isPlaceholderData
+            ? null
+            : (rankings.data?.label ?? null),
           placeholder: rankings.isPlaceholderData,
         })}
       </output>
@@ -330,14 +318,20 @@ it('stays on page 1 when switching sort away and back after advancing pages', as
   await waitFor(() => expect(readState().loadedLabel).toBe('tracks:events:0'));
 });
 
-it('resets pagination while preserving search when query changes without unmounting', async () => {
+it('resets pagination, preserves search, and discards placeholder data when query changes without unmounting', async () => {
   const user = userEvent.setup();
+  let releasePage2 = () => {},
+    release28d = () => {};
+  const holdPage2 = new Promise<void>((r) => (releasePage2 = r));
+  const hold28d = new Promise<void>((r) => (release28d = r));
   const fetcher = vi.fn(async (input: string) => {
     const url = new URL(input, 'http://local');
     const kind = url.searchParams.get('kind') as RankingKind;
     const offset = Number(url.searchParams.get('offset'));
     const search = url.searchParams.get('search') ?? '';
     const range = url.searchParams.get('range') ?? 'all';
+    if (range === 'all' && offset === pageSize) await holdPage2;
+    if (range === '28d') await hold28d;
     return Response.json({
       kind,
       total: 130,
@@ -353,9 +347,13 @@ it('resets pagination while preserving search when query changes without unmount
 
   await waitFor(() => expect(readState().loadedLabel).toBe('all:0:'));
   await user.type(screen.getByLabelText('Search rankings'), 'rock');
-  await waitFor(() => expect(readState().term).toBe('rock'));
+  await waitFor(() => expect(readState().loadedLabel).toBe('all:0:rock'));
   await user.click(screen.getByRole('button', { name: 'Next' }));
-  await waitFor(() => expect(readState().offset).toBe(pageSize));
+  expect(readState().offset).toBe(pageSize);
+  expect(readState().label).toBe('all:0:rock');
+  expect(readState().placeholder).toBe(true);
+  releasePage2();
+  await waitFor(() => expect(readState().loadedLabel).toBe('all:50:rock'));
   expect(new URLSearchParams(window.location.search).get('search')).toBe(
     'rock',
   );
@@ -365,9 +363,12 @@ it('resets pagination while preserving search when query changes without unmount
   expect(readState().offset).toBe(0);
   expect(readState().search).toBe('rock');
   expect(readState().term).toBe('rock');
+  expect(readState().label).toBeNull();
+  expect(readState().placeholder).toBe(false);
   expect(new URLSearchParams(window.location.search).get('search')).toBe(
     'rock',
   );
+  release28d();
   await waitFor(() => expect(readState().loadedLabel).toBe('28d:0:rock'));
 });
 
@@ -464,47 +465,6 @@ it('renders RankingSearchField with accessible markup, maxLength, and onChange',
   await user.click(clearBtn);
   expect(onChange).toHaveBeenLastCalledWith('');
   expect(input).toHaveFocus();
-});
-
-it('skips fetching when shouldFetch returns false and fetches when offset or term enables it', async () => {
-  const user = userEvent.setup();
-  const fetcher = vi.fn(async (input: string) => {
-    const url = new URL(input, 'http://local');
-    const kind = url.searchParams.get('kind') as RankingKind;
-    const offset = Number(url.searchParams.get('offset'));
-    const search = url.searchParams.get('search') ?? '';
-    return Response.json({
-      kind,
-      total: 130,
-      offset,
-      label: `${kind}:${offset}:${search}`,
-    });
-  });
-  vi.stubGlobal('fetch', fetcher);
-
-  renderWithQuery(
-    <Harness
-      kind="tracks"
-      shouldFetch={({ offset, term }) => Boolean(term) || offset >= 100}
-    />,
-  );
-
-  // Page 1 (offset 0, empty term) is guarded off.
-  expect(fetcher).not.toHaveBeenCalled();
-  expect(readState().loadedLabel).toBeNull();
-
-  // Typing a search term enables fetching after debounce.
-  await user.type(screen.getByLabelText('Search rankings'), 'rock');
-  await waitFor(() => expect(readState().loadedLabel).toBe('tracks:0:rock'));
-  expect(fetcher).toHaveBeenCalledTimes(1);
-  expect(requests(fetcher)[0].get('search')).toBe('rock');
-  expect(requests(fetcher)[0].get('offset')).toBe('0');
-
-  // Clearing search returns to offset 0, empty term: guarded off again.
-  await user.clear(screen.getByLabelText('Search rankings'));
-  expect(readState().term).toBe('');
-  expect(readState().offset).toBe(0);
-  expect(fetcher).toHaveBeenCalledTimes(1);
 });
 
 it('initializes search from the URL, syncs debounced edits with replaceState, and reacts to popstate', async () => {

@@ -11,7 +11,11 @@ import {
   type MetadataRankingPage,
 } from '../../shared/metadata-rankings';
 import { decimal, hours, number } from '../../api';
-import { locationSearch, type FilterCapabilities } from '../../navigation';
+import {
+  isPlainLeftClick,
+  locationSearch,
+  type FilterCapabilities,
+} from '../../navigation';
 import { QueryFeedback } from '../QueryFeedback';
 import {
   Empty,
@@ -21,8 +25,13 @@ import {
   hasNarrowedFilters,
   type FilteredViewProps,
 } from '../ui';
+import { recoveringFromGateway } from '../../lib/gateway-retry';
 import { TimeListened } from './TimeListened';
-import { useRankingQuery, useRankingSort } from './ranking-query';
+import {
+  rankingsRecoveryLabel,
+  useRankingQuery,
+  useRankingSort,
+} from './ranking-query';
 import {
   RankingPagination,
   RankingSearchField,
@@ -104,18 +113,20 @@ export function MetadataRankings({
   recovery,
   sort: controlledSort,
   onSortChange: controlledOnSortChange,
+  onOpenConnections,
 }: FilteredViewProps & {
   kind: MetadataRankingKind;
   filters: Filters;
   sort?: RankingSort;
   onSortChange?: (next: RankingSort) => void;
+  onOpenConnections?: () => void;
 }) {
   const words = wording[kind];
   const [uncontrolledSort, setUncontrolledSort] = useRankingSort();
   const sort = controlledSort ?? uncontrolledSort;
   const onSortChange = controlledOnSortChange ?? setUncontrolledSort;
   const { search, term, offset, onSearchChange, rankings, tableRef, go } =
-    useRankingQuery<MetadataRankingPage>(kind, query, undefined, sort);
+    useRankingQuery<MetadataRankingPage>(kind, query, sort);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [selected, setSelected] = useState<EntityDetailTarget | null>(null);
   const shown = rankings.data;
@@ -169,6 +180,9 @@ export function MetadataRankings({
           refetch: rankings.refetch,
         }}
         label="Loading rankings…"
+        recoveryLabel={
+          recoveringFromGateway(rankings) ? rankingsRecoveryLabel : undefined
+        }
         layout="table"
       />
       {coverage && (
@@ -248,7 +262,18 @@ export function MetadataRankings({
                     href={locationSearch({
                       tab: 'data',
                       section: 'connections',
+                      filters,
                     })}
+                    onClick={(event) => {
+                      if (
+                        !onOpenConnections ||
+                        !isPlainLeftClick(event.nativeEvent)
+                      ) {
+                        return;
+                      }
+                      event.preventDefault();
+                      onOpenConnections();
+                    }}
                   >
                     Your data → Connections &amp; artwork
                   </a>

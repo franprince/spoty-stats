@@ -1,14 +1,19 @@
-import { afterEach, expect, test } from 'bun:test';
+import { afterEach, expect, spyOn, test } from 'bun:test';
 import { importHistory } from '../../src/server/importer';
 import { createAnalytics } from '../../src/server/analytics';
 import { parseRankingRequest } from '../../src/server/analytics/rankings';
 import { calculationFor } from '../../src/server/analytics-cache/request';
+import * as artistsModule from '../../src/server/artists';
 import { createArtists } from '../../src/server/artists';
 import { createTrackGroups } from '../../src/server/track-groups';
 import { mergeCatalog } from '../../src/server/catalog';
 import { addExclusion } from '../../src/server/exclusions';
 import { createApp } from '../../src/server/http';
-import type { RankingKind, RankingPage } from '../../src/shared/rankings';
+import type {
+  RankingKind,
+  RankingPage,
+  RankingSort,
+} from '../../src/shared/rankings';
 import {
   closeDatabases,
   filters,
@@ -40,6 +45,7 @@ const request = (
   offset = 0,
   limit = 50,
   search = '',
+  sort: RankingSort = 'events',
 ): ReturnType<typeof parseRankingRequest> =>
   parseRankingRequest(
     new URLSearchParams({
@@ -47,6 +53,7 @@ const request = (
       offset: String(offset),
       limit: String(limit),
       search,
+      sort,
     }),
   );
 /** 130 tracks: three leaders, then 127 tied at one event each. */
@@ -96,7 +103,11 @@ test('pages every ranked track in the report order, with ties in one stable orde
   // The report keeps its 100 leaders and they are the head of the same ranking.
   expect(report.tracks).toHaveLength(100);
   expect(report.tracks).toEqual(
-    paged.slice(0, 100).map(({ rank, ...item }) => (void rank, item)),
+    paged
+      .slice(0, 100)
+      .map(
+        ({ rank, artist_key, ...item }) => (void rank, void artist_key, item),
+      ),
   );
   expect(report.summary.unique_tracks).toBe(130);
   expect(analytics.rankings(filters(), request('artists')).total).toBe(
@@ -240,14 +251,36 @@ test('a grouped artist is found by any member name and decorated like the report
       artist_names: ['アルファ', 'Alpha'],
     });
   }
+  const expectedArtistKey = (artist: string) =>
+    artist === 'Alpha' || artist === 'アルファ' ? group.key : 'beta';
   for (const kind of ['tracks', 'artists', 'albums'] as const) {
     const page: RankingPage = await get('/api/rankings?kind=' + kind);
+    expect(page).toMatchObject({
+      period: report.period,
+      selection: {
+        events: report.summary.events,
+        measured_ms: report.summary.measured_ms,
+      },
+    });
     expect(page.items).toEqual(
-      report[kind].map((item: object, index: number) => ({
+      report[kind].map((item: { artist: string }, index: number) => ({
         ...item,
         rank: index + 1,
+        ...(kind === 'artists'
+          ? {}
+          : { artist_key: expectedArtistKey(item.artist) }),
       })),
     );
+    if (kind !== 'artists') {
+      const grouped = page.items.filter(
+        (i) => i.artist === 'Alpha' || i.artist === 'アルファ',
+      );
+      expect(grouped.map((i) => i.artist_key)).toEqual([
+        group.key,
+        group.key,
+        group.key,
+      ]);
+    }
   }
   const all: RankingPage = await get('/api/rankings?kind=artists');
   expect(all.items[0].catalog).toMatchObject({ id: 'b'.repeat(22) });
@@ -305,6 +338,8 @@ test('ranking requests are validated and canonicalized before the cache', async 
     offset: 0,
     limit: 100,
     items: [],
+    period: { from: null, to: null },
+    selection: { events: 0, measured_ms: 0 },
   });
 });
 
@@ -402,7 +437,9 @@ test('unmeasured listens add a separate track-length estimate without changing t
         .items.map((item) => [item.estimated_ms, item.estimated_events]),
     ).toEqual(tracks.map((item) => [item.estimated_ms, item.estimated_events]));
   expect(report.tracks).toEqual(
-    tracks.map(({ rank, ...item }) => (void rank, item)),
+    tracks.map(
+      ({ rank, artist_key, ...item }) => (void rank, void artist_key, item),
+    ),
   );
   // Per-entry estimates add up to the summary, which uses the same rule.
   const sum = (key: 'estimated_ms' | 'estimated_events') =>
@@ -564,4 +601,210 @@ test('sort=measured_time ranks by measured_ms, then count, then key, without fol
   expect(ok.status).toBe(200);
   const body = (await ok.json()) as RankingPage;
   expect(body.items[0].name).toBe('Song 2');
+});
+
+test('rankings include resolved period, selection totals, and artist_key on tracks and albums', () => {
+  const db = memory();
+  importHistory(db, 'history.json', [
+    play(3, { ts: '2025-01-10T10:00:00Z', ms_played: 120000 }, 'Jan'),
+    play(1, { ts: '2025-02-01T10:00:00Z', ms_played: 180000 }, 'Björk'),
+    play(1, { ts: '2025-02-02T10:00:00Z', ms_played: 240000 }, 'Björk'),
+    play(4, { ts: '2025-02-03T10:00:00Z', ms_played: 500000 }, 'Long'),
+  ]);
+  const analytics = createAnalytics(db);
+  const feb = filters('range=custom&from=2025-02-01&to=2025-02-28');
+  const get = (f: typeof feb, ...a: Parameters<typeof request>) =>
+    analytics.rankings(f, request(...a));
+  const exp = {
+    period: { from: '2025-02-01', to: '2025-02-28' },
+    selection: { events: 3, measured_ms: 920000 },
+  };
+  for (const sort of ['events', 'measured_time'] as const)
+    for (const kind of ['tracks', 'albums', 'artists'] as const) {
+      const p = get(feb, kind, 0, 50, '', sort);
+      const keys =
+        kind === 'artists'
+          ? [undefined, undefined]
+          : sort === 'events'
+            ? ['björk', 'long']
+            : ['long', 'björk'];
+      expect(p).toMatchObject(exp);
+      expect(p.items.map((i) => i.artist_key)).toEqual(keys);
+    }
+  expect(get(feb, 'tracks', 1, 1, 'Song', 'measured_time')).toMatchObject({
+    ...exp,
+    total: 2,
+    items: [{ name: 'Song 1', artist_key: 'björk' }],
+  });
+  expect(get(feb, 'tracks', 10, 1)).toMatchObject({ ...exp, items: [] });
+  const dec = 'range=custom&from=2024-12-01&to=2024-12-31';
+  expect(get(filters(dec), 'tracks')).toMatchObject({
+    total: 0,
+    items: [],
+    period: { from: '2024-12-01', to: '2024-12-31' },
+    selection: { events: 0, measured_ms: 0 },
+  });
+});
+
+test('cold rankings capture first-seen artist_key in one pass without leaking to report or on-repeat albums', () => {
+  const db = memory();
+  importHistory(db, 'history.json', [
+    play(9, { ts: '2025-01-10T10:00:00Z', ms_played: 120000 }, 'Jan Artist'),
+    // Same track URI credited first to grouped member Alpha, then to Beta.
+    play(
+      1,
+      {
+        ts: '2025-02-01T10:00:00Z',
+        ms_played: 120000,
+        master_metadata_album_album_name: 'Collab Album',
+      },
+      'Alpha',
+    ),
+    play(
+      1,
+      {
+        ts: '2025-02-02T10:00:00Z',
+        ms_played: 300000,
+        master_metadata_album_album_name: 'Collab Album',
+      },
+      'Beta',
+    ),
+    // Same track URI credited first to First Credit, then twice to Second Credit.
+    play(
+      2,
+      {
+        ts: '2025-02-03T10:00:00Z',
+        ms_played: 50000,
+        master_metadata_album_album_name: 'Split Album',
+      },
+      'First Credit',
+    ),
+    play(
+      2,
+      {
+        ts: '2025-02-04T10:00:00Z',
+        ms_played: 500000,
+        master_metadata_album_album_name: 'Split Album',
+      },
+      'Second Credit',
+    ),
+    play(
+      2,
+      {
+        ts: '2025-02-05T10:00:00Z',
+        ms_played: 500000,
+        master_metadata_album_album_name: 'Split Album',
+      },
+      'Second Credit',
+    ),
+    // Grouped artist album and a null-album track that must not be ranked as an album.
+    play(
+      3,
+      {
+        ts: '2025-02-06T10:00:00Z',
+        ms_played: 180000,
+        master_metadata_album_album_name: 'Shared Album',
+      },
+      'アルファ',
+    ),
+    play(
+      4,
+      {
+        ts: '2025-02-07T10:00:00Z',
+        ms_played: 200000,
+        master_metadata_album_album_name: null,
+      },
+      'No Album Artist',
+    ),
+  ]);
+  const artists = createArtists(db);
+  const group = artists.group({
+    key: 'alpha',
+    revision: artists.configuration('alpha').revision,
+    name: 'My Group',
+    members: ['alpha', 'アルファ'],
+  });
+
+  let resolveArtistCalls = 0;
+  const realArtistResolver = artistsModule.artistResolver;
+  const spy = spyOn(artistsModule, 'artistResolver').mockImplementation(
+    (database) => {
+      const resolve = realArtistResolver(database);
+      return (row) => {
+        resolveArtistCalls++;
+        return resolve(row);
+      };
+    },
+  );
+  try {
+    const analytics = createAnalytics(db);
+    // Cold range=all (8 plays): 8 calls for firstArtistTimestamps + 8 calls for rankSelection.
+    analytics.rankings(filters(), request('tracks'));
+    expect(resolveArtistCalls).toBe(16);
+    // Cached selection serves albums and measured_time without rescanning rows.
+    analytics.rankings(filters(), request('albums'));
+    analytics.rankings(
+      filters(),
+      request('tracks', 0, 50, '', 'measured_time'),
+    );
+    analytics.rankings(
+      filters(),
+      request('albums', 0, 50, '', 'measured_time'),
+    );
+    expect(resolveArtistCalls).toBe(16);
+
+    // Cold custom window (7 plays) with warm firstArtistTimestamps: strictly 1 resolveArtist per row.
+    resolveArtistCalls = 0;
+    const feb = filters('range=custom&from=2025-02-01&to=2025-02-28');
+    const febTracksByEvents = analytics.rankings(feb, request('tracks'));
+    expect(resolveArtistCalls).toBe(7);
+
+    const febTracksByTime = analytics.rankings(
+      feb,
+      request('tracks', 0, 50, '', 'measured_time'),
+    );
+    const febAlbumsByEvents = analytics.rankings(feb, request('albums'));
+    const febAlbumsByTime = analytics.rankings(
+      feb,
+      request('albums', 0, 50, '', 'measured_time'),
+    );
+    const febArtists = analytics.rankings(feb, request('artists'));
+    expect(resolveArtistCalls).toBe(7);
+
+    // First-seen artist_key is preserved across both sort orders for grouped and multi-artist tracks.
+    for (const page of [febTracksByEvents, febTracksByTime]) {
+      const byKey = new Map(page.items.map((item) => [item.key, item]));
+      expect(byKey.get(uri(1))?.artist_key).toBe(group.key);
+      expect(byKey.get(uri(2))?.artist_key).toBe('first credit');
+      expect(byKey.get(uri(3))?.artist_key).toBe(group.key);
+      expect(byKey.get(uri(4))?.artist_key).toBe('no album artist');
+    }
+    for (const page of [febAlbumsByEvents, febAlbumsByTime]) {
+      expect(
+        page.items.find((item) => item.name === 'Shared Album')?.artist_key,
+      ).toBe(group.key);
+      expect(page.items.some((item) => item.artist === 'No Album Artist')).toBe(
+        false,
+      );
+    }
+
+    // /api/rankings?kind=artists, /api/report items, and /api/on-repeat albums omit artist_key.
+    for (const item of febArtists.items) {
+      expect('artist_key' in item).toBe(false);
+    }
+    const report = analytics.dashboard(feb);
+    for (const item of [
+      ...report.tracks,
+      ...report.artists,
+      ...report.albums,
+    ]) {
+      expect('artist_key' in item).toBe(false);
+    }
+    const repeat = analytics.onRepeat(feb);
+    for (const item of [...repeat.artists, ...repeat.albums]) {
+      expect('artist_key' in item).toBe(false);
+    }
+  } finally {
+    spy.mockRestore();
+  }
 });

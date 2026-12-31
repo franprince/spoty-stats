@@ -200,7 +200,7 @@ describe('report-free navigation views', () => {
     );
     await user.click(screen.getByRole('button', { name: '28 days' }));
     await saw('range=28d');
-    expect(calls.filter((url) => url.startsWith('/api/report'))).toEqual([]);
+    expect(calls.filter((u) => u.startsWith('/api/report'))).toEqual([]);
   });
 
   it('fetches /api/on-repeat on filter changes in favorites/on-repeat with zero /api/report requests', async () => {

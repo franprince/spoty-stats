@@ -81,53 +81,42 @@ export function fetchRankingPage<T extends RankingQueryPage>(
   return api<T>(`/api/rankings?${query}&${params}`, { signal });
 }
 
-export function rankingPageQueryOptions<T extends RankingQueryPage>(
+export const rankingPageQueryOptions = <T extends RankingQueryPage>(
   query: string,
   kind: RankingKind,
   sort: RankingSort,
   offset: number,
   term: string,
-) {
-  return queryOptions({
+) =>
+  queryOptions({
     queryKey: rankingPageQueryKey(query, kind, sort, offset, term),
     queryFn: ({ signal }) =>
       fetchRankingPage<T>(query, kind, sort, offset, term, signal),
     retry: retryGateway,
     retryDelay: GATEWAY_RETRY_DELAY,
   });
-}
 
 type RankingPeriod = { from: string | null; to: string | null };
 
 /** Reads the resolved period from the most recent current rankings page for this query without extra requests. */
 export function useRankingPeriod(query: string, enabled: boolean) {
   const cache = useQueryClient().getQueryCache();
-  const read = useCallback((): RankingPeriod | undefined => {
+  const read = useCallback(() => {
     if (!enabled) return undefined;
-    let best: RankingPeriod | undefined;
-    let bestRank = -1;
-    let bestUpdatedAt = -1;
-    for (const entry of cache.findAll({ queryKey: ['rankings', query] })) {
-      const period = (entry.state.data as { period?: RankingPeriod })?.period;
-      if (!period) continue;
-      const active = entry.isActive();
-      const valid = !entry.state.isInvalidated;
-      if (!active && !valid) continue;
-      const rank = active ? (valid ? 2 : 1) : 0;
-      const updatedAt = entry.state.dataUpdatedAt;
-      if (
-        rank > bestRank ||
-        (rank === bestRank && updatedAt >= bestUpdatedAt)
-      ) {
-        best = period;
-        bestRank = rank;
-        bestUpdatedAt = updatedAt;
-      }
+    let best: { p?: RankingPeriod; r: number; t: number } = { r: -1, t: -1 };
+    for (const e of cache.findAll({ queryKey: ['rankings', query] })) {
+      const p = (e.state.data as { period?: RankingPeriod })?.period;
+      const active = e.isActive();
+      const valid = !e.state.isInvalidated;
+      if (!p || (!active && !valid)) continue;
+      const r = active ? (valid ? 2 : 1) : 0;
+      const t = e.state.dataUpdatedAt;
+      if (r > best.r || (r === best.r && t >= best.t)) best = { p, r, t };
     }
-    return best;
+    return best.p;
   }, [cache, enabled, query]);
   const subscribe = useCallback(
-    (onChange: () => void) => (enabled ? cache.subscribe(onChange) : () => {}),
+    (fn: () => void) => (enabled ? cache.subscribe(fn) : () => {}),
     [cache, enabled],
   );
   return useSyncExternalStore(subscribe, read, read);

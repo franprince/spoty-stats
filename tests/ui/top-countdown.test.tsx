@@ -43,19 +43,19 @@ const mount = (
   sort?: RankingSort,
 ) => {
   const { first, last } = report.coverage;
-  const rendered = renderWithQuery(
-    <CountdownModal
-      leaders={report[kind] ?? []}
-      kind={kind}
-      sort={sort}
-      period={report.period}
-      archive={first && last ? { first_day: first, last_day: last } : undefined}
-      filters={report.filters}
-      selection={report.summary}
-      onClose={onClose}
-    />,
-  );
-  return { ...rendered, onClose };
+  const archive =
+    first && last ? { first_day: first, last_day: last } : undefined;
+  const props = {
+    leaders: report[kind] ?? [],
+    kind,
+    sort,
+    period: report.period,
+    archive,
+    filters: report.filters,
+    selection: report.summary,
+    onClose,
+  };
+  return { ...renderWithQuery(<CountdownModal {...props} />), onClose };
 };
 
 const kicker = () => document.querySelector('.countdown-kicker')?.textContent;
@@ -185,21 +185,12 @@ it('lands on number one when motion is turned off mid-count', () => {
 
 it('shows tracks and albums copy, multi-entry callouts, and honest shares', async () => {
   const user = userEvent.setup();
+  const g = { artist_key: 'artist-group:1' };
   const first = mount(
     make(7, {
       tracks: [
-        artist(1, {
-          key: 'song-a',
-          name: 'Song A',
-          artist: 'Artist 1',
-          artist_key: 'artist-group:1',
-        }),
-        artist(2, {
-          key: 'song-b',
-          name: 'Song B',
-          artist: 'Artist 1 Alt',
-          artist_key: 'artist-group:1',
-        }),
+        artist(1, { ...g, key: 'song-a', name: 'Song A', artist: 'Artist 1' }),
+        artist(2, { ...g, key: 'song-b', name: 'Song B', artist: 'Alt 1' }),
       ],
     }),
     'tracks',
@@ -241,9 +232,9 @@ it('shows tracks and albums copy, multi-entry callouts, and honest shares', asyn
   });
   mount(measured, 'artists', vi.fn(), 'measured_time');
   await user.click(screen.getByRole('button', { name: 'Skip to number one' }));
-  expect(
-    screen.getByText(/of measured time in this selection/).closest('li'),
-  ).toHaveTextContent('25.0% of measured time in this selection');
+  expect(screen.getByText(/of measured time/).closest('li')).toHaveTextContent(
+    '25.0% of measured time in this selection',
+  );
 });
 
 it('shares a place between ties and follows the selected period', async () => {

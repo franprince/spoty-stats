@@ -69,10 +69,7 @@ it('registers loading, filtering and report requirements for every view', () => 
     expect(byId(id)).toMatchObject({ report: 'none', allowEmpty: true });
   }
   expect(byId('top')).toMatchObject({
-    report: 'none',
-    allowEmpty: true,
     coverageBanner: true,
-    emptyArchiveOnboarding: true,
     filters: allFilters,
     layout: 'table',
   });

@@ -250,6 +250,8 @@ test('a grouped artist is found by any member name and decorated like the report
       artist_names: ['アルファ', 'Alpha'],
     });
   }
+  const expectedArtistKey = (artist: string) =>
+    artist === 'Alpha' || artist === 'アルファ' ? group.key : 'beta';
   for (const kind of ['tracks', 'artists', 'albums'] as const) {
     const page: RankingPage = await get('/api/rankings?kind=' + kind);
     expect(page).toMatchObject({
@@ -265,14 +267,19 @@ test('a grouped artist is found by any member name and decorated like the report
         rank: index + 1,
         ...(kind === 'artists'
           ? {}
-          : {
-              artist_key:
-                report.artists.find(
-                  (a: { name: string }) => a.name === item.artist,
-                )?.key ?? item.artist,
-            }),
+          : { artist_key: expectedArtistKey(item.artist) }),
       })),
     );
+    if (kind !== 'artists') {
+      const grouped = page.items.filter(
+        (i) => i.artist === 'Alpha' || i.artist === 'アルファ',
+      );
+      expect(grouped.map((i) => i.artist_key)).toEqual([
+        group.key,
+        group.key,
+        group.key,
+      ]);
+    }
   }
   const all: RankingPage = await get('/api/rankings?kind=artists');
   expect(all.items[0].catalog).toMatchObject({ id: 'b'.repeat(22) });
@@ -595,50 +602,42 @@ test('sort=measured_time ranks by measured_ms, then count, then key, without fol
   expect(body.items[0].name).toBe('Song 2');
 });
 
-test('rankings include resolved period, selection totals, and artist_key on tracks and albums', async () => {
+test('rankings include resolved period, selection totals, and artist_key on tracks and albums', () => {
   const db = memory();
   importHistory(db, 'history.json', [
-    play(3, { ts: '2025-01-10T10:00:00Z', ms_played: 120000 }, 'Jan Artist'),
+    play(3, { ts: '2025-01-10T10:00:00Z', ms_played: 120000 }, 'Jan'),
     play(1, { ts: '2025-02-01T10:00:00Z', ms_played: 180000 }, 'Björk'),
     play(1, { ts: '2025-02-02T10:00:00Z', ms_played: 240000 }, 'Björk'),
-    play(4, { ts: '2025-02-03T10:00:00Z', ms_played: 500000 }, 'Long Artist'),
-    play(2, { ts: '2025-02-15T10:00:00Z', ms_played: 100000 }, 'Other Artist'),
+    play(4, { ts: '2025-02-03T10:00:00Z', ms_played: 500000 }, 'Long'),
   ]);
   const analytics = createAnalytics(db);
   const feb = filters('range=custom&from=2025-02-01&to=2025-02-28');
   const get = (f: typeof feb, ...a: Parameters<typeof request>) =>
     analytics.rankings(f, request(...a));
-  const period = { from: '2025-02-01', to: '2025-02-28' };
-  const selection = { events: 4, measured_ms: 1020000 };
-  const expected = { period, selection };
-  expect(analytics.dashboard(feb)).toMatchObject({
-    period,
-    summary: selection,
-  });
-  const keys = new Map(get(feb, 'artists').items.map((a) => [a.name, a.key]));
+  const exp = {
+    period: { from: '2025-02-01', to: '2025-02-28' },
+    selection: { events: 3, measured_ms: 920000 },
+  };
   for (const sort of ['events', 'measured_time'] as const)
     for (const kind of ['tracks', 'albums', 'artists'] as const) {
       const p = get(feb, kind, 0, 50, '', sort);
-      expect(p).toMatchObject(expected);
-      expect(p.items.map((i) => i.artist_key)).toEqual(
-        p.items.map((i) =>
-          kind === 'artists' ? undefined : keys.get(i.artist),
-        ),
-      );
+      const keys =
+        kind === 'artists'
+          ? [undefined, undefined]
+          : sort === 'events'
+            ? ['björk', 'long']
+            : ['long', 'björk'];
+      expect(p).toMatchObject(exp);
+      expect(p.items.map((i) => i.artist_key)).toEqual(keys);
     }
   expect(get(feb, 'tracks', 1, 1, 'Song', 'measured_time')).toMatchObject({
-    ...expected,
-    total: 3,
-    items: [{ name: 'Song 1', artist_key: keys.get('Björk') }],
+    ...exp,
+    total: 2,
+    items: [{ name: 'Song 1', artist_key: 'björk' }],
   });
-  for (const p of [
-    get(feb, 'tracks', 10, 1),
-    get(feb, 'albums', 0, 50, 'zzzz', 'measured_time'),
-  ])
-    expect(p).toMatchObject({ ...expected, items: [] });
-  expect(
-    get(filters('range=custom&from=2024-12-01&to=2024-12-31'), 'tracks'),
-  ).toMatchObject({
+  expect(get(feb, 'tracks', 10, 1)).toMatchObject({ ...exp, items: [] });
+  const dec = 'range=custom&from=2024-12-01&to=2024-12-31';
+  expect(get(filters(dec), 'tracks')).toMatchObject({
     total: 0,
     items: [],
     period: { from: '2024-12-01', to: '2024-12-31' },

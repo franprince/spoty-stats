@@ -61,17 +61,12 @@ const rankingPage = (src: DashboardReport, events = src.summary.events) => ({
   limit: 50,
   period: src.period,
   selection: { events, measured_ms: events > 0 ? src.summary.measured_ms : 0 },
-  items:
-    events > 0 ? src.tracks.map((item, i) => ({ ...item, rank: i + 1 })) : [],
+  items: events > 0 ? src.tracks.map((i, n) => ({ ...i, rank: n + 1 })) : [],
 });
-
-const stubRankings = (
-  src: DashboardReport,
-  getEvents = () => src.summary.events,
-) =>
+const stubRankings = (src: DashboardReport, get = () => src.summary.events) =>
   vi.stubGlobal(
     'fetch',
-    vi.fn(async () => Response.json(rankingPage(src, getEvents()))),
+    vi.fn(async () => Response.json(rankingPage(src, get()))),
   );
 
 it('Top lists renders one unified rankings view with a compact spotlight and on-demand countdown', async () => {

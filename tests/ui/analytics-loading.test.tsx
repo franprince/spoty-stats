@@ -37,19 +37,16 @@ const report = (events = 10, revision = 1) =>
     summary: { events },
     filters: { timezone: 'UTC' },
   }) as DashboardReport;
-const rankingPage = (
-  events = 10,
-  name = 'Song One',
-  total = 1,
-): RankingPage => ({
-  kind: 'tracks',
-  total,
-  offset: 0,
-  limit: 50,
-  period: { from: null, to: null },
-  selection: { events, measured_ms: events * 180_000 },
-  items: [{ ...baseReport.tracks[0], rank: 1, name, count: events }],
-});
+const rankingPage = (events = 10, name = 'Song One', total = 1): RankingPage =>
+  ({
+    kind: 'tracks',
+    total,
+    offset: 0,
+    limit: 50,
+    period: { from: null, to: null },
+    selection: { events, measured_ms: events * 180_000 },
+    items: [{ ...baseReport.tracks[0], rank: 1, name, count: events }],
+  }) as RankingPage;
 const cacheOptions = { defaultOptions: { queries: { staleTime: Infinity } } };
 function mount(
   fetchReport: (url: string) => Promise<Response>,
@@ -92,10 +89,11 @@ it('uses a skeleton for a cold ranking and retains mounted results through refre
     return request.promise;
   });
   const resolve = (res: Response) => act(async () => request.resolve(res));
+  const btn = (name: string) => screen.getByRole('button', { name });
+  const findCell = (name: string | RegExp) =>
+    screen.findByRole('cell', { name }, { timeout: 3000 });
   const checkMeasured = () => {
-    expect(
-      screen.getByRole('button', { name: 'Measured time' }),
-    ).toHaveAttribute('aria-pressed', 'true');
+    expect(btn('Measured time')).toHaveAttribute('aria-pressed', 'true');
     expect(
       screen.getByRole('columnheader', { name: 'Time listened' }),
     ).toHaveAttribute('aria-sort', 'descending');
@@ -104,12 +102,12 @@ it('uses a skeleton for a cold ranking and retains mounted results through refre
   expect(document.querySelector('.analytics-skeleton')).toBeInTheDocument();
   await resolve(json(rankingPage(10, 'Song One')));
   // The first render also loads the lazy Favorites module during parallel suites.
-  await screen.findByRole('cell', { name: /Song One/ }, { timeout: 3000 });
+  await findCell(/Song One/);
   request = deferred();
-  await user.click(screen.getByRole('button', { name: 'Measured time' }));
+  await user.click(btn('Measured time'));
   expect(lastRankingUrl).toContain('sort=measured_time');
   await resolve(json(rankingPage(10, 'Song One')));
-  const cell = await screen.findByRole('cell', { name: /Song One/ });
+  const cell = await findCell(/Song One/);
   expect(screen.getByRole('cell', { name: '10' })).toBeInTheDocument();
   checkMeasured();
   const table = screen.getByRole('table');
@@ -127,20 +125,16 @@ it('uses a skeleton for a cold ranking and retains mounted results through refre
   expect(screen.getByRole('table')).toBe(table);
   checkMeasured();
   request = deferred();
-  await user.click(screen.getByRole('button', { name: 'Try again' }));
+  await user.click(btn('Try again'));
   await screen.findByText('Updating your listening data…');
   expect(lastRankingUrl).toContain('sort=measured_time');
   await resolve(json(rankingPage(12, 'Song Two')));
-  expect(
-    await screen.findByRole('cell', { name: /Song Two/ }),
-  ).toBeInTheDocument();
+  await findCell(/Song Two/);
   expect(screen.getByRole('cell', { name: '12' })).toBeInTheDocument();
   expect(screen.getByRole('table')).toBe(table);
   checkMeasured();
-  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-  expect(
-    screen.queryByText('Updating your listening data…'),
-  ).not.toBeInTheDocument();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.queryByText(/Updating your/)).toBeNull();
   expect(calls.some((url) => url.startsWith('/api/report'))).toBe(false);
 });
 
@@ -435,125 +429,77 @@ it('shows the Habits window in the coverage banner without the report', async ()
   ).toHaveLength(1);
 });
 
-it('shows the Top lists 28-day window in the coverage banner without the report', async () => {
+it('shows and refreshes the 28-day window in the coverage banner on Top lists and direct genres links without the report', async () => {
+  const user = userEvent.setup();
+  const archiveJson = () =>
+    json({ coverage: report().coverage, spotify_attempts: [] });
+  const banner = () => document.querySelector('.coverage-banner');
   history.replaceState(null, '', '/?tab=favorites&section=top&range=28d');
   const calls: string[] = [];
-  mount(async (url) => {
-    calls.push(url);
-    return json(
-      url === '/api/archive'
-        ? { coverage: report().coverage, spotify_attempts: [] }
-        : url.startsWith('/api/rankings')
-          ? {
-              ...rankingPage(10, 'Recent Song'),
-              period: { from: '2026-05-05', to: '2026-06-01' },
-            }
-          : {},
-    );
-  });
-  await screen.findByRole('cell', { name: /Recent Song/ });
-  expect(document.querySelector('.coverage-banner')).toHaveTextContent(
+  let rev = 1;
+  let period = { from: '2026-05-05', to: '2026-06-01' };
+  const cache = mount(
+    async (url) => {
+      calls.push(url);
+      if (url === '/api/archive') return archiveJson();
+      if (!url.startsWith('/api/rankings')) return json({});
+      const isA = url.includes('kind=artists');
+      return json({
+        ...rankingPage(10, isA ? `Artist ${rev}` : `Song ${rev}`),
+        kind: isA ? 'artists' : 'tracks',
+        period,
+      });
+    },
+    () => rev,
+  );
+  await screen.findByRole('cell', { name: /Song 1/ });
+  expect(banner()).toHaveTextContent(
     'Archive records span Jan 1, 2025 to Jun 1, 2026 (UTC). Selected window: May 5, 2026 through Jun 1, 2026. Coverage may contain gaps.',
   );
   expect(calls.some((u) => u.startsWith('/api/report'))).toBe(false);
   expect(calls.filter((u) => u.startsWith('/api/rankings'))).toHaveLength(1);
-});
-
-it('shows the 28-day window in the coverage banner on a direct link to genres', async () => {
+  await user.click(screen.getByRole('button', { name: 'artists' }));
+  await screen.findByRole('cell', { name: /Artist 1/ });
+  rev = 2;
+  period = { from: '2026-05-06', to: '2026-06-02' };
+  await act(() =>
+    cache.invalidateQueries({ queryKey: ['analytics-revision'] }),
+  );
+  await screen.findByRole('cell', { name: /Artist 2/ });
+  expect(banner()).toHaveTextContent('May 6, 2026 through Jun 2, 2026.');
   history.replaceState(
     null,
     '',
     '/?tab=favorites&section=top&kind=genres&range=28d',
   );
-  const calls: string[] = [];
+  const genreCalls: string[] = [];
   mount(async (url) => {
-    calls.push(url);
-    return json(
-      url === '/api/archive'
-        ? { coverage: report().coverage, spotify_attempts: [] }
-        : url.startsWith('/api/rankings')
-          ? {
-              kind: 'genres',
-              total: 1,
-              offset: 0,
-              limit: 50,
-              period: { from: '2026-05-05', to: '2026-06-01' },
-              coverage: {
-                music_events: 10,
-                known_events: 10,
-                unknown_events: 0,
-                measured_ms: 1_800_000,
-                unknown_measured_ms: 0,
-              },
-              items: [
-                {
-                  rank: 1,
-                  key: 'genre:shoegaze',
-                  name: 'shoegaze',
-                  count: 10,
-                  measured_ms: 1_800_000,
-                  measured_events: 10,
-                  estimated_ms: 0,
-                  estimated_events: 0,
-                  share: 1,
-                  artist_count: 1,
-                  artists: [],
-                },
-              ],
-            }
-          : {},
-    );
+    genreCalls.push(url);
+    if (url === '/api/archive') return archiveJson();
+    if (!url.startsWith('/api/rankings')) return json({});
+    return json({
+      kind: 'genres',
+      total: 0,
+      offset: 0,
+      limit: 50,
+      period: { from: '2026-05-05', to: '2026-06-01' },
+      coverage: {
+        music_events: 10,
+        known_events: 0,
+        unknown_events: 10,
+        measured_ms: 0,
+        unknown_measured_ms: 0,
+      },
+      items: [],
+    });
   });
-  await screen.findByRole('button', { name: 'shoegaze' }, { timeout: 3000 });
-  expect(document.querySelector('.coverage-banner')).toHaveTextContent(
-    'Selected window: May 5, 2026 through Jun 1, 2026.',
+  await screen.findByText(/Genres come from/, {}, { timeout: 3000 });
+  expect(document.querySelectorAll('.coverage-banner')[1]).toHaveTextContent(
+    'May 5, 2026 through Jun 1, 2026.',
   );
-  expect(calls.some((u) => u.startsWith('/api/report'))).toBe(false);
-  expect(
-    calls.filter(
-      (u) => u.startsWith('/api/rankings') && u.includes('kind=genres'),
-    ),
-  ).toHaveLength(1);
-});
-
-it('updates the coverage banner window when the active list refreshes while an inactive list stays cached', async () => {
-  const user = userEvent.setup();
-  history.replaceState(null, '', '/?tab=favorites&section=top&range=28d');
-  let revision = 1;
-  let period = { from: '2026-05-05', to: '2026-06-01' };
-  const cache = mount(
-    async (url) => {
-      if (url === '/api/archive')
-        return json({ coverage: report().coverage, spotify_attempts: [] });
-      if (!url.startsWith('/api/rankings')) return json({});
-      const kind = new URL(url, 'http://local').searchParams.get('kind');
-      return json({
-        ...rankingPage(
-          10,
-          kind === 'artists'
-            ? `Artist rev ${revision}`
-            : `Song rev ${revision}`,
-        ),
-        kind: kind === 'artists' ? 'artists' : 'tracks',
-        period,
-      });
-    },
-    () => revision,
-  );
-  await screen.findByRole('cell', { name: /Song rev 1/ });
-  expect(document.querySelector('.coverage-banner')).toHaveTextContent(
-    'Selected window: May 5, 2026 through Jun 1, 2026.',
-  );
-  await user.click(screen.getByRole('button', { name: 'artists' }));
-  await screen.findByRole('cell', { name: /Artist rev 1/ });
-  revision = 2;
-  period = { from: '2026-05-06', to: '2026-06-02' };
-  await act(async () => {
-    await cache.invalidateQueries({ queryKey: ['analytics-revision'] });
-  });
-  await screen.findByRole('cell', { name: /Artist rev 2/ });
-  expect(document.querySelector('.coverage-banner')).toHaveTextContent(
-    'Selected window: May 6, 2026 through Jun 2, 2026.',
+  expect(genreCalls.some((u) => u.startsWith('/api/report'))).toBe(false);
+  expect(genreCalls.filter((u) => u.startsWith('/api/rankings'))).toHaveLength(
+    1,
   );
 });
 

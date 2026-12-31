@@ -167,11 +167,10 @@ it('opens highlighted entities with the selected kind and current filters', asyn
   const user = userEvent.setup();
   serve(archive);
   mount(archive, { query: 'range=28d&timezone=UTC' });
-  const songButtons = await screen.findAllByRole('button', {
-    name: 'Favorite song',
-    exact: true,
-  });
-  await user.click(songButtons[0]);
+  await screen.findByRole('table');
+  await user.click(
+    screen.getAllByRole('button', { name: 'Favorite song', exact: true })[0],
+  );
   expect(
     await screen.findByRole('dialog', { name: 'Favorite song' }),
   ).toHaveTextContent('track · range=28d&timezone=UTC');
@@ -220,14 +219,13 @@ it('searches the list, hides the empty table with recovery actions, and updates 
   expect(
     screen.getByRole('button', { name: 'artists', exact: true }),
   ).toHaveAttribute('aria-pressed', 'true');
-  const artistButtons = await screen.findAllByRole('button', {
-    name: 'Artist A',
-    exact: true,
-  });
+  await screen.findAllByRole('button', { name: 'Artist A', exact: true });
   expect(
     screen.queryByRole('button', { name: 'Favorite song', exact: true }),
   ).not.toBeInTheDocument();
-  await user.click(artistButtons[0]);
+  await user.click(
+    screen.getAllByRole('button', { name: 'Artist A', exact: true })[0],
+  );
   expect(
     await screen.findByRole('dialog', { name: 'Artist A' }),
   ).toHaveTextContent('artist · timezone=UTC');
@@ -855,37 +853,36 @@ it('recovers automatically from a gateway timeout while preserving the selected 
   setTopUrl('tracks');
   const user = userEvent.setup();
   const lists = measureSwitchLists();
-  let attempts = 0;
+  let tries = 0;
   let release = () => {};
   const fetcher = serveSortable(lists, new Promise<void>((r) => (release = r)));
-  const baseImpl = fetcher.getMockImplementation()!;
-  fetcher.mockImplementation(async (input: string) =>
-    new URL(input, 'http://local').searchParams.get('sort') ===
-      'measured_time' && ++attempts === 1
+  const base = fetcher.getMockImplementation()!;
+  fetcher.mockImplementation(async (url: string) =>
+    url.includes('sort=measured_time') && ++tries === 1
       ? Response.json({ error: 'Gateway timeout' }, { status: 504 })
-      : baseImpl(input),
+      : base(url),
   );
+  const spot = () => screen.getByRole('region', { name: /Number one/ });
+  const measured = () => measureBtn('Measured time');
   try {
     mount(lists);
-    const spot = () =>
-      screen.getByRole('region', { name: 'Number one spotlight' });
     await waitFor(() => expect(spot()).toHaveTextContent('Short Hit'));
-    await user.click(measureBtn('Measured time'));
-    expect(
-      await screen.findByText(/taking longer than expected/),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(measureBtn('Measured time')).toHaveAttribute('aria-pressed', 'true');
+    await user.click(measured());
+    await screen.findByText(/taking longer than expected/);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(measured()).toHaveAttribute('aria-pressed', 'true');
     expect(heading('Your most listened tracks')).toBeInTheDocument();
-    await waitFor(() => expect(attempts).toBe(2));
+    await waitFor(() => expect(tries).toBe(2));
     release();
     await waitFor(() => expect(spot()).toHaveTextContent('Jóga'));
-    expect(measureBtn('Measured time')).toHaveAttribute('aria-pressed', 'true');
+    expect(measured()).toHaveAttribute('aria-pressed', 'true');
     expect(
       screen.getByRole('columnheader', { name: 'Time listened' }),
     ).toHaveAttribute('aria-sort', 'descending');
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.queryByText(/taking longer/)).not.toBeInTheDocument();
+    expect([
+      screen.queryByRole('alert'),
+      screen.queryByText(/taking longer/),
+    ]).toEqual([null, null]);
     expect(
       requests(fetcher).filter((p) => p.get('sort') === 'measured_time'),
     ).toHaveLength(2);

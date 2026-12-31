@@ -194,10 +194,6 @@ function EntityRankings({
   filters: Filters;
   onOpenWeekly?: () => void;
 }) {
-  const [selected, setSelected] = useState<{
-    kind: CatalogKind;
-    item: Ranking;
-  } | null>(null);
   const [countdownOpen, setCountdownOpen] = useState(false);
   const { search, term, offset, onSearchChange, rankings, tableRef, go } =
     useRankingQuery<RankingPage>(kind, query, undefined, sort);
@@ -207,18 +203,20 @@ function EntityRankings({
     ...rankingPageQueryOptions<RankingPage>(query, kind, sort, 0, ''),
     enabled: !term || countdownOpen,
   });
+  const [selected, setSelected] = useState<{
+    kind: CatalogKind;
+    item: Ranking;
+  } | null>(null);
   const details = kindDetails[kind];
   const shown = rankings.data;
   const stale = rankings.isPlaceholderData;
   const leadersPage = leadersQuery.data;
   const leaders = leadersPage?.items ?? [];
   const total = shown?.total ?? null;
-  const isEmpty = Boolean(shown && shown.total === 0 && !stale);
+  const isEmpty = total === 0 && !stale;
   const resolvedPeriod = shown?.period ?? leadersPage?.period;
   const selection = shown?.selection ?? leadersPage?.selection;
-  const selectionEmpty = Boolean(
-    !term && !stale && shown && shown.selection?.events === 0,
-  );
+  const selectionEmpty = !term && !stale && shown?.selection?.events === 0;
   const hasNarrowedSelection =
     isEmpty &&
     !term &&
@@ -240,11 +238,6 @@ function EntityRankings({
       : leaders[1].count === leader.count);
   const allTime = !resolvedPeriod?.from && !resolvedPeriod?.to;
   const hasWeekly = selection ? selection.events > 0 : leaders.length > 0;
-  const showTable = Boolean(
-    shown &&
-    Array.isArray(shown.items) &&
-    (total === null || total > 0 || stale),
-  );
 
   if (selectionEmpty)
     return (
@@ -364,7 +357,7 @@ function EntityRankings({
         }
         layout="table"
       />
-      {showTable && shown && (
+      {shown && (total === null || total > 0 || stale) && (
         <div
           className="ui-table-scroll ranking-table is-stacked"
           ref={tableRef}

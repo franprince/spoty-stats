@@ -11,7 +11,6 @@ import type {
   YearCoverage,
 } from '../../shared/explore';
 import { createFormatterCache } from '../../shared/intl-cache';
-import type { DashboardReport } from '../../shared/types';
 import type { RecordedSpan } from '../filters/period-years';
 import { yearTape, type YearTape } from './coverage-tape';
 import { yearOf } from './format';
@@ -60,7 +59,6 @@ function yearsOf(instant: string | null, timezone: string) {
 
 export function useCoverageYears(
   source: {
-    report?: DashboardReport;
     archive?: RecordedSpan;
     timezone?: string;
   },
@@ -68,11 +66,9 @@ export function useCoverageYears(
   selectedYear: number | null,
 ) {
   const queryClient = useQueryClient();
-  const timezone = source.timezone ?? source.report?.filters.timezone ?? 'UTC';
-  const boundFirst =
-    source.archive?.first_day ?? source.report?.coverage.first ?? null;
-  const boundLast =
-    source.archive?.last_day ?? source.report?.coverage.last ?? null;
+  const timezone = source.timezone ?? 'UTC';
+  const boundFirst = source.archive?.first_day ?? null;
+  const boundLast = source.archive?.last_day ?? null;
   const summaryQueryKey = ['explore-coverage', timezone, 'compact'] as const;
   const summaryQuery = useQuery({
     queryKey: summaryQueryKey,

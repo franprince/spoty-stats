@@ -1,7 +1,8 @@
-import { lazy, Suspense, useState, type ReactElement } from 'react';
+import { lazy, Suspense, useRef, useState, type ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -144,6 +145,141 @@ describe('ErrorBoundary tiers and reset behavior', () => {
     expect(alert).toHaveTextContent('Listening details couldn’t load.');
     await user.click(within(alert).getByRole('button', { name: 'Close' }));
     expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('portals dialog tier fallbacks to document.body, restores focus on Escape/backdrop/Close, and retries via Try again', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const user = userEvent.setup();
+    let shouldFail = true;
+
+    function FlakyModal() {
+      if (shouldFail) throw new Error('SECRET_MODAL_STACK_TRACE');
+      return <p>Modal details recovered</p>;
+    }
+
+    function Harness() {
+      const [open, setOpen] = useState(false);
+      const triggerRef = useRef<HTMLButtonElement>(null);
+      return (
+        <div data-testid="host">
+          <button ref={triggerRef} type="button" onClick={() => setOpen(true)}>
+            Open details
+          </button>
+          {open && (
+            <ErrorBoundary
+              tier="dialog"
+              name="Listening details"
+              subject="listening details"
+              returnFocusTo={triggerRef}
+              onDismiss={() => setOpen(false)}
+            >
+              <FlakyModal />
+            </ErrorBoundary>
+          )}
+        </div>
+      );
+    }
+
+    const { container } = render(<Harness />);
+    const trigger = screen.getByRole('button', { name: 'Open details' });
+    await user.click(trigger);
+
+    const dialog = screen.getByRole('dialog', {
+      name: 'Listening details couldn’t load',
+    });
+    expect(dialog.parentElement).toBe(document.body);
+    expect(container).not.toContainElement(dialog);
+    expect(dialog).toContainElement(document.activeElement as HTMLElement);
+
+    const alert = within(dialog).getByRole('alert');
+    expect(alert).toHaveTextContent('Listening details couldn’t load');
+    expect(alert).toHaveTextContent(
+      'Something went wrong while opening listening details. Your listening data is safe and the rest of Music Stats is unaffected.',
+    );
+    expect(alert).not.toHaveTextContent('SECRET_MODAL_STACK_TRACE');
+    expect(
+      within(dialog).getByRole('button', { name: 'Close dialog' }),
+    ).toBeInTheDocument();
+
+    // Escape dismisses and restores focus to trigger.
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+
+    // Backdrop click dismisses and restores focus to trigger.
+    await user.click(trigger);
+    const secondDialog = screen.getByRole('dialog', {
+      name: 'Listening details couldn’t load',
+    });
+    fireEvent.click(secondDialog);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+
+    // Close button dismisses and restores focus to trigger.
+    await user.click(trigger);
+    const thirdDialog = screen.getByRole('dialog', {
+      name: 'Listening details couldn’t load',
+    });
+    await user.click(
+      within(thirdDialog).getByRole('button', { name: 'Close' }),
+    );
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+
+    // Try again clears failure and renders recovered content.
+    await user.click(trigger);
+    shouldFail = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(screen.getByText('Modal details recovered')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('advances LazyRetryContext when Try again is clicked in dialog tier', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const user = userEvent.setup();
+    const reload = vi.fn();
+    expect(trySessionReload('dialog-chunk', reload)).toBe(true);
+
+    let calls = 0;
+    let shouldFail = true;
+    const LazyModal = lazyWithRetry(
+      async () => {
+        calls += 1;
+        if (shouldFail) {
+          throw new TypeError(
+            'Failed to fetch dynamically imported module: /assets/dialog-modal.js',
+          );
+        }
+        return { default: () => <p>Dialog chunk recovered</p> };
+      },
+      { key: 'dialog-chunk', reload },
+    );
+
+    render(
+      <ErrorBoundary
+        tier="dialog"
+        name="Listening details"
+        subject="listening details"
+        onDismiss={() => {}}
+      >
+        <Suspense fallback={<p>Loading…</p>}>
+          <LazyModal />
+        </Suspense>
+      </ErrorBoundary>,
+    );
+
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Listening details couldn’t load',
+    });
+    expect(dialog.parentElement).toBe(document.body);
+    const callsBeforeRetry = calls;
+
+    shouldFail = false;
+    await user.click(within(dialog).getByRole('button', { name: 'Try again' }));
+    expect(
+      await screen.findByText('Dialog chunk recovered'),
+    ).toBeInTheDocument();
+    expect(calls).toBeGreaterThan(callsBeforeRetry);
   });
 });
 

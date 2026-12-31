@@ -1,13 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 import {
   defaultCoverage as coverage,
+  defaultRevision,
   emptySpoken,
+  json,
   mountApp as renderApp,
 } from './fixtures/app-harness';
-import { threeYearCoverage } from './fixtures/explore';
+import { exploreCompare, threeYearCoverage } from './fixtures/explore';
 import { report } from './fixtures/report';
 
 afterEach(() => {
@@ -42,6 +44,7 @@ function respond(url: string): unknown {
     };
   if (url.startsWith('/api/weekly-favorites')) return { weekly: [] };
   if (url.startsWith('/api/chapters')) return { chapters: [] };
+  if (url.startsWith('/api/explore/compare')) return exploreCompare();
   if (url.startsWith('/api/explore/rediscovery'))
     return { anchor: '2026-06-15', items: [] };
   if (url.startsWith('/api/explore/journeys'))
@@ -151,6 +154,11 @@ describe('report-free navigation views', () => {
     ['favorites/spoken', '/?tab=favorites&section=spoken', '/api/spoken'],
     ['explore/chapters', '/?tab=explore&section=chapters', '/api/chapters'],
     [
+      'explore/compare',
+      '/?tab=explore&section=compare',
+      '/api/explore/compare',
+    ],
+    [
       'explore/rediscovery',
       '/?tab=explore&section=rediscovery',
       '/api/explore/rediscovery',
@@ -259,4 +267,183 @@ describe('report-free navigation views', () => {
     expect(calls.filter((url) => url.startsWith('/api/report'))).toEqual([]);
     expect(calls.filter((url) => url === '/api/archive')).toHaveLength(1);
   });
+
+  it.each([
+    ['favorites/top', '/?tab=favorites&section=top', '/api/rankings'],
+    [
+      'favorites/on-repeat',
+      '/?tab=favorites&section=on-repeat',
+      '/api/on-repeat',
+    ],
+    ['favorites/video', '/?tab=favorites&section=video', '/api/soundtrack'],
+    [
+      'favorites/weekly',
+      '/?tab=favorites&section=weekly',
+      '/api/weekly-favorites',
+    ],
+    ['favorites/spoken', '/?tab=favorites&section=spoken', '/api/spoken'],
+    ['explore/chapters', '/?tab=explore&section=chapters', '/api/chapters'],
+    [
+      'explore/compare',
+      '/?tab=explore&section=compare',
+      '/api/explore/compare',
+    ],
+    ['explore/habits', '/?tab=explore&section=habits', '/api/explore/habits'],
+    [
+      'explore/sessions',
+      '/?tab=explore&section=sessions',
+      '/api/explore/sessions',
+    ],
+    [
+      'explore/context',
+      '/?tab=explore&section=context',
+      '/api/explore/context',
+    ],
+    [
+      'explore/rediscovery',
+      '/?tab=explore&section=rediscovery',
+      '/api/explore/rediscovery',
+    ],
+    [
+      'explore/journeys',
+      '/?tab=explore&section=journeys',
+      '/api/explore/journeys',
+    ],
+  ])(
+    '%s renders the coverage banner from /api/analytics/revision with zero /api/archive requests',
+    async (_name, path, expectedEndpoint) => {
+      const { calls } = renderApp({
+        path,
+        revision: { ...defaultRevision, review: 2 },
+        responder: respond,
+      });
+      await waitFor(() =>
+        expect(calls.some((url) => url.startsWith(expectedEndpoint))).toBe(
+          true,
+        ),
+      );
+      expect(await screen.findByText(/Archive records span/)).toHaveTextContent(
+        'Archive records span Jan 1, 2024 to Jun 15, 2026 (UTC).',
+      );
+      expect(
+        screen.getByText(
+          /2 ambiguous records are excluded pending reconciliation/,
+        ),
+      ).toBeInTheDocument();
+      expect(calls.filter((url) => url === '/api/archive')).toEqual([]);
+    },
+  );
+
+  it('does not refetch /api/archive when catalog_revision increments on report-free views, but still invalidates on data/library', async () => {
+    const user = userEvent.setup();
+    let catalogRevision = 1;
+    const calls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string) => {
+        calls.push(input);
+        if (input === '/api/session')
+          return json({ authenticated: true, password_required: false });
+        if (input.startsWith('/api/analytics/revision'))
+          return json({
+            ...defaultRevision,
+            catalog_revision: catalogRevision,
+          });
+        if (input === '/api/archive')
+          return json({
+            coverage,
+            spotify: {
+              configured: false,
+              connected: false,
+              syncing: false,
+              polling: false,
+            },
+            spotify_attempts: [],
+            catalog: { entities: [] },
+          });
+        if (input.startsWith('/api/exclusions'))
+          return json({ exclusions: [] });
+        if (input.startsWith('/api/track-groups')) return json({ groups: [] });
+        return json(respond(input));
+      }),
+    );
+
+    const { client } = renderApp({ path: '/?tab=data&section=coverage' });
+    expect(
+      await screen.findByRole('heading', { name: 'Archive coverage' }),
+    ).toBeInTheDocument();
+    expect(calls.filter((url) => url === '/api/archive')).toHaveLength(1);
+
+    // Background catalog enrichment bumps catalog_revision while on data/coverage:
+    // must NOT refetch /api/archive.
+    catalogRevision = 2;
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ['analytics-revision'] });
+    });
+    await waitFor(() =>
+      expect(
+        calls.filter((url) => url.startsWith('/api/analytics/revision')).length,
+      ).toBeGreaterThanOrEqual(2),
+    );
+    expect(calls.filter((url) => url === '/api/archive')).toHaveLength(1);
+
+    // Navigate to Your data -> Library (CatalogSummary consumes data.catalog):
+    // catches up on the catalog_revision bump and refetches on subsequent bumps.
+    await user.click(screen.getByRole('link', { name: 'Library' }));
+    expect(
+      await screen.findByRole('heading', { name: 'Library management' }),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(calls.filter((url) => url === '/api/archive')).toHaveLength(2),
+    );
+
+    catalogRevision = 3;
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ['analytics-revision'] });
+    });
+    await waitFor(() =>
+      expect(calls.filter((url) => url === '/api/archive')).toHaveLength(3),
+    );
+  });
+
+  it.each([
+    ['review', { review: 2, rejected: 0 }],
+    ['rejected', { review: 0, rejected: 1 }],
+  ])(
+    'keeps Coverage calendar mounted on an empty archive when revision reports %s records',
+    async (_kind, counts) => {
+      renderApp({
+        path: '/?tab=data&section=coverage',
+        revision: {
+          ...defaultRevision,
+          first_day: null,
+          last_day: null,
+          first: null,
+          last: null,
+          ...counts,
+        },
+        responder: (url) => {
+          if (url === '/api/archive')
+            return {
+              coverage: {
+                ...coverage,
+                observations: 0,
+                effective: 0,
+                first: null,
+                last: null,
+                sources: [],
+                ...counts,
+              },
+            };
+          return respond(url);
+        },
+      });
+      expect(
+        await screen.findByRole('heading', { name: 'Archive coverage' }),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole('heading', { name: 'Your archive is empty' }),
+      ).toBeNull();
+    },
+  );
 });

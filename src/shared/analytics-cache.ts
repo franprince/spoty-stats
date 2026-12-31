@@ -11,6 +11,12 @@ export interface AnalyticsRevision {
   /** Local days of the first and last recorded event; null in an empty archive. */
   first_day?: string | null;
   last_day?: string | null;
+  /** UTC ISO timestamps of the first and last effective event; null in an empty archive. */
+  first?: string | null;
+  last?: string | null;
+  /** Counts of ambiguous reconciliation and rejected import records. */
+  review?: number;
+  rejected?: number;
 }
 type Policy = {
   paths: readonly string[];

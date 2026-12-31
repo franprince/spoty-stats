@@ -1,5 +1,8 @@
+import { deepStrictEqual } from 'node:assert';
 import { afterEach, expect, test } from 'bun:test';
+import { readState } from '../../src/server/database';
 import { createAnalytics } from '../../src/server/analytics';
+import { createArtists, artistProfileMap } from '../../src/server/artists';
 import {
   createListeningStories,
   createListeningStoriesGenreArtists,
@@ -21,7 +24,18 @@ import {
   saveArtistOrigin,
   listArtistOrigins,
 } from '../../src/server/listening-stories-origins';
-import { mergeCatalog } from '../../src/server/catalog';
+import {
+  createCatalog,
+  ingestSpotifyCatalog,
+  mergeCatalog,
+} from '../../src/server/catalog';
+import { genreAllocator } from '../../src/server/genre-attribution';
+import {
+  add,
+  topValues,
+  values as mapValues,
+  type Values,
+} from '../../src/server/story-values';
 import { createApp } from '../../src/server/http';
 import { calculationFor } from '../../src/server/analytics-cache/request';
 import {
@@ -891,4 +905,369 @@ test('turning-point distance guards zero-total maps, empty maps, and disjoint ke
   expect(disjoint).toHaveLength(1);
   expect(disjoint[0].month).toBe('2025-04');
   expect(disjoint[0].distance).toBe(1);
+});
+
+test('createListeningStories caches allocator/dense genre index across filter & timezone changes, bounds local lookups, and invalidates on stamp changes', () => {
+  const db = memory();
+  const id = (n: number) => String(n).padStart(22, 'A');
+  const profileArtistId = id(999);
+  mergeCatalog(
+    db,
+    'artist',
+    id(1),
+    {
+      name: 'Artist 0',
+      artist: 'Artist 0',
+      genres: ['jazz', 'soul'],
+      image: 'https://i.scdn.co/image/a0',
+    },
+    'spotify-api',
+  );
+  mergeCatalog(
+    db,
+    'artist',
+    id(2),
+    {
+      name: 'Artist 1',
+      artist: 'Artist 1',
+      genres: ['rock'],
+      image: 'https://i.scdn.co/image/a1',
+    },
+    'spotify-api',
+  );
+  mergeCatalog(
+    db,
+    'artist',
+    profileArtistId,
+    {
+      name: 'Artist 1 Profile',
+      artist: 'Artist 1 Profile',
+      genres: ['shoegaze'],
+      image: 'https://i.scdn.co/image/profile999',
+    },
+    'spotify-api',
+  );
+  for (let a = 0; a < 2; a++) {
+    ingestSpotifyCatalog(db, 'track', {
+      id: id(100 + a),
+      name: `Track ${a}`,
+      artists: [{ id: id(a + 1), name: `Artist ${a}` }],
+      album: {
+        id: id(200 + a),
+        name: `Album ${a}`,
+        artists: [{ id: id(a + 1), name: `Artist ${a}` }],
+      },
+    });
+  }
+
+  // 480 plays across 10 days (every 30 minutes) spanning spring DST in America/New_York.
+  const startMs = Date.UTC(2025, 2, 5, 0, 0, 0);
+  const rows = Array.from({ length: 480 }, (_, i) => {
+    const a = i % 2;
+    return {
+      ts: new Date(startMs + i * 30 * 60_000).toISOString(),
+      ms_played: 180_000,
+      master_metadata_track_name: `Track ${a}`,
+      master_metadata_album_artist_name: `Artist ${a}`,
+      master_metadata_album_album_name: `Album ${a}`,
+      spotify_track_uri: `spotify:track:${id(100 + a)}`,
+      skipped: false,
+      conn_country: 'US',
+    };
+  });
+  importHistory(db, 'cache-test.json', rows);
+
+  const baseAnalytics = createAnalytics(db);
+  let localCalls = 0;
+  const spyAnalytics: ReturnType<typeof createAnalytics> = {
+    ...baseAnalytics,
+    exploreData: (f) => {
+      const d = baseAnalytics.exploreData(f);
+      const origLocal = d.local;
+      return {
+        ...d,
+        local: (ts: number) => {
+          localCalls++;
+          return origLocal(ts);
+        },
+      };
+    },
+  };
+
+  const catalog = createCatalog(db);
+  let snapshotCalls = 0;
+  let trackFindCalls = 0;
+  const spyCatalog: ReturnType<typeof createCatalog> = {
+    ...catalog,
+    snapshot: () => {
+      snapshotCalls++;
+      const snap = catalog.snapshot();
+      return {
+        ...snap,
+        find: (...args) => {
+          if (args[0] === 'track') trackFindCalls++;
+          return snap.find(...args);
+        },
+      };
+    },
+  };
+
+  const stories = createListeningStories(
+    db,
+    spyAnalytics,
+    () => Date.UTC(2025, 3, 1),
+    false,
+    spyCatalog,
+  );
+
+  // Call 1 (cold, UTC): builds genreAllocator (1 snapshot) + StoryArtwork (1 snapshot).
+  const utcResult = stories(filter('timezone=UTC'));
+  expect(snapshotCalls).toBe(2);
+  expect(trackFindCalls).toBe(2);
+  // Exact UTC day bounds: ~10 distinct days + 2 loadStoryWindow boundary calls << 480 rows.
+  expect(localCalls).toBeLessThan(30);
+  expect(utcResult.genre_categories.some((g) => g.key === 'genre:jazz')).toBe(
+    true,
+  );
+
+  // Call 2 (warm, timezone change to America/New_York): reuses allocator & dense genre index.
+  snapshotCalls = 0;
+  trackFindCalls = 0;
+  localCalls = 0;
+  const nyResult = stories(filter('timezone=America/New_York'));
+  expect(snapshotCalls).toBe(1);
+  expect(trackFindCalls).toBe(0);
+  // Non-UTC day probes skip most daytime rows while falling back near midnight/DST.
+  expect(localCalls).toBeLessThan(rows.length * 0.45);
+  expect(nyResult.genre_categories.some((g) => g.key === 'genre:jazz')).toBe(
+    true,
+  );
+
+  // Updating catalog genres bumps catalog_revision -> invalidates cached allocator & dense index.
+  mergeCatalog(
+    db,
+    'artist',
+    id(1),
+    {
+      name: 'Artist 0',
+      artist: 'Artist 0',
+      genres: ['synthpop'],
+      image: 'https://i.scdn.co/image/a0',
+    },
+    'spotify-api',
+  );
+  snapshotCalls = 0;
+  const afterCatalogUpdate = stories(filter('timezone=America/New_York'));
+  expect(snapshotCalls).toBe(2);
+  expect(
+    afterCatalogUpdate.genre_categories.some((g) => g.key === 'genre:synthpop'),
+  ).toBe(true);
+  expect(
+    afterCatalogUpdate.genre_categories.some((g) => g.key === 'genre:jazz'),
+  ).toBe(false);
+
+  // Updating an artist profile bumps archive revision -> invalidates profiles, allocator & dense index.
+  createArtists(db).profile({
+    key: 'artist 1',
+    id: profileArtistId,
+    revision: Number(readState(db, 'revision')),
+  });
+  snapshotCalls = 0;
+  const afterProfileUpdate = stories(filter('timezone=America/New_York'));
+  expect(snapshotCalls).toBe(2);
+  expect(
+    afterProfileUpdate.genre_categories.some((g) => g.key === 'genre:shoegaze'),
+  ).toBe(true);
+  expect(
+    afterProfileUpdate.genre_categories.some((g) => g.key === 'genre:rock'),
+  ).toBe(false);
+});
+
+test('createListeningStories matches row-by-row reference with exact deepStrictEqual parity across UTC and America/New_York DST windows', () => {
+  const db = memory();
+  const id = (n: number) => String(n).padStart(22, 'G');
+  // 24 distinct genres force dynamic Float64Array growth beyond initial capacity (16).
+  const genrePool = Array.from(
+    { length: 24 },
+    (_, i) => `tag-${String(i).padStart(2, '0')}`,
+  );
+  for (let a = 0; a < 18; a++) {
+    const tags =
+      a === 17
+        ? []
+        : [
+            genrePool[a % genrePool.length],
+            genrePool[(a + 5) % genrePool.length],
+            genrePool[(a + 11) % genrePool.length],
+          ];
+    mergeCatalog(
+      db,
+      'artist',
+      id(a + 1),
+      { name: `Artist ${a}`, artist: `Artist ${a}`, genres: tags },
+      'spotify-api',
+    );
+    const credits =
+      a % 4 === 0 && a > 0
+        ? [
+            { id: id(a + 1), name: `Artist ${a}` },
+            { id: id(a), name: `Artist ${a - 1}` },
+          ]
+        : [{ id: id(a + 1), name: `Artist ${a}` }];
+    ingestSpotifyCatalog(db, 'track', {
+      id: id(100 + a),
+      name: `Track ${a}`,
+      artists: credits,
+      album: { id: id(200 + a), name: `Album ${a}`, artists: credits },
+    });
+  }
+
+  // Cover spring-forward (2025-03-09), mid-year, and fall-back (2025-11-02) with plays
+  // across all 24 hours including near-midnight boundaries and non-music episodes.
+  const windows = [
+    { start: Date.UTC(2025, 2, 8, 0, 5, 0), count: 96, stepMin: 45 },
+    { start: Date.UTC(2025, 5, 30, 22, 10, 0), count: 48, stepMin: 30 },
+    { start: Date.UTC(2025, 10, 1, 0, 5, 0), count: 96, stepMin: 45 },
+  ];
+  const rows = [];
+  let idx = 0;
+  for (const w of windows) {
+    for (let k = 0; k < w.count; k++) {
+      const ts = new Date(w.start + k * w.stepMin * 60_000).toISOString();
+      const a = idx % 18;
+      if (idx % 19 === 0) {
+        rows.push({
+          ts,
+          ms_played: 300_000,
+          episode_name: `Episode ${idx}`,
+          episode_show_name: 'Show Alpha',
+          spotify_episode_uri: `spotify:episode:${id(500 + idx)}`,
+          skipped: false,
+          conn_country: 'US',
+        });
+      } else {
+        rows.push({
+          ts,
+          ms_played: 90_000 + (idx % 7) * 15_000,
+          master_metadata_track_name: `Track ${a}`,
+          master_metadata_album_artist_name: `Artist ${a}`,
+          master_metadata_album_album_name: `Album ${a}`,
+          spotify_track_uri: `spotify:track:${id(100 + a)}`,
+          skipped: false,
+          conn_country: 'US',
+        });
+      }
+      idx++;
+    }
+  }
+  importHistory(db, 'dst-parity.json', rows);
+
+  const analytics = createAnalytics(db);
+  const catalog = createCatalog(db);
+  const stories = createListeningStories(
+    db,
+    analytics,
+    () => Date.UTC(2025, 11, 1),
+    false,
+    catalog,
+  );
+
+  for (const tz of ['UTC', 'America/New_York']) {
+    const f = filter(`timezone=${encodeURIComponent(tz)}`);
+    const actual = stories(f);
+
+    // Independent row-by-row reference using data.local(ts) on every play and Map-based accumulation.
+    const data = analytics.exploreData(f);
+    const profiles = artistProfileMap(db);
+    const allocate = genreAllocator(catalog, profiles);
+    const refMonthDays = new Map<string, Set<string>>();
+    const refMonthEvents = new Map<string, number>();
+    const refMonthMs = new Map<string, number>();
+    const refMonthGenres = new Map<string, Values>();
+    const refTotalGenres: Values = new Map();
+    let refTotal = 0;
+    let refTotalMs = 0;
+    for (const row of data.rows) {
+      const day = data.local(row.occurred_at).day;
+      const month = day.slice(0, 7);
+      const artist = data.resolveArtist(row);
+      const ms = row.ms_played ?? 0;
+      let days = refMonthDays.get(month);
+      if (!days) {
+        days = new Set();
+        refMonthDays.set(month, days);
+      }
+      days.add(day);
+      refMonthEvents.set(month, (refMonthEvents.get(month) ?? 0) + 1);
+      refMonthMs.set(month, (refMonthMs.get(month) ?? 0) + ms);
+      let mg = refMonthGenres.get(month);
+      if (!mg) {
+        mg = new Map();
+        refMonthGenres.set(month, mg);
+      }
+      for (const entry of allocate(row, artist)) {
+        add(mg, entry.key, entry.tag, entry.weight, ms * entry.weight);
+        add(
+          refTotalGenres,
+          entry.key,
+          entry.tag,
+          entry.weight,
+          ms * entry.weight,
+        );
+      }
+      refTotal++;
+      refTotalMs += ms;
+    }
+
+    const refGenreCategories = topValues(
+      refTotalGenres,
+      refTotal,
+      refTotalMs,
+      9,
+    )
+      .filter((v) => v.key !== 'unknown')
+      .slice(0, 8);
+    deepStrictEqual(
+      actual.genre_categories.filter(
+        (v) => v.key !== 'other' && v.key !== 'unknown',
+      ),
+      refGenreCategories,
+    );
+
+    const categoryKeys = new Set(refGenreCategories.map((v) => v.key));
+    for (const m of actual.months) {
+      const expectedEvents = refMonthEvents.get(m.month) ?? 0;
+      const expectedMs = refMonthMs.get(m.month) ?? 0;
+      const expectedDays = refMonthDays.get(m.month)?.size ?? 0;
+      expect(m.events).toBe(expectedEvents);
+      expect(m.measured_ms).toBe(expectedMs);
+      expect(m.active_days).toBe(expectedDays);
+
+      const mg = refMonthGenres.get(m.month) ?? new Map();
+      const expectedCoverage = expectedEvents
+        ? 1 - (mg.get('unknown')?.events ?? 0) / expectedEvents
+        : 0;
+      expect(m.genre_coverage).toBe(expectedCoverage);
+
+      const refGenres = mapValues(mg, expectedEvents, expectedMs);
+      const keep = refGenres.filter(
+        (v) => categoryKeys.has(v.key) || v.key === 'unknown',
+      );
+      const others = refGenres.filter(
+        (v) => !categoryKeys.has(v.key) && v.key !== 'unknown',
+      );
+      const expectedFolded = [
+        ...keep,
+        {
+          key: 'other',
+          name: 'Other',
+          events: others.reduce((n, v) => n + v.events, 0),
+          measured_ms: others.reduce((n, v) => n + v.measured_ms, 0),
+          share: others.reduce((n, v) => n + v.share, 0),
+          time_share: others.reduce((n, v) => n + v.time_share, 0),
+        },
+      ];
+      deepStrictEqual(m.genres, expectedFolded);
+    }
+  }
 });

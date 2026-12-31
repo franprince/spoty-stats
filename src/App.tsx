@@ -419,23 +419,19 @@ function Workspace({
       : freshness.data?.first_day != null || freshness.data?.last_day != null
         ? false
         : report.data?.coverage.last === null;
-  // Views without the report read the banner's coverage from the archive,
-  // which is the same unfiltered coverage the report carries. Empty Home also
-  // reads it to gate the Connect Spotify onboarding link on server config.
+  // Empty Home reads /api/archive to gate the Connect Spotify onboarding link
+  // on server config. Report-free coverage banners read from /api/analytics/revision.
   const archiveCoverage = useQuery({
     queryKey: ['archive'],
-    queryFn: () => api<ArchiveData>('/api/archive'),
-    enabled:
-      authenticated &&
-      ((view.coverageBanner && !needsReport) ||
-        (tab === 'home' && !!archiveEmpty)),
+    queryFn: ({ signal }) => api<ArchiveData>('/api/archive', { signal }),
+    enabled: authenticated && tab === 'home' && !!archiveEmpty,
   });
+  const archiveCatalogActive = tab === 'data' && section === 'library';
   const archiveStamp =
     freshness.data &&
     (freshness.data.revision !== undefined ||
-      freshness.data.catalog_revision !== undefined ||
       freshness.data.instance !== undefined)
-      ? `${freshness.data.instance ?? ''}:${freshness.data.revision ?? ''}:${freshness.data.catalog_revision ?? ''}`
+      ? `${freshness.data.instance ?? ''}:${freshness.data.revision ?? ''}`
       : undefined;
   const lastArchiveStamp = useRef<string | undefined>(undefined);
   useEffect(() => {
@@ -447,6 +443,22 @@ function Workspace({
       void client.invalidateQueries({ queryKey: ['archive'] });
     lastArchiveStamp.current = archiveStamp;
   }, [client, archiveStamp]);
+  const catalogRevision = freshness.data?.catalog_revision;
+  const lastCatalogArchiveRevision = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (catalogRevision === undefined) return;
+    if (
+      archiveCatalogActive &&
+      lastCatalogArchiveRevision.current !== undefined &&
+      lastCatalogArchiveRevision.current !== catalogRevision
+    )
+      void client.invalidateQueries({ queryKey: ['archive'] });
+    if (
+      archiveCatalogActive ||
+      lastCatalogArchiveRevision.current === undefined
+    )
+      lastCatalogArchiveRevision.current = catalogRevision;
+  }, [client, archiveCatalogActive, catalogRevision]);
   useEffect(() => {
     if (!authenticated || !customValid) return;
     // Start the page's data alongside its lazy chunks instead of after them.
@@ -1017,11 +1029,24 @@ function Workspace({
         </Suspense>
       </ErrorBoundary>
     );
+  const revisionCoverage =
+    freshness.data &&
+    (freshness.data.first !== undefined ||
+      freshness.data.last !== undefined ||
+      freshness.data.review !== undefined ||
+      freshness.data.rejected !== undefined)
+      ? {
+          first: freshness.data.first ?? null,
+          last: freshness.data.last ?? null,
+          review: freshness.data.review ?? 0,
+          rejected: freshness.data.rejected ?? 0,
+        }
+      : undefined;
   const c = !view.coverageBanner
     ? undefined
     : needsReport
       ? report.data?.coverage
-      : archiveCoverage.data?.coverage;
+      : revisionCoverage;
   // Habits and Top lists show their own response's window; other report-free
   // views show the report's only if it is already cached.
   const selectedWindow = !view.filters.period

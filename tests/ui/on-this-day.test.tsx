@@ -13,6 +13,7 @@ import {
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
+import { useAnalyticsFreshness } from '../../src/analytics-freshness';
 import { Moments } from '../../src/components/moments/Moments';
 import {
   dayIn,
@@ -1355,7 +1356,6 @@ it('re-enables today query and updates anchor date and year when analytics-revis
   await waitFor(() => {
     expect(panelCalls(calls).slice(beforeSwitch)).toEqual([
       '/api/on-this-day?' + all + '&day=2026-11-19',
-      '/api/on-this-day?' + all,
       '/api/on-this-day?' + all + '&day=2027-11-19',
     ]);
   });
@@ -1738,4 +1738,390 @@ it('links recorded years in the Loaded card to Activity and omits the link for b
     'href',
     '?tab=data&section=activity&range=custom&from=2025-11-18&to=2025-11-18&content=all',
   );
+});
+
+it('anchors picked-date deep links on cached analytics-revision day without fetching today', async () => {
+  reduceMotion();
+  const query = 'range=all&content=music&minimum_ms=30000&timezone=UTC';
+  const calls: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      calls.push(url);
+      if (!url.startsWith('/api/on-this-day'))
+        return homeReply(url, { onThisDay: panel() });
+      const day = new URL(url, 'http://local').searchParams.get('day');
+      return response(
+        panel({
+          day: day ?? '2026-12-30',
+          today: !day,
+          years: [year(2024, { day: '2024-06-15' })],
+        }),
+      );
+    }),
+  );
+  const client = createQueryClient();
+  client.setQueryData(['analytics-revision', 'UTC'], {
+    revision: 1,
+    catalog_revision: 0,
+    version: 'analytics-load-v7',
+    instance: 'server-a',
+    day: '2026-12-30',
+  });
+  renderWithQuery(
+    <Moments
+      section="on-this-day"
+      query={query}
+      timezone="UTC"
+      day="06-15"
+      onDayChange={vi.fn()}
+    />,
+    client,
+  );
+
+  const region = await onThisDay();
+  await within(region).findByRole('list', {
+    name: 'Every June 15 since 2019',
+  });
+  expect(panelCalls(calls)).toEqual([
+    '/api/on-this-day?' + query + '&day=2026-06-15',
+  ]);
+});
+
+it('sends one /api/on-this-day request per Period, Content, Min play time, and Timezone filter change on a picked date', async () => {
+  reduceMotion();
+  const user = userEvent.setup();
+  const calls: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      calls.push(url);
+      if (url.startsWith('/api/analytics/revision')) {
+        const tz = new URL(url, 'http://local').searchParams.get('timezone');
+        return response({
+          revision: 1,
+          catalog_revision: 0,
+          stories_revision: 0,
+          version: 'analytics-load-v7',
+          instance: 'server-a',
+          day: tz === 'Pacific/Kiritimati' ? '2026-12-31' : '2026-12-30',
+        });
+      }
+      if (!url.startsWith('/api/on-this-day'))
+        return homeReply(url, { onThisDay: panel() });
+      const day = new URL(url, 'http://local').searchParams.get('day');
+      return response(
+        panel({
+          day: day ?? '2026-12-30',
+          today: !day,
+          years: [year(2024, { day: '2024-06-15' })],
+        }),
+      );
+    }),
+  );
+  const steps = [
+    {
+      label: 'initial',
+      query: 'range=12m&content=music&minimum_ms=30000&timezone=UTC',
+      timezone: 'UTC',
+    },
+    {
+      label: 'period',
+      query: 'range=all&content=music&minimum_ms=30000&timezone=UTC',
+      timezone: 'UTC',
+    },
+    {
+      label: 'content',
+      query: 'range=all&content=podcast&minimum_ms=30000&timezone=UTC',
+      timezone: 'UTC',
+    },
+    {
+      label: 'min-play',
+      query: 'range=all&content=podcast&minimum_ms=60000&timezone=UTC',
+      timezone: 'UTC',
+    },
+    {
+      label: 'timezone',
+      query:
+        'range=all&content=podcast&minimum_ms=60000&timezone=Pacific%2FKiritimati',
+      timezone: 'Pacific/Kiritimati',
+    },
+  ];
+  function Harness() {
+    const [index, setIndex] = useState(0);
+    const current = steps[index];
+    useAnalyticsFreshness(true, current.timezone);
+    return (
+      <>
+        <button type="button" onClick={() => setIndex((i) => i + 1)}>
+          Next filter
+        </button>
+        <Moments
+          section="on-this-day"
+          query={current.query}
+          timezone={current.timezone}
+          day="06-15"
+          onDayChange={vi.fn()}
+        />
+      </>
+    );
+  }
+  renderWithQuery(<Harness />);
+
+  for (let i = 0; i < steps.length; i++) {
+    const expectedUrl =
+      '/api/on-this-day?' + steps[i].query + '&day=2026-06-15';
+    await waitFor(() => {
+      expect(panelCalls(calls)).toHaveLength(i + 1);
+      expect(panelCalls(calls)[i]).toBe(expectedUrl);
+    });
+    if (i < steps.length - 1) {
+      await user.click(screen.getByRole('button', { name: 'Next filter' }));
+    }
+  }
+  expect(
+    panelCalls(calls).filter(
+      (url) => !new URL(url, 'http://local').searchParams.has('day'),
+    ),
+  ).toEqual([]);
+});
+
+it('waits for in-flight analytics-revision on a picked-date deep link and falls back to today if revision errors', async () => {
+  reduceMotion();
+  const query = 'range=all&content=music&timezone=UTC';
+
+  // 1. In-flight revision succeeds -> only picked-date request fires.
+  let resolveRevision!: (res: Response) => void;
+  let calls: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((url: string) => {
+      calls.push(url);
+      if (url.startsWith('/api/analytics/revision')) {
+        return new Promise<Response>((resolve) => {
+          resolveRevision = resolve;
+        });
+      }
+      const day = new URL(url, 'http://local').searchParams.get('day');
+      return Promise.resolve(
+        response(
+          panel({
+            day: day ?? '2026-12-30',
+            today: !day,
+            years: [year(2024, { day: '2024-06-15' })],
+          }),
+        ),
+      );
+    }),
+  );
+  function FreshnessHarness() {
+    useAnalyticsFreshness(true, 'UTC');
+    return (
+      <Moments
+        section="on-this-day"
+        query={query}
+        timezone="UTC"
+        day="06-15"
+        onDayChange={vi.fn()}
+      />
+    );
+  }
+  renderWithQuery(<FreshnessHarness />);
+  await waitFor(() => {
+    expect(calls.some((url) => url.startsWith('/api/analytics/revision'))).toBe(
+      true,
+    );
+  });
+  expect(panelCalls(calls)).toEqual([]);
+
+  resolveRevision(
+    response({
+      revision: 1,
+      catalog_revision: 0,
+      stories_revision: 0,
+      version: 'analytics-load-v7',
+      instance: 'server-a',
+      day: '2026-12-30',
+    }),
+  );
+  const region = await onThisDay();
+  await within(region).findByRole('list', {
+    name: 'Every June 15 since 2019',
+  });
+  expect(panelCalls(calls)).toEqual([
+    '/api/on-this-day?' + query + '&day=2026-06-15',
+  ]);
+  cleanup();
+
+  // 2. Revision errors -> falls back to fetching today, then the picked date.
+  calls = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      calls.push(url);
+      if (url.startsWith('/api/analytics/revision')) {
+        return response({ error: 'unavailable' }, 503);
+      }
+      const day = new URL(url, 'http://local').searchParams.get('day');
+      return response(
+        panel({
+          day: day ?? '2026-12-30',
+          today: !day,
+          years: [year(2024, { day: '2024-06-15' })],
+        }),
+      );
+    }),
+  );
+  renderWithQuery(<FreshnessHarness />);
+  const fallbackRegion = await onThisDay();
+  await within(fallbackRegion).findByRole('list', {
+    name: 'Every June 15 since 2019',
+  });
+  expect(panelCalls(calls)).toEqual([
+    '/api/on-this-day?' + query,
+    '/api/on-this-day?' + query + '&day=2026-06-15',
+  ]);
+});
+
+it('fetches today, normalizes URL, and disables Today button when picked day matches revisionDay', async () => {
+  reduceMotion();
+  const query = 'range=all&content=music&timezone=UTC';
+  const calls: string[] = [];
+  const onDayChange = vi.fn();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      calls.push(url);
+      return response(
+        panel({
+          day: '2026-12-30',
+          today: true,
+          years: [year(2024, { day: '2024-12-30' })],
+        }),
+      );
+    }),
+  );
+  const client = createQueryClient();
+  client.setQueryData(['analytics-revision', 'UTC'], {
+    revision: 1,
+    catalog_revision: 0,
+    version: 'analytics-load-v7',
+    instance: 'server-a',
+    day: '2026-12-30',
+  });
+  renderWithQuery(
+    <Moments
+      section="on-this-day"
+      query={query}
+      timezone="UTC"
+      day="12-30"
+      onDayChange={onDayChange}
+    />,
+    client,
+  );
+
+  const region = await onThisDay();
+  await within(region).findByRole('list', {
+    name: 'Every December 30 since 2019',
+  });
+  expect(panelCalls(calls)).toEqual(['/api/on-this-day?' + query]);
+  expect(onDayChange).toHaveBeenCalledWith(null);
+  expect(within(region).getByRole('button', { name: 'Today' })).toBeDisabled();
+  expect(region.querySelector('.moments-panel-sub')).toHaveTextContent(
+    /December 30 · today/,
+  );
+});
+
+it('resolves February 29 via dayIn and keeps revisionDay year as thisYear without fetching today', async () => {
+  reduceMotion();
+  const query = 'range=all&content=music&timezone=UTC';
+  const calls: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      calls.push(url);
+      const day = new URL(url, 'http://local').searchParams.get('day');
+      return response(
+        panel({
+          day: day ?? '2026-12-30',
+          today: !day,
+          first_day: '2015-01-01',
+          years: [year(2024, { day: '2024-02-29' })],
+        }),
+      );
+    }),
+  );
+  const client = createQueryClient();
+  client.setQueryData(['analytics-revision', 'UTC'], {
+    revision: 1,
+    catalog_revision: 0,
+    version: 'analytics-load-v7',
+    instance: 'server-a',
+    day: '2026-12-30',
+  });
+  renderWithQuery(
+    <Moments
+      section="on-this-day"
+      query={query}
+      timezone="UTC"
+      day="02-29"
+      onDayChange={vi.fn()}
+    />,
+    client,
+  );
+
+  const region = await onThisDay();
+  const list = await within(region).findByRole('list', {
+    name: 'Every February 29 since 2016',
+  });
+  expect(panelCalls(calls)).toEqual([
+    '/api/on-this-day?' + query + '&day=2028-02-29',
+  ]);
+  expect(
+    within(list)
+      .getAllByRole('listitem')
+      .map((row) => row.textContent?.match(/^\d{4} \w+, [^L]+/)?.[0].trim()),
+  ).toEqual([
+    '2024 Thursday, 2 years ago',
+    '2020 Saturday, 6 years ago',
+    '2016 Monday, 10 years ago',
+  ]);
+});
+
+it('falls back to fetching today when mounted standalone with a picked day and no analytics-revision query', async () => {
+  reduceMotion();
+  const query = 'range=all&content=music&timezone=UTC';
+  const calls: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      calls.push(url);
+      const day = new URL(url, 'http://local').searchParams.get('day');
+      return response(
+        panel({
+          day: day ?? '2026-12-30',
+          today: !day,
+          years: [year(2024, { day: '2024-06-15' })],
+        }),
+      );
+    }),
+  );
+  renderWithQuery(
+    <Moments
+      section="on-this-day"
+      query={query}
+      timezone="UTC"
+      day="06-15"
+      onDayChange={vi.fn()}
+    />,
+  );
+
+  const region = await onThisDay();
+  await within(region).findByRole('list', {
+    name: 'Every June 15 since 2019',
+  });
+  expect(panelCalls(calls)).toEqual([
+    '/api/on-this-day?' + query,
+    '/api/on-this-day?' + query + '&day=2026-06-15',
+  ]);
 });

@@ -151,19 +151,40 @@ export function OnThisDay({
     getRevisionDay,
     getRevisionDay,
   );
+  const getRevisionPending = useCallback(() => {
+    const entry = queryClient.getQueryCache().find<AnalyticsRevision>({
+      queryKey: ['analytics-revision', timezone],
+      exact: true,
+    });
+    if (!entry || entry.state.data?.day) return false;
+    if (entry.state.fetchStatus === 'fetching') return true;
+    if (entry.state.status !== 'pending') return false;
+    if (entry.getObserversCount() > 0) return entry.isActive();
+    // On the initial render of a deep link or timezone switch, a parent
+    // useAnalyticsFreshness hook has built the cache entry before its observer
+    // subscribes; wait only if the entry is enabled to fetch.
+    const enabled = (entry.options as { enabled?: unknown }).enabled;
+    return enabled !== false && typeof entry.options.queryFn === 'function';
+  }, [queryClient, timezone]);
+  const revisionPending = useSyncExternalStore(
+    subscribeRevision,
+    getRevisionPending,
+    getRevisionPending,
+  );
+  const anchorDay = revisionDay ?? carriedTodayDay;
+  const waitingForRevision = !!picked && !anchorDay && revisionPending;
   const needsToday =
     !picked ||
-    !carriedTodayDay ||
-    picked === carriedTodayDay.slice(5) ||
-    (!!revisionDay && revisionDay !== carriedTodayDay);
+    (!anchorDay && !waitingForRevision) ||
+    (!!anchorDay && picked === anchorDay.slice(5));
   const today = useQuery({
     queryKey: ['on-this-day', query],
     queryFn: load(query),
     enabled: needsToday,
   });
-  const todayDay = needsToday
-    ? (today.data?.day ?? carriedTodayDay)
-    : carriedTodayDay;
+  const todayDay =
+    revisionDay ??
+    (needsToday ? (today.data?.day ?? carriedTodayDay) : carriedTodayDay);
   useEffect(() => {
     if (isControlled && picked && todayDay && picked === todayDay.slice(5)) {
       onDayChange?.(null);
@@ -202,7 +223,7 @@ export function OnThisDay({
     queryFn: load(params),
     enabled: !!monthDay,
   });
-  const shown = monthDay ? other : today;
+  const shown = monthDay || waitingForRevision ? other : today;
   const data = shown.data;
   const current = monthDay ?? todayDay?.slice(5);
   const step = (amount: number) => {

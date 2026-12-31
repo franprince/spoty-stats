@@ -1,4 +1,5 @@
 import { addExclusion, listExclusions } from '../../src/server/exclusions';
+import { Database } from 'bun:sqlite';
 import { afterEach, expect, spyOn, test } from 'bun:test';
 import { readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -11,13 +12,24 @@ import {
 } from './fixtures/database';
 import { createTempDir, removeTempDirs } from './fixtures/temp-dir';
 import { createExports } from '../../src/server/exporter';
-import { buildPartialExportQueries } from '../../src/server/export-worker';
-import { exportBackup, importHistory } from '../../src/server/importer';
 import {
+  buildPartialExportQueries,
+  selectCatalog,
+  type CatalogSelectionKeys,
+} from '../../src/server/export-worker';
+import {
+  exportBackup,
+  importHistory,
+  normalize,
+} from '../../src/server/importer';
+import {
+  exportAssociations,
   exportCatalog,
+  mergeCatalog,
   restoreAssociations,
   restoreCatalog,
 } from '../../src/server/catalog';
+import { candidatesKey } from '../../src/server/catalog/lookup-keys';
 import {
   exportTrackGroups,
   restoreTrackGroups,
@@ -571,10 +583,11 @@ test('limits prepared/running artifacts, uses private modes, rejects unsafe IDs,
 
 test('reports a failed child and frees its slot; restart cleanup only removes UUID artifacts', async () => {
   const f = await fixture();
+  importHistory(f.db, 'extended.json', [extended()]);
   f.db
     .query('INSERT INTO catalog (kind, id, data_json) VALUES (?,?,?)')
     .run('track', id('a'), 'malformed JSON');
-  await expect(f.exports.prepare({})).rejects.toThrow(
+  await expect(f.exports.prepare({ source: 'extended' })).rejects.toThrow(
     'Export preparation failed',
   );
   expect(checkpoints(f.db)).toEqual([]);
@@ -1231,3 +1244,498 @@ test('partial export parity holds across one-sided/two-sided ranges, incremental
   expect(incBackup.imports.map((imp) => imp.name)).toEqual(['late-jan.json']);
   await f.exports.release(incAfter.id);
 }, 30000);
+
+function baselineSelectCatalog(db: Database, keys: CatalogSelectionKeys) {
+  const namesKey = (name: string, artist: string) =>
+    JSON.stringify([normalize(name), normalize(artist)]);
+  const { names, candidates, uris } = keys;
+  const artistNames = new Set(keys.artistNames);
+  const artistSettings = exportArtistSettings(db, artistNames);
+  const artistTargets = new Set(
+    artistSettings.artist_profiles.map((p) => p.artist_id),
+  );
+  for (const group of artistSettings.artist_groups)
+    for (const name of group.members) artistNames.add(name);
+  const associations = exportAssociations(db) as {
+    name: string;
+    artist: string;
+    track_id: string;
+    selected_at: string;
+  }[];
+  const selectedAssociations = associations.filter((row) =>
+    names.has(namesKey(row.name, row.artist)),
+  );
+  const targets = new Set(selectedAssociations.map((row) => row.track_id));
+  const catalog = exportCatalog(db);
+  const byId = new Map(
+    catalog.map((item) => [`${item.kind}:${item.id}`, item]),
+  );
+  const retained = new Set<string>();
+  const pending: CatalogItem[] = [];
+  function retain(item: CatalogItem | undefined) {
+    if (!item) return;
+    const key = `${item.kind}:${item.id}`;
+    if (retained.has(key)) return;
+    retained.add(key);
+    pending.push(item);
+  }
+  for (const item of catalog) {
+    if (
+      item.kind === 'artist' &&
+      (artistNames.has(normalize(item.name)) || artistTargets.has(item.id))
+    )
+      retain(item);
+    if (
+      item.kind === 'track' &&
+      (uris.has(`spotify:track:${item.id}`) ||
+        candidates.has(candidatesKey(item.name, item.artist)) ||
+        targets.has(item.id))
+    )
+      retain(item);
+  }
+  for (const targetId of targets)
+    if (!retained.has(`track:${targetId}`))
+      throw new Error('A selected display association has no catalog track.');
+  while (pending.length) {
+    const item = pending.pop()!;
+    if (item.album_id) retain(byId.get(`album:${item.album_id}`));
+    for (const artist of item.artists ?? [])
+      retain(byId.get(`artist:${artist.id}`));
+  }
+  return {
+    ...artistSettings,
+    catalog: catalog.filter((item) => retained.has(`${item.kind}:${item.id}`)),
+    associations: selectedAssociations,
+    track_groups: exportTrackGroups(db).filter((group) =>
+      group.members.every((memberUri) => uris.has(memberUri)),
+    ),
+  };
+}
+
+test('startup migration adds catalog lookup columns and indexes, backfills artist and track rows idempotently', () => {
+  const dir = createTempDir('spotystats-catalog-lookup-migration-');
+  const dbPath = join(dir, 'legacy.db');
+
+  // Create a pre-migration database without name_norm or candidate_key.
+  const pre = openDatabase(dbPath);
+  pre.run('DROP INDEX IF EXISTS catalog_kind_name_norm');
+  pre.run('DROP INDEX IF EXISTS catalog_kind_candidate_key');
+  pre.run('DROP TABLE catalog');
+  pre.run(`
+    CREATE TABLE catalog (
+      kind TEXT NOT NULL, id TEXT NOT NULL, data_json TEXT NOT NULL,
+      updated_rev INTEGER NOT NULL DEFAULT 0,
+      has_image INTEGER NOT NULL DEFAULT 0,
+      has_album_id INTEGER NOT NULL DEFAULT 0,
+      has_release_date INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY(kind,id)
+    )
+  `);
+  const insertLegacy = pre.query(
+    'INSERT INTO catalog (kind, id, data_json, updated_rev) VALUES (?, ?, ?, 1)',
+  );
+  insertLegacy.run(
+    'artist',
+    id('a'),
+    JSON.stringify(cached('artist', 'a', { name: ' CAFE\u0301 ' })),
+  );
+  insertLegacy.run(
+    'track',
+    id('b'),
+    JSON.stringify(
+      cached('track', 'b', { name: 'Ｃａｆé', artist: 'Ａｒｔｉｓｔ' }),
+    ),
+  );
+  insertLegacy.run(
+    'album',
+    id('c'),
+    JSON.stringify(cached('album', 'c', { name: 'Some Album' })),
+  );
+  pre.close();
+
+  const migrated = trackDatabase(openDatabase(dbPath));
+  const indexes = migrated
+    .query<{ name: string }, []>(
+      "SELECT name FROM sqlite_master WHERE type='index' AND name IN ('catalog_kind_name_norm', 'catalog_kind_candidate_key') ORDER BY name",
+    )
+    .all();
+  expect(indexes).toEqual([
+    { name: 'catalog_kind_candidate_key' },
+    { name: 'catalog_kind_name_norm' },
+  ]);
+
+  const rows = migrated
+    .query<
+      {
+        kind: string;
+        id: string;
+        name_norm: string | null;
+        candidate_key: string | null;
+      },
+      []
+    >(
+      'SELECT kind, id, name_norm, candidate_key FROM catalog ORDER BY kind, id',
+    )
+    .all();
+  expect(rows).toEqual([
+    { kind: 'album', id: id('c'), name_norm: null, candidate_key: null },
+    {
+      kind: 'artist',
+      id: id('a'),
+      name_norm: normalize(' CAFE\u0301 '),
+      candidate_key: null,
+    },
+    {
+      kind: 'track',
+      id: id('b'),
+      name_norm: null,
+      candidate_key: candidatesKey('Ｃａｆé', 'Ａｒｔｉｓｔ'),
+    },
+  ]);
+
+  // Reopening is idempotent.
+  migrated.close();
+  const reopened = trackDatabase(openDatabase(dbPath));
+  expect(
+    reopened
+      .query<
+        {
+          kind: string;
+          id: string;
+          name_norm: string | null;
+          candidate_key: string | null;
+        },
+        []
+      >(
+        'SELECT kind, id, name_norm, candidate_key FROM catalog ORDER BY kind, id',
+      )
+      .all(),
+  ).toEqual(rows);
+});
+
+test('mergeCatalog and restoreCatalog populate and update lookup columns accurately', () => {
+  const db = memory();
+  mergeCatalog(
+    db,
+    'artist',
+    id('a'),
+    { name: ' CAFE\u0301 ' },
+    'spotify-oembed',
+  );
+  mergeCatalog(
+    db,
+    'track',
+    id('b'),
+    { name: 'Original', artist: 'Artist One' },
+    'spotify-oembed',
+  );
+  mergeCatalog(
+    db,
+    'album',
+    id('c'),
+    { name: 'Album One', artist: 'Artist One' },
+    'spotify-api',
+  );
+
+  // Higher-priority merge updates name/artist and refreshes lookup columns.
+  mergeCatalog(db, 'artist', id('a'), { name: '  Björk  ' }, 'spotify-api');
+  mergeCatalog(
+    db,
+    'track',
+    id('b'),
+    { name: 'Ｃａｆé', artist: 'Ａｒｔｉｓｔ' },
+    'spotify-api',
+  );
+  // Image override leaves lookup columns intact.
+  setImageOverride(db, 'track', id('b'), 'https://i.scdn.co/image/abc123');
+
+  restoreCatalog(db, [
+    cached('artist', 'd', { name: 'Restored Artist' }),
+    cached('track', 'e', { name: 'Restored Track', artist: 'Restored Artist' }),
+    cached('album', 'f', { name: 'Restored Album' }),
+  ]);
+
+  const rows = db
+    .query<
+      {
+        kind: string;
+        id: string;
+        name_norm: string | null;
+        candidate_key: string | null;
+      },
+      []
+    >(
+      'SELECT kind, id, name_norm, candidate_key FROM catalog ORDER BY kind, id',
+    )
+    .all();
+  expect(rows).toEqual([
+    { kind: 'album', id: id('c'), name_norm: null, candidate_key: null },
+    { kind: 'album', id: id('f'), name_norm: null, candidate_key: null },
+    {
+      kind: 'artist',
+      id: id('a'),
+      name_norm: normalize('  Björk  '),
+      candidate_key: null,
+    },
+    {
+      kind: 'artist',
+      id: id('d'),
+      name_norm: normalize('Restored Artist'),
+      candidate_key: null,
+    },
+    {
+      kind: 'track',
+      id: id('b'),
+      name_norm: null,
+      candidate_key: candidatesKey('Ｃａｆé', 'Ａｒｔｉｓｔ'),
+    },
+    {
+      kind: 'track',
+      id: id('e'),
+      name_norm: null,
+      candidate_key: candidatesKey('Restored Track', 'Restored Artist'),
+    },
+  ]);
+});
+
+test('selectCatalog matches baseline output across empty, small, medium, and Unicode cases in read-only mode without scanning unrelated rows', () => {
+  const dir = createTempDir('spotystats-select-catalog-parity-');
+  const dbPath = join(dir, 'archive.db');
+  const db = trackDatabase(openDatabase(dbPath));
+
+  const padId = (prefix: string, n: number) =>
+    `${prefix}${String(n).padStart(22 - prefix.length, '0')}`;
+
+  const items: CatalogItem[] = [];
+  for (let i = 1; i <= 100; i++) {
+    const artistId = padId('ar', i);
+    const albumArtistId = padId('aa', i);
+    const albumId = padId('al', i);
+    const trackId = padId('tr', i);
+    items.push(
+      cached('artist', 'a', { id: artistId, name: `Artist ${i}` }),
+      cached('artist', 'a', { id: albumArtistId, name: `Album Artist ${i}` }),
+      cached('album', 'a', {
+        id: albumId,
+        name: `Album ${i}`,
+        artists: [{ id: albumArtistId, name: `Album Artist ${i}` }],
+      }),
+      cached('track', 'a', {
+        id: trackId,
+        name: `Track ${i}`,
+        artist: `Artist ${i}`,
+        album_id: albumId,
+        artists: [{ id: artistId, name: `Artist ${i}` }],
+      }),
+    );
+  }
+  // Unicode NFC & NFKC variants + missing transitive album/artist metadata.
+  const unicodeTrackId = padId('ut', 1);
+  const fullwidthTrackId = padId('ut', 2);
+  const assocTargetId = padId('ut', 3);
+  const unicodeArtistId = padId('ua', 1);
+  const profileArtistId = padId('ua', 2);
+  const groupArtistId = padId('ua', 3);
+  const unicodeAlbumId = padId('ul', 1);
+  items.push(
+    cached('artist', 'a', { id: unicodeArtistId, name: ' CAFE\u0301 ' }),
+    cached('artist', 'a', {
+      id: profileArtistId,
+      name: 'Profile Only Artist',
+    }),
+    cached('artist', 'a', { id: groupArtistId, name: 'Grouped Alias' }),
+    cached('album', 'a', {
+      id: unicodeAlbumId,
+      name: 'Unicode Album',
+      artists: [{ id: padId('mx', 1), name: 'Missing Artist Metadata' }],
+    }),
+    cached('track', 'a', {
+      id: unicodeTrackId,
+      name: ' CAFE\u0301 ',
+      artist: ' ARTIST ',
+      album_id: unicodeAlbumId,
+    }),
+    cached('track', 'a', {
+      id: fullwidthTrackId,
+      name: 'Ｃａｆé',
+      artist: 'Ａｒｔｉｓｔ',
+      album_id: padId('ma', 1), // Missing album row
+    }),
+    cached('track', 'a', {
+      id: assocTargetId,
+      name: 'Association Target',
+      artist: 'Other',
+    }),
+  );
+  restoreCatalog(db, items);
+  restoreAssociations(db, [
+    {
+      name: 'café',
+      artist: 'artist',
+      track_id: assocTargetId,
+      selected_at: '2026-09-12T00:00:00Z',
+    },
+  ]);
+  db.query(
+    'INSERT INTO artist_profiles (artist_key, artist_id, selected_at) VALUES (?, ?, ?)',
+  ).run('café', profileArtistId, '2026-09-12T00:00:00Z');
+  db.query(
+    'INSERT INTO artist_groups (key, name, updated_at) VALUES (?, ?, ?)',
+  ).run('group:cafe', 'Café Group', '2026-09-12T00:00:00Z');
+  db.query(
+    'INSERT INTO artist_group_members (artist_key, group_key) VALUES (?, ?)',
+  ).run('café', 'group:cafe');
+  db.query(
+    'INSERT INTO artist_group_members (artist_key, group_key) VALUES (?, ?)',
+  ).run('grouped alias', 'group:cafe');
+
+  // Verify EXPLAIN QUERY PLAN uses indexes for all targeted lookup queries.
+  const ro = trackDatabase(
+    new Database(dbPath, { readonly: true, strict: true }),
+  );
+  ro.run('PRAGMA query_only=ON');
+  const artistPlan = ro
+    .query<{ detail: string }, [string]>(
+      "EXPLAIN QUERY PLAN SELECT kind, id, data_json FROM catalog WHERE kind = 'artist' AND name_norm IN (SELECT value FROM json_each(?))",
+    )
+    .all(JSON.stringify(['café']))
+    .map((r) => r.detail);
+  expect(
+    artistPlan.some((d) =>
+      d.includes('SEARCH catalog USING INDEX catalog_kind_name_norm'),
+    ),
+  ).toBe(true);
+
+  const trackPlan = ro
+    .query<{ detail: string }, [string]>(
+      "EXPLAIN QUERY PLAN SELECT kind, id, data_json FROM catalog WHERE kind = 'track' AND candidate_key IN (SELECT value FROM json_each(?))",
+    )
+    .all(JSON.stringify([candidatesKey('café', 'artist')]))
+    .map((r) => r.detail);
+  expect(
+    trackPlan.some((d) =>
+      d.includes('SEARCH catalog USING INDEX catalog_kind_candidate_key'),
+    ),
+  ).toBe(true);
+
+  const cases: { name: string; keys: CatalogSelectionKeys }[] = [
+    {
+      name: 'empty',
+      keys: {
+        names: new Set(),
+        candidates: new Set(),
+        uris: new Set(),
+        artistNames: new Set(),
+      },
+    },
+    {
+      name: 'small',
+      keys: {
+        names: new Set(),
+        candidates: new Set(),
+        uris: new Set([`spotify:track:${padId('tr', 1)}`]),
+        artistNames: new Set([normalize('Artist 2')]),
+      },
+    },
+    {
+      name: 'medium',
+      keys: {
+        names: new Set(),
+        candidates: new Set(
+          Array.from({ length: 25 }, (_, idx) =>
+            candidatesKey(`Track ${idx + 1}`, `Artist ${idx + 1}`),
+          ),
+        ),
+        uris: new Set(
+          Array.from(
+            { length: 25 },
+            (_, idx) => `spotify:track:${padId('tr', idx + 26)}`,
+          ),
+        ),
+        artistNames: new Set(
+          Array.from({ length: 20 }, (_, idx) =>
+            normalize(`Artist ${idx + 51}`),
+          ),
+        ),
+      },
+    },
+    {
+      name: 'unicode-nfkc-nfc-and-associations',
+      keys: {
+        names: new Set([
+          JSON.stringify([normalize('café'), normalize('artist')]),
+        ]),
+        candidates: new Set([candidatesKey('café', 'artist')]),
+        uris: new Set(),
+        artistNames: new Set([normalize('café')]),
+      },
+    },
+  ];
+
+  for (const testCase of cases) {
+    const actual = selectCatalog(ro, testCase.keys);
+    const expected = baselineSelectCatalog(db, testCase.keys);
+    expect(JSON.stringify(actual)).toBe(JSON.stringify(expected));
+  }
+
+  // Verify empty selection executes zero catalog queries, and non-empty selection never runs a full catalog scan.
+  const catalogSqls: string[] = [];
+  const origQuery = ro.query.bind(ro);
+  ro.query = ((sql: string) => {
+    if (sql.includes('FROM catalog') && !sql.includes('catalog_associations')) {
+      catalogSqls.push(sql);
+    }
+    return origQuery(sql);
+  }) as typeof ro.query;
+
+  selectCatalog(ro, cases[0].keys);
+  expect(catalogSqls).toEqual([]);
+
+  selectCatalog(ro, cases[1].keys);
+  expect(catalogSqls.length).toBeGreaterThan(0);
+  expect(
+    catalogSqls.some(
+      (sql) =>
+        sql.includes('ORDER BY kind,id') || !sql.includes('WHERE kind ='),
+    ),
+  ).toBe(false);
+
+  // An unrelated malformed row in catalog must not be scanned or parsed by selectCatalog.
+  db.query(
+    'INSERT INTO catalog (kind, id, data_json, name_norm, candidate_key) VALUES (?, ?, ?, ?, ?)',
+  ).run(
+    'track',
+    padId('zz', 99),
+    'malformed JSON',
+    null,
+    '["unrelated","row"]',
+  );
+  const roAfterCorrupt = trackDatabase(
+    new Database(dbPath, { readonly: true, strict: true }),
+  );
+  roAfterCorrupt.run('PRAGMA query_only=ON');
+  expect(
+    roAfterCorrupt
+      .query<{ n: number }, [string]>(
+        "SELECT COUNT(*) AS n FROM catalog WHERE kind = 'track' AND id = ?",
+      )
+      .get(padId('zz', 99))?.n,
+  ).toBe(1);
+  expect(
+    selectCatalog(roAfterCorrupt, cases[1].keys).catalog.length,
+  ).toBeGreaterThan(0);
+  expect(selectCatalog(roAfterCorrupt, cases[0].keys).catalog).toEqual([]);
+
+  // Missing association target throws the exact baseline error.
+  db.query('DELETE FROM catalog WHERE kind = ? AND id = ?').run(
+    'track',
+    assocTargetId,
+  );
+  const roAfterDelete = trackDatabase(
+    new Database(dbPath, { readonly: true, strict: true }),
+  );
+  roAfterDelete.run('PRAGMA query_only=ON');
+  expect(() => selectCatalog(roAfterDelete, cases[3].keys)).toThrow(
+    'A selected display association has no catalog track.',
+  );
+});

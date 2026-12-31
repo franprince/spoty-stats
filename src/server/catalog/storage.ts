@@ -5,6 +5,7 @@ import type {
   CatalogListItem,
   CatalogSource,
 } from '../../shared/types';
+import { catalogLookupKeys } from './lookup-keys';
 import { fieldNames, validId, validate } from './validation';
 import { readRevisionState, readState } from '../database';
 
@@ -164,15 +165,18 @@ export function mergeCatalog(
       next.fetched_at = at;
     const nextRev = bumpCatalogRevision(db);
     const flags = catalogMetadataFlags(next);
+    const lookupKeys = catalogLookupKeys(next);
     db.query(
-      `INSERT INTO catalog (kind, id, data_json, updated_rev, has_image, has_album_id, has_release_date)
-       VALUES (?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO catalog (kind, id, data_json, updated_rev, has_image, has_album_id, has_release_date, name_norm, candidate_key)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(kind, id) DO UPDATE SET
          data_json=excluded.data_json,
          updated_rev=excluded.updated_rev,
          has_image=excluded.has_image,
          has_album_id=excluded.has_album_id,
-         has_release_date=excluded.has_release_date`,
+         has_release_date=excluded.has_release_date,
+         name_norm=excluded.name_norm,
+         candidate_key=excluded.candidate_key`,
     ).run(
       kind,
       id,
@@ -181,6 +185,8 @@ export function mergeCatalog(
       flags.hasImage,
       flags.hasAlbumId,
       flags.hasReleaseDate,
+      lookupKeys.nameNorm,
+      lookupKeys.candidateKey,
     );
     return 1;
   })();
@@ -201,10 +207,11 @@ export function restoreCatalog(db: Database, values: unknown): number {
     const nextRev = Number(readState(db, 'catalog_revision') ?? '0') + 1;
     let added = 0;
     const insert = db.query(
-      'INSERT OR IGNORE INTO catalog (kind,id,data_json,updated_rev,has_image,has_album_id,has_release_date) VALUES (?,?,?,?,?,?,?)',
+      'INSERT OR IGNORE INTO catalog (kind,id,data_json,updated_rev,has_image,has_album_id,has_release_date,name_norm,candidate_key) VALUES (?,?,?,?,?,?,?,?,?)',
     );
     for (const item of items) {
       const flags = catalogMetadataFlags(item);
+      const lookupKeys = catalogLookupKeys(item);
       added += insert.run(
         item.kind,
         item.id,
@@ -213,6 +220,8 @@ export function restoreCatalog(db: Database, values: unknown): number {
         flags.hasImage,
         flags.hasAlbumId,
         flags.hasReleaseDate,
+        lookupKeys.nameNorm,
+        lookupKeys.candidateKey,
       ).changes;
     }
     if (added) bumpCatalogRevision(db);

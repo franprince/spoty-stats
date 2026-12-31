@@ -1,14 +1,22 @@
 @layer sections {
   /* Listening context views: shared by the switcher and its lazy panels. */
+  .context-views-frame {
+    --overflow-fade-bg: var(--bg);
+    justify-self: start;
+    max-width: 100%;
+  }
   .context-views {
-    flex-wrap: wrap;
     justify-self: start;
     max-width: 100%;
   }
   .context-views > button {
-    flex: 1 1 auto;
     min-height: 36px;
     text-transform: none;
+  }
+  @media (min-width: 751px) {
+    .context-views > button {
+      flex: 1 1 auto;
+    }
   }
   .context-view {
     display: grid;
@@ -336,18 +344,6 @@
     .context-months ol {
       padding-left: var(--space-16);
     }
-    .context-views {
-      width: 100%;
-      flex-wrap: nowrap;
-      overflow-x: auto;
-      gap: var(--space-2);
-      padding: var(--space-2);
-    }
-    .context-views > .ui-chip {
-      flex: 1 0 auto;
-      padding: var(--space-6) var(--space-8);
-      white-space: nowrap;
-    }
     .context-evidence tr > th[scope='row'],
     .context-evidence tr > td {
       padding: 0;
@@ -357,9 +353,6 @@
   @media (max-width: 480px) {
     .context-split {
       grid-template-columns: 1fr;
-    }
-    .context-views > .ui-chip {
-      padding: var(--space-6) var(--space-4);
     }
   }
 }

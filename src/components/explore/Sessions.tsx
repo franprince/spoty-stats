@@ -65,9 +65,10 @@ export function Sessions({
 }) {
   const sessions = useQuery({
     queryKey: ['explore-sessions', query],
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       api<ExploreSessions>(
         '/api/explore/sessions?' + new URLSearchParams(query),
+        { signal },
       ),
     enabled: active,
   });

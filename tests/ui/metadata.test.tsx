@@ -916,3 +916,183 @@ it('polls /api/metadata while a single-entity job is running even when backgroun
   await new Promise((resolve) => setTimeout(resolve, 100));
   expect(fetcher.mock.calls.length).toBe(callsAfterFinish);
 });
+
+it.each(['track', 'artist', 'album'] as const)(
+  'prefills saved custom artwork URL, validates blank submits, and supports explicit hide and restore for %s',
+  async (kind) => {
+    const user = userEvent.setup();
+    const savedUrl = 'https://i.scdn.co/image/ab67616d0000b273saved00000000001';
+    const updatedUrl =
+      'https://i.scdn.co/image/ab67616d0000b273updated000000002';
+    const fetcher = vi.fn<
+      (url: string, options?: RequestInit) => Promise<Response>
+    >(async () => new Response(JSON.stringify({ updated: true })));
+    vi.stubGlobal('fetch', fetcher);
+
+    const baseCatalog = {
+      kind,
+      id,
+      name: 'Gamma Knife',
+      image: savedUrl,
+      overrides: { image: savedUrl },
+    };
+    const { rerender, client } = mount(
+      <MetadataControls kind={kind} id={id} catalog={baseCatalog} />,
+    );
+
+    await user.click(screen.getByText('Refresh or correct artwork'));
+    expect(screen.getByText('Custom URL active')).toBeInTheDocument();
+    expect(
+      screen.getByText('Protected from provider refreshes'),
+    ).toBeInTheDocument();
+
+    const input = screen.getByLabelText('Spotify artwork URL');
+    expect(input).toHaveValue(savedUrl);
+
+    const saveButton = screen.getByRole('button', {
+      name: 'Save artwork URL',
+    });
+    const hideButton = screen.getByRole('button', { name: 'Hide artwork' });
+    const restoreButton = screen.getByRole('button', {
+      name: 'Restore Spotify artwork',
+    });
+    expect(hideButton).toBeEnabled();
+    expect(restoreButton).toBeEnabled();
+
+    // Clearing or entering whitespace blocks submission and shows inline validation.
+    await user.clear(input);
+    await user.type(input, '   ');
+    await user.click(saveButton);
+    expect(fetcher).not.toHaveBeenCalled();
+    const validationAlert = screen.getByRole('alert');
+    expect(validationAlert).toHaveTextContent(
+      'Enter a Spotify artwork URL, or click Hide artwork.',
+    );
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    expect(input).toHaveAttribute('aria-describedby', validationAlert.id);
+
+    // Typing a valid URL with surrounding whitespace trims and saves via POST.
+    await user.clear(input);
+    await user.type(input, `  ${updatedUrl}  `);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await user.click(saveButton);
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Custom artwork URL saved; provider refreshes will not replace it.',
+    );
+    expect(input).toHaveValue(updatedUrl);
+    expect(fetcher).toHaveBeenCalledWith(
+      '/api/metadata/artwork',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ kind, id, image: updatedUrl }),
+      }),
+    );
+
+    // Clicking Hide artwork explicitly sends image: null via POST and clears input.
+    await user.click(hideButton);
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Artwork hidden; provider refreshes will not replace it.',
+    );
+    expect(input).toHaveValue('');
+    expect(fetcher).toHaveBeenLastCalledWith(
+      '/api/metadata/artwork',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ kind, id, image: null }),
+      }),
+    );
+
+    // When catalog reflects hidden artwork, badge shows Artwork hidden and Hide artwork is disabled.
+    rerender(
+      <MetadataControls
+        kind={kind}
+        id={id}
+        catalog={{ ...baseCatalog, image: null, overrides: { image: null } }}
+      />,
+    );
+    expect(screen.getByText('Artwork hidden')).toBeInTheDocument();
+    expect(input).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Hide artwork' })).toBeDisabled();
+
+    // Clicking Restore Spotify artwork calls DELETE /api/metadata/artwork.
+    await user.click(
+      screen.getByRole('button', { name: 'Restore Spotify artwork' }),
+    );
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Automatic Spotify artwork restored.',
+    );
+    expect(fetcher).toHaveBeenLastCalledWith(
+      '/api/metadata/artwork',
+      expect.objectContaining({
+        method: 'DELETE',
+        body: JSON.stringify({ kind, id }),
+      }),
+    );
+
+    // When catalog returns to automatic Spotify artwork, badge updates and Restore disappears.
+    rerender(
+      <MetadataControls
+        kind={kind}
+        id={id}
+        catalog={{
+          kind,
+          id,
+          name: 'Gamma Knife',
+          image: savedUrl,
+        }}
+      />,
+    );
+    expect(screen.getByText('Automatic from Spotify')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Restore Spotify artwork' }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Hide artwork' })).toBeEnabled();
+    expect(client).toBeDefined();
+  },
+);
+
+it('syncs the artwork URL input when catalog transitions from automatic to custom override and back', () => {
+  const customUrl = 'https://i.scdn.co/image/ab67616d0000b273sync000000000001';
+  const { rerender } = mount(
+    <MetadataControls
+      kind="track"
+      id={id}
+      catalog={{ kind: 'track', id, name: 'Song', image: null }}
+    />,
+  );
+  const input = screen.getByLabelText('Spotify artwork URL');
+  expect(input).toHaveValue('');
+  expect(screen.getByText('Automatic from Spotify')).toBeInTheDocument();
+
+  rerender(
+    <MetadataControls
+      kind="track"
+      id={id}
+      catalog={{
+        kind: 'track',
+        id,
+        name: 'Song',
+        image: customUrl,
+        overrides: { image: customUrl },
+      }}
+    />,
+  );
+  expect(input).toHaveValue(customUrl);
+  expect(screen.getByText('Custom URL active')).toBeInTheDocument();
+
+  rerender(
+    <MetadataControls
+      kind="track"
+      id={id}
+      catalog={{
+        kind: 'track',
+        id,
+        name: 'Song',
+        image: null,
+        overrides: { image: null },
+      }}
+    />,
+  );
+  expect(input).toHaveValue('');
+  expect(screen.getByText('Artwork hidden')).toBeInTheDocument();
+});

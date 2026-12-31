@@ -20,8 +20,8 @@ const motion = cssFiles.filter((path) =>
 const UI = cssFiles.filter((path) => path.startsWith('src/components/ui/'));
 const normalize = (text: string) => text.trim().replace(/\s+/g, ' ');
 
-function parseSheet(path: string) {
-  const root = parse(read(path), { from: path });
+function parseCss(css: string, from?: string) {
+  const root = parse(css, from ? { from } : undefined);
   const rules: Rule[] = [];
   const declarations: {
     selector: string;
@@ -54,6 +54,8 @@ function parseSheet(path: string) {
   });
   return { root, rules, declarations };
 }
+
+const parseSheet = (path: string) => parseCss(read(path), path);
 
 const styles = new Map(cssFiles.map((path) => [path, parseSheet(path)]));
 const sheet = (path: string) => styles.get(path)!;
@@ -1887,30 +1889,101 @@ it('lets the import retry button wrap long export names inside its spine', () =>
   expect(retryDecls['max-width']).toBe('100%');
 });
 
-it('keeps the listening context view switcher on one scrollable mobile row', () => {
-  const declarations = sheet(
+it('keeps the listening context view switcher on one scrollable mobile row via ui-overflow-fade-frame', () => {
+  const frameDecls = sheet('src/components/ui/overflow-fade.css').declarations;
+  const contextDecls = sheet(
     'src/components/explore/context/context.css',
   ).declarations;
+  const desktopMedia = '@media (min-width: 751px)';
   const mobileMedia = '@media (max-width: 750px)';
   const narrowMedia = '@media (max-width: 480px)';
 
-  const mobileViews = Object.fromEntries(
-    declarations
+  const frameBase = Object.fromEntries(
+    frameDecls
       .filter(
         (d) =>
-          list.comma(d.selector).includes('.context-views') &&
+          d.at.includes('@layer primitives') &&
+          list.comma(d.selector).includes('.ui-overflow-fade-frame') &&
+          !d.at.includes(mobileMedia),
+      )
+      .map((d) => [d.name, d.value]),
+  );
+  expect(frameBase.position).toBe('relative');
+  expect(frameBase['min-width']).toBe('0');
+
+  const frameStart = Object.fromEntries(
+    frameDecls
+      .filter(
+        (d) =>
+          d.at.includes('@layer primitives') &&
+          list
+            .comma(d.selector)
+            .includes('.ui-overflow-fade-frame[data-more-start]::before'),
+      )
+      .map((d) => [d.name, d.value]),
+  );
+  expect(frameStart['pointer-events']).toBe('none');
+  expect(frameStart.inset).toBe('1px auto 1px 1px');
+  expect(frameStart.background).toBe(
+    'linear-gradient( to right, var(--overflow-fade-bg, var(--surface)), transparent )',
+  );
+
+  const frameEnd = Object.fromEntries(
+    frameDecls
+      .filter(
+        (d) =>
+          d.at.includes('@layer primitives') &&
+          list
+            .comma(d.selector)
+            .includes('.ui-overflow-fade-frame[data-more-end]::after'),
+      )
+      .map((d) => [d.name, d.value]),
+  );
+  expect(frameEnd['pointer-events']).toBe('none');
+  expect(frameEnd.inset).toBe('1px 1px 1px auto');
+  expect(frameEnd.background).toBe(
+    'linear-gradient( to left, var(--overflow-fade-bg, var(--surface)), transparent )',
+  );
+
+  const mobileFrame = Object.fromEntries(
+    frameDecls
+      .filter(
+        (d) =>
+          d.at.includes('@layer primitives') &&
+          list.comma(d.selector).includes('.ui-overflow-fade-frame') &&
+          d.at.includes(mobileMedia),
+      )
+      .map((d) => [d.name, d.value]),
+  );
+  expect(mobileFrame.width).toBe('100%');
+
+  const mobileViews = Object.fromEntries(
+    frameDecls
+      .filter(
+        (d) =>
+          d.at.includes('@layer primitives') &&
+          list
+            .comma(d.selector)
+            .includes('.ui-overflow-fade-frame > .ui-chips.is-segmented') &&
           d.at.includes(mobileMedia),
       )
       .map((d) => [d.name, d.value]),
   );
   expect(mobileViews['flex-wrap']).toBe('nowrap');
   expect(mobileViews['overflow-x']).toBe('auto');
+  expect(mobileViews['overscroll-behavior-x']).toBe('contain');
+  expect(mobileViews['scrollbar-width']).toBe('none');
 
   const mobileChip = Object.fromEntries(
-    declarations
+    frameDecls
       .filter(
         (d) =>
-          list.comma(d.selector).includes('.context-views > .ui-chip') &&
+          d.at.includes('@layer primitives') &&
+          list
+            .comma(d.selector)
+            .includes(
+              '.ui-overflow-fade-frame > .ui-chips.is-segmented > .ui-chip',
+            ) &&
           d.at.includes(mobileMedia),
       )
       .map((d) => [d.name, d.value]),
@@ -1918,15 +1991,54 @@ it('keeps the listening context view switcher on one scrollable mobile row', () 
   expect(mobileChip.flex).toBe('1 0 auto');
 
   const narrowChip = Object.fromEntries(
-    declarations
+    frameDecls
       .filter(
         (d) =>
-          list.comma(d.selector).includes('.context-views > .ui-chip') &&
+          d.at.includes('@layer primitives') &&
+          list
+            .comma(d.selector)
+            .includes(
+              '.ui-overflow-fade-frame > .ui-chips.is-segmented > .ui-chip',
+            ) &&
           d.at.includes(narrowMedia),
       )
       .map((d) => [d.name, d.value]),
   );
   expect(narrowChip.padding).toBe('var(--space-6) var(--space-4)');
+
+  const contextFrame = Object.fromEntries(
+    contextDecls
+      .filter((d) => list.comma(d.selector).includes('.context-views-frame'))
+      .map((d) => [d.name, d.value]),
+  );
+  expect(contextFrame['--overflow-fade-bg']).toBe('var(--bg)');
+
+  expect(
+    contextDecls.filter(
+      (d) =>
+        list.comma(d.selector).includes('.context-views') &&
+        d.name === 'flex-wrap',
+    ),
+  ).toEqual([]);
+
+  const contextDesktopButton = Object.fromEntries(
+    contextDecls
+      .filter(
+        (d) =>
+          list.comma(d.selector).includes('.context-views > button') &&
+          d.at.includes(desktopMedia),
+      )
+      .map((d) => [d.name, d.value]),
+  );
+  expect(contextDesktopButton.flex).toBe('1 1 auto');
+  expect(
+    contextDecls.filter(
+      (d) =>
+        list.comma(d.selector).includes('.context-views > button') &&
+        d.name === 'flex' &&
+        !d.at.includes(desktopMedia),
+    ),
+  ).toEqual([]);
 });
 
 it('gives selects in the Favorites horizontal field row auto width so labels stay on one line', () => {
@@ -1960,36 +2072,113 @@ it('gives selects in the Favorites horizontal field row auto width so labels sta
   expect(selectDecls.width).toBe('auto');
 });
 
-it('gives selects in story-panel horizontal field rows auto width so labels stay on one line', () => {
-  const declarations = sheet(
-    'src/components/listening-stories.css',
-  ).declarations;
+type SheetDeclaration = ReturnType<typeof parseCss>['declarations'][number];
+
+const isUpTo480MediaBranch = (branch: string) => {
+  const normalized = normalize(branch).toLowerCase();
+  if (/\b(?:not|or)\b/.test(normalized)) return false;
+  const maxWidth = normalized.match(/\(\s*max-width\s*:\s*([\d.]+)px\s*\)/);
+  if (maxWidth && Number(maxWidth[1]) <= 480) return true;
+  const rangeLte = normalized.match(/\(\s*width\s*<=\s*([\d.]+)px\s*\)/);
+  if (rangeLte && Number(rangeLte[1]) <= 480) return true;
+  const rangeLt = normalized.match(/\(\s*width\s*<\s*([\d.]+)px\s*\)/);
+  if (rangeLt && Number(rangeLt[1]) <= 480) return true;
+  return false;
+};
+
+const isUpTo480Media = (at: string[]) =>
+  at.some((rule) => {
+    if (!rule.startsWith('@media ')) return false;
+    const branches = list.comma(rule.slice('@media '.length));
+    return branches.length > 0 && branches.every(isUpTo480MediaBranch);
+  });
+
+function assertStoryPanelHorizontalFieldRowContract(
+  declarations: SheetDeclaration[],
+) {
+  const above480 = (selector: string) =>
+    declarations.filter(
+      (d) =>
+        d.at.includes('@layer sections') &&
+        !isUpTo480Media(d.at) &&
+        list.comma(d.selector).includes(selector),
+    );
+
+  const labelDecls = above480('.story-panel > .story-fields > label');
   const fieldDecls = Object.fromEntries(
-    declarations
-      .filter(
-        (d) =>
-          d.at.includes('@layer sections') &&
-          list
-            .comma(d.selector)
-            .includes('.story-panel > .story-fields > label'),
-      )
-      .map((d) => [d.name, d.value]),
+    labelDecls.map((d) => [d.name, d.value]),
   );
   expect(fieldDecls['flex-direction']).toBe('row');
   expect(fieldDecls['align-items']).toBe('center');
+  expect(
+    labelDecls.filter(
+      (d) =>
+        (d.name === 'flex-direction' && d.value !== 'row') ||
+        (d.name === 'align-items' && d.value !== 'center'),
+    ),
+  ).toEqual([]);
 
+  const selectRows = above480('.story-panel > .story-fields > label > select');
   const selectDecls = Object.fromEntries(
-    declarations
-      .filter(
-        (d) =>
-          d.at.includes('@layer sections') &&
-          list
-            .comma(d.selector)
-            .includes('.story-panel > .story-fields > label > select'),
-      )
-      .map((d) => [d.name, d.value]),
+    selectRows.map((d) => [d.name, d.value]),
   );
   expect(selectDecls.width).toBe('auto');
+  expect(
+    selectRows.filter((d) => d.name === 'width' && d.value !== 'auto'),
+  ).toEqual([]);
+}
+
+it('gives selects in story-panel horizontal field rows auto width so labels stay on one line', () => {
+  assertStoryPanelHorizontalFieldRowContract(
+    sheet('src/components/listening-stories.css').declarations,
+  );
+});
+
+it('only exempts <= 480px media queries from the story-panel horizontal field row contract', () => {
+  const base = `
+    @layer sections {
+      .story-panel > .story-fields > label {
+        flex-direction: row;
+        align-items: center;
+      }
+      .story-panel > .story-fields > label > select {
+        width: auto;
+      }
+  `;
+
+  const allowedMobile = `${base}
+      @media (max-width: 480px) {
+        .story-panel > .story-fields > label {
+          flex-direction: column;
+          align-items: stretch;
+        }
+        .story-panel > .story-fields > label > select {
+          width: 100%;
+        }
+      }
+    }
+  `;
+  expect(() =>
+    assertStoryPanelHorizontalFieldRowContract(
+      parseCss(allowedMobile).declarations,
+    ),
+  ).not.toThrow();
+
+  for (const override of [
+    `@media (max-width: 750px) { .story-panel > .story-fields > label { flex-direction: column; } }`,
+    `@media (max-width: 481px) { .story-panel > .story-fields > label { align-items: stretch; } }`,
+    `@media (max-width: 750px) { .story-panel > .story-fields > label > select { width: 100%; } }`,
+    `@media (min-width: 481px) { .story-panel > .story-fields > label > select { width: 100%; } }`,
+    `@media (max-width: 480px), (pointer: coarse) { .story-panel > .story-fields > label { flex-direction: column; } }`,
+  ]) {
+    expect(
+      () =>
+        assertStoryPanelHorizontalFieldRowContract(
+          parseCss(`${base}${override}}`).declarations,
+        ),
+      override,
+    ).toThrow();
+  }
 });
 
 it('centralizes three-state horizontal overflow mask-image fades in ui-overflow-fade primitive', () => {
@@ -2021,6 +2210,17 @@ it('centralizes three-state horizontal overflow mask-image fades in ui-overflow-
   ]) {
     expect(
       sheet(path).declarations.filter((d) => d.name === 'mask-image'),
+    ).toEqual([]);
+  }
+
+  for (const path of [
+    'src/components/favorites/rankings.css',
+    'src/components/explore/context/context.css',
+  ]) {
+    expect(
+      sheet(path).declarations.filter((d) =>
+        /\[data-more-(?:start|end)\]::(?:before|after)/.test(d.selector),
+      ),
     ).toEqual([]);
   }
 });

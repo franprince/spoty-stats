@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { ArrowRight, TrendingDown, TrendingUp } from 'lucide-react';
 import { api, number } from '../../api';
+import { searchDelayMs } from '../../retained-query';
 import { isValidIsoDate } from '../../shared/calendar';
 import {
   comparePeriodsKey,
@@ -134,12 +135,19 @@ export function CompareEras({
     useState<ComparePeriods>(initialPeriods);
   const [committedPeriods, setCommittedPeriods] =
     useState<ComparePeriods>(initialPeriods);
+  const committedKey = comparePeriodsKey(committedPeriods);
+  const [lastCommittedKey, setLastCommittedKey] = useState(committedKey);
+  if (committedKey !== lastCommittedKey) {
+    setLastCommittedKey(committedKey);
+    setLeaderFilter('all');
+    setShowAll(false);
+  }
   const seedKey = comparePeriodsKey(validSeed);
   const [lastSeedKey, setLastSeedKey] = useState(seedKey);
   if (active && seedKey !== lastSeedKey) {
     setLastSeedKey(seedKey);
     const next = validSeed ?? defaultPeriods();
-    if (comparePeriodsKey(committedPeriods) !== comparePeriodsKey(next)) {
+    if (committedKey !== comparePeriodsKey(next)) {
       setDraftPeriods(next);
       setCommittedPeriods(next);
     }
@@ -160,14 +168,45 @@ export function CompareEras({
     window.addEventListener('popstate', syncFromUrl);
     return () => window.removeEventListener('popstate', syncFromUrl);
   }, [onPeriodsChange, archiveYear, last]);
-  const updateDraft = (next: ComparePeriods) => {
+  const onPeriodsChangeRef = useRef(onPeriodsChange);
+  useEffect(() => {
+    onPeriodsChangeRef.current = onPeriodsChange;
+  }, [onPeriodsChange]);
+  const commitPeriods = (next: ComparePeriods) => {
+    setCommittedPeriods(next);
+    if (onPeriodsChange) onPeriodsChange(next);
+    else writeUrlCompare(next, 'replace');
+  };
+  const updateImmediate = (next: ComparePeriods) => {
     setDraftPeriods(next);
     if (isValidComparePeriods(next)) {
-      setCommittedPeriods(next);
-      if (onPeriodsChange) onPeriodsChange(next);
-      else writeUrlCompare(next, 'replace');
+      commitPeriods(next);
     }
   };
+  const updateManualDraft = (next: ComparePeriods) => {
+    setDraftPeriods(next);
+  };
+  const draftKey = comparePeriodsKey(draftPeriods);
+  const flushDraft = () => {
+    if (isValidComparePeriods(draftPeriods) && draftKey !== committedKey) {
+      commitPeriods(draftPeriods);
+    }
+  };
+  useEffect(() => {
+    if (
+      !active ||
+      draftKey === committedKey ||
+      !isValidComparePeriods(draftPeriods)
+    ) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      setCommittedPeriods(draftPeriods);
+      if (onPeriodsChangeRef.current) onPeriodsChangeRef.current(draftPeriods);
+      else writeUrlCompare(draftPeriods, 'replace');
+    }, searchDelayMs);
+    return () => clearTimeout(timer);
+  }, [active, draftKey, committedKey, draftPeriods]);
   const eraIssues: Record<Which, EraIssue> = {
     earlier: eraIssueOf(draftPeriods.earlier_from, draftPeriods.earlier_to),
     later: eraIssueOf(draftPeriods.later_from, draftPeriods.later_to),
@@ -178,7 +217,8 @@ export function CompareEras({
   const validCommitted = isValidComparePeriods(committedPeriods);
   const comparison = useQuery({
     queryKey: ['explore-compare', compareQuery.toString()],
-    queryFn: () => api<EraSummary>('/api/explore/compare?' + compareQuery),
+    queryFn: ({ signal }) =>
+      api<EraSummary>('/api/explore/compare?' + compareQuery, { signal }),
     enabled: active && validCommitted,
     placeholderData: keepPreviousData,
   });
@@ -195,7 +235,7 @@ export function CompareEras({
       const year = Number(value.slice('year:'.length));
       if (!Number.isFinite(year)) return;
       const bounds = yearRange(year, archive);
-      updateDraft({
+      updateImmediate({
         ...draftPeriods,
         [`${which}_from`]: bounds.from,
         [`${which}_to`]: bounds.to,
@@ -206,7 +246,7 @@ export function CompareEras({
       const chapterId = value.slice('chapter:'.length);
       const chapter = chapters.find((item) => item.id === chapterId);
       if (!chapter) return;
-      updateDraft({
+      updateImmediate({
         ...draftPeriods,
         [`${which}_from`]: chapter.from_day,
         [`${which}_to`]: chapter.to_day,
@@ -309,20 +349,22 @@ export function CompareEras({
             {comparison.data && <MomentReplay moment={moment} />}
           </div>
           {pairPresets.length > 0 && (
-            <Chips label="Quick era presets" className="duo-presets">
-              {pairPresets.map((preset) => (
-                <Chip
-                  key={preset.id}
-                  selected={
-                    comparePeriodsKey(draftPeriods) ===
-                    comparePeriodsKey(preset.periods)
-                  }
-                  onClick={() => updateDraft(preset.periods)}
-                >
-                  {preset.label}
-                </Chip>
-              ))}
-            </Chips>
+            <div className="duo-presets">
+              <Chips label="Quick era presets" className="is-segmented">
+                {pairPresets.map((preset) => (
+                  <Chip
+                    key={preset.id}
+                    selected={
+                      comparePeriodsKey(draftPeriods) ===
+                      comparePeriodsKey(preset.periods)
+                    }
+                    onClick={() => updateImmediate(preset.periods)}
+                  >
+                    {preset.label}
+                  </Chip>
+                ))}
+              </Chips>
+            </div>
           )}
         </div>
         <div className="duo-decks">
@@ -421,11 +463,15 @@ export function CompareEras({
                         aria-invalid={issue !== null || undefined}
                         aria-describedby={issue !== null ? errorId : undefined}
                         onChange={(event) =>
-                          updateDraft({
+                          updateManualDraft({
                             ...draftPeriods,
                             [`${which}_from`]: event.target.value,
                           })
                         }
+                        onBlur={flushDraft}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter') flushDraft();
+                        }}
                       />
                     </Field>
                     <Field label="Through">
@@ -435,11 +481,15 @@ export function CompareEras({
                         aria-invalid={issue !== null || undefined}
                         aria-describedby={issue !== null ? errorId : undefined}
                         onChange={(event) =>
-                          updateDraft({
+                          updateManualDraft({
                             ...draftPeriods,
                             [`${which}_to`]: event.target.value,
                           })
                         }
+                        onBlur={flushDraft}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter') flushDraft();
+                        }}
                       />
                     </Field>
                   </div>
@@ -459,7 +509,7 @@ export function CompareEras({
                           className="duo-period-swap"
                           focusTargetRef={fromInputRefs[which]}
                           onSwap={() =>
-                            updateDraft({
+                            updateImmediate({
                               ...draftPeriods,
                               [`${which}_from`]: draftPeriods[`${which}_to`],
                               [`${which}_to`]: draftPeriods[`${which}_from`],
@@ -600,7 +650,7 @@ export function CompareEras({
               <div className="explore-leader-toolbar">
                 <Chips
                   label="Filter artist shifts"
-                  className="explore-leader-filters"
+                  className="is-segmented explore-leader-filters"
                 >
                   {LEADER_FILTERS.map((option) => (
                     <Chip

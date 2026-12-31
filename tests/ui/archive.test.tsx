@@ -1218,6 +1218,121 @@ describe('offline app', () => {
     expect(fetcher).not.toHaveBeenCalled();
   });
 
+  it('renders an Empty state instead of the Sources table when sources is empty or undefined', () => {
+    const { container, rerender } = renderWithQuery(
+      <ArchiveCoverage coverage={{ ...coverage, sources: [] }} />,
+    );
+    expect(
+      screen.getByRole('heading', {
+        name: 'No listening sources recorded yet.',
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Import a Spotify export or connect Spotify to see source coverage here.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(container.querySelector('.ui-table-scroll')).toBeNull();
+
+    rerender(
+      <ArchiveCoverage coverage={{ ...coverage, sources: undefined }} />,
+    );
+    expect(
+      screen.getByRole('heading', {
+        name: 'No listening sources recorded yet.',
+      }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+
+  it('wires aria-expanded and aria-controls on the review disclosure toggle', async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ ambiguous: [], rejected: [] }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+      ),
+    );
+    mount(<ArchiveCoverage coverage={{ ...coverage, review: 1 }} />);
+
+    const toggle = screen.getByRole('button', {
+      name: 'Inspect review records',
+    });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    const panelId = toggle.getAttribute('aria-controls');
+    expect(panelId).toBeTruthy();
+    expect(document.getElementById(panelId!)).toBeNull();
+
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(toggle).toHaveAccessibleName('Hide review records');
+    const panel = document.getElementById(panelId!);
+    expect(panel).not.toBeNull();
+    expect(panel).toHaveClass('review-list');
+
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).toHaveAccessibleName('Inspect review records');
+    expect(document.getElementById(panelId!)).toBeNull();
+  });
+
+  it('shows the 100-entry backup footnote only after review records load', async () => {
+    const user = userEvent.setup();
+    const footnotePattern = /Up to 100 entries per category\./;
+    let resolvePending!: (response: Response) => void;
+    let attempt = 0;
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => {
+        attempt += 1;
+        if (attempt === 1) {
+          return new Promise<Response>((resolve) => {
+            resolvePending = resolve;
+          });
+        }
+        return Promise.resolve(
+          new Response(JSON.stringify({ ambiguous: [], rejected: [] }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        );
+      }),
+    );
+
+    mount(<ArchiveCoverage coverage={{ ...coverage, review: 1 }} />);
+    await user.click(
+      screen.getByRole('button', { name: 'Inspect review records' }),
+    );
+
+    expect(screen.getByRole('status')).toHaveTextContent('Loading…');
+    expect(screen.queryByText(footnotePattern)).not.toBeInTheDocument();
+
+    resolvePending(
+      new Response(JSON.stringify({ error: 'Review endpoint unavailable.' }), {
+        status: 500,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+
+    const reviewAlert = await screen.findByRole('alert');
+    expect(reviewAlert).toHaveTextContent('Review endpoint unavailable.');
+    expect(screen.queryByText(footnotePattern)).not.toBeInTheDocument();
+
+    await user.click(
+      within(reviewAlert).getByRole('button', { name: 'Try again' }),
+    );
+    expect(
+      await screen.findByText('No records require review.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText(footnotePattern)).toBeInTheDocument();
+  });
+
   it('does not fetch or poll /api/archive on the access tab', async () => {
     vi.useFakeTimers({
       shouldAdvanceTime: true,

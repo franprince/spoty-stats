@@ -271,6 +271,7 @@ export function openDatabase(
     );
     DROP INDEX IF EXISTS observations_date;
     CREATE INDEX IF NOT EXISTS observations_date_id ON observations(occurred_at, id);
+    CREATE INDEX IF NOT EXISTS observations_source_date_id ON observations(source, occurred_at, id);
     DROP INDEX IF EXISTS observations_match;
     CREATE INDEX IF NOT EXISTS observations_source_match ON observations(source, match_key, occurred_at, id);
     CREATE INDEX IF NOT EXISTS observations_identity ON observations(identity_key);
@@ -342,16 +343,24 @@ export function openDatabase(
       PRIMARY KEY(kind,id)
     );
     INSERT OR IGNORE INTO state VALUES ('catalog_revision', '0');
+    INSERT OR IGNORE INTO state VALUES ('stories_revision', '0');
     INSERT OR IGNORE INTO state VALUES ('associations_revision', '0');
     -- Random per-write lineages let persistent analytics caches outlive restarts:
     -- a restored or replaced archive diverges from any cached history on its next write.
     INSERT OR IGNORE INTO state VALUES ('revision_lineage', lower(hex(randomblob(16))));
     INSERT OR IGNORE INTO state VALUES ('catalog_lineage', lower(hex(randomblob(16))));
+    INSERT OR IGNORE INTO state VALUES ('stories_lineage', lower(hex(randomblob(16))));
     CREATE TRIGGER IF NOT EXISTS rotate_revision_lineage AFTER UPDATE OF value ON state
       WHEN NEW.key IN ('revision','catalog_revision') AND NEW.value IS NOT OLD.value
       BEGIN
         UPDATE state SET value=lower(hex(randomblob(16)))
           WHERE key=CASE NEW.key WHEN 'revision' THEN 'revision_lineage' ELSE 'catalog_lineage' END;
+      END;
+    CREATE TRIGGER IF NOT EXISTS rotate_stories_lineage AFTER UPDATE OF value ON state
+      WHEN NEW.key = 'stories_revision' AND NEW.value IS NOT OLD.value
+      BEGIN
+        UPDATE state SET value=lower(hex(randomblob(16)))
+          WHERE key='stories_lineage';
       END;
     CREATE TABLE IF NOT EXISTS catalog_associations (
       name TEXT NOT NULL, artist TEXT NOT NULL, track_id TEXT NOT NULL,
@@ -442,14 +451,16 @@ function migrateCatalogMetadataColumns(db: Database) {
 export interface RevisionState {
   revision?: string;
   catalog_revision?: string;
+  stories_revision?: string;
   revision_lineage?: string;
   catalog_lineage?: string;
+  stories_lineage?: string;
 }
 
 export function readRevisionState(db: Database): RevisionState {
   const rows = db
     .query<{ key: keyof RevisionState; value: string }, []>(
-      "SELECT key,value FROM state WHERE key IN ('revision','catalog_revision','revision_lineage','catalog_lineage')",
+      "SELECT key,value FROM state WHERE key IN ('revision','catalog_revision','stories_revision','revision_lineage','catalog_lineage','stories_lineage')",
     )
     .all();
   const state: RevisionState = {};
@@ -477,5 +488,10 @@ export function writeState(db: Database, key: string, value: string) {
 export function bumpRevision(db: Database) {
   db.run(
     "UPDATE state SET value=CAST(value AS INTEGER)+1 WHERE key='revision'",
+  );
+}
+export function bumpStoriesRevision(db: Database) {
+  db.run(
+    "UPDATE state SET value=CAST(value AS INTEGER)+1 WHERE key='stories_revision'",
   );
 }

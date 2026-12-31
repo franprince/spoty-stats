@@ -11,6 +11,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { QueryFeedback } from './QueryFeedback';
 import { api, hours } from '../api';
 import { createFormatterCache } from '../shared/intl-cache';
+import type { ListeningExclusion } from '../shared/exclusions';
 import type {
   CatalogItem,
   CatalogKind,
@@ -77,6 +78,7 @@ export function EntityDetails({
   onOpenJourney,
   onOpenActivityDay,
   onOpenLifeChapter,
+  onExcluded,
 }: {
   kind: CatalogKind;
   item: EntityDetailItem;
@@ -87,6 +89,7 @@ export function EntityDetails({
   onOpenJourney?: (artistKey: string) => void;
   onOpenActivityDay?: (day: string) => void;
   onOpenLifeChapter?: (chapterId: string) => void;
+  onExcluded?: (exclusion: ListeningExclusion) => void;
 }) {
   const rootKey = `${kind}:${item.key}`;
   const [nav, setNav] = useState<{
@@ -190,9 +193,10 @@ export function EntityDetails({
 
   const detail = useQuery({
     queryKey: ['entity', current.kind, current.item.key, query],
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       api<Detail>(
         `/api/entity?${query}&kind=${current.kind}&key=${encodeURIComponent(current.item.key)}`,
+        { signal },
       ),
     // When Artist options moves the details to a new key (or the filters
     // change), the deck keeps showing the last details until the new ones
@@ -512,7 +516,11 @@ export function EntityDetails({
                         </ul>
                       </details>
                     )}
-                    {catalog.overrides && <p>Artwork has a manual override.</p>}
+                    {catalog.overrides?.image === null ? (
+                      <p>Artwork is hidden by a manual override.</p>
+                    ) : typeof catalog.overrides?.image === 'string' ? (
+                      <p>Using a custom artwork URL override.</p>
+                    ) : null}
                     {!!catalog.artists?.length && (
                       <p>
                         Credited artists:{' '}
@@ -540,7 +548,7 @@ export function EntityDetails({
                     kind={activeKind as 'track' | 'artist'}
                     identity={data.key}
                     name={data.name}
-                    excluded={close}
+                    excluded={onExcluded ?? close}
                   />
                 )}
               {activeKind === 'track' &&

@@ -64,6 +64,8 @@ const WeekFavorite = lazyWithRetry(
 
 /** The room kept above the deck's heading when it scrolls back (its scroll-margin-top). */
 const HEADING_ROOM = 32;
+/** Wait for a chosen month to settle before requesting its full detail. */
+const MONTH_DETAIL_DELAY_MS = 250;
 
 type Props = FilteredViewProps & {
   timezone: string;
@@ -286,6 +288,20 @@ function HomeView({
     selected && data && !readOnly && !monthHasDetail(data, selected.month),
   );
   const selectedMonthKey = selected?.month ?? '';
+  const [settledMonth, setSettledMonth] = useState('');
+  if (
+    settledMonth &&
+    (!needsMonthDetail || settledMonth !== selectedMonthKey)
+  ) {
+    setSettledMonth('');
+  }
+  useEffect(() => {
+    if (!needsMonthDetail || !selectedMonthKey) return;
+    const timer = window.setTimeout(() => {
+      setSettledMonth(selectedMonthKey);
+    }, MONTH_DETAIL_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [needsMonthDetail, selectedMonthKey]);
   const monthDetail = useQuery({
     queryKey: ['home-timeline', 'month', query, selectedMonthKey],
     queryFn: ({ signal }) =>
@@ -297,7 +313,7 @@ function HomeView({
           }),
         { signal },
       ),
-    enabled: needsMonthDetail,
+    enabled: needsMonthDetail && settledMonth === selectedMonthKey,
     staleTime: Infinity,
   });
   const loadedMonth =
@@ -514,6 +530,7 @@ function HomeView({
           <NowPlayingDeck
             counts={activeMonth ?? data.summary}
             month={selected?.month ?? null}
+            detailReady={monthDetailReady}
             label={label}
             nameId={nameId}
             headingRef={deckHeading}

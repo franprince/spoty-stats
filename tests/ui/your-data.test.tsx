@@ -37,11 +37,20 @@ const mount = (section: string) => {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: string) => {
-      const body = input.startsWith('/api/explore/coverage')
-        ? { first: null, last: null, year: null, days: [], yearSummaries: [] }
-        : input.startsWith('/api/imports')
-          ? { total: 0, imports: [] }
-          : {};
+      const body =
+        input === '/api/archive'
+          ? archivePayload
+          : input.startsWith('/api/explore/coverage')
+            ? {
+                first: null,
+                last: null,
+                year: null,
+                days: [],
+                yearSummaries: [],
+              }
+            : input.startsWith('/api/imports')
+              ? { total: 0, imports: [] }
+              : {};
       return new Response(JSON.stringify(body), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
@@ -53,7 +62,8 @@ const mount = (section: string) => {
       section={section}
       query="timezone=UTC"
       timezone="UTC"
-      report={report}
+      archive={{ first_day: '2026-09-01', last_day: '2026-09-25' }}
+      archiveSettled
     />,
   );
 };

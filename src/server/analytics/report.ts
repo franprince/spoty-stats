@@ -12,7 +12,7 @@ import { reportRankingLimit } from '../../shared/rankings';
 import { createAlbumKeyMemoizer } from '../importer';
 import type { artistResolver } from '../artists';
 import { calendar, shiftDay } from './calendar';
-import type { RankedSelection } from './rankings';
+import { omitArtistKey, type RankedSelection } from './rankings';
 
 function longestObservedStreak(observedDays: string[]): number {
   let streak = 0;
@@ -227,8 +227,8 @@ export function buildDashboardReport({
     period: { from, to },
     coverage,
     summary,
-    tracks: rankings.tracks.slice(0, reportRankingLimit),
+    tracks: rankings.tracks.slice(0, reportRankingLimit).map(omitArtistKey),
     artists: rankings.artists.slice(0, reportRankingLimit),
-    albums: rankings.albums.slice(0, reportRankingLimit),
+    albums: rankings.albums.slice(0, reportRankingLimit).map(omitArtistKey),
   };
 }

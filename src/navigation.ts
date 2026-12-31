@@ -148,8 +148,6 @@ export function viewQuery(query: string, filters: FilterCapabilities) {
 
 type ViewPolicy = {
   filters: FilterCapabilities;
-  report: 'none' | 'dashboard';
-  allowEmpty: boolean;
   layout: 'dashboard' | 'table' | 'story';
   prefetch?: 'timeline' | 'stories';
   /** Shows the archive coverage banner above the view. */
@@ -215,30 +213,20 @@ export function destinationHasMixedFilterScopes(
 }
 const independent: ViewPolicy = {
   filters: allFilters,
-  report: 'none',
-  allowEmpty: true,
   layout: 'dashboard',
   coverageBanner: false,
 };
-const dashboard: ViewPolicy = {
-  ...independent,
-  report: 'dashboard',
-  allowEmpty: false,
-  coverageBanner: true,
-};
-// Views that left the dashboard report but keep its coverage banner and
-// empty-archive onboarding.
+// Views with the archive coverage banner and empty-archive onboarding.
 const reportFree: ViewPolicy = {
   ...independent,
   coverageBanner: true,
   emptyArchiveOnboarding: true,
 };
-// Explore tools that read their own endpoints instead of the report, and still
-// open on the import onboarding while the archive is empty.
+// Explore tools that read their own endpoints and open on the import
+// onboarding while the archive is empty.
 const exploreTool: ViewPolicy = reportFree;
 const views = {
   independent,
-  dashboard,
   exploreTool,
   settings: { ...independent, filters: noFilters },
   timeline: { ...independent, prefetch: 'timeline' },
@@ -246,9 +234,9 @@ const views = {
   topLists: { ...reportFree, layout: 'table' },
   // Soundtrack video manages its own period and always uses music.
   video: { ...reportFree, ownDates: true, filters: noFilters },
-  // On repeat reads /api/on-repeat directly instead of /api/report.
+  // On repeat reads /api/on-repeat directly.
   onRepeat: reportFree,
-  // Weekly favorites reads /api/weekly-favorites directly instead of /api/report.
+  // Weekly favorites reads /api/weekly-favorites directly.
   weekly: reportFree,
   // Spoken content ignores the dashboard's Content filter.
   spoken: {
@@ -330,7 +318,7 @@ export const navigation: {
   },
   {
     id: 'favorites',
-    view: views.dashboard,
+    view: reportFree,
     label: 'Favorites',
     icon: Trophy,
     description: 'Your most played artists, songs and albums.',
@@ -374,7 +362,7 @@ export const navigation: {
   },
   {
     id: 'explore',
-    view: views.dashboard,
+    view: reportFree,
     label: 'Explore',
     icon: Compass,
     description: 'Deeper questions about your listening history.',

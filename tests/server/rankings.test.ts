@@ -1,8 +1,9 @@
-import { afterEach, expect, test } from 'bun:test';
+import { afterEach, expect, spyOn, test } from 'bun:test';
 import { importHistory } from '../../src/server/importer';
 import { createAnalytics } from '../../src/server/analytics';
 import { parseRankingRequest } from '../../src/server/analytics/rankings';
 import { calculationFor } from '../../src/server/analytics-cache/request';
+import * as artistsModule from '../../src/server/artists';
 import { createArtists } from '../../src/server/artists';
 import { createTrackGroups } from '../../src/server/track-groups';
 import { mergeCatalog } from '../../src/server/catalog';
@@ -643,4 +644,167 @@ test('rankings include resolved period, selection totals, and artist_key on trac
     period: { from: '2024-12-01', to: '2024-12-31' },
     selection: { events: 0, measured_ms: 0 },
   });
+});
+
+test('cold rankings capture first-seen artist_key in one pass without leaking to report or on-repeat albums', () => {
+  const db = memory();
+  importHistory(db, 'history.json', [
+    play(9, { ts: '2025-01-10T10:00:00Z', ms_played: 120000 }, 'Jan Artist'),
+    // Same track URI credited first to grouped member Alpha, then to Beta.
+    play(
+      1,
+      {
+        ts: '2025-02-01T10:00:00Z',
+        ms_played: 120000,
+        master_metadata_album_album_name: 'Collab Album',
+      },
+      'Alpha',
+    ),
+    play(
+      1,
+      {
+        ts: '2025-02-02T10:00:00Z',
+        ms_played: 300000,
+        master_metadata_album_album_name: 'Collab Album',
+      },
+      'Beta',
+    ),
+    // Same track URI credited first to First Credit, then twice to Second Credit.
+    play(
+      2,
+      {
+        ts: '2025-02-03T10:00:00Z',
+        ms_played: 50000,
+        master_metadata_album_album_name: 'Split Album',
+      },
+      'First Credit',
+    ),
+    play(
+      2,
+      {
+        ts: '2025-02-04T10:00:00Z',
+        ms_played: 500000,
+        master_metadata_album_album_name: 'Split Album',
+      },
+      'Second Credit',
+    ),
+    play(
+      2,
+      {
+        ts: '2025-02-05T10:00:00Z',
+        ms_played: 500000,
+        master_metadata_album_album_name: 'Split Album',
+      },
+      'Second Credit',
+    ),
+    // Grouped artist album and a null-album track that must not be ranked as an album.
+    play(
+      3,
+      {
+        ts: '2025-02-06T10:00:00Z',
+        ms_played: 180000,
+        master_metadata_album_album_name: 'Shared Album',
+      },
+      'アルファ',
+    ),
+    play(
+      4,
+      {
+        ts: '2025-02-07T10:00:00Z',
+        ms_played: 200000,
+        master_metadata_album_album_name: null,
+      },
+      'No Album Artist',
+    ),
+  ]);
+  const artists = createArtists(db);
+  const group = artists.group({
+    key: 'alpha',
+    revision: artists.configuration('alpha').revision,
+    name: 'My Group',
+    members: ['alpha', 'アルファ'],
+  });
+
+  let resolveArtistCalls = 0;
+  const realArtistResolver = artistsModule.artistResolver;
+  const spy = spyOn(artistsModule, 'artistResolver').mockImplementation(
+    (database) => {
+      const resolve = realArtistResolver(database);
+      return (row) => {
+        resolveArtistCalls++;
+        return resolve(row);
+      };
+    },
+  );
+  try {
+    const analytics = createAnalytics(db);
+    // Cold range=all (8 plays): 8 calls for firstArtistTimestamps + 8 calls for rankSelection.
+    analytics.rankings(filters(), request('tracks'));
+    expect(resolveArtistCalls).toBe(16);
+    // Cached selection serves albums and measured_time without rescanning rows.
+    analytics.rankings(filters(), request('albums'));
+    analytics.rankings(
+      filters(),
+      request('tracks', 0, 50, '', 'measured_time'),
+    );
+    analytics.rankings(
+      filters(),
+      request('albums', 0, 50, '', 'measured_time'),
+    );
+    expect(resolveArtistCalls).toBe(16);
+
+    // Cold custom window (7 plays) with warm firstArtistTimestamps: strictly 1 resolveArtist per row.
+    resolveArtistCalls = 0;
+    const feb = filters('range=custom&from=2025-02-01&to=2025-02-28');
+    const febTracksByEvents = analytics.rankings(feb, request('tracks'));
+    expect(resolveArtistCalls).toBe(7);
+
+    const febTracksByTime = analytics.rankings(
+      feb,
+      request('tracks', 0, 50, '', 'measured_time'),
+    );
+    const febAlbumsByEvents = analytics.rankings(feb, request('albums'));
+    const febAlbumsByTime = analytics.rankings(
+      feb,
+      request('albums', 0, 50, '', 'measured_time'),
+    );
+    const febArtists = analytics.rankings(feb, request('artists'));
+    expect(resolveArtistCalls).toBe(7);
+
+    // First-seen artist_key is preserved across both sort orders for grouped and multi-artist tracks.
+    for (const page of [febTracksByEvents, febTracksByTime]) {
+      const byKey = new Map(page.items.map((item) => [item.key, item]));
+      expect(byKey.get(uri(1))?.artist_key).toBe(group.key);
+      expect(byKey.get(uri(2))?.artist_key).toBe('first credit');
+      expect(byKey.get(uri(3))?.artist_key).toBe(group.key);
+      expect(byKey.get(uri(4))?.artist_key).toBe('no album artist');
+    }
+    for (const page of [febAlbumsByEvents, febAlbumsByTime]) {
+      expect(
+        page.items.find((item) => item.name === 'Shared Album')?.artist_key,
+      ).toBe(group.key);
+      expect(page.items.some((item) => item.artist === 'No Album Artist')).toBe(
+        false,
+      );
+    }
+
+    // /api/rankings?kind=artists, /api/report items, and /api/on-repeat albums omit artist_key.
+    for (const item of febArtists.items) {
+      expect('artist_key' in item).toBe(false);
+    }
+    const report = analytics.dashboard(feb);
+    for (const item of [
+      ...report.tracks,
+      ...report.artists,
+      ...report.albums,
+    ]) {
+      expect('artist_key' in item).toBe(false);
+    }
+    const repeat = analytics.onRepeat(feb);
+    for (const item of [...repeat.artists, ...repeat.albums]) {
+      expect('artist_key' in item).toBe(false);
+    }
+  } finally {
+    spy.mockRestore();
+  }
 });

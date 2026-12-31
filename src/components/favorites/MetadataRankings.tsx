@@ -25,8 +25,13 @@ import {
   hasNarrowedFilters,
   type FilteredViewProps,
 } from '../ui';
+import { recoveringFromGateway } from '../../lib/gateway-retry';
 import { TimeListened } from './TimeListened';
-import { useRankingQuery, useRankingSort } from './ranking-query';
+import {
+  rankingsRecoveryLabel,
+  useRankingQuery,
+  useRankingSort,
+} from './ranking-query';
 import {
   RankingPagination,
   RankingSearchField,
@@ -175,6 +180,9 @@ export function MetadataRankings({
           refetch: rankings.refetch,
         }}
         label="Loading rankings…"
+        recoveryLabel={
+          recoveringFromGateway(rankings) ? rankingsRecoveryLabel : undefined
+        }
         layout="table"
       />
       {coverage && (

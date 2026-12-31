@@ -264,7 +264,7 @@ it('routes Brand clicks from Favorites back to Home without reloading, keeping f
     expect(
       calls.some(
         (u) =>
-          u.startsWith('/api/report?') &&
+          u.startsWith('/api/rankings?') &&
           u.includes('from=2024-01-01') &&
           u.includes('content=all') &&
           u.includes('minimum_ms=30000'),

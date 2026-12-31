@@ -444,6 +444,13 @@ export function createAnalyticsService(
     revision(timezone: string) {
       const { revision, catalog_revision, stories_revision } = readStamp(db);
       const span = recordedSpan(db);
+      const { review, rejected } = db
+        .query<{ review: number; rejected: number }, []>(
+          `SELECT
+            (SELECT COUNT(*) FROM reconciliation WHERE status = 'review') AS review,
+            (SELECT COUNT(*) FROM rejected_records) AS rejected`,
+        )
+        .get()!;
       return {
         revision,
         catalog_revision,
@@ -453,6 +460,10 @@ export function createAnalyticsService(
         day: localDay(timezone, now()),
         first_day: span.first === null ? null : localDay(timezone, span.first),
         last_day: span.last === null ? null : localDay(timezone, span.last),
+        first: span.first === null ? null : new Date(span.first).toISOString(),
+        last: span.last === null ? null : new Date(span.last).toISOString(),
+        review,
+        rejected,
       };
     },
     async artistEntries(

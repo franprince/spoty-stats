@@ -37,30 +37,16 @@ afterEach(() => {
 function Harness({
   kind,
   query = 'timezone=UTC',
-  shouldFetch,
   sort,
   scrollIntoView,
 }: {
   kind: RankingKind;
   query?: string;
-  shouldFetch?: (params: {
-    offset: number;
-    term: string;
-    sort: RankingSort;
-  }) => boolean;
   sort?: RankingSort;
   scrollIntoView?: (options?: ScrollIntoViewOptions) => void;
 }) {
-  const {
-    search,
-    term,
-    offset,
-    onSearchChange,
-    rankings,
-    loaded,
-    tableRef,
-    go,
-  } = useRankingQuery<TestPage>(kind, query, shouldFetch, sort);
+  const { search, term, offset, onSearchChange, rankings, tableRef, go } =
+    useRankingQuery<TestPage>(kind, query, sort);
   const attachRef = (node: HTMLDivElement | null) => {
     tableRef.current = node;
     if (node && scrollIntoView) {
@@ -81,7 +67,9 @@ function Harness({
           term,
           offset,
           label: rankings.data?.label ?? null,
-          loadedLabel: loaded?.label ?? null,
+          loadedLabel: rankings.isPlaceholderData
+            ? null
+            : (rankings.data?.label ?? null),
           placeholder: rankings.isPlaceholderData,
         })}
       </output>
@@ -477,47 +465,6 @@ it('renders RankingSearchField with accessible markup, maxLength, and onChange',
   await user.click(clearBtn);
   expect(onChange).toHaveBeenLastCalledWith('');
   expect(input).toHaveFocus();
-});
-
-it('skips fetching when shouldFetch returns false and fetches when offset or term enables it', async () => {
-  const user = userEvent.setup();
-  const fetcher = vi.fn(async (input: string) => {
-    const url = new URL(input, 'http://local');
-    const kind = url.searchParams.get('kind') as RankingKind;
-    const offset = Number(url.searchParams.get('offset'));
-    const search = url.searchParams.get('search') ?? '';
-    return Response.json({
-      kind,
-      total: 130,
-      offset,
-      label: `${kind}:${offset}:${search}`,
-    });
-  });
-  vi.stubGlobal('fetch', fetcher);
-
-  renderWithQuery(
-    <Harness
-      kind="tracks"
-      shouldFetch={({ offset, term }) => Boolean(term) || offset >= 100}
-    />,
-  );
-
-  // Page 1 (offset 0, empty term) is guarded off.
-  expect(fetcher).not.toHaveBeenCalled();
-  expect(readState().loadedLabel).toBeNull();
-
-  // Typing a search term enables fetching after debounce.
-  await user.type(screen.getByLabelText('Search rankings'), 'rock');
-  await waitFor(() => expect(readState().loadedLabel).toBe('tracks:0:rock'));
-  expect(fetcher).toHaveBeenCalledTimes(1);
-  expect(requests(fetcher)[0].get('search')).toBe('rock');
-  expect(requests(fetcher)[0].get('offset')).toBe('0');
-
-  // Clearing search returns to offset 0, empty term: guarded off again.
-  await user.clear(screen.getByLabelText('Search rankings'));
-  expect(readState().term).toBe('');
-  expect(readState().offset).toBe(0);
-  expect(fetcher).toHaveBeenCalledTimes(1);
 });
 
 it('initializes search from the URL, syncs debounced edits with replaceState, and reacts to popstate', async () => {

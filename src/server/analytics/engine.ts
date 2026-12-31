@@ -61,6 +61,7 @@ import {
 import {
   byEvents,
   byMeasuredTime,
+  omitArtistKey,
   pageRanking,
   rankingSearchText,
   rankSelection,
@@ -87,8 +88,6 @@ export function createAnalytics(db: Database, clock = Date.now) {
     measuredSearchText: Partial<Record<EntityRankingKind, string[]>>;
     /** Counted events and measured time across the selection, built lazily. */
     selection?: RankingSelectionSummary;
-    /** Map from track/album key to resolved artist key, built lazily. */
-    artistKeys?: { tracks: Map<string, string>; albums: Map<string, string> };
   };
   // Full rankings are counted once per selection, then shared by the report
   // and by every page and search of /api/rankings.
@@ -511,7 +510,7 @@ export function createAnalytics(db: Database, clock = Date.now) {
         artist_key: artistKeys.get(track.artist) ?? track.artist,
       })),
       artists: entry.lists.artists.slice(0, 3),
-      albums: entry.lists.albums.slice(0, 3),
+      albums: entry.lists.albums.slice(0, 3).map(omitArtistKey),
     };
   }
   function habits(filters: Filters, now?: number): HabitsReport {
@@ -669,31 +668,8 @@ export function createAnalytics(db: Database, clock = Date.now) {
         events: selected.rows.length,
         measured_ms: entry.lists.artists.reduce((s, a) => s + a.measured_ms, 0),
       });
-      let items = page.items;
-      if (kind !== 'artists' && items.length > 0) {
-        if (!entry.artistKeys) {
-          const tracks = new Map<string, string>();
-          const albums = new Map<string, string>();
-          for (const row of selected.rows) {
-            const aKey = resolveArtist(row).key;
-            const tKey = keyForTrack(row);
-            if (!tracks.has(tKey)) tracks.set(tKey, aKey);
-            if (row.album) {
-              const albKey = albumKey(row.artist, row.album);
-              if (!albums.has(albKey)) albums.set(albKey, aKey);
-            }
-          }
-          entry.artistKeys = { tracks, albums };
-        }
-        const keys = entry.artistKeys[kind];
-        items = items.map((i) => ({
-          ...i,
-          artist_key: keys.get(i.key) ?? i.artist,
-        }));
-      }
       return {
         ...page,
-        items,
         period: { from: selected.from, to: selected.to },
         selection,
       };

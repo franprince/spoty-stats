@@ -23,6 +23,10 @@ export const defaultRevision = {
   day: '2026-06-15',
   first_day: '2024-01-01',
   last_day: '2026-06-15',
+  first: '2024-01-01T00:00:00.000Z',
+  last: '2026-06-15T00:00:00.000Z',
+  review: 0,
+  rejected: 0,
 };
 
 export const defaultCoverage = {

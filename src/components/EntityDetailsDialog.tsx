@@ -1,4 +1,4 @@
-import { memo, Suspense, useLayoutEffect, useRef, useState } from 'react';
+import { memo, Suspense, useLayoutEffect, useRef } from 'react';
 import type { ListeningExclusion } from '../shared/exclusions';
 import type { CatalogKind, EntityDetailItem } from '../shared/types';
 import { lazyWithRetry } from '../lib/lazy-recovery';
@@ -44,16 +44,6 @@ function EntityDetailsDialogImpl({
   const controller = useEntityDetails();
   const openerRef = useRef<HTMLElement | null>(null);
   const wasOpen = useRef(false);
-  const [attemptState, setAttemptState] = useState<{
-    detail: EntityDetailTarget | null;
-    attempt: number;
-  }>({ detail, attempt: detail ? 1 : 0 });
-
-  let openAttempt = attemptState.attempt;
-  if (attemptState.detail !== detail) {
-    openAttempt = detail ? attemptState.attempt + 1 : attemptState.attempt;
-    setAttemptState({ detail, attempt: openAttempt });
-  }
 
   useLayoutEffect(() => {
     if (detail && !wasOpen.current) {
@@ -112,7 +102,7 @@ function EntityDetailsDialogImpl({
       tier="dialog"
       name="Listening details"
       subject="listening details"
-      resetKey={`${detail.kind}:${detail.item.key}:${openAttempt}`}
+      resetKey={`${detail.kind}:${detail.item.key}`}
       returnFocusTo={openerRef}
       onDismiss={onClose}
     >

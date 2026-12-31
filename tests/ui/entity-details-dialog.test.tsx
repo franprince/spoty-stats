@@ -192,15 +192,16 @@ describe('EntityDetailsDialog', () => {
     ).toBeInTheDocument();
   });
 
-  it('resets the error boundary when the same entity is re-selected with a new detail object without closing first', async () => {
+  it('resets the error boundary when switching to a different entity without closing first', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    const item: EntityDetailItem = { key: 'alpha', name: 'Alpha' };
+    const alpha: EntityDetailItem = { key: 'alpha', name: 'Alpha' };
+    const beta: EntityDetailItem = { key: 'beta', name: 'Beta' };
     const onClose = vi.fn();
 
     mockState.shouldThrow = true;
     const { rerender } = render(
       <EntityDetailsDialog
-        detail={{ kind: 'artist', item }}
+        detail={{ kind: 'artist', item: alpha }}
         query="timezone=UTC&range=all&content=music&minimum_ms=0"
         timezone="UTC"
         onClose={onClose}
@@ -213,11 +214,11 @@ describe('EntityDetailsDialog', () => {
       }),
     ).toBeInTheDocument();
 
-    // Passing a new detail target for the exact same kind + key increments resetKey.
+    // Switching to another entity changes resetKey and recovers without closing.
     mockState.shouldThrow = false;
     rerender(
       <EntityDetailsDialog
-        detail={{ kind: 'artist', item }}
+        detail={{ kind: 'artist', item: beta }}
         query="timezone=UTC&range=all&content=music&minimum_ms=0"
         timezone="UTC"
         onClose={onClose}
@@ -225,9 +226,125 @@ describe('EntityDetailsDialog', () => {
     );
 
     expect(
-      await screen.findByRole('dialog', { name: 'Alpha' }),
+      await screen.findByRole('dialog', { name: 'Beta' }),
     ).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('keeps the error dialog visible without reloading or moving focus when rerendered with a new equivalent detail object', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const reload = vi.fn();
+    expect(trySessionReload('entity-details', reload)).toBe(true);
+
+    let loadCalls = 0;
+    let shouldReject = true;
+
+    vi.resetModules();
+    vi.doMock('../../src/components/EntityDetails', () => {
+      loadCalls += 1;
+      if (shouldReject) {
+        return Promise.reject(
+          new TypeError(
+            'Failed to fetch dynamically imported module: /assets/EntityDetails.js',
+          ),
+        );
+      }
+      return Promise.resolve({
+        EntityDetails: ({
+          item: detailItem,
+          close,
+        }: {
+          item: EntityDetailItem;
+          close: () => void;
+        }) => (
+          <div role="dialog" aria-label={detailItem.name}>
+            <span>Loaded after reopen</span>
+            <button onClick={close}>Close</button>
+          </div>
+        ),
+      });
+    });
+
+    try {
+      const { EntityDetailsDialog: FreshEntityDetailsDialog } =
+        await import('../../src/components/EntityDetailsDialog');
+      const onClose = vi.fn();
+      const baseItem: EntityDetailItem = { key: 'nujabes', name: 'Nujabes' };
+
+      const { rerender } = render(
+        <FreshEntityDetailsDialog
+          detail={{ kind: 'artist', item: { ...baseItem } }}
+          query="timezone=UTC&range=all&content=music&minimum_ms=0"
+          timezone="UTC"
+          onClose={onClose}
+        />,
+      );
+
+      const errorDialog = await screen.findByRole('dialog', {
+        name: 'Listening details couldn’t load',
+      });
+      expect(within(errorDialog).getByRole('alert')).toHaveTextContent(
+        'Listening details couldn’t load',
+      );
+      expect(loadCalls).toBe(1);
+
+      const closeButton = within(errorDialog).getByRole('button', {
+        name: 'Close',
+      });
+      closeButton.focus();
+      expect(closeButton).toHaveFocus();
+
+      // Parent rerender creates a brand-new equivalent detail object (as Activity,
+      // Origins, and useInsightEntityDetails do). The failed dialog must stay open
+      // without triggering another load or moving focus.
+      shouldReject = false;
+      rerender(
+        <FreshEntityDetailsDialog
+          detail={{ kind: 'artist', item: { ...baseItem } }}
+          query="timezone=UTC&range=all&content=music&minimum_ms=0"
+          timezone="UTC"
+          onClose={onClose}
+        />,
+      );
+
+      expect(
+        screen.getByRole('dialog', {
+          name: 'Listening details couldn’t load',
+        }),
+      ).toBe(errorDialog);
+      expect(within(errorDialog).getByRole('alert')).toBeInTheDocument();
+      expect(loadCalls).toBe(1);
+      expect(closeButton).toHaveFocus();
+
+      // Closing unmounts the boundary, so reopening the same entity retries cleanly.
+      rerender(
+        <FreshEntityDetailsDialog
+          detail={null}
+          query="timezone=UTC&range=all&content=music&minimum_ms=0"
+          timezone="UTC"
+          onClose={onClose}
+        />,
+      );
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+      rerender(
+        <FreshEntityDetailsDialog
+          detail={{ kind: 'artist', item: { ...baseItem } }}
+          query="timezone=UTC&range=all&content=music&minimum_ms=0"
+          timezone="UTC"
+          onClose={onClose}
+        />,
+      );
+
+      await waitFor(() => {
+        expect(
+          screen.getByRole('dialog', { name: 'Nujabes' }),
+        ).toHaveTextContent('Loaded after reopen');
+      });
+      expect(loadCalls).toBe(2);
+    } finally {
+      vi.doUnmock('../../src/components/EntityDetails');
+    }
   });
 
   it('renders a portalled error dialog on lazy chunk rejection and recovers when Try again resolves', async () => {

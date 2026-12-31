@@ -1,11 +1,20 @@
 import '@testing-library/jest-dom/vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { cleanup, render, screen } from '@testing-library/react';
+import { useState } from 'react';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ESLint } from 'eslint';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { EntityDetailItem } from '../../src/shared/types';
+import { trySessionReload } from '../../src/lib/lazy-recovery';
 
 type ViteManifestEntry = {
   file: string;
@@ -16,20 +25,25 @@ type ViteManifestEntry = {
 
 const manifestPath = resolve(process.cwd(), 'dist/.vite/manifest.json');
 
-const deferred = vi.hoisted(() => {
+const mockState = vi.hoisted(() => {
   let resolve!: (mod: { EntityDetails: unknown }) => void;
   const promise = new Promise<{ EntityDetails: unknown }>((r) => {
     resolve = r;
   });
-  return { promise, resolve };
+  return { promise, resolve, shouldThrow: false };
 });
 
-vi.mock('../../src/components/EntityDetails', () => deferred.promise);
+vi.mock('../../src/components/EntityDetails', () => mockState.promise);
 
-import { EntityDetailsDialog } from '../../src/components/EntityDetailsDialog';
+import {
+  EntityDetailsDialog,
+  type EntityDetailTarget,
+} from '../../src/components/EntityDetailsDialog';
 
 afterEach(() => {
   cleanup();
+  mockState.shouldThrow = false;
+  sessionStorage.clear();
   vi.restoreAllMocks();
 });
 
@@ -70,7 +84,7 @@ describe('EntityDetailsDialog', () => {
     expect(loadingDialog.parentElement).toBe(document.body);
     expect(container).not.toContainElement(status);
 
-    deferred.resolve({
+    mockState.resolve({
       EntityDetails: ({
         kind,
         item: detailItem,
@@ -83,14 +97,19 @@ describe('EntityDetailsDialog', () => {
         query: string;
         timezone: string;
         close: () => void;
-      }) => (
-        <div role="dialog" aria-label={detailItem.name}>
-          <span>
-            {kind}:{detailItem.key}:{timezone}:{query}
-          </span>
-          <button onClick={close}>Close</button>
-        </div>
-      ),
+      }) => {
+        if (mockState.shouldThrow) {
+          throw new Error('INTERNAL_RENDER_CRASH_SECRET');
+        }
+        return (
+          <div role="dialog" aria-label={detailItem.name}>
+            <span>
+              {kind}:{detailItem.key}:{timezone}:{query}
+            </span>
+            <button onClick={close}>Close</button>
+          </div>
+        );
+      },
     });
 
     const dialog = await screen.findByRole('dialog', { name: 'Alpha' });
@@ -99,6 +118,206 @@ describe('EntityDetailsDialog', () => {
     );
     await user.click(screen.getByRole('button', { name: 'Close' }));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders a portalled error dialog on render failure, restores focus on dismiss, and resets when re-selecting the same entity', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const user = userEvent.setup();
+    const item: EntityDetailItem = { key: 'alpha', name: 'Alpha' };
+
+    function Harness() {
+      const [detail, setDetail] = useState<EntityDetailTarget | null>(null);
+      return (
+        <div data-testid="host">
+          <button
+            type="button"
+            onClick={() => setDetail({ kind: 'artist', item })}
+          >
+            Open Alpha
+          </button>
+          <EntityDetailsDialog
+            detail={detail}
+            query="timezone=UTC&range=all&content=music&minimum_ms=0"
+            timezone="UTC"
+            onClose={() => setDetail(null)}
+          />
+        </div>
+      );
+    }
+
+    mockState.shouldThrow = true;
+    const { container } = render(<Harness />);
+    const opener = screen.getByRole('button', { name: 'Open Alpha' });
+    await user.click(opener);
+
+    const errorDialog = await screen.findByRole('dialog', {
+      name: 'Listening details couldn’t load',
+    });
+    expect(errorDialog.parentElement).toBe(document.body);
+    expect(container).not.toContainElement(errorDialog);
+    expect(errorDialog).toContainElement(document.activeElement as HTMLElement);
+    const alert = within(errorDialog).getByRole('alert');
+    expect(alert).toHaveTextContent('Listening details couldn’t load');
+    expect(alert).toHaveTextContent('Your listening data is safe');
+    expect(alert).not.toHaveTextContent('INTERNAL_RENDER_CRASH_SECRET');
+
+    // Escape dismisses and restores focus to the opener button.
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(opener).toHaveFocus();
+
+    // Backdrop click dismisses and restores focus.
+    await user.click(opener);
+    const secondError = await screen.findByRole('dialog', {
+      name: 'Listening details couldn’t load',
+    });
+    fireEvent.click(secondError);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(opener).toHaveFocus();
+
+    // Close button dismisses and restores focus.
+    await user.click(opener);
+    const thirdError = await screen.findByRole('dialog', {
+      name: 'Listening details couldn’t load',
+    });
+    await user.click(within(thirdError).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(opener).toHaveFocus();
+
+    // Re-selecting the same entity after dismissing resets the boundary and loads cleanly.
+    mockState.shouldThrow = false;
+    await user.click(opener);
+    expect(
+      await screen.findByRole('dialog', { name: 'Alpha' }),
+    ).toBeInTheDocument();
+  });
+
+  it('resets the error boundary when the same entity is re-selected with a new detail object without closing first', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const item: EntityDetailItem = { key: 'alpha', name: 'Alpha' };
+    const onClose = vi.fn();
+
+    mockState.shouldThrow = true;
+    const { rerender } = render(
+      <EntityDetailsDialog
+        detail={{ kind: 'artist', item }}
+        query="timezone=UTC&range=all&content=music&minimum_ms=0"
+        timezone="UTC"
+        onClose={onClose}
+      />,
+    );
+
+    expect(
+      await screen.findByRole('dialog', {
+        name: 'Listening details couldn’t load',
+      }),
+    ).toBeInTheDocument();
+
+    // Passing a new detail target for the exact same kind + key increments resetKey.
+    mockState.shouldThrow = false;
+    rerender(
+      <EntityDetailsDialog
+        detail={{ kind: 'artist', item }}
+        query="timezone=UTC&range=all&content=music&minimum_ms=0"
+        timezone="UTC"
+        onClose={onClose}
+      />,
+    );
+
+    expect(
+      await screen.findByRole('dialog', { name: 'Alpha' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('renders a portalled error dialog on lazy chunk rejection and recovers when Try again resolves', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const user = userEvent.setup();
+    const reload = vi.fn();
+    expect(trySessionReload('entity-details', reload)).toBe(true);
+
+    let loadCalls = 0;
+    let shouldReject = true;
+
+    vi.resetModules();
+    vi.doMock('../../src/components/EntityDetails', () => {
+      loadCalls += 1;
+      if (shouldReject) {
+        return Promise.reject(
+          new TypeError(
+            'Failed to fetch dynamically imported module: /assets/EntityDetails.js',
+          ),
+        );
+      }
+      return Promise.resolve({
+        EntityDetails: ({
+          item: detailItem,
+          close,
+        }: {
+          item: EntityDetailItem;
+          close: () => void;
+        }) => (
+          <div role="dialog" aria-label={detailItem.name}>
+            <span>Loaded after chunk retry</span>
+            <button onClick={close}>Close</button>
+          </div>
+        ),
+      });
+    });
+
+    try {
+      const { EntityDetailsDialog: FreshEntityDetailsDialog } =
+        await import('../../src/components/EntityDetailsDialog');
+      const item: EntityDetailItem = { key: 'nujabes', name: 'Nujabes' };
+
+      function Harness() {
+        const [detail, setDetail] = useState<EntityDetailTarget | null>(null);
+        return (
+          <div data-testid="host">
+            <button
+              type="button"
+              onClick={() => setDetail({ kind: 'artist', item })}
+            >
+              Open Nujabes
+            </button>
+            <FreshEntityDetailsDialog
+              detail={detail}
+              query="timezone=UTC&range=all&content=music&minimum_ms=0"
+              timezone="UTC"
+              onClose={() => setDetail(null)}
+            />
+          </div>
+        );
+      }
+
+      const { container } = render(<Harness />);
+      const opener = screen.getByRole('button', { name: 'Open Nujabes' });
+      await user.click(opener);
+
+      const errorDialog = await screen.findByRole('dialog', {
+        name: 'Listening details couldn’t load',
+      });
+      expect(errorDialog.parentElement).toBe(document.body);
+      expect(container).not.toContainElement(errorDialog);
+      expect(within(errorDialog).getByRole('alert')).toHaveTextContent(
+        'Listening details couldn’t load',
+      );
+      expect(loadCalls).toBe(1);
+
+      shouldReject = false;
+      await user.click(
+        within(errorDialog).getByRole('button', { name: 'Try again' }),
+      );
+
+      await waitFor(() => {
+        expect(
+          screen.getByRole('dialog', { name: 'Nujabes' }),
+        ).toHaveTextContent('Loaded after chunk retry');
+      });
+      expect(loadCalls).toBe(2);
+    } finally {
+      vi.doUnmock('../../src/components/EntityDetails');
+    }
   });
 
   it('blocks static EntityDetails imports in src/ except EntityDetailsDialog while allowing type imports from shared/types', async () => {

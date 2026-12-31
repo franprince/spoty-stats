@@ -417,7 +417,6 @@ it('renders Podcasts & audiobooks as a Favorites section', async () => {
   serve(both);
   mount(
     <Favorites
-      report={report}
       query={query}
       section="spoken"
       rankingKind="tracks"

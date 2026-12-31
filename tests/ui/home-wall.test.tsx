@@ -516,6 +516,7 @@ it('keeps opened years open across a period change', async () => {
     within(wall()).queryByRole('button', { name: /^Show all/ }),
   ).toBeNull();
   expect(asked(q('all'))).toBe(1);
+  expect(asked(q('all'), 'wall')).toBe(0);
 });
 
 it('marks the month on the deck', async () => {
@@ -578,4 +579,59 @@ it('follows content and minimum length', async () => {
   await idle();
   for (const filter of [{}, ...filters])
     expect(asked(q('all', filter), 'wall')).toBe(1);
+});
+
+it('fetches the wall when the cached All history overview is invalidated while inactive', async () => {
+  const updated = timeline(
+    RECENT.months.map((m) =>
+      m.month === '2024-06'
+        ? month('2024-06', { leaders: [leader('omega', 35, 0.7)] })
+        : m,
+    ),
+  );
+  let current = RECENT;
+  const calls: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      calls.push(url);
+      return url.startsWith('/api/home-timeline')
+        ? new Response(JSON.stringify(answer(url, current)))
+        : homeReply(url);
+    }),
+  );
+  const client = createQueryClient({
+    defaultOptions: { queries: { retry: 1, staleTime: 30000 } },
+  });
+  stops.push(installAnalyticsFreshness(client));
+
+  const first = renderWithQuery(
+    <Home query={q('all')} timezone="UTC" onPlayStory={vi.fn()} />,
+    client,
+  );
+  await findWall();
+  expect(tile(/^June 2024:/)).toHaveAccessibleName(/^June 2024: GAMMA 34%/);
+
+  // Leave Home so the All history overview is inactive, then change the archive.
+  first.unmount();
+  current = updated;
+  await client.invalidateQueries({ queryKey: ['home-timeline'] });
+  expect(client.getQueryState(['home-timeline', q('all')])?.isInvalidated).toBe(
+    true,
+  );
+
+  // Returning to Home on a 6-month period must fetch the wall rather than
+  // copying the invalidated overview as fresh initialData.
+  renderWithQuery(
+    <Home query={q('6m')} timezone="UTC" onPlayStory={vi.fn()} />,
+    client,
+  );
+  await screen.findByRole('heading', { name: 'Now playing · Last 6 months' });
+  await findWall();
+  await waitFor(() =>
+    expect(
+      calls.filter((url) => url === timelineUrl(q('all'), 'wall')),
+    ).toHaveLength(1),
+  );
+  expect(tile(/^June 2024:/)).toHaveAccessibleName(/^June 2024: OMEGA 70%/);
 });

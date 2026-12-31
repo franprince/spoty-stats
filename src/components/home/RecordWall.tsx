@@ -95,10 +95,21 @@ export function RecordWall({
       ),
     initialData: shared
       ? undefined
-      : () => client.getQueryData<HomeTimelineWall>(['home-timeline', query]),
+      : () => {
+          const state = client.getQueryState<HomeTimelineWall>([
+            'home-timeline',
+            query,
+          ]);
+          return state && !state.isInvalidated ? state.data : undefined;
+        },
     initialDataUpdatedAt: shared
       ? undefined
-      : () => client.getQueryState(['home-timeline', query])?.dataUpdatedAt,
+      : () => {
+          const state = client.getQueryState(['home-timeline', query]);
+          return state && !state.isInvalidated && state.data !== undefined
+            ? state.dataUpdatedAt
+            : undefined;
+        },
     enabled: shared || shown,
     staleTime: Infinity,
   });

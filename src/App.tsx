@@ -400,21 +400,19 @@ function Workspace({
   );
   const archiveEmpty =
     freshness.data?.first_day === null && freshness.data?.last_day === null;
-  // Views with a coverage banner read it from the archive. Empty Home also
-  // reads it to gate the Connect Spotify onboarding link on server config.
+  // Empty Home reads /api/archive to gate the Connect Spotify onboarding link
+  // on server config. Coverage banners read from /api/analytics/revision.
   const archiveCoverage = useQuery({
     queryKey: ['archive'],
-    queryFn: () => api<ArchiveData>('/api/archive'),
-    enabled:
-      authenticated &&
-      (view.coverageBanner || (tab === 'home' && archiveEmpty)),
+    queryFn: ({ signal }) => api<ArchiveData>('/api/archive', { signal }),
+    enabled: authenticated && tab === 'home' && archiveEmpty,
   });
+  const archiveCatalogActive = tab === 'data' && section === 'library';
   const archiveStamp =
     freshness.data &&
     (freshness.data.revision !== undefined ||
-      freshness.data.catalog_revision !== undefined ||
       freshness.data.instance !== undefined)
-      ? `${freshness.data.instance ?? ''}:${freshness.data.revision ?? ''}:${freshness.data.catalog_revision ?? ''}`
+      ? `${freshness.data.instance ?? ''}:${freshness.data.revision ?? ''}`
       : undefined;
   const lastArchiveStamp = useRef<string | undefined>(undefined);
   useEffect(() => {
@@ -426,6 +424,22 @@ function Workspace({
       void client.invalidateQueries({ queryKey: ['archive'] });
     lastArchiveStamp.current = archiveStamp;
   }, [client, archiveStamp]);
+  const catalogRevision = freshness.data?.catalog_revision;
+  const lastCatalogArchiveRevision = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (catalogRevision === undefined) return;
+    if (
+      archiveCatalogActive &&
+      lastCatalogArchiveRevision.current !== undefined &&
+      lastCatalogArchiveRevision.current !== catalogRevision
+    )
+      void client.invalidateQueries({ queryKey: ['archive'] });
+    if (
+      archiveCatalogActive ||
+      lastCatalogArchiveRevision.current === undefined
+    )
+      lastCatalogArchiveRevision.current = catalogRevision;
+  }, [client, archiveCatalogActive, catalogRevision]);
   useEffect(() => {
     if (!authenticated || !customValid) return;
     // Start the page's data alongside its lazy chunks instead of after them.
@@ -1001,7 +1015,20 @@ function Workspace({
         </Suspense>
       </ErrorBoundary>
     );
-  const c = view.coverageBanner ? archiveCoverage.data?.coverage : undefined;
+  const revisionCoverage =
+    freshness.data &&
+    (freshness.data.first !== undefined ||
+      freshness.data.last !== undefined ||
+      freshness.data.review !== undefined ||
+      freshness.data.rejected !== undefined)
+      ? {
+          first: freshness.data.first ?? null,
+          last: freshness.data.last ?? null,
+          review: freshness.data.review ?? 0,
+          rejected: freshness.data.rejected ?? 0,
+        }
+      : undefined;
+  const c = view.coverageBanner ? revisionCoverage : undefined;
   // Habits and Top lists show their own response's window.
   const selectedWindow = !view.filters.period
     ? undefined

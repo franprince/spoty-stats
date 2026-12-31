@@ -69,6 +69,10 @@ function mount(
                   version: 'redis-v1',
                   instance: 'test',
                   day: '2026-09-28',
+                  first: '2025-01-01T00:00:00.000Z',
+                  last: '2026-06-01T00:00:00.000Z',
+                  review: 0,
+                  rejected: 0,
                 }),
               )
             : fetchReport(url),

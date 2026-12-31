@@ -53,7 +53,7 @@ export function useRankingSort() {
   return [sort, setSort] as const;
 }
 
-export function rankingPageQueryKey(
+function rankingPageQueryKey(
   query: string,
   kind: RankingKind,
   sort: RankingSort,
@@ -63,7 +63,7 @@ export function rankingPageQueryKey(
   return ['rankings', query, kind, sort, offset, term] as const;
 }
 
-export function fetchRankingPage<T extends RankingQueryPage>(
+function fetchRankingPage<T extends RankingQueryPage>(
   query: string,
   kind: RankingKind,
   sort: RankingSort,
@@ -125,11 +125,6 @@ export function useRankingPeriod(query: string, enabled: boolean) {
 export function useRankingQuery<T extends RankingQueryPage>(
   kind: RankingKind,
   query: string,
-  shouldFetch: (params: {
-    offset: number;
-    term: string;
-    sort: RankingSort;
-  }) => boolean = () => true,
   sort: RankingSort = 'events',
 ) {
   const [search, setSearch] = useState(() => readUrlParam('search'));
@@ -178,7 +173,6 @@ export function useRankingQuery<T extends RankingQueryPage>(
 
   const rankings = useQuery({
     ...rankingPageQueryOptions<T>(query, kind, sort, offset, term),
-    enabled: shouldFetch({ offset, term, sort }),
     // Keep the previous page of the same filter, ranking, and sort visible while paging or searching.
     placeholderData: (previous, previousQuery) => {
       if (!previous || !previousQuery) return undefined;
@@ -224,7 +218,6 @@ export function useRankingQuery<T extends RankingQueryPage>(
     offset,
     onSearchChange,
     rankings,
-    loaded,
     tableRef,
     go,
   };

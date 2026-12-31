@@ -156,9 +156,15 @@ export function OnThisDay({
       queryKey: ['analytics-revision', timezone],
       exact: true,
     });
-    if (!entry || entry.state.data?.day) return false;
+    if (
+      !entry ||
+      entry.state.data?.day ||
+      entry.state.status !== 'pending' ||
+      entry.state.errorUpdateCount > 0 ||
+      entry.state.fetchFailureCount > 0
+    )
+      return false;
     if (entry.state.fetchStatus === 'fetching') return true;
-    if (entry.state.status !== 'pending') return false;
     if (entry.getObserversCount() > 0) return entry.isActive();
     // On the initial render of a deep link or timezone switch, a parent
     // useAnalyticsFreshness hook has built the cache entry before its observer
@@ -195,7 +201,7 @@ export function OnThisDay({
   const params =
     monthDay && todayDay
       ? `${query}&day=${dayIn(Number(todayDay.slice(0, 4)), monthDay)}`
-      : query;
+      : null;
   useEffect(() => {
     const previous = prevOtherParamsRef.current;
     if (previous && previous !== params) {
@@ -204,8 +210,8 @@ export function OnThisDay({
         exact: true,
       });
     }
-    prevOtherParamsRef.current = monthDay ? params : null;
-  }, [monthDay, params, queryClient]);
+    prevOtherParamsRef.current = params;
+  }, [params, queryClient]);
   useEffect(
     () => () => {
       const active = prevOtherParamsRef.current;
@@ -220,8 +226,8 @@ export function OnThisDay({
   );
   const other = useQuery({
     queryKey: ['on-this-day', params],
-    queryFn: load(params),
-    enabled: !!monthDay,
+    queryFn: load(params ?? query),
+    enabled: !!params,
   });
   const shown = monthDay || waitingForRevision ? other : today;
   const data = shown.data;

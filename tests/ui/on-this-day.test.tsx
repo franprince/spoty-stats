@@ -2125,3 +2125,202 @@ it('falls back to fetching today when mounted standalone with a picked day and n
     '/api/on-this-day?' + query + '&day=2026-06-15',
   ]);
 });
+
+it('keeps the picked date and list visible when analytics-revision retries after an initial error', async () => {
+  reduceMotion();
+  const query = 'range=all&content=music&timezone=UTC';
+  const calls: string[] = [];
+  let revisionAttempts = 0;
+  let resolveRetry!: (res: Response) => void;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((url: string) => {
+      calls.push(url);
+      if (url.startsWith('/api/analytics/revision')) {
+        revisionAttempts += 1;
+        if (revisionAttempts === 1) {
+          return Promise.resolve(response({ error: 'unavailable' }, 503));
+        }
+        return new Promise<Response>((resolve) => {
+          resolveRetry = resolve;
+        });
+      }
+      const day = new URL(url, 'http://local').searchParams.get('day');
+      return Promise.resolve(
+        response(
+          day
+            ? panel({
+                day,
+                today: false,
+                years: [year(2024, { day: '2024-06-15' })],
+              })
+            : panel({
+                day: '2026-12-30',
+                today: true,
+                years: [year(2025, { day: '2025-12-30' })],
+              }),
+        ),
+      );
+    }),
+  );
+  function FreshnessHarness() {
+    useAnalyticsFreshness(true, 'UTC');
+    return (
+      <Moments
+        section="on-this-day"
+        query={query}
+        timezone="UTC"
+        day="06-15"
+        onDayChange={vi.fn()}
+      />
+    );
+  }
+  const client = createQueryClient();
+  renderWithQuery(<FreshnessHarness />, client);
+
+  const region = await onThisDay();
+  expect(
+    await within(region).findByRole('list', {
+      name: 'Every June 15 since 2019',
+    }),
+  ).toBeInTheDocument();
+  expect(region.querySelector('.moments-panel-sub')).toHaveTextContent(
+    /June 15/,
+  );
+  expect(
+    within(region).getByRole('button', { name: 'Today' }),
+  ).not.toBeDisabled();
+
+  // Trigger a subsequent revision retry and keep it pending.
+  act(() => {
+    void client.refetchQueries({
+      queryKey: ['analytics-revision', 'UTC'],
+      exact: true,
+    });
+  });
+  await waitFor(() => expect(revisionAttempts).toBe(2));
+
+  // The picked date, its list, and date controls must remain visible and enabled.
+  expect(
+    within(region).getByRole('list', { name: 'Every June 15 since 2019' }),
+  ).toBeInTheDocument();
+  expect(
+    within(region).queryByRole('list', {
+      name: 'Every December 30 since 2019',
+    }),
+  ).toBeNull();
+  expect(region.querySelector('.moments-panel-sub')).toHaveTextContent(
+    /June 15/,
+  );
+  expect(
+    within(region).getByRole('button', { name: 'Previous day' }),
+  ).not.toBeDisabled();
+  expect(
+    within(region).getByRole('button', { name: 'Choose date, June 15' }),
+  ).not.toBeDisabled();
+  expect(
+    within(region).getByRole('button', { name: 'Today' }),
+  ).not.toBeDisabled();
+  expect(
+    within(region).getByRole('button', { name: 'Next day' }),
+  ).not.toBeDisabled();
+  expect(panelCalls(calls)).toEqual([
+    '/api/on-this-day?' + query,
+    '/api/on-this-day?' + query + '&day=2026-06-15',
+  ]);
+
+  // Clean up pending promise.
+  resolveRetry(
+    response({
+      revision: 1,
+      catalog_revision: 0,
+      stories_revision: 0,
+      version: 'analytics-load-v7',
+      instance: 'server-a',
+      day: '2026-12-30',
+    }),
+  );
+});
+
+it('does not show cached today data while waiting for an initial in-flight analytics-revision query', async () => {
+  reduceMotion();
+  const query = 'range=all&content=music&timezone=UTC';
+  const calls: string[] = [];
+  let resolveRevision!: (res: Response) => void;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((url: string) => {
+      calls.push(url);
+      if (url.startsWith('/api/analytics/revision')) {
+        return new Promise<Response>((resolve) => {
+          resolveRevision = resolve;
+        });
+      }
+      const day = new URL(url, 'http://local').searchParams.get('day');
+      return Promise.resolve(
+        response(
+          panel({
+            day: day ?? '2026-12-30',
+            today: !day,
+            years: [year(2024, { day: '2024-06-15' })],
+          }),
+        ),
+      );
+    }),
+  );
+  function FreshnessHarness() {
+    useAnalyticsFreshness(true, 'UTC');
+    return (
+      <Moments
+        section="on-this-day"
+        query={query}
+        timezone="UTC"
+        day="06-15"
+        onDayChange={vi.fn()}
+      />
+    );
+  }
+  const client = createQueryClient();
+  client.setQueryData(
+    ['on-this-day', query],
+    panel({
+      day: '2026-12-30',
+      today: true,
+      years: [year(2025, { day: '2025-12-30' })],
+    }),
+  );
+  renderWithQuery(<FreshnessHarness />, client);
+
+  await waitFor(() => {
+    expect(calls.some((url) => url.startsWith('/api/analytics/revision'))).toBe(
+      true,
+    );
+  });
+  const region = await onThisDay();
+  expect(
+    within(region).queryByRole('list', {
+      name: 'Every December 30 since 2019',
+    }),
+  ).toBeNull();
+  expect(within(region).getByText('Looking up this date…')).toBeInTheDocument();
+  expect(panelCalls(calls)).toEqual([]);
+
+  resolveRevision(
+    response({
+      revision: 1,
+      catalog_revision: 0,
+      stories_revision: 0,
+      version: 'analytics-load-v7',
+      instance: 'server-a',
+      day: '2026-12-30',
+    }),
+  );
+  expect(
+    await within(region).findByRole('list', {
+      name: 'Every June 15 since 2019',
+    }),
+  ).toBeInTheDocument();
+  expect(panelCalls(calls)).toEqual([
+    '/api/on-this-day?' + query + '&day=2026-06-15',
+  ]);
+});

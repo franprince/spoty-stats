@@ -341,6 +341,8 @@ function Workspace({
   const [signOutError, setSignOutError] = useState(false);
   const [sessionEndReason, setSessionEndReason] =
     useState<SessionEndReason | null>(null);
+  const [retryingSessionError, setRetryingSessionError] =
+    useState<Error | null>(null);
   // Browsers also spell America/Argentina/Buenos_Aires as America/Buenos_Aires.
   // Keep the seeded query key for aliases, but respect a genuinely different zone.
   const [browserZone] = useState(() =>
@@ -969,23 +971,37 @@ function Workspace({
       persistTimezone(value, previousTimezone);
     }
   }
-  if (session.isPending)
+  const sessionError =
+    session.error ?? (session.isFetching ? retryingSessionError : null);
+  if (session.isPending && !sessionError)
     return (
       <main className="login">
         <ThemeToggle {...appearance} />
         <p className="login-line">Opening your archive…</p>
       </main>
     );
-  if (session.error)
+  if (sessionError)
     return (
       <ArchivePoster appearance={appearance}>
         <h1 className="login-title">Archive unavailable</h1>
         <p className="login-line" role="alert">
-          {session.error.message}
+          {sessionError.message}
         </p>
-        <Button onClick={() => void session.refetch()}>Try again</Button>
+        <Button
+          disabled={session.isFetching}
+          aria-busy={session.isFetching || undefined}
+          onClick={() => {
+            if (session.isFetching) return;
+            setRetryingSessionError(sessionError);
+            void session.refetch().finally(() => setRetryingSessionError(null));
+          }}
+        >
+          {session.isFetching ? 'Trying again…' : 'Try again'}
+        </Button>
         <p className="login-line">
-          In development, start both the Vite and Bun servers.
+          {import.meta.env.DEV
+            ? 'In development, start both the Vite and Bun servers.'
+            : 'Check your connection and try again, or reload the page if the problem continues.'}
         </p>
       </ArchivePoster>
     );

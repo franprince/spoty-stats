@@ -122,7 +122,7 @@ export function ListeningContext({
           </div>
         </header>
         <div
-          className="context-views-frame"
+          className="ui-overflow-fade-frame context-views-frame"
           data-more-start={viewsMore.start ? '' : undefined}
           data-more-end={viewsMore.end ? '' : undefined}
         >

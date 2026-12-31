@@ -65,22 +65,13 @@ function makePlay(index: number, offsetSeconds: number) {
 }
 
 function connectSpotify(db: Database) {
-  writeState(
-    db,
-    'spotify_tokens',
-    JSON.stringify({
-      access_token: 'fake-access',
-      refresh_token: 'fake-refresh',
-      expires_at: Date.now() + 3600_000,
-    }),
-  );
+  writeState(db, 'spotify_tokens', 'connected');
   return createSpotify(db, {
-    clientId: 'test-client',
     redirectUri: 'http://127.0.0.1:3005/api/spotify/callback',
   });
 }
 
-const IMAGE_URL = 'https://i.scdn.co/image/ab67616d00001e02abc123';
+const IMAGE_URL = 'https://i.scdn.co/image/syntheticArtwork01';
 
 class MockWorker {
   onmessage: ((event: MessageEvent<MetadataWorkerResponse>) => void) | null =
@@ -347,6 +338,18 @@ describe('dedicated metadata scan worker', () => {
         .map(({ id, n }) => ({ entity_id: id, priority: n })),
     );
 
+    // Verify POST /api/metadata/backlog via HTTP route queues remaining candidates off-thread
+    // (Track 6 plus Track 8, whose Jan 2026 done job is due under Date.now()).
+    const backlogRes = await app.handle(
+      new Request('http://127.0.0.1:3005/api/metadata/backlog', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ limit: 5 }),
+      }),
+    );
+    expect(backlogRes.status).toBe(200);
+    expect(await backlogRes.json()).toEqual({ selected: 2 });
+
     // Verify POST /api/metadata/settings persists settings and returns status asynchronously.
     const settingsRes = await app.handle(
       new Request('http://127.0.0.1:3005/api/metadata/settings', {
@@ -611,7 +614,7 @@ describe('dedicated metadata scan worker', () => {
     await backlogPosted;
 
     // Disconnect Spotify while the worker is computing candidates.
-    db.query("DELETE FROM state WHERE key='spotify_tokens'").run();
+    spotify.disconnect();
     replyBacklog?.();
 
     await expect(backlogPromise).rejects.toThrow(
@@ -623,6 +626,111 @@ describe('dedicated metadata scan worker', () => {
         .get(),
     ).toEqual({ n: 0 });
     expect(readState(db, 'metadata_enabled')).toBeNull();
+  });
+
+  test('refreshes stale worker results when archive or catalog revision shifts mid-flight', async () => {
+    const { db } = fileDatabase('revision-shift.db');
+    importHistory(db, 'rev-1.json', [makePlay(1, 0)]);
+    const scanner = createMetadataScanner(db);
+    const spotify = connectSpotify(db);
+
+    let coverageCalls = 0;
+    let releaseFirstCoverage: (() => void) | undefined;
+    let firstCoverageStarted: (() => void) | undefined;
+    const waitFirstCoverage = new Promise<void>((resolve) => {
+      firstCoverageStarted = resolve;
+    });
+
+    let backlogCalls = 0;
+    let releaseFirstBacklog: (() => void) | undefined;
+    let firstBacklogStarted: (() => void) | undefined;
+    const waitFirstBacklog = new Promise<void>((resolve) => {
+      firstBacklogStarted = resolve;
+    });
+
+    const fakeWorker = new MockWorker((payload, worker) => {
+      if (payload.kind === 'coverage') {
+        coverageCalls++;
+        const snapshot = scanner.coverage();
+        if (coverageCalls === 1) {
+          releaseFirstCoverage = () =>
+            worker.emitMessage({
+              id: payload.id,
+              kind: 'coverage',
+              result: snapshot,
+            });
+          firstCoverageStarted?.();
+        } else {
+          queueMicrotask(() =>
+            worker.emitMessage({
+              id: payload.id,
+              kind: 'coverage',
+              result: snapshot,
+            }),
+          );
+        }
+        return;
+      }
+
+      backlogCalls++;
+      const snapshot = scanner.selectBacklogCandidates(
+        payload.now,
+        payload.limit,
+      );
+      if (backlogCalls === 1) {
+        releaseFirstBacklog = () =>
+          worker.emitMessage({
+            id: payload.id,
+            kind: 'backlog',
+            result: snapshot,
+          });
+        firstBacklogStarted?.();
+      } else {
+        queueMicrotask(() =>
+          worker.emitMessage({
+            id: payload.id,
+            kind: 'backlog',
+            result: snapshot,
+          }),
+        );
+      }
+    });
+
+    const metadata = createMetadata(db, spotify, {
+      worker: { makeWorker: () => fakeWorker as unknown as Worker },
+    });
+    closables.push(metadata);
+
+    // 1. Catalog artwork arrives while coverage scan is in flight -> retries and caches fresh coverage.
+    const statusPromise = metadata.statusAsync();
+    await waitFirstCoverage;
+    mergeCatalog(
+      db,
+      'track',
+      trackId(1),
+      { name: 'Track 1', artist: 'Artist 1', image: IMAGE_URL },
+      'spotify-api',
+    );
+    releaseFirstCoverage?.();
+
+    const freshStatus = await statusPromise;
+    expect(coverageCalls).toBe(2);
+    expect(freshStatus.coverage).toEqual({
+      tracks: 1,
+      events: 1,
+      tracks_with_artwork: 1,
+      events_with_artwork: 1,
+    });
+
+    // 2. Archive revision bumps while backlog scan is in flight -> retries and enqueues new track too.
+    const backlogPromise = metadata.startBacklogAsync(10);
+    await waitFirstBacklog;
+    importHistory(db, 'rev-2.json', [makePlay(2, 10)]);
+    releaseFirstBacklog?.();
+
+    const backlogResult = await backlogPromise;
+    expect(backlogCalls).toBe(2);
+    expect(backlogResult).toEqual({ selected: 2 });
   });
 
   test('enforces bounded worker queue depth, request timeout, and clean shutdown on close()', async () => {

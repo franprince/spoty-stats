@@ -250,7 +250,11 @@ it('keeps the selected coverage day during refresh', async () => {
     vi.fn(() => request.promise.then((response) => response.clone())),
   );
   const { client: cache } = renderWithQuery(
-    <CoverageCalendar active report={report()} />,
+    <CoverageCalendar
+      active
+      archive={{ first_day: '2025-01-01', last_day: '2026-06-01' }}
+      timezone="UTC"
+    />,
     cacheOptions,
   );
   expect(

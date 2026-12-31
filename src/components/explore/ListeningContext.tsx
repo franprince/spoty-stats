@@ -64,6 +64,27 @@ export function ListeningContext({
       '[aria-pressed="true"]',
     );
     if (!viewsNode || !activeChip) return;
+    const maxScroll = Math.max(
+      0,
+      viewsNode.scrollWidth - viewsNode.clientWidth,
+    );
+    if (maxScroll > 0) {
+      if (activeChip === viewsNode.firstElementChild) {
+        if (viewsNode.scrollLeft > 0) {
+          viewsNode.scrollTo?.({ left: 0 });
+        }
+        return;
+      }
+      if (activeChip === viewsNode.lastElementChild) {
+        if (
+          viewsNode.scrollLeft + viewsNode.clientWidth <
+          viewsNode.scrollWidth
+        ) {
+          viewsNode.scrollTo?.({ left: maxScroll });
+        }
+        return;
+      }
+    }
     const frame = viewsNode.getBoundingClientRect();
     const box = activeChip.getBoundingClientRect();
     if (box.left >= frame.left && box.right <= frame.right) return;

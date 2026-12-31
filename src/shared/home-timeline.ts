@@ -5,6 +5,44 @@ import type { StoryAlbum, StoryMedia, StoryValue } from './listening-stories';
  */
 export const homeMonthParam = (value: string | null | undefined) =>
   value && /^\d{4}-\d{2}$/.test(value) ? value : '';
+export const homeTimelineViews = ['full', 'overview', 'wall', 'month'] as const;
+export type HomeTimelineView = (typeof homeTimelineViews)[number];
+export interface HomeTimelineSelection {
+  view: HomeTimelineView;
+  month: string;
+}
+/** Parses `view` and `month` for `/api/home-timeline`; omitted `view` defaults to `full`. */
+export function homeTimelineSelection(
+  params: URLSearchParams,
+): HomeTimelineSelection {
+  const rawView = params.get('view') || 'full';
+  if (!(homeTimelineViews as readonly string[]).includes(rawView))
+    throw new Error('Invalid home timeline view.');
+  const view = rawView as HomeTimelineView;
+  if (view === 'month') {
+    const month = homeMonthParam(params.get('month'));
+    if (!month) throw new Error('Choose a valid month.');
+    return { view, month };
+  }
+  if (view === 'overview') {
+    return { view, month: homeMonthParam(params.get('month')) };
+  }
+  return { view, month: '' };
+}
+/** Appends `view` (when not `full`) and `month` to an existing filter query string. */
+export function homeTimelineQuery(
+  query: string,
+  options: { view?: HomeTimelineView; month?: string } = {},
+): string {
+  const params = new URLSearchParams(query);
+  if (options.view && options.view !== 'full') params.set('view', options.view);
+  else params.delete('view');
+  const month = homeMonthParam(options.month);
+  if (month && (options.view === 'overview' || options.view === 'month'))
+    params.set('month', month);
+  else params.delete('month');
+  return params.toString();
+}
 export interface HomeSong {
   key: string;
   name: string;
@@ -34,13 +72,31 @@ export interface HomeSummary {
   songs: HomeSong[]; // top 5, music only
   albums: StoryAlbum[]; // top 6
 }
-export interface HomeTimeline {
+export interface HomeTimelineWall {
+  view?: HomeTimelineView;
   revision: string;
   period: { from: string | null; to: string | null }; // selection window
   from: string | null; // first counted local day
   to: string | null; // last counted local day
   truncated: boolean;
   months: HomeMonth[];
-  summary: HomeSummary;
   media: Record<string, StoryMedia>; // 'artist:'|'album:'|'track:' + key
+}
+export interface HomeTimeline extends HomeTimelineWall {
+  detail_month?: string;
+  summary: HomeSummary;
+}
+export interface HomeTimelineMonth {
+  view: 'month';
+  revision: string;
+  period: { from: string | null; to: string | null }; // selection window
+  from: string | null; // first counted local day
+  to: string | null; // last counted local day
+  month: HomeMonth | null;
+  media: Record<string, StoryMedia>; // 'artist:'|'album:'|'track:' + key
+}
+/** Whether `timeline` already carries full detail (leaders, songs, albums, media) for `month`. */
+export function monthHasDetail(timeline: HomeTimeline, month: string): boolean {
+  if (timeline.view !== 'overview') return true;
+  return timeline.detail_month === month;
 }

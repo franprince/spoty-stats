@@ -108,6 +108,9 @@ test('only authorized Home requests receive private HTML with escaped data, save
   const data = JSON.parse(
     html.match(/type="application\/json">(.+)<\/script>/)![1],
   );
+  expect(data.timeline.view).toBe('overview');
+  expect(data.timeline.detail_month).toBeUndefined();
+  expect(data.timeline.months[0].songs).toEqual([]);
   expect(data.timeline.summary.songs[0].name).toBe(title);
   expect(data.timeline.from).toBe('2025-12-31');
   expect(data.session.authenticated).toBe(true);
@@ -126,7 +129,11 @@ test('passes a valid ?month= to the server render and drops an invalid one', asy
       html.match(/type="application\/json">(.+)<\/script>/)![1],
     );
   };
-  expect((await bootstrap('/?tab=home&month=2026-01')).month).toBe('2026-01');
+  const withMonth = await bootstrap('/?tab=home&month=2026-01');
+  expect(withMonth.month).toBe('2026-01');
+  expect(withMonth.timeline.view).toBe('overview');
+  expect(withMonth.timeline.detail_month).toBe('2026-01');
+  expect(withMonth.timeline.months[0].songs).toHaveLength(1);
   // The client reads these as the summary, so the server must too.
   for (const month of ['2026-1', '2026-01x', 'latest', ''])
     expect(

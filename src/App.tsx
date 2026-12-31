@@ -49,7 +49,7 @@ import './sign-in.css';
 import type { SessionStatus } from './shared/auth';
 import { parseChapters } from './shared/chapters';
 import type { LifeChapter } from './shared/explore';
-import type { HomeTimeline } from './shared/home-timeline';
+import { homeTimelineQuery, type HomeTimeline } from './shared/home-timeline';
 import type { ListeningStories } from './shared/listening-stories';
 import {
   comparePeriodsKey,
@@ -447,7 +447,11 @@ function Workspace({
       void client.prefetchQuery({
         queryKey: ['home-timeline', query],
         queryFn: ({ signal }) =>
-          api<HomeTimeline>('/api/home-timeline?' + query, { signal }),
+          api<HomeTimeline>(
+            '/api/home-timeline?' +
+              homeTimelineQuery(query, { view: 'overview' }),
+            { signal },
+          ),
       });
     if (view.prefetch === 'stories')
       void client.prefetchQuery({

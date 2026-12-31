@@ -865,7 +865,7 @@ test('startup warms default views, preserves gzip parity and still invalidates o
   });
   expect(cache.stats.computations).toBe(5);
   for (const path of [
-    '/api/home-timeline',
+    '/api/home-timeline?view=overview',
     '/api/report',
     '/api/listening-stories',
     '/api/explore/habits',
@@ -925,7 +925,7 @@ test('a visitor joins an active warm calculation and foreground work precedes th
   });
   const warming = cache.startWarmup();
   await started.promise;
-  const visitor = get(cache, '/api/home-timeline');
+  const visitor = get(cache, '/api/home-timeline?view=overview');
   const foreground = get(cache, '/api/history');
   release.resolve();
   expect((await visitor).status).toBe(200);
@@ -1098,7 +1098,7 @@ test('Home-only startup and idle refresh follow archive, catalog and timezone ch
       await Bun.sleep(10);
     const response = await get(
       cache,
-      '/api/home-timeline?timezone=' + timezone,
+      '/api/home-timeline?timezone=' + timezone + '&view=overview',
     );
     expect(response.headers.get('X-Analytics-Cache')).toBe('hit');
     expect(cache.stats.computations).toBe(count);
@@ -2687,4 +2687,71 @@ test('existing v2 trigger upgrades on open, stories_lineage isolates restored ar
     })(),
   ).toThrow();
   expect(readState(upgraded, 'stories_lineage')).toBe(lineageBeforeRollback);
+});
+
+test('/api/home-timeline separates cache entries by view and month, canonicalizes default full, and rejects invalid params', async () => {
+  const { db } = database();
+  importHistory(db, 'home-views.json', [row(1), row(2)]);
+  const cache = service(db);
+
+  // Default omitted view and explicit view=full share one cache entry.
+  const fullDefault = await get(cache, '/api/home-timeline?timezone=UTC');
+  expect(fullDefault.status).toBe(200);
+  expect(fullDefault.headers.get('X-Analytics-Cache')).toBe('miss');
+  const fullExplicit = await get(
+    cache,
+    '/api/home-timeline?timezone=UTC&view=full',
+  );
+  expect(fullExplicit.status).toBe(200);
+  expect(fullExplicit.headers.get('X-Analytics-Cache')).toBe('hit');
+  const fullBody = await fullDefault.json();
+  expect(fullBody.view).toBeUndefined();
+
+  // overview, overview+month, wall, and month each have separate cache entries.
+  const overview = await get(
+    cache,
+    '/api/home-timeline?timezone=UTC&view=overview',
+  );
+  expect(overview.headers.get('X-Analytics-Cache')).toBe('miss');
+  expect((await overview.json()).view).toBe('overview');
+
+  // Invalid month on overview canonicalizes to plain overview and hits.
+  const overviewBadMonth = await get(
+    cache,
+    '/api/home-timeline?timezone=UTC&view=overview&month=not-a-month',
+  );
+  expect(overviewBadMonth.headers.get('X-Analytics-Cache')).toBe('hit');
+
+  const overviewMonth = await get(
+    cache,
+    '/api/home-timeline?timezone=UTC&view=overview&month=2025-01',
+  );
+  expect(overviewMonth.headers.get('X-Analytics-Cache')).toBe('miss');
+  expect((await overviewMonth.json()).detail_month).toBe('2025-01');
+
+  const wall = await get(cache, '/api/home-timeline?timezone=UTC&view=wall');
+  expect(wall.headers.get('X-Analytics-Cache')).toBe('miss');
+  const wallBody = await wall.json();
+  expect(wallBody.view).toBe('wall');
+  expect(wallBody.summary).toBeUndefined();
+
+  const month = await get(
+    cache,
+    '/api/home-timeline?timezone=UTC&view=month&month=2025-01',
+  );
+  expect(month.headers.get('X-Analytics-Cache')).toBe('miss');
+  expect((await month.json()).view).toBe('month');
+
+  // Invalid view or missing/invalid month on view=month rejects before cache lookup.
+  const beforeInvalid = cache.stats.computations;
+  await expect(
+    get(cache, '/api/home-timeline?timezone=UTC&view=bogus'),
+  ).rejects.toThrow('Invalid home timeline view.');
+  await expect(
+    get(cache, '/api/home-timeline?timezone=UTC&view=month'),
+  ).rejects.toThrow('Choose a valid month.');
+  await expect(
+    get(cache, '/api/home-timeline?timezone=UTC&view=month&month=2025-1'),
+  ).rejects.toThrow('Choose a valid month.');
+  expect(cache.stats.computations).toBe(beforeInvalid);
 });

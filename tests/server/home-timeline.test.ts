@@ -725,3 +725,144 @@ test('byte-for-byte JSON parity when multi-month summary rankings diverge from m
     expect(actual.summary.albums).toHaveLength(6);
   });
 });
+
+test('view projections preserve parity with full and trim months and media accurately', () => {
+  withDb((db) => {
+    const id1 = '1111111111111111111111';
+    const id2 = '2222222222222222222222';
+    const id3 = '3333333333333333333333';
+    const id4 = '4444444444444444444444';
+    importHistory(db, 'views.json', [
+      // Month 1 (2025-01): Alpha leads (3), Beta runner-up (2)
+      {
+        ...event('2025-01-01', 'Alpha', 'Alpha Song 1', 'Alpha Album'),
+        spotify_track_uri: `spotify:track:${id1}`,
+      },
+      {
+        ...event('2025-01-02', 'Alpha', 'Alpha Song 1', 'Alpha Album'),
+        spotify_track_uri: `spotify:track:${id1}`,
+      },
+      {
+        ...event('2025-01-03', 'Alpha', 'Alpha Song 2', 'Alpha Album'),
+        spotify_track_uri: `spotify:track:${id1}`,
+      },
+      {
+        ...event('2025-01-04', 'Beta', 'Beta Song', 'Beta Album'),
+        spotify_track_uri: `spotify:track:${id2}`,
+      },
+      {
+        ...event('2025-01-05', 'Beta', 'Beta Song', 'Beta Album'),
+        spotify_track_uri: `spotify:track:${id2}`,
+      },
+      // Month 2 (2025-02): Gamma leads (2), Delta runner-up (1)
+      {
+        ...event('2025-02-01', 'Gamma', 'Gamma Song', 'Gamma Album'),
+        spotify_track_uri: `spotify:track:${id3}`,
+      },
+      {
+        ...event('2025-02-02', 'Gamma', 'Gamma Song', 'Gamma Album'),
+        spotify_track_uri: `spotify:track:${id3}`,
+      },
+      {
+        ...event('2025-02-03', 'Delta', 'Delta Song', 'Delta Album'),
+        spotify_track_uri: `spotify:track:${id4}`,
+      },
+    ]);
+    const analytics = createAnalytics(db);
+    const home = createHomeTimeline(db, analytics, false);
+    const f = filters();
+
+    const fullDefault = home(f);
+    const fullExplicit = home(f, { view: 'full' });
+    expect(fullExplicit).toEqual(fullDefault);
+    expect('view' in fullDefault).toBe(false);
+    expect('detail_month' in fullDefault).toBe(false);
+
+    // Overview without month: full summary, slim months (leaders[0] only, empty songs/albums), trimmed media.
+    const overview = home(f, { view: 'overview' });
+    expect(overview.view).toBe('overview');
+    expect(overview.detail_month).toBeUndefined();
+    expect(overview.summary).toEqual(fullDefault.summary);
+    expect(overview.truncated).toBe(fullDefault.truncated);
+    expect(overview.months.map((m) => m.month)).toEqual(['2025-01', '2025-02']);
+    for (let i = 0; i < fullDefault.months.length; i++) {
+      const fullM = fullDefault.months[i];
+      const ovM = overview.months[i];
+      expect(ovM.events).toBe(fullM.events);
+      expect(ovM.measured_ms).toBe(fullM.measured_ms);
+      expect(ovM.active_days).toBe(fullM.active_days);
+      expect(ovM.partial).toBe(fullM.partial);
+      expect(ovM.supported).toBe(fullM.supported);
+      expect(ovM.leaders).toEqual(fullM.leaders.slice(0, 1));
+      expect(ovM.songs).toEqual([]);
+      expect(ovM.albums).toEqual([]);
+    }
+    const expectedOverviewMediaKeys = new Set<string>();
+    for (const l of fullDefault.summary.leaders)
+      expectedOverviewMediaKeys.add('artist:' + l.key);
+    for (const s of fullDefault.summary.songs)
+      expectedOverviewMediaKeys.add('track:' + s.key);
+    for (const a of fullDefault.summary.albums)
+      expectedOverviewMediaKeys.add('album:' + a.key);
+    for (const m of fullDefault.months)
+      if (m.leaders[0])
+        expectedOverviewMediaKeys.add('artist:' + m.leaders[0].key);
+    for (const k of Object.keys(overview.media)) {
+      expect(expectedOverviewMediaKeys.has(k)).toBe(true);
+      expect(overview.media[k]).toEqual(fullDefault.media[k]);
+    }
+
+    // Overview with month=2025-02: 2025-02 has full detail, 2025-01 remains slim.
+    const overviewWithMonth = home(f, { view: 'overview', month: '2025-02' });
+    expect(overviewWithMonth.view).toBe('overview');
+    expect(overviewWithMonth.detail_month).toBe('2025-02');
+    expect(overviewWithMonth.months[0].leaders).toEqual(
+      fullDefault.months[0].leaders.slice(0, 1),
+    );
+    expect(overviewWithMonth.months[0].songs).toEqual([]);
+    expect(overviewWithMonth.months[1]).toEqual(fullDefault.months[1]);
+
+    // Wall view: omits summary, slim months, leader artist media only.
+    const wall = home(f, { view: 'wall' });
+    expect(wall.view).toBe('wall');
+    expect('summary' in wall).toBe(false);
+    expect(wall.truncated).toBe(fullDefault.truncated);
+    expect(wall.months).toEqual(overview.months);
+    const expectedWallMediaKeys = new Set(
+      fullDefault.months.flatMap((m) =>
+        m.leaders[0] ? ['artist:' + m.leaders[0].key] : [],
+      ),
+    );
+    for (const k of Object.keys(wall.media)) {
+      expect(expectedWallMediaKeys.has(k)).toBe(true);
+      expect(wall.media[k]).toEqual(fullDefault.media[k]);
+    }
+
+    // Month view: full detail and media for requested month only.
+    const monthDetail = home(f, { view: 'month', month: '2025-02' });
+    expect(monthDetail.view).toBe('month');
+    expect(monthDetail.month).toEqual(fullDefault.months[1]);
+    const expectedMonthMediaKeys = new Set<string>();
+    for (const l of fullDefault.months[1].leaders)
+      expectedMonthMediaKeys.add('artist:' + l.key);
+    for (const s of fullDefault.months[1].songs)
+      expectedMonthMediaKeys.add('track:' + s.key);
+    for (const a of fullDefault.months[1].albums)
+      expectedMonthMediaKeys.add('album:' + a.key);
+    for (const k of Object.keys(monthDetail.media)) {
+      expect(expectedMonthMediaKeys.has(k)).toBe(true);
+      expect(monthDetail.media[k]).toEqual(fullDefault.media[k]);
+    }
+    expect(Object.keys(monthDetail.media)).not.toContain('artist:alpha');
+
+    // Out-of-window month returns month: null and empty media.
+    const missing = home(f, { view: 'month', month: '2020-01' });
+    expect(missing.month).toBeNull();
+    expect(missing.media).toEqual({});
+
+    // Missing/invalid month for view=month throws.
+    expect(() => home(f, { view: 'month', month: '' })).toThrow(
+      'Choose a valid month.',
+    );
+  });
+});

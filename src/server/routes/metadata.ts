@@ -12,7 +12,7 @@ export async function routeMetadata(
 ): Promise<Response | null> {
   const path = url.pathname;
   if (path === '/api/metadata' && req.method === 'GET')
-    return json(metadata.status());
+    return json(await metadata.statusAsync(req.signal));
   if (path === '/api/metadata/resolve' && req.method === 'POST') {
     const body = await req.json();
     return json(
@@ -26,14 +26,16 @@ export async function routeMetadata(
   }
   if (path === '/api/metadata/backlog' && req.method === 'POST') {
     const body = await req.json();
-    return json(metadata.startBacklog(body.limit ?? 100));
+    return json(
+      await metadata.startBacklogAsync(body.limit ?? 100, req.signal),
+    );
   }
   if (path === '/api/metadata/settings' && req.method === 'POST') {
     const body = await req.json();
     if (typeof body.enabled !== 'boolean')
       throw new Error('An enabled flag is required.');
     metadata.configure(body.enabled, body.daily_limit);
-    return json(metadata.status());
+    return json(await metadata.statusAsync(req.signal));
   }
   if (
     path === '/api/metadata/artwork' &&

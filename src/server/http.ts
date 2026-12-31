@@ -7,6 +7,7 @@ import { updatePreferences } from './preferences';
 import { createSpotify, SpotifyError } from './spotify';
 import { createCatalog } from './catalog';
 import { createMetadata } from './metadata';
+import { MetadataWorkerError } from './metadata-worker-client';
 import { ImportJobError, type ImportJobs } from './import-jobs';
 import type { createExports } from './exporter';
 import { createAuth, AuthError } from './auth';
@@ -304,6 +305,7 @@ export function createApp(db: Database, options: Options) {
           ? { error: message, code: error.code }
           : { error: message },
         error instanceof AnalyticsError ||
+          error instanceof MetadataWorkerError ||
           error instanceof ArchiveExportError ||
           error instanceof SpotifyError ||
           error instanceof ImportJobError ||
@@ -314,9 +316,11 @@ export function createApp(db: Database, options: Options) {
           : 400,
         error instanceof AnalyticsError
           ? { 'Retry-After': '1' }
-          : error instanceof ArchiveExportError && error.retryAfter
+          : error instanceof MetadataWorkerError
             ? { 'Retry-After': error.retryAfter }
-            : {},
+            : error instanceof ArchiveExportError && error.retryAfter
+              ? { 'Retry-After': error.retryAfter }
+              : {},
       );
     } finally {
       if (writing) mutations--;
@@ -330,6 +334,7 @@ export function createApp(db: Database, options: Options) {
     },
     close: () => {
       analyticsService.close();
+      metadata.close();
       return archiveExport?.close();
     },
     spotify,

@@ -10,7 +10,6 @@ import {
 } from '../shared/archive-export';
 import type { CatalogItem, CatalogKind, Observation } from '../shared/types';
 import { exportAssociations } from './catalog';
-import { candidatesKey } from './catalog/lookup-keys';
 import { validate } from './catalog/validation';
 import { normalize } from './importer';
 import { exportTrackGroups } from './track-groups';
@@ -97,6 +96,12 @@ async function writeJsonArrayFromQuery(
 
 const namesKey = (name: string, artist: string) =>
   JSON.stringify([normalize(name), normalize(artist)]);
+// Match the broader owner-reviewed edition candidates in createCatalog.
+// Association keys and observation identities continue to use NFC.
+export const candidatesKey = (name: string, artist: string) =>
+  JSON.stringify(
+    [name, artist].map((value) => value.normalize('NFKC').trim().toLowerCase()),
+  );
 
 const TRACK_URI_PREFIX = 'spotify:track:';
 
@@ -116,32 +121,58 @@ function queryCatalogByIds(
     .all(kind, JSON.stringify(list));
 }
 
-function queryArtistsByNameNorm(
+function queryArtistIdsByNames(
   db: Database,
-  names: Iterable<string>,
-): CatalogRow[] {
-  const list = Array.isArray(names) ? names : [...names];
-  if (list.length === 0) return [];
-  return db
-    .query<CatalogRow, [string]>(
-      "SELECT kind, id, data_json FROM catalog WHERE kind = 'artist' AND name_norm IN (SELECT value FROM json_each(?))",
-    )
-    .all(JSON.stringify(list));
+  names: Set<string>,
+  retained: Map<string, CatalogItem>,
+): string[] {
+  if (names.size === 0) return [];
+  const matched: string[] = [];
+  const stmt = db.query<{ id: string; name: unknown }, []>(
+    "SELECT id, CASE WHEN json_valid(data_json) THEN json_extract(data_json, '$.name') END AS name FROM catalog WHERE kind = 'artist'",
+  );
+  try {
+    for (const row of stmt.iterate()) {
+      if (retained.has(`artist:${row.id}`)) continue;
+      if (typeof row.name === 'string' && names.has(normalize(row.name))) {
+        matched.push(row.id);
+      }
+    }
+  } finally {
+    stmt.finalize();
+  }
+  return matched;
 }
 
-function queryTracksByCandidateKey(
+function queryTrackIdsByCandidates(
   db: Database,
-  candidateKeys: Iterable<string>,
-): CatalogRow[] {
-  const list = Array.isArray(candidateKeys)
-    ? candidateKeys
-    : [...candidateKeys];
-  if (list.length === 0) return [];
-  return db
-    .query<CatalogRow, [string]>(
-      "SELECT kind, id, data_json FROM catalog WHERE kind = 'track' AND candidate_key IN (SELECT value FROM json_each(?))",
-    )
-    .all(JSON.stringify(list));
+  candidates: Set<string>,
+  retained: Map<string, CatalogItem>,
+): string[] {
+  if (candidates.size === 0) return [];
+  const matched: string[] = [];
+  const stmt = db.query<{ id: string; name: unknown; artist: unknown }, []>(
+    "SELECT id, CASE WHEN json_valid(data_json) THEN json_extract(data_json, '$.name') END AS name, CASE WHEN json_valid(data_json) THEN json_extract(data_json, '$.artist') END AS artist FROM catalog WHERE kind = 'track'",
+  );
+  try {
+    for (const row of stmt.iterate()) {
+      if (retained.has(`track:${row.id}`)) continue;
+      if (
+        typeof row.name === 'string' &&
+        candidates.has(
+          candidatesKey(
+            row.name,
+            typeof row.artist === 'string' ? row.artist : '',
+          ),
+        )
+      ) {
+        matched.push(row.id);
+      }
+    }
+  } finally {
+    stmt.finalize();
+  }
+  return matched;
 }
 
 type MetadataRow = Pick<
@@ -209,9 +240,19 @@ export function selectCatalog(db: Database, keys: CatalogSelectionKeys) {
   }
   for (const row of queryCatalogByIds(db, 'artist', artistTargets))
     retainRow(row);
-  for (const row of queryArtistsByNameNorm(db, artistNames)) retainRow(row);
   for (const row of queryCatalogByIds(db, 'track', trackIds)) retainRow(row);
-  for (const row of queryTracksByCandidateKey(db, candidates)) retainRow(row);
+  for (const row of queryCatalogByIds(
+    db,
+    'artist',
+    queryArtistIdsByNames(db, artistNames, retained),
+  ))
+    retainRow(row);
+  for (const row of queryCatalogByIds(
+    db,
+    'track',
+    queryTrackIdsByCandidates(db, candidates, retained),
+  ))
+    retainRow(row);
   for (const id of targets)
     if (!retained.has(`track:${id}`))
       throw new Error('A selected display association has no catalog track.');

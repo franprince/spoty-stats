@@ -2,8 +2,6 @@ import { Database } from 'bun:sqlite';
 import { existsSync, mkdirSync, realpathSync } from 'node:fs';
 import { basename, dirname, resolve, sep } from 'node:path';
 import { tmpdir } from 'node:os';
-import { isRecord } from '../shared/guards';
-import { catalogLookupKeys } from './catalog/lookup-keys';
 import { allowedLabels, contextFields } from './context-fields';
 
 export const BACKFILL_OBSERVATION_ARRIVALS_SQL = `
@@ -342,8 +340,6 @@ export function openDatabase(
       has_image INTEGER NOT NULL DEFAULT 0,
       has_album_id INTEGER NOT NULL DEFAULT 0,
       has_release_date INTEGER NOT NULL DEFAULT 0,
-      name_norm TEXT,
-      candidate_key TEXT,
       PRIMARY KEY(kind,id)
     );
     INSERT OR IGNORE INTO state VALUES ('catalog_revision', '0');
@@ -417,7 +413,6 @@ export function openDatabase(
     'CREATE INDEX IF NOT EXISTS catalog_updated_rev ON catalog(updated_rev)',
   );
   migrateCatalogMetadataColumns(db);
-  migrateCatalogLookupColumns(db);
   syncObservationContext(db);
   return db;
 }
@@ -450,54 +445,6 @@ function migrateCatalogMetadataColumns(db: Database) {
   }
   db.run(
     'CREATE INDEX IF NOT EXISTS catalog_kind_image_id ON catalog(kind, has_image, id)',
-  );
-}
-
-function migrateCatalogLookupColumns(db: Database) {
-  const columns = new Set(
-    db
-      .query<{ name: string }, []>('PRAGMA table_info(catalog)')
-      .all()
-      .map((column) => column.name),
-  );
-  const missing: string[] = [];
-  if (!columns.has('name_norm')) missing.push('name_norm');
-  if (!columns.has('candidate_key')) missing.push('candidate_key');
-  if (missing.length > 0) {
-    db.transaction(() => {
-      for (const column of missing) {
-        db.run(`ALTER TABLE catalog ADD COLUMN ${column} TEXT`);
-      }
-      const rows = db
-        .query<{ kind: string; id: string; data_json: string }, []>(
-          "SELECT kind, id, data_json FROM catalog WHERE kind IN ('artist', 'track')",
-        )
-        .all();
-      const update = db.query(
-        'UPDATE catalog SET name_norm = ?, candidate_key = ? WHERE kind = ? AND id = ?',
-      );
-      for (const row of rows) {
-        let parsed: unknown;
-        try {
-          parsed = JSON.parse(row.data_json);
-        } catch {
-          continue;
-        }
-        if (!isRecord(parsed)) continue;
-        const { nameNorm, candidateKey } = catalogLookupKeys({
-          kind: row.kind as 'artist' | 'track',
-          name: typeof parsed.name === 'string' ? parsed.name : '',
-          artist: typeof parsed.artist === 'string' ? parsed.artist : '',
-        });
-        update.run(nameNorm, candidateKey, row.kind, row.id);
-      }
-    })();
-  }
-  db.run(
-    "CREATE INDEX IF NOT EXISTS catalog_kind_name_norm ON catalog(kind, name_norm) WHERE kind = 'artist'",
-  );
-  db.run(
-    "CREATE INDEX IF NOT EXISTS catalog_kind_candidate_key ON catalog(kind, candidate_key) WHERE kind = 'track'",
   );
 }
 

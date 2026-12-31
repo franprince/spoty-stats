@@ -99,9 +99,11 @@ function EntityDetailsDialogImpl({
 
   return (
     <ErrorBoundary
-      tier="widget"
+      tier="dialog"
       name="Listening details"
+      subject="listening details"
       resetKey={`${detail.kind}:${detail.item.key}`}
+      returnFocusTo={openerRef}
       onDismiss={onClose}
     >
       <Suspense

@@ -40,6 +40,12 @@ export const rankingSearchLimit = 100;
 export interface RankedItem extends Ranking {
   /** 1-based position in the full, unsearched ordering of the selection. */
   rank: number;
+  /** Artist ranking key for track and album entries, giving one artist identity everywhere. */
+  artist_key?: string;
+}
+export interface RankingSelectionSummary {
+  events: number;
+  measured_ms: number;
 }
 export interface RankingPage {
   kind: RankingKind;
@@ -48,4 +54,8 @@ export interface RankingPage {
   offset: number;
   limit: number;
   items: RankedItem[];
+  /** Resolved local calendar bounds of the selection. */
+  period?: { from: string | null; to: string | null };
+  /** Counted events and measured time across the selection. */
+  selection?: RankingSelectionSummary;
 }

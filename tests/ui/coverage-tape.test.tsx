@@ -11,7 +11,8 @@ import userEvent from '@testing-library/user-event';
 import { onlineManager } from '@tanstack/react-query';
 import '@testing-library/jest-dom/vitest';
 import type { CoverageDayRecord } from '../../src/shared/explore';
-import type { DashboardReport } from '../../src/shared/types';
+import type { Coverage } from '../../src/shared/types';
+import type { RecordedSpan } from '../../src/components/filters/period-years';
 import { CoverageCalendar } from '../../src/components/explore/CoverageCalendar';
 import {
   dayLevel,
@@ -21,7 +22,6 @@ import {
 } from '../../src/components/explore/coverage-tape';
 import { MOMENT_MS } from '../../src/components/motion/useMoment';
 import { json, renderWithQuery } from './fixtures/query-harness';
-import { report } from './fixtures/report';
 
 vi.mock('../../src/components/explore/coverage-tape', { spy: true });
 const actualTape = await vi.importActual<
@@ -146,27 +146,31 @@ describe('gapWords', () => {
 // The report's coverage gives UTC instants; the coverage API, local days.
 const FIRST = '2024-03-01';
 const LAST = '2026-01-10';
-const tapeReport: DashboardReport = {
-  ...report,
-  coverage: {
-    ...report.coverage,
-    first: '2024-03-01T09:00:00.000Z',
-    last: '2026-01-10T20:00:00.000Z',
-    sources: [
-      {
-        source: 'extended',
-        count: 12,
-        first: '2024-03-01T09:00:00.000Z',
-        last: '2026-01-10T20:00:00.000Z',
-      },
-      {
-        source: 'recent',
-        count: 1,
-        first: '2026-01-04T08:00:00.000Z',
-        last: '2026-01-04T08:00:00.000Z',
-      },
-    ],
+type TapeSource = {
+  archive: RecordedSpan;
+  timezone: string;
+  sources: Coverage['sources'];
+};
+const tapeSource: TapeSource = {
+  timezone: 'UTC',
+  archive: {
+    first_day: '2024-03-01T09:00:00.000Z',
+    last_day: '2026-01-10T20:00:00.000Z',
   },
+  sources: [
+    {
+      source: 'extended',
+      count: 12,
+      first: '2024-03-01T09:00:00.000Z',
+      last: '2026-01-10T20:00:00.000Z',
+    },
+    {
+      source: 'recent',
+      count: 1,
+      first: '2026-01-04T08:00:00.000Z',
+      last: '2026-01-04T08:00:00.000Z',
+    },
+  ],
 };
 const answers: Record<string, CoverageDayRecord[]> = {
   '2024': [on('2024-03-01', 3), on('2024-03-02')],
@@ -264,7 +268,7 @@ const respondCoverage =
   };
 function mount(
   respond: (url: string) => Promise<Response> = respondCoverage(),
-  shown: DashboardReport = tapeReport,
+  shown: TapeSource = tapeSource,
   year?: number | null,
   onOpenActivityDay?: (day: string) => void,
 ) {
@@ -279,7 +283,9 @@ function mount(
   const view = renderWithQuery(
     <CoverageCalendar
       active
-      report={shown}
+      archive={shown.archive}
+      timezone={shown.timezone}
+      sources={shown.sources}
       year={year}
       onOpenActivityDay={onOpenActivityDay}
     />,
@@ -415,7 +421,9 @@ describe('Coverage as tape', () => {
       return (
         <CoverageCalendar
           active
-          report={tapeReport}
+          archive={tapeSource.archive}
+          timezone={tapeSource.timezone}
+          sources={tapeSource.sources}
           year={year}
           onYearChange={setYear}
         />
@@ -448,7 +456,7 @@ describe('Coverage as tape', () => {
   });
 
   it('omits out-of-bounds initial years from the compact request', async () => {
-    const { requests } = mount(respondCoverage(), tapeReport, 1800);
+    const { requests } = mount(respondCoverage(), tapeSource, 1800);
     await tower();
     expect(requests[0]).toBe('/api/explore/coverage?timezone=UTC&compact=1');
   });
@@ -634,14 +642,10 @@ describe('Coverage as tape', () => {
   });
 
   it('renders an empty archive without triggering a per-year request', async () => {
-    const emptyReport: DashboardReport = {
-      ...tapeReport,
-      coverage: {
-        ...tapeReport.coverage,
-        first: null,
-        last: null,
-        sources: [],
-      },
+    const emptySource: TapeSource = {
+      ...tapeSource,
+      archive: { first_day: null, last_day: null },
+      sources: [],
     };
     const { requests } = mount(
       async () =>
@@ -652,7 +656,7 @@ describe('Coverage as tape', () => {
           days: [],
           yearSummaries: [],
         }),
-      emptyReport,
+      emptySource,
     );
     await tower();
     expect(document.querySelector('.cov-loaded')).toBeInTheDocument();
@@ -753,7 +757,7 @@ describe('Coverage as tape', () => {
   it('links recorded days to Activity for that single day and omits the link for blank or off-tape days', async () => {
     const user = userEvent.setup();
     const onOpenActivityDay = vi.fn();
-    mount(respondCoverage(), tapeReport, undefined, onOpenActivityDay);
+    mount(respondCoverage(), tapeSource, undefined, onOpenActivityDay);
     await tower();
 
     await user.click(dayButton('2026-01-04: 2 records'));
@@ -882,12 +886,11 @@ describe('Coverage as tape', () => {
   });
 
   it('collapses a single off-tape month without repeating the month name', async () => {
-    const singleOffReport: DashboardReport = {
-      ...tapeReport,
-      coverage: {
-        ...tapeReport.coverage,
-        first: '2026-01-01T12:00:00.000Z',
-        last: '2026-11-20T12:00:00.000Z',
+    const singleOffSource: TapeSource = {
+      ...tapeSource,
+      archive: {
+        first_day: '2026-01-01T12:00:00.000Z',
+        last_day: '2026-11-20T12:00:00.000Z',
       },
     };
     mount(
@@ -896,7 +899,7 @@ describe('Coverage as tape', () => {
         '2026-01-01',
         '2026-11-20',
       ),
-      singleOffReport,
+      singleOffSource,
     );
     await tower();
     expect(monthTape('November')).toHaveTextContent('1 of 20 days');
@@ -1058,10 +1061,10 @@ describe('Coverage across time zones', () => {
     timezone: string,
     first: string,
     last: string,
-  ): DashboardReport => ({
-    ...tapeReport,
-    filters: { ...tapeReport.filters, timezone },
-    coverage: { ...tapeReport.coverage, first, last, sources: [] },
+  ): TapeSource => ({
+    timezone,
+    archive: { first_day: first, last_day: last },
+    sources: [],
   });
   const local = (
     first: string,
@@ -1273,12 +1276,11 @@ describe('Coverage for keyboards and screen readers', () => {
 
   it('clamps PageDown from January 31 to February 29 in a leap year when January and February are on the tape', async () => {
     const user = userEvent.setup();
-    const leapReport: DashboardReport = {
-      ...tapeReport,
-      coverage: {
-        ...tapeReport.coverage,
-        first: '2024-01-01T12:00:00.000Z',
-        last: '2024-12-31T12:00:00.000Z',
+    const leapSource: TapeSource = {
+      ...tapeSource,
+      archive: {
+        first_day: '2024-01-01T12:00:00.000Z',
+        last_day: '2024-12-31T12:00:00.000Z',
       },
     };
     mount(
@@ -1287,7 +1289,7 @@ describe('Coverage for keyboards and screen readers', () => {
         '2024-01-01',
         '2024-12-31',
       ),
-      leapReport,
+      leapSource,
     );
     await tower();
     await monthsHeading(2024);
@@ -1373,12 +1375,11 @@ describe('Coverage for keyboards and screen readers', () => {
 
 describe('Coverage of a long archive', () => {
   // Twelve years, 6 September 2015 to 20 November 2026, a record in each.
-  const longReport: DashboardReport = {
-    ...tapeReport,
-    coverage: {
-      ...tapeReport.coverage,
-      first: '2015-09-06T12:00:00.000Z',
-      last: '2026-11-20T12:00:00.000Z',
+  const longSource: TapeSource = {
+    ...tapeSource,
+    archive: {
+      first_day: '2015-09-06T12:00:00.000Z',
+      last_day: '2026-11-20T12:00:00.000Z',
     },
   };
   const longAnswer = () =>
@@ -1414,7 +1415,7 @@ describe('Coverage of a long archive', () => {
           resolve(json(longAnswer()));
         }, 5),
       );
-    }, longReport);
+    }, longSource);
     const rows = within(await tower()).getAllByRole('button');
     expect(rows.map((row) => row.textContent?.slice(0, 4))).toEqual([
       '2026',

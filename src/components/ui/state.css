@@ -196,6 +196,31 @@
     align-items: center;
     gap: var(--space-8);
   }
+  .ui-dialog.ui-error-dialog {
+    width: min(512px, calc(100% - var(--space-32)));
+    padding: var(--space-40) var(--space-32);
+    border: 1px solid var(--line);
+    background: var(--surface);
+    box-shadow: var(--shadow-raised);
+    text-align: center;
+  }
+  .ui-dialog.ui-error-dialog > .ui-dialog-close {
+    position: absolute;
+    top: var(--space-16);
+    inset-inline-end: var(--space-16);
+    float: none;
+  }
+  .ui-error-dialog-body {
+    display: grid;
+    justify-items: center;
+    gap: var(--space-12);
+  }
+  @media (max-width: 750px) {
+    .ui-dialog.ui-error-dialog {
+      width: calc(100% - var(--space-16));
+      padding: var(--space-32) var(--space-20);
+    }
+  }
   .ui-error-app {
     display: grid;
     grid-template-rows: auto 1fr;

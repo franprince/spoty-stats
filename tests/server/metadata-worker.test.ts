@@ -20,6 +20,7 @@ import type {
   MetadataWorkerResponse,
 } from '../../src/server/metadata-worker';
 import { closeDatabases, memory } from './fixtures/database';
+import { instrumentQueries } from './fixtures/instrumentation';
 
 const tempDirs: string[] = [];
 const openDbs: Database[] = [];
@@ -145,61 +146,76 @@ describe('dedicated metadata coverage worker', () => {
 
     const app = createApp(db, { publicUrl: 'http://127.0.0.1:3005' });
     closables.push(app);
-
-    const statusRes = await app.handle(
-      new Request('http://127.0.0.1:3005/api/metadata'),
-    );
-    expect(statusRes.status).toBe(200);
-    const statusBody = (await statusRes.json()) as {
-      coverage: {
-        tracks: number;
-        events: number;
-        tracks_with_artwork: number;
-        events_with_artwork: number;
-      };
-    };
-    expect(statusBody.coverage).toEqual({
-      tracks: 3,
-      events: 4,
-      tracks_with_artwork: 1,
-      events_with_artwork: 2,
+    const queries = instrumentQueries(db, {
+      predicates: {
+        effectiveEvents: (sql) => sql.includes('effective_events'),
+      },
     });
 
-    // Simultaneous backlog requests run synchronously without double-selecting tracks.
-    const backlogReq = () =>
-      new Request('http://127.0.0.1:3005/api/metadata/backlog', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ limit: 5 }),
+    try {
+      queries.reset();
+      const statusRes = await app.handle(
+        new Request('http://127.0.0.1:3005/api/metadata'),
+      );
+      expect(statusRes.status).toBe(200);
+      expect(queries.counts.effectiveEvents).toBe(0);
+      const statusBody = (await statusRes.json()) as {
+        coverage: {
+          tracks: number;
+          events: number;
+          tracks_with_artwork: number;
+          events_with_artwork: number;
+        };
+      };
+      expect(statusBody.coverage).toEqual({
+        tracks: 3,
+        events: 4,
+        tracks_with_artwork: 1,
+        events_with_artwork: 2,
       });
-    const [b1, b2] = await Promise.all([
-      app.handle(backlogReq()),
-      app.handle(backlogReq()),
-    ]);
-    expect(b1.status).toBe(200);
-    expect(b2.status).toBe(200);
-    const selections = [
-      ((await b1.json()) as { selected: number }).selected,
-      ((await b2.json()) as { selected: number }).selected,
-    ].sort((a, b) => b - a);
-    expect(selections).toEqual([2, 0]);
 
-    const settingsRes = await app.handle(
-      new Request('http://127.0.0.1:3005/api/metadata/settings', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ enabled: false, daily_limit: 75 }),
-      }),
-    );
-    expect(settingsRes.status).toBe(200);
-    const settingsBody = (await settingsRes.json()) as {
-      enabled: boolean;
-      budget: { limit: number };
-      coverage: { tracks: number };
-    };
-    expect(settingsBody.enabled).toBe(false);
-    expect(settingsBody.budget.limit).toBe(75);
-    expect(settingsBody.coverage.tracks).toBe(3);
+      // Simultaneous backlog requests run synchronously without double-selecting tracks.
+      const backlogReq = () =>
+        new Request('http://127.0.0.1:3005/api/metadata/backlog', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ limit: 5 }),
+        });
+      const [b1, b2] = await Promise.all([
+        app.handle(backlogReq()),
+        app.handle(backlogReq()),
+      ]);
+      expect(b1.status).toBe(200);
+      expect(b2.status).toBe(200);
+      const selections = [
+        ((await b1.json()) as { selected: number }).selected,
+        ((await b2.json()) as { selected: number }).selected,
+      ].sort((a, b) => b - a);
+      expect(selections).toEqual([2, 0]);
+
+      // Invalidate coverage cache so POST /api/metadata/settings also runs cold in the real worker.
+      bumpRevision(db);
+      queries.reset();
+      const settingsRes = await app.handle(
+        new Request('http://127.0.0.1:3005/api/metadata/settings', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ enabled: false, daily_limit: 75 }),
+        }),
+      );
+      expect(settingsRes.status).toBe(200);
+      expect(queries.counts.effectiveEvents).toBe(0);
+      const settingsBody = (await settingsRes.json()) as {
+        enabled: boolean;
+        budget: { limit: number };
+        coverage: { tracks: number };
+      };
+      expect(settingsBody.enabled).toBe(false);
+      expect(settingsBody.budget.limit).toBe(75);
+      expect(settingsBody.coverage.tracks).toBe(3);
+    } finally {
+      queries.restore();
+    }
   });
 
   test('concurrent /api/health resolves immediately while GET /api/metadata holds the worker in flight', async () => {

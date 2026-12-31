@@ -26,9 +26,7 @@ export async function routeMetadata(
   }
   if (path === '/api/metadata/backlog' && req.method === 'POST') {
     const body = await req.json();
-    return json(
-      await metadata.startBacklogAsync(body.limit ?? 100, req.signal),
-    );
+    return json(metadata.startBacklog(body.limit ?? 100));
   }
   if (path === '/api/metadata/settings' && req.method === 'POST') {
     const body = await req.json();

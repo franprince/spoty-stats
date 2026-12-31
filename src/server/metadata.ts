@@ -12,11 +12,8 @@ import {
 import { readRevisionState, readState, writeState } from './database';
 import { createSpotify, SpotifyError } from './spotify';
 import {
-  archiveRevisionKey,
   coverageRevisionKey,
   createMetadataScanner,
-  type BacklogCandidate,
-  type BacklogCandidatesScanResult,
   type MetadataCoverage,
   type MetadataCoverageScanResult,
 } from './metadata-scan';
@@ -526,64 +523,6 @@ export function createMetadata(
     }
     return buildStatus(cov);
   }
-  function validateBacklogRequest(limit: number) {
-    if (!spotify.status().connected)
-      throw new Error('Connect Spotify before starting catalog completion.');
-    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000)
-      throw new Error('Choose between 1 and 1000 tracks.');
-  }
-  function enqueueBacklog(rows: BacklogCandidate[]) {
-    db.transaction(() => {
-      for (const row of rows) enqueue('track', row.id, 'spotify-api', row.n);
-      writeState(db, 'metadata_enabled', 'true');
-    })();
-    return { selected: rows.length };
-  }
-  function startBacklog(limit = 100) {
-    validateBacklogRequest(limit);
-    const { candidates } = scanner.selectBacklogCandidates(now(), limit);
-    return enqueueBacklog(candidates);
-  }
-  async function startBacklogAsync(limit = 100, signal?: AbortSignal) {
-    validateBacklogRequest(limit);
-    if (signal?.aborted) {
-      throw new MetadataWorkerError('Metadata request cancelled.');
-    }
-    if (!scanWorker) {
-      return startBacklog(limit);
-    }
-    let candidates: BacklogCandidate[] | undefined;
-    for (let attempt = 0; attempt < 2; attempt++) {
-      if (signal?.aborted) {
-        throw new MetadataWorkerError('Metadata request cancelled.');
-      }
-      const currentNow = now();
-      let scanned: BacklogCandidatesScanResult;
-      try {
-        scanned = await scanWorker.backlogCandidates(currentNow, limit, signal);
-      } catch (error) {
-        if (!signal?.aborted && error instanceof MetadataWorkerFallbackError) {
-          return startBacklog(limit);
-        }
-        throw error;
-      }
-      if (signal?.aborted) {
-        throw new MetadataWorkerError('Metadata request cancelled.');
-      }
-      if (!spotify.status().connected) {
-        throw new Error('Connect Spotify before starting catalog completion.');
-      }
-      const afterArchiveKey = archiveRevisionKey(readRevisionState(db));
-      if (scanned.archiveKey === afterArchiveKey) {
-        candidates = scanned.candidates;
-        break;
-      }
-    }
-    if (!candidates) {
-      return startBacklog(limit);
-    }
-    return enqueueBacklog(candidates);
-  }
   return {
     status,
     statusAsync,
@@ -603,8 +542,32 @@ export function createMetadata(
     ) {
       return run(enqueue(kind, id, provider, 100, force));
     },
-    startBacklog,
-    startBacklogAsync,
+    startBacklog(limit = 100) {
+      if (!spotify.status().connected)
+        throw new Error('Connect Spotify before starting catalog completion.');
+      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000)
+        throw new Error('Choose between 1 and 1000 tracks.');
+      const rows = db
+        .query<{ id: string; n: number }, [number, number]>(
+          `WITH h AS (
+          SELECT uri,substr(uri,15) AS id,COUNT(*) AS n FROM effective_events
+          WHERE content_type='music' AND uri>='spotify:track:' AND uri<'spotify:track;'
+          GROUP BY uri
+        )
+        SELECT h.id,h.n FROM h
+        LEFT JOIN catalog c ON c.kind='track' AND c.id=h.id
+        LEFT JOIN metadata_jobs j ON j.job_key='spotify-api:track:'||h.id
+        WHERE (j.job_key IS NULL OR (j.status IN ('done','failed','unavailable') AND j.next_attempt<=?)) AND
+        (c.id IS NULL OR c.has_image=0 OR c.has_album_id=0 OR c.has_release_date=0)
+        ORDER BY (c.id IS NULL OR c.has_image=0) DESC, h.n DESC, h.uri LIMIT ?`,
+        )
+        .all(now(), limit);
+      db.transaction(() => {
+        for (const row of rows) enqueue('track', row.id, 'spotify-api', row.n);
+        writeState(db, 'metadata_enabled', 'true');
+      })();
+      return { selected: rows.length };
+    },
     configure(enabled: boolean, limit?: number) {
       if (limit !== undefined) {
         if (!Number.isSafeInteger(limit) || limit < 1 || limit > 500)

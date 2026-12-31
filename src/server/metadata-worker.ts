@@ -1,17 +1,13 @@
 import { Database } from 'bun:sqlite';
 import {
   createMetadataScanner,
-  type BacklogCandidatesScanResult,
   type MetadataCoverageScanResult,
 } from './metadata-scan';
 
-export type MetadataWorkerRequest =
-  | { id: number; path: string; kind: 'coverage' }
-  | { id: number; path: string; kind: 'backlog'; now: number; limit: number };
+export type MetadataWorkerRequest = { id: number; path: string };
 
 export type MetadataWorkerResponse =
-  | { id: number; kind: 'coverage'; result: MetadataCoverageScanResult }
-  | { id: number; kind: 'backlog'; result: BacklogCandidatesScanResult }
+  | { id: number; result: MetadataCoverageScanResult }
   | { id: number; error: string };
 
 declare const self: Worker;
@@ -30,26 +26,11 @@ self.onmessage = (event: MessageEvent<MetadataWorkerRequest>) => {
       scanner = createMetadataScanner(db);
       openedPath = message.path;
     }
-    if (message.kind === 'coverage') {
-      const result = scanner.coverage();
-      const response: MetadataWorkerResponse = {
-        id: message.id,
-        kind: 'coverage',
-        result,
-      };
-      self.postMessage(response);
-    } else {
-      const result = scanner.selectBacklogCandidates(
-        message.now,
-        message.limit,
-      );
-      const response: MetadataWorkerResponse = {
-        id: message.id,
-        kind: 'backlog',
-        result,
-      };
-      self.postMessage(response);
-    }
+    const response: MetadataWorkerResponse = {
+      id: message.id,
+      result: scanner.coverage(),
+    };
+    self.postMessage(response);
   } catch (error) {
     const response: MetadataWorkerResponse = {
       id: message.id,

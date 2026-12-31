@@ -1,8 +1,5 @@
 import { createWorkerSlot } from './worker-slot';
-import type {
-  BacklogCandidatesScanResult,
-  MetadataCoverageScanResult,
-} from './metadata-scan';
+import type { MetadataCoverageScanResult } from './metadata-scan';
 import type {
   MetadataWorkerRequest,
   MetadataWorkerResponse,
@@ -213,31 +210,7 @@ export function createMetadataWorkerClient(
   return {
     isWarm: () => slot.isWarm(),
     async coverage(signal?: AbortSignal): Promise<MetadataCoverageScanResult> {
-      const response = await dispatch(
-        (id) => ({ id, path, kind: 'coverage' }),
-        signal,
-      );
-      if (response.kind !== 'coverage') {
-        throw new MetadataWorkerFallbackError(
-          'Unexpected metadata worker response kind.',
-        );
-      }
-      return response.result;
-    },
-    async backlogCandidates(
-      now: number,
-      limit: number,
-      signal?: AbortSignal,
-    ): Promise<BacklogCandidatesScanResult> {
-      const response = await dispatch(
-        (id) => ({ id, path, kind: 'backlog', now, limit }),
-        signal,
-      );
-      if (response.kind !== 'backlog') {
-        throw new MetadataWorkerFallbackError(
-          'Unexpected metadata worker response kind.',
-        );
-      }
+      const response = await dispatch((id) => ({ id, path }), signal);
       return response.result;
     },
     close() {

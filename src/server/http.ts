@@ -7,7 +7,10 @@ import { updatePreferences } from './preferences';
 import { createSpotify, SpotifyError } from './spotify';
 import { createCatalog } from './catalog';
 import { createMetadata } from './metadata';
-import { MetadataWorkerError } from './metadata-worker-client';
+import {
+  MetadataWorkerError,
+  type MetadataWorkerClientOptions,
+} from './metadata-worker-client';
 import { ImportJobError, type ImportJobs } from './import-jobs';
 import type { createExports } from './exporter';
 import { createAuth, AuthError } from './auth';
@@ -42,6 +45,7 @@ interface Options {
   clientId?: string;
   spotifyFetch?: typeof fetch;
   metadataFetch?: typeof fetch;
+  metadataWorker?: MetadataWorkerClientOptions & { disabled?: boolean };
   intervalMs?: number;
   importJobs?: ImportJobs;
   exports?: Awaited<ReturnType<typeof createExports>>;
@@ -71,6 +75,7 @@ export function createApp(db: Database, options: Options) {
   });
   const metadata = createMetadata(db, spotify, {
     fetch: options.metadataFetch,
+    worker: options.metadataWorker,
   });
   const auth = createAuth(db, options);
   // Private HTML and the API must apply the same host and session checks.

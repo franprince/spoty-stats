@@ -8,11 +8,6 @@ export interface MetadataCoverage {
   events_with_artwork: number | null;
 }
 
-export interface BacklogCandidate {
-  id: string;
-  n: number;
-}
-
 export interface ArchiveTrackCounts {
   key: string;
   counts: Map<string, number>;
@@ -23,11 +18,6 @@ export interface ArchiveTrackCounts {
 export interface MetadataCoverageScanResult {
   coverage: MetadataCoverage;
   key: string;
-  archiveKey: string;
-}
-
-export interface BacklogCandidatesScanResult {
-  candidates: BacklogCandidate[];
   archiveKey: string;
 }
 
@@ -115,92 +105,8 @@ export function createMetadataScanner(db: Database) {
     };
   }
 
-  function selectBacklogCandidates(
-    currentNow: number,
-    limit: number,
-  ): BacklogCandidatesScanResult {
-    const state = readRevisionState(db);
-    const archiveKey = archiveRevisionKey(state);
-    const trackCounts = archiveTrackCounts(archiveKey);
-    if (trackCounts.tracks === 0 || limit <= 0) {
-      return { candidates: [], archiveKey };
-    }
-
-    const excludedJobs = new Set<string>();
-    const jobRows = db
-      .query<{ id: string }, [number]>(
-        `SELECT substr(job_key, 19) AS id FROM metadata_jobs
-        WHERE job_key>='spotify-api:track:' AND job_key<'spotify-api:track;'
-          AND NOT COALESCE(status IN ('done','failed','unavailable') AND next_attempt<=?, 0)`,
-      )
-      .all(currentNow);
-    for (const row of jobRows) {
-      excludedJobs.add(row.id);
-    }
-
-    const catalogByTrack = new Map<
-      string,
-      { has_image: number; has_album_id: number; has_release_date: number }
-    >();
-    const catalogRows = db
-      .query<
-        {
-          id: string;
-          has_image: number;
-          has_album_id: number;
-          has_release_date: number;
-        },
-        []
-      >(
-        "SELECT id, has_image, has_album_id, has_release_date FROM catalog WHERE kind='track'",
-      )
-      .all();
-    for (const row of catalogRows) {
-      catalogByTrack.set(row.id, row);
-    }
-
-    const candidates: Array<{
-      id: string;
-      n: number;
-      missingArtwork: number;
-    }> = [];
-    for (const [id, n] of trackCounts.counts) {
-      if (excludedJobs.has(id)) continue;
-      const cat = catalogByTrack.get(id);
-      if (
-        cat &&
-        cat.has_image !== 0 &&
-        cat.has_album_id !== 0 &&
-        cat.has_release_date !== 0
-      ) {
-        continue;
-      }
-      candidates.push({
-        id,
-        n,
-        missingArtwork: !cat || cat.has_image === 0 ? 1 : 0,
-      });
-    }
-
-    // Match SQL ORDER BY (c.id IS NULL OR c.has_image=0) DESC, h.n DESC, h.uri ASC.
-    // Since h.uri = 'spotify:track:' || h.id, binary order on h.uri equals binary order on h.id.
-    candidates.sort((a, b) => {
-      if (a.missingArtwork !== b.missingArtwork) {
-        return b.missingArtwork - a.missingArtwork;
-      }
-      if (a.n !== b.n) return b.n - a.n;
-      return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
-    });
-
-    return {
-      candidates: candidates.slice(0, limit).map(({ id, n }) => ({ id, n })),
-      archiveKey,
-    };
-  }
-
   return {
     archiveTrackCounts,
     coverage,
-    selectBacklogCandidates,
   };
 }

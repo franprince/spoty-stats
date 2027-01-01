@@ -115,7 +115,7 @@ export function TrackGrouping({ uri }: { uri?: string }) {
         setPage(0);
       }
       await Promise.all(
-        ['track-groups', 'report', 'entity', 'archive'].map((key) =>
+        ['track-groups', 'entity', 'archive'].map((key) =>
           client.invalidateQueries({ queryKey: [key] }),
         ),
       );

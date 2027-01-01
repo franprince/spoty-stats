@@ -207,7 +207,6 @@ export function ImportControls({
       for (const key of [
         'archive',
         'analytics-revision',
-        'report',
         ...dependentAnalyticsKeys,
         'review',
         'track-groups',

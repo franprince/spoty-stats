@@ -123,7 +123,7 @@ describe('background import controls', () => {
           screen.getByText('history.json: 1 observation added'),
         ).toBeInTheDocument();
         expect(invalidate).toHaveBeenCalledWith({ queryKey: ['archive'] });
-        expect(invalidate).toHaveBeenCalledWith({ queryKey: ['report'] });
+        expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ['report'] });
         for (const key of [
           'listening-stories',
           'explore-context',
@@ -250,7 +250,7 @@ describe('background import controls', () => {
     ).toBeInTheDocument();
     expect(uploadButton()).toBeEnabled();
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['archive'] });
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['report'] });
+    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ['report'] });
     expect(
       fetcher.mock.calls.some(([url]) => url === '/api/import-jobs/job-1'),
     ).toBe(true);

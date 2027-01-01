@@ -252,11 +252,16 @@ it('ranks shows by measured time, keeps unknown time unknown and never sends the
   expect(latest[0]).toHaveTextContent('Unknown');
   expect(latest[1]).toHaveTextContent('30 min');
   // The applied rules are stated, without claiming completion or plays.
+  const rules = screen.getByRole('complementary', { name: 'What is counted' });
   expect(
-    screen.getByText(/The skip rule applies to music only/),
+    within(rules).getByText(
+      /The skip rule applies to music only and does not drop short podcast or audiobook events\./,
+    ),
   ).toBeInTheDocument();
   expect(
-    screen.getByText(/The Count filter is set to “Every event”/),
+    within(rules).getByText(
+      /The Count filter is set to “Every event”, so every recorded spoken event counts\. Choosing “Measured listens ≥30s” in More filters leaves out spoken events shorter than 30 seconds, or without a measured time\./,
+    ),
   ).toBeInTheDocument();
   expect(screen.queryByText(/\bplays\b/i)).not.toBeInTheDocument();
   expect(screen.queryByText(/completed/i)).not.toBeInTheDocument();
@@ -316,7 +321,7 @@ it('expands a show into its episodes and pages them', async () => {
   expect(calls.at(-1)).toBe(
     '/api/spoken/episodes?timezone=UTC&range=all&minimum_ms=0&kind=podcast&show=deep%20talks&offset=0&limit=25',
   );
-  expect(within(region).getByText(/episodes 1–2 of 26/)).toBeInTheDocument();
+  expect(within(region).getByText(/Episodes 1–2 of 26/)).toBeInTheDocument();
   expect(
     within(region).getByText(/3 recorded events · first recorded/),
   ).toBeInTheDocument();
@@ -564,7 +569,7 @@ it('resets episode pagination to page 1 without a stale-offset fetch when global
   );
 
   expect(await within(region).findByText('Recent ep')).toBeInTheDocument();
-  expect(within(region).getByText(/episodes 1–1 of 10/)).toBeInTheDocument();
+  expect(within(region).getByText(/Episodes 1–1 of 10/)).toBeInTheDocument();
   expect(
     within(region).queryByRole('navigation', { name: 'Episode pages' }),
   ).not.toBeInTheDocument();
@@ -629,7 +634,7 @@ it('clamps episode offset when total shrinks and never prints an inverted range 
   expect(
     await within(region).findByText('Episode 60 at 50'),
   ).toBeInTheDocument();
-  expect(within(region).getByText(/episodes 51–51 of 60/)).toBeInTheDocument();
+  expect(within(region).getByText(/Episodes 51–51 of 60/)).toBeInTheDocument();
 
   // Shrink total to 30: offset=50 clamps to the last valid page (offset=25).
   total = 30;
@@ -639,7 +644,7 @@ it('clamps episode offset when total shrinks and never prints an inverted range 
   expect(
     await within(region).findByText('Episode 30 at 25'),
   ).toBeInTheDocument();
-  expect(within(region).getByText(/episodes 26–26 of 30/)).toBeInTheDocument();
+  expect(within(region).getByText(/Episodes 26–26 of 30/)).toBeInTheDocument();
   expect(within(region).getByRole('button', { name: 'Next' })).toBeDisabled();
 
   // While on offset=25, an empty response with total <= 25 must never print an
@@ -664,7 +669,7 @@ it('clamps episode offset when total shrinks and never prints an inverted range 
   expect(
     await within(region).findByText('Episode 10 at 0'),
   ).toBeInTheDocument();
-  expect(within(region).getByText(/episodes 1–1 of 10/)).toBeInTheDocument();
+  expect(within(region).getByText(/Episodes 1–1 of 10/)).toBeInTheDocument();
 });
 
 it('shows visible show count and allows collapsing back to the top 20 shows', async () => {
@@ -700,4 +705,51 @@ it('shows visible show count and allows collapsing back to the top 20 shows', as
   );
   expect(screen.getByText('Showing 20 of 25 shows')).toBeInTheDocument();
   expect(within(rack()).getAllByRole('listitem')).toHaveLength(20);
+});
+
+it('states consistent What is counted rules when Measured listens ≥30s is active and sentence-cases audiobook chapters', async () => {
+  const user = userEvent.setup();
+  serve({ ...both, minimum_ms: 30000 }, () =>
+    page({
+      kind: 'audiobook',
+      show: 'a long novel',
+      total: 2,
+      items: [
+        {
+          ...page().items[0],
+          key: 'spotify:episode:ch1',
+          title: 'Chapter 1',
+        },
+      ],
+    }),
+  );
+  mount(<SpokenContent query="timezone=UTC&range=all&minimum_ms=30000" />);
+
+  const rules = await screen.findByRole('complementary', {
+    name: 'What is counted',
+  });
+  expect(
+    within(rules).getByText(
+      /The skip rule applies to music only and does not drop short podcast or audiobook events\./,
+    ),
+  ).toBeInTheDocument();
+  expect(
+    within(rules).getByText(
+      /The Count filter is set to “Measured listens ≥30s”, so spoken events shorter than 30 seconds, or without a measured time, are left out\./,
+    ),
+  ).toBeInTheDocument();
+  expect(within(rules).queryByText(/every recorded/i)).not.toBeInTheDocument();
+  expect(screen.queryByText(/\bplays\b/i)).not.toBeInTheDocument();
+  expect(screen.queryByText(/completed/i)).not.toBeInTheDocument();
+
+  const group = screen.getByRole('group', { name: 'Spoken content type' });
+  await user.click(within(group).getByRole('button', { name: 'Audiobooks' }));
+  await user.click(
+    screen.getByRole('button', { name: 'Show chapters of A Long Novel' }),
+  );
+  const region = await screen.findByRole('region', {
+    name: 'chapters of A Long Novel',
+  });
+  expect(await within(region).findByText('Chapter 1')).toBeInTheDocument();
+  expect(within(region).getByText(/Chapters 1–1 of 2/)).toBeInTheDocument();
 });

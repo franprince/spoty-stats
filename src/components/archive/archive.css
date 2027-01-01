@@ -300,6 +300,9 @@
     .export-filters > label:last-child {
       min-width: 110px;
     }
+    .export-filters > label:first-child {
+      flex: 1 0 100%;
+    }
   }
   @media (max-width: 480px) {
     .coverage-grid {

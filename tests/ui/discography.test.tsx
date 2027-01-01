@@ -2,6 +2,7 @@ import '@testing-library/jest-dom/vitest';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { installAnalyticsFreshness } from '../../src/analytics-freshness';
 import { EntityDetailsProvider } from '../../src/components/entity-details-context';
 import { LifeChapters } from '../../src/components/explore/LifeChapters';
 import { DROP_MS } from '../../src/components/explore/discography/useNeedle';
@@ -869,6 +870,39 @@ it('opens on the eras of a cached Stories response without reading the archive a
   expect(
     calls.some((call) => call.url.startsWith('/api/listening-stories')),
   ).toBe(false);
+});
+
+it('fetches fresh eras when the cached Stories response was invalidated while inactive', async () => {
+  const updatedStories = {
+    ...STORIES,
+    era_names: [{ month: '2025-11', name: 'Spring tapes', updated_at: '' }],
+  };
+  const calls = stub({ stories: updatedStories });
+  const client = createQueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: 30000 } },
+  });
+  const stop = installAnalyticsFreshness(client);
+  try {
+    client.setQueryData(['listening-stories', ALL], STORIES);
+    await client.invalidateQueries({ queryKey: ['listening-stories'] });
+    expect(
+      client.getQueryState(['listening-stories', ALL])?.isInvalidated,
+    ).toBe(true);
+
+    renderWithQuery(
+      <LifeChapters active query={ALL} onCompare={vi.fn()} />,
+      client,
+    );
+    await spines();
+    expect(
+      within(liner()).getByRole('heading', { name: 'Spring tapes' }),
+    ).toBeInTheDocument();
+    expect(
+      calls.filter((call) => call.url === `/api/listening-stories/eras?${ALL}`),
+    ).toHaveLength(1);
+  } finally {
+    stop();
+  }
 });
 
 it('focuses and scrolls the add panel when opened, uses the themed Textarea, and returns focus on close', async () => {

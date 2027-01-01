@@ -43,17 +43,28 @@ export function DetailsEras({
   const [all, setAll] = useState(false);
   const erasKey = ['listening-stories', query, 'eras'];
   const storiesKey = ['listening-stories', query];
-  const [asked, setAsked] = useState(
-    () =>
-      client.getQueryData(erasKey) !== undefined ||
-      client.getQueryData(storiesKey) !== undefined,
-  );
+  const [asked, setAsked] = useState(() => {
+    if (client.getQueryData(erasKey) !== undefined) return true;
+    const state = client.getQueryState(storiesKey);
+    return (
+      state !== undefined && !state.isInvalidated && state.data !== undefined
+    );
+  });
   const stories = useQuery({
     queryKey: erasKey,
     queryFn: ({ signal }) =>
       api<unknown>('/api/listening-stories/eras?' + query, { signal }),
     enabled: asked,
-    initialData: () => client.getQueryData<unknown>(storiesKey),
+    initialData: () => {
+      const state = client.getQueryState<unknown>(storiesKey);
+      return state && !state.isInvalidated ? state.data : undefined;
+    },
+    initialDataUpdatedAt: () => {
+      const state = client.getQueryState(storiesKey);
+      return state && !state.isInvalidated && state.data !== undefined
+        ? state.dataUpdatedAt
+        : undefined;
+    },
     // Cached eras are reused, not downloaded again on every open; a data
     // change invalidates them, which still refetches.
     staleTime: Infinity,

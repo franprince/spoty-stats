@@ -98,8 +98,16 @@ export function LifeChapters({
     queryFn: ({ signal }) =>
       api<unknown>('/api/listening-stories/eras?' + query, { signal }),
     enabled: active,
-    initialData: () => client.getQueryData<unknown>(storiesKey),
-    initialDataUpdatedAt: () => client.getQueryState(storiesKey)?.dataUpdatedAt,
+    initialData: () => {
+      const state = client.getQueryState<unknown>(storiesKey);
+      return state && !state.isInvalidated ? state.data : undefined;
+    },
+    initialDataUpdatedAt: () => {
+      const state = client.getQueryState(storiesKey);
+      return state && !state.isInvalidated && state.data !== undefined
+        ? state.dataUpdatedAt
+        : undefined;
+    },
   });
   const chapters = useQuery({
     queryKey: ['chapters'],

@@ -122,6 +122,7 @@ export const Shelf = memo(function Shelf({
                   className="kit-shelf-spine"
                   data-spine={spine.id}
                   data-short={spine.short ? '' : undefined}
+                  data-multi-year={spine.years.length > 4 ? '' : undefined}
                   data-pressing={spine.pressing ? '' : undefined}
                   aria-pressed={spine.id === pulled}
                   aria-label={spine.label}

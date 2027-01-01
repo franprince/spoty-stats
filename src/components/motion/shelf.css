@@ -144,7 +144,7 @@
       13px,
       min(
         calc(var(--u) * var(--units) * 0.6),
-        calc(var(--room) / (var(--len, 10) * 0.6)),
+        calc(var(--room) / (var(--len, 10) * 0.65)),
         28px
       )
     );
@@ -155,9 +155,22 @@
     text-orientation: mixed;
     writing-mode: vertical-rl;
   }
+  /* Multi-year labels and the pressing divider leave less height for the name. */
+  .kit-shelf-spine[data-multi-year] .kit-shelf-name {
+    --room: 118px;
+  }
+  .kit-shelf-spine[data-pressing] .kit-shelf-name {
+    --room: 121px;
+  }
+  .kit-shelf-spine[data-multi-year][data-pressing] .kit-shelf-name {
+    --room: 107px;
+  }
   /* A single's name has less height to run down. */
   .kit-shelf-spine[data-short] .kit-shelf-name {
     --room: 64px;
+  }
+  .kit-shelf-spine[data-short][data-pressing] .kit-shelf-name {
+    --room: 53px;
   }
   /* "Now pressing", under the ledge, ending at its spine's right edge. */
   .kit-shelf-tag {

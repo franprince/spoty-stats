@@ -158,6 +158,27 @@ it('keeps an empty shelf quiet', () => {
   expect(screen.getByRole('list', { name: 'Empty' })).toBeEmptyDOMElement();
 });
 
+it('marks multi-year spines with data-multi-year', () => {
+  render(
+    <Shelf
+      spines={[
+        spine('1', 4, { years: '2024' }),
+        spine('2', 7, { years: '2022–24' }),
+        spine('3', 5, { years: '2025–26', pressing: true }),
+      ]}
+      pulled={null}
+      onPull={() => {}}
+      label="Multi-year test"
+    />,
+  );
+  const [singleYear, multiYear, multiYearPressing] =
+    screen.getAllByRole('button');
+  expect(singleYear).not.toHaveAttribute('data-multi-year');
+  expect(multiYear).toHaveAttribute('data-multi-year', '');
+  expect(multiYearPressing).toHaveAttribute('data-multi-year', '');
+  expect(multiYearPressing).toHaveAttribute('data-pressing', '');
+});
+
 it('styles the shelf from tokens and guards its motion', () => {
   const css = readFileSync('src/components/motion/shelf.css', 'utf8').replace(
     /\s+/g,
@@ -167,7 +188,7 @@ it('styles the shelf from tokens and guards its motion', () => {
     /--u: min\(\s*10px,\s*calc\(\(100cqi - 2 \* var\(--shelf-pad\)\) \/ var\(--shelf-units, 1\)\)\s*\)/,
   );
   expect(css).toMatch(
-    /font-size: max\( 13px, min\( calc\(var\(--u\) \* var\(--units\) \* 0\.6\), calc\(var\(--room\) \/ \(var\(--len, 10\) \* 0\.6\)\), 28px \) \);/,
+    /font-size: max\( 13px, min\( calc\(var\(--u\) \* var\(--units\) \* 0\.6\), calc\(var\(--room\) \/ \(var\(--len, 10\) \* 0\.65\)\), 28px \) \);/,
   );
   expect(css).toContain('@container kit-shelf (max-width: 600px)');
   expect(css).toContain(
@@ -183,6 +204,21 @@ it('wraps a long single-word name down the spine instead of clipping it', () => 
   const name = css.match(/ \.kit-shelf-name \{([^}]*)\}/)![1];
   expect(name).toContain('overflow-wrap: anywhere;');
   expect(name).toContain('--room: 132px;');
+  expect(css).toContain(
+    '.kit-shelf-spine[data-multi-year] .kit-shelf-name { --room: 118px; }',
+  );
+  expect(css).toContain(
+    '.kit-shelf-spine[data-pressing] .kit-shelf-name { --room: 121px; }',
+  );
+  expect(css).toContain(
+    '.kit-shelf-spine[data-multi-year][data-pressing] .kit-shelf-name { --room: 107px; }',
+  );
+  expect(css).toContain(
+    '.kit-shelf-spine[data-short] .kit-shelf-name { --room: 64px; }',
+  );
+  expect(css).toContain(
+    '.kit-shelf-spine[data-short][data-pressing] .kit-shelf-name { --room: 53px; }',
+  );
   expect(css).not.toMatch(/--room-(years|pressing)/);
   // The pressing bar sits in flow between the name and the years.
   const bar = css.match(

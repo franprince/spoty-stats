@@ -2313,6 +2313,42 @@ it('keeps archive-layout single-column full-width without reviving archive-wide'
   }
 });
 
+it('gives the first export filter a full-width row up to 750px while keeping date fields paired and desktop single-row', () => {
+  const archiveDecls = sheet('src/components/archive/archive.css').declarations;
+  const mobileMedia = '@media (max-width: 750px)';
+
+  const propsFor = (selector: string, mobile: boolean) =>
+    Object.fromEntries(
+      archiveDecls
+        .filter(
+          (d) =>
+            d.at.includes('@layer sections') &&
+            d.at.includes(mobileMedia) === mobile &&
+            list.comma(d.selector).includes(selector),
+        )
+        .map((d) => [d.name, d.value]),
+    );
+
+  expect(propsFor('.export-filters > label:first-child', true).flex).toBe(
+    '1 0 100%',
+  );
+  expect(propsFor('.export-filters > label', true)['min-width']).toBe('110px');
+  expect(
+    propsFor('.export-filters > label:last-child', true)['min-width'],
+  ).toBe('110px');
+
+  expect(
+    archiveDecls.filter(
+      (d) =>
+        list
+          .comma(d.selector)
+          .includes('.export-filters > label:first-child') &&
+        !d.at.includes(mobileMedia),
+    ),
+  ).toEqual([]);
+  expect(propsFor('.export-filters > label', false).flex).toBe('1');
+});
+
 it('gives countdown controls, progress pill, and rack labels token-backed surface contrast over --orbit-stage', () => {
   const decls = sheet('src/components/favorites/favorites.css').declarations;
   const propsFor = (selector: string) =>

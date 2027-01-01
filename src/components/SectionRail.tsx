@@ -58,10 +58,10 @@ export function SectionRail({
   const close = useCallback(() => setOpen(false), [setOpen]);
   usePopoverDismiss(open, railRef, toggle, close);
 
-  function collapse() {
+  function collapse(restoreFocus = false) {
     if (!open) return;
     setOpen(false);
-    toggle.current?.focus();
+    if (restoreFocus) toggle.current?.focus();
   }
 
   function renderSectionLink(item: SectionEntry) {
@@ -83,7 +83,7 @@ export function SectionRail({
         onClick={(event) => {
           if (!isPlainLeftClick(event)) return;
           event.preventDefault();
-          collapse();
+          collapse(item.id === section);
           onSelect(item.id);
         }}
       >

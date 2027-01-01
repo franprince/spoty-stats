@@ -1,11 +1,16 @@
 import type { Database } from 'bun:sqlite';
 import type { Filters, Observation } from '../shared/types';
 import type { StoryAlbum, StoryValue } from '../shared/listening-stories';
-import type {
-  HomeMonth,
-  HomeSummary,
-  HomeSong,
-  HomeTimeline,
+import {
+  homeMonthParam,
+  type HomeMonth,
+  type HomeSummary,
+  type HomeSong,
+  type HomeTimeline,
+  type HomeTimelineMonth,
+  type HomeTimelineSelection,
+  type HomeTimelineView,
+  type HomeTimelineWall,
 } from '../shared/home-timeline';
 import type { Analytics } from './explore/shared';
 import { formatLocalDay } from './analytics/calendar';
@@ -73,6 +78,9 @@ function topK(
   return best;
 }
 
+export type HomeTimelineResult =
+  HomeTimeline | HomeTimelineWall | HomeTimelineMonth;
+
 /** The same monthly buckets and event shares as Listening stories, without genres, origins or favorites. */
 export function createHomeTimeline(
   db: Database,
@@ -81,16 +89,52 @@ export function createHomeTimeline(
   catalog = createCatalog(db),
 ) {
   let cacheKey = '';
-  let cached: HomeTimeline | null = null;
-  return (filters: Filters): HomeTimeline => {
+  let cached: HomeTimelineResult | null = null;
+  function compute(filters: Filters): HomeTimeline;
+  function compute(
+    filters: Filters,
+    selection: { view: 'full'; month?: string },
+  ): HomeTimeline;
+  function compute(
+    filters: Filters,
+    selection: { view: 'overview'; month?: string },
+  ): HomeTimeline;
+  function compute(
+    filters: Filters,
+    selection: { view: 'wall'; month?: string },
+  ): HomeTimelineWall;
+  function compute(
+    filters: Filters,
+    selection: { view: 'month'; month: string },
+  ): HomeTimelineMonth;
+  function compute(
+    filters: Filters,
+    selection?: Partial<HomeTimelineSelection>,
+  ): HomeTimelineResult;
+  function compute(
+    filters: Filters,
+    selection?: Partial<HomeTimelineSelection>,
+  ): HomeTimelineResult {
+    const view: HomeTimelineView = selection?.view ?? 'full';
+    const targetMonth =
+      view === 'overview' || view === 'month'
+        ? homeMonthParam(selection?.month)
+        : '';
+    if (view === 'month' && !targetMonth)
+      throw new Error('Choose a valid month.');
     const revision = readArchiveCatalogStamp(db);
     // Rolling ranges move with the local date, as in Listening stories.
     const key = JSON.stringify([
       revision,
       filters,
       formatLocalDay(filters.timezone),
+      view,
+      targetMonth,
     ]);
     if (cached && cacheKey === key) return cached;
+    const wantMonthDetail = (month: string) =>
+      view === 'full' ||
+      ((view === 'overview' || view === 'month') && month === targetMonth);
     const { data, rows, first, last, start } = loadStoryWindow(
       analytics,
       filters,
@@ -227,6 +271,23 @@ export function createHomeTimeline(
       return { leaders, songs, albums };
     };
 
+    const selectTopLeader = (
+      totalEvents: number,
+      totalMs: number,
+    ): StoryValue[] =>
+      topK(touchedArtists, artistMonthEvents, artistKeys, 1).map((id) => {
+        const ev = artistMonthEvents[id];
+        const m = artistMonthMs[id];
+        return {
+          key: artistKeys[id],
+          name: artistMonthNames[id],
+          events: ev,
+          measured_ms: m,
+          share: totalEvents ? ev / totalEvents : 0,
+          time_share: totalMs ? m / totalMs : 0,
+        };
+      });
+
     const buildMonth = (
       month: string,
       activeDays: number,
@@ -234,6 +295,15 @@ export function createHomeTimeline(
       albArtists: readonly string[],
     ): HomeMonth => {
       const partial = isPartialMonth(month, first, last);
+      const rankings = wantMonthDetail(month)
+        ? selectRankings(true, monthEvents, monthMs, albNames, albArtists)
+        : view === 'month'
+          ? { leaders: [], songs: [], albums: [] }
+          : {
+              leaders: selectTopLeader(monthEvents, monthMs),
+              songs: [],
+              albums: [],
+            };
       return {
         month,
         events: monthEvents,
@@ -242,7 +312,7 @@ export function createHomeTimeline(
         active_days: activeDays,
         partial,
         supported: isSupportedMonth(partial, monthEvents, activeDays),
-        ...selectRankings(true, monthEvents, monthMs, albNames, albArtists),
+        ...rankings,
       };
     };
 
@@ -610,28 +680,126 @@ export function createHomeTimeline(
       for (const s of songs) mediaKeys.add('track:' + s.key);
       for (const a of albums) mediaKeys.add('album:' + a.key);
     };
+    const silentMonth = (month: string): HomeMonth => {
+      const partial = isPartialMonth(month, first, last);
+      return {
+        month,
+        events: 0,
+        measured_ms: 0,
+        measured_events: 0,
+        active_days: 0,
+        partial,
+        supported: isSupportedMonth(partial, 0, 0),
+        leaders: [],
+        songs: [],
+        albums: [],
+      };
+    };
+    const resolveMedia = () => {
+      const musicArtists = new Map<string, string>();
+      const trackLabels = new Map<string, { title: string; artist: string }>();
+      const lastTrackRows = new Map<string, Observation>();
+      const albumLabels = new Map<string, { name: string; artist: string }>();
+      for (const mediaKey of mediaKeys) {
+        if (mediaKey.startsWith('artist:')) {
+          const k = mediaKey.slice(7);
+          const id = artistIds.get(k);
+          if (id !== undefined && artistMusicNames[id] !== undefined) {
+            musicArtists.set(k, artistMusicNames[id]);
+          }
+        } else if (mediaKey.startsWith('track:')) {
+          const k = mediaKey.slice(6);
+          const id = trackIds.get(k);
+          if (id !== undefined) {
+            trackLabels.set(k, {
+              title: trackWholeTitles[id],
+              artist: trackWholeArtists[id],
+            });
+            lastTrackRows.set(k, trackLastRows[id]);
+          }
+        } else if (mediaKey.startsWith('album:')) {
+          const k = mediaKey.slice(6);
+          const id = albumIds.get(k);
+          if (id !== undefined) {
+            albumLabels.set(k, {
+              name: albumLatestNames[id],
+              artist: albumLatestArtists[id],
+            });
+          }
+        }
+      }
+      return art.resolveKeys(mediaKeys, {
+        artists: musicArtists,
+        tracks: trackLabels,
+        lastTracks: lastTrackRows,
+        albums: albumLabels,
+      });
+    };
+
+    const allWindowMonths = windowMonths(start, last);
+    if (view === 'month') {
+      let monthEntry: HomeMonth | null = null;
+      if (allWindowMonths.includes(targetMonth)) {
+        const existing = finalizedMonths.get(targetMonth);
+        if (existing) {
+          addMediaKeys(existing.leaders, existing.songs, existing.albums);
+          monthEntry = existing;
+        } else {
+          monthEntry = silentMonth(targetMonth);
+        }
+      }
+      const media = mediaKeys.size ? resolveMedia() : {};
+      if (monthEntry && monthEntry.albums.length) {
+        monthEntry.albums = art.hydrateAlbums(monthEntry.albums);
+      }
+      const result: HomeTimelineMonth = {
+        view: 'month',
+        revision,
+        period: { from: data.from, to: data.to },
+        from: first,
+        to: last,
+        month: monthEntry,
+        media,
+      };
+      if (cacheResult) {
+        cacheKey = key;
+        cached = result;
+      }
+      return result;
+    }
 
     const months: HomeMonth[] = [];
-    for (const month of windowMonths(start, last)) {
+    for (const month of allWindowMonths) {
       const existing = finalizedMonths.get(month);
       if (existing) {
-        addMediaKeys(existing.leaders, existing.songs, existing.albums);
+        if (wantMonthDetail(month)) {
+          addMediaKeys(existing.leaders, existing.songs, existing.albums);
+        } else if (existing.leaders[0]) {
+          mediaKeys.add('artist:' + existing.leaders[0].key);
+        }
         months.push(existing);
       } else {
-        const partial = isPartialMonth(month, first, last);
-        months.push({
-          month,
-          events: 0,
-          measured_ms: 0,
-          measured_events: 0,
-          active_days: 0,
-          partial,
-          supported: isSupportedMonth(partial, 0, 0),
-          leaders: [],
-          songs: [],
-          albums: [],
-        });
+        months.push(silentMonth(month));
       }
+    }
+
+    if (view === 'wall') {
+      const media = resolveMedia();
+      const result: HomeTimelineWall = {
+        view: 'wall',
+        revision,
+        period: { from: data.from, to: data.to },
+        from: first,
+        to: last,
+        truncated: !!(first && start && first.slice(0, 7) < start),
+        months,
+        media,
+      };
+      if (cacheResult) {
+        cacheKey = key;
+        cached = result;
+      }
+      return result;
     }
 
     const summaryRankings = rows.length
@@ -660,61 +828,46 @@ export function createHomeTimeline(
       ...summaryRankings,
     };
 
-    const musicArtists = new Map<string, string>();
-    const trackLabels = new Map<string, { title: string; artist: string }>();
-    const lastTrackRows = new Map<string, Observation>();
-    const albumLabels = new Map<string, { name: string; artist: string }>();
-    for (const mediaKey of mediaKeys) {
-      if (mediaKey.startsWith('artist:')) {
-        const k = mediaKey.slice(7);
-        const id = artistIds.get(k);
-        if (id !== undefined && artistMusicNames[id] !== undefined) {
-          musicArtists.set(k, artistMusicNames[id]);
-        }
-      } else if (mediaKey.startsWith('track:')) {
-        const k = mediaKey.slice(6);
-        const id = trackIds.get(k);
-        if (id !== undefined) {
-          trackLabels.set(k, {
-            title: trackWholeTitles[id],
-            artist: trackWholeArtists[id],
-          });
-          lastTrackRows.set(k, trackLastRows[id]);
-        }
-      } else if (mediaKey.startsWith('album:')) {
-        const k = mediaKey.slice(6);
-        const id = albumIds.get(k);
-        if (id !== undefined) {
-          albumLabels.set(k, {
-            name: albumLatestNames[id],
-            artist: albumLatestArtists[id],
-          });
-        }
+    const media = resolveMedia();
+    if (view === 'full') {
+      for (const month of months)
+        month.albums = art.hydrateAlbums(month.albums);
+    } else if (targetMonth) {
+      const detail = months.find((m) => m.month === targetMonth);
+      if (detail && detail.albums.length) {
+        detail.albums = art.hydrateAlbums(detail.albums);
       }
     }
-
-    const media = art.resolveKeys(mediaKeys, {
-      artists: musicArtists,
-      tracks: trackLabels,
-      lastTracks: lastTrackRows,
-      albums: albumLabels,
-    });
-    for (const month of months) month.albums = art.hydrateAlbums(month.albums);
     summary.albums = art.hydrateAlbums(summary.albums);
-    const result: HomeTimeline = {
-      revision,
-      period: { from: data.from, to: data.to },
-      from: first,
-      to: last,
-      truncated: !!(first && start && first.slice(0, 7) < start),
-      months,
-      summary,
-      media,
-    };
+    const result: HomeTimeline =
+      view === 'overview'
+        ? {
+            view: 'overview',
+            ...(targetMonth && { detail_month: targetMonth }),
+            revision,
+            period: { from: data.from, to: data.to },
+            from: first,
+            to: last,
+            truncated: !!(first && start && first.slice(0, 7) < start),
+            months,
+            summary,
+            media,
+          }
+        : {
+            revision,
+            period: { from: data.from, to: data.to },
+            from: first,
+            to: last,
+            truncated: !!(first && start && first.slice(0, 7) < start),
+            months,
+            summary,
+            media,
+          };
     if (cacheResult) {
       cacheKey = key;
       cached = result;
     }
     return result;
-  };
+  }
+  return compute;
 }

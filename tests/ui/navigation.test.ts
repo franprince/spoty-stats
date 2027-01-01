@@ -15,7 +15,7 @@ import {
   writeUrlParam,
 } from '../../src/navigation';
 
-it('registers loading, filtering and report requirements for every view', () => {
+it('registers loading, filtering and coverage requirements for every view', () => {
   const sections = navigation.flatMap((n) => n.sections);
   const byId = (id: string) => sections.find((s) => s.id === id)!.view;
   for (const dest of navigation) {
@@ -27,17 +27,9 @@ it('registers loading, filtering and report requirements for every view', () => 
   }
   expect(defaultSection.explore).toBe('compare');
   expect(
-    sections.filter((s) => s.view.report === 'dashboard').map((s) => s.id),
-  ).toEqual([]);
-  expect(
     sections.filter((s) => !hasAnyFilter(s.view.filters)).map((s) => s.id),
   ).toEqual(['video', 'import', 'library', 'connections', 'access']);
-  expect(
-    sections
-      .filter((s) => s.view.report !== 'none' && s.view.allowEmpty)
-      .map((s) => s.id),
-  ).toEqual([]);
-  // The archive coverage banner stays exactly where the report once put it.
+  // The archive coverage banner stays on every analytics and coverage view.
   expect(
     sections.filter((s) => s.view.coverageBanner).map((s) => s.id),
   ).toEqual([
@@ -55,34 +47,17 @@ it('registers loading, filtering and report requirements for every view', () => 
     'journeys',
     'coverage',
   ]);
-  for (const id of [
-    'top',
-    'on-repeat',
-    'video',
-    'weekly',
-    'spoken',
-    'compare',
-    'rediscovery',
-    'journeys',
-    'coverage',
-  ]) {
-    expect(byId(id)).toMatchObject({ report: 'none', allowEmpty: true });
-  }
   expect(byId('top')).toMatchObject({
     coverageBanner: true,
     filters: allFilters,
     layout: 'table',
   });
   expect(byId('on-repeat')).toMatchObject({
-    report: 'none',
-    allowEmpty: true,
     coverageBanner: true,
     emptyArchiveOnboarding: true,
     filters: allFilters,
   });
   expect(byId('weekly')).toMatchObject({
-    report: 'none',
-    allowEmpty: true,
     coverageBanner: true,
     emptyArchiveOnboarding: true,
     filters: allFilters,
@@ -118,16 +93,10 @@ it('registers loading, filtering and report requirements for every view', () => 
     timezone: true,
   });
   expect(byId('stories')).toMatchObject({
-    report: 'none',
     layout: 'story',
     prefetch: 'stories',
   });
-  // Every Explore tool reads its own endpoint, not the report,
-  // and still opens on the import onboarding while the archive is empty.
-  const exploreSections = navigation.find((n) => n.id === 'explore')!.sections;
-  expect(
-    exploreSections.filter((s) => s.view.report !== 'none').map((s) => s.id),
-  ).toEqual([]);
+  // Every Explore tool opens on the import onboarding while the archive is empty.
   expect(
     sections.filter((s) => s.view.emptyArchiveOnboarding).map((s) => s.id),
   ).toEqual([
@@ -151,9 +120,7 @@ it('registers loading, filtering and report requirements for every view', () => 
     expect(byId(id).emptyArchiveOnboarding).toBeFalsy();
   for (const id of ['habits', 'chapters', 'context', 'sessions'])
     expect(byId(id)).toMatchObject({
-      report: 'none',
       filters: allFilters,
-      allowEmpty: true,
       coverageBanner: true,
     });
 });

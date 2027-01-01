@@ -6,7 +6,11 @@ import '@testing-library/jest-dom/vitest';
 import { SectionRail } from '../../src/components/SectionRail';
 import { Dialog } from '../../src/components/ui';
 import { navigation } from '../../src/navigation';
-import { defaultCoverage, mountApp as renderApp } from './fixtures/app-harness';
+import {
+  defaultCoverage,
+  defaultRevision,
+  mountApp as renderApp,
+} from './fixtures/app-harness';
 import { threeYearCoverage } from './fixtures/explore';
 import { report } from './fixtures/report';
 
@@ -20,6 +24,7 @@ function mountApp(path: string, { review = 0 }: { review?: number } = {}) {
   const coverage = { ...defaultCoverage, review };
   return renderApp({
     path,
+    revision: { ...defaultRevision, review },
     responder: (input) => {
       if (input === '/api/archive') return { coverage };
       if (input.startsWith('/api/report'))

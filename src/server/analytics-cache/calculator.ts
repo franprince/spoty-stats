@@ -18,6 +18,7 @@ import {
 } from '../listening-stories-origins';
 import { createFavoriteStories, favoriteSelection } from '../favorite-stories';
 import { createMetadataRankings } from '../metadata-rankings';
+import { homeTimelineSelection } from '../../shared/home-timeline';
 import { createHomeTimeline } from '../home-timeline';
 import { createHomePanels, homePanelPaths } from '../home-panels';
 import { routeHomePanels } from '../routes/home-panels';
@@ -190,7 +191,7 @@ export function createCalculator(db: Database) {
         break;
       }
       case '/api/home-timeline':
-        body = current.home(filters);
+        body = current.home(filters, homeTimelineSelection(url.searchParams));
         break;
       case '/api/soundtrack':
         body = soundtrackBounds(db, url.searchParams.get('timezone') || 'UTC', {

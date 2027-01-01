@@ -446,11 +446,11 @@ function mountHome(
   );
   renderWithQuery(
     options?.savePreferences ? (
-      <PreferenceContext.Provider
+      <PreferenceContext
         value={{ values: {}, save: options.savePreferences, failed: false }}
       >
         {content}
-      </PreferenceContext.Provider>
+      </PreferenceContext>
     ) : (
       content
     ),

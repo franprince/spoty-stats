@@ -449,7 +449,7 @@ describe('Artist frame IndexedDB key-index gating', () => {
 
     render(
       <QueryClientProvider client={client}>
-        <ReadOnlyContext.Provider
+        <ReadOnlyContext
           value={{
             defaultFrame: { style: 'Bare', mat: 'Ink', size: 30, pad: 0 },
             frames: {},
@@ -458,7 +458,7 @@ describe('Artist frame IndexedDB key-index gating', () => {
           <div data-testid="readonly-thumb">
             <ArtistThumbnail artistKey="a1" name="Public Artist" />
           </div>
-        </ReadOnlyContext.Provider>
+        </ReadOnlyContext>
       </QueryClientProvider>,
     );
 
@@ -530,13 +530,11 @@ describe('Artist frame IndexedDB key-index gating', () => {
 
     render(
       <QueryClientProvider client={client}>
-        <PreferenceContext.Provider
-          value={{ values: prefs, save, failed: false }}
-        >
+        <PreferenceContext value={{ values: prefs, save, failed: false }}>
           <div data-testid="merged-thumb">
             <ArtistThumbnail artistKey="a1" name="Merged Artist" />
           </div>
-        </PreferenceContext.Provider>
+        </PreferenceContext>
       </QueryClientProvider>,
     );
 
@@ -595,14 +593,12 @@ describe('Artist frame IndexedDB key-index gating', () => {
     function Harness({ showEditor }: { showEditor: boolean }) {
       return (
         <QueryClientProvider client={client}>
-          <PreferenceContext.Provider
-            value={{ values: prefs, save, failed: false }}
-          >
+          <PreferenceContext value={{ values: prefs, save, failed: false }}>
             <div data-testid="target-thumb">
               <ArtistThumbnail artistKey="target" name="Target Artist" />
             </div>
             {showEditor && <EditorHarness artistKey="target" />}
-          </PreferenceContext.Provider>
+          </PreferenceContext>
         </QueryClientProvider>
       );
     }

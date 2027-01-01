@@ -18,10 +18,15 @@ import {
   type RankingRequest,
 } from './analytics/rankings';
 import { createCatalog } from './catalog';
-import { exportArtistSettings } from './artists';
+import { artistProfileMap } from './artists';
 import { readArchiveCatalogStamp } from './database';
 import { createAlbumKeyMemoizer, normalize } from './importer';
-import { genreAllocator, unknownGenre } from './genre-attribution';
+import {
+  genreAllocator,
+  unknownGenre,
+  type GenreAllocation,
+} from './genre-attribution';
+import { topK } from './top-k';
 
 type Unranked<T> = Omit<T, 'rank'>;
 type DualLeaders = Record<RankingSort, MetadataLeader[]>;
@@ -58,6 +63,18 @@ type Tally = {
   estimated_events: number;
 };
 type LeaderTally = Omit<MetadataLeader, 'detail'> & { detail: boolean };
+type DenseGenreIds = {
+  ids: Int32Array;
+  weights: Float64Array;
+  maxId: number;
+};
+type TrackRelease = {
+  year: number | null;
+  /** The album name saved with the track, for records that name none. */
+  album: string | null;
+};
+
+const INITIAL_GENRE_CAPACITY = 16;
 
 const tally = (): Tally => ({
   count: 0,
@@ -87,15 +104,18 @@ const rounded = (value: Tally): Tally => ({
 });
 const comparatorFor = (sort: RankingSort) =>
   sort === 'measured_time' ? byMeasuredTime : byEvents;
-function leaders(map: Map<string, LeaderTally>): DualLeaders {
-  const all: MetadataLeader[] = [...map.values()].map((item) => ({
-    ...item,
-    count: round(item.count),
-    measured_ms: Math.round(item.measured_ms),
-  }));
+function leaders<K>(map: Map<K, LeaderTally>): DualLeaders {
+  const all: MetadataLeader[] = [];
+  for (const item of map.values()) {
+    all.push({
+      ...item,
+      count: round(item.count),
+      measured_ms: Math.round(item.measured_ms),
+    });
+  }
   return {
-    events: [...all].sort(byEvents).slice(0, metadataLeaderLimit),
-    measured_time: all.sort(byMeasuredTime).slice(0, metadataLeaderLimit),
+    events: topK(all, metadataLeaderLimit, byEvents),
+    measured_time: topK(all, metadataLeaderLimit, byMeasuredTime),
   };
 }
 function project(entry: Built, sort: RankingSort): SortedView {
@@ -161,84 +181,175 @@ export function createMetadataRankings(
 ) {
   const built = new Map<string, Built>();
   let stamp = '';
-  function genres(rows: Observation[], data: Selection): Omit<Built, 'period'> {
-    const profiles = new Map(
-      exportArtistSettings(db).artist_profiles.map((profile) => [
-        profile.artist_key,
-        profile.artist_id,
-      ]),
-    );
-    const allocate = genreAllocator(catalog, profiles);
-    const all = tally(),
-      unknown = tally();
-    const byGenre = new Map<
-      string,
-      {
-        key: string;
-        name: string;
-        totals: Tally;
-        artists: Map<string, LeaderTally>;
+  let cachedAllocate: ReturnType<typeof genreAllocator> | null = null;
+  let genreIdByTag = new Map<string, number>([[unknownGenre, 0]]);
+  let genreKeys: string[] = ['unknown'];
+  let genreNames: string[] = [unknownGenre];
+  let genreSearchText: string[] = [normalize(unknownGenre)];
+  let allocGenreIds = new Map<GenreAllocation, DenseGenreIds>();
+  let cachedSource:
+    ReturnType<typeof catalog.snapshot> | typeof catalog | null = null;
+  const trackByUri = new Map<string, TrackRelease>();
+  const trackByTitle = new Map<string, Map<string, TrackRelease>>();
+  const albumYears = new Map<string, Map<string, number | null>>();
+
+  const registerGenreIds = (allocations: GenreAllocation): DenseGenreIds => {
+    const ids = new Int32Array(allocations.length);
+    const weights = new Float64Array(allocations.length);
+    let maxId = 0;
+    for (let j = 0; j < allocations.length; j++) {
+      const alloc = allocations[j];
+      let id = genreIdByTag.get(alloc.tag);
+      if (id === undefined) {
+        id = genreKeys.length;
+        genreIdByTag.set(alloc.tag, id);
+        genreKeys.push(alloc.key);
+        genreNames.push(alloc.tag);
+        genreSearchText.push(normalize(alloc.tag));
       }
-    >();
+      ids[j] = id;
+      weights[j] = alloc.weight;
+      if (id > maxId) maxId = id;
+    }
+    const entry: DenseGenreIds = { ids, weights, maxId };
+    allocGenreIds.set(allocations, entry);
+    return entry;
+  };
+
+  function genres(rows: Observation[], data: Selection): Omit<Built, 'period'> {
+    const allocate =
+      cachedAllocate ??
+      (cachedAllocate = genreAllocator(catalog, artistProfileMap(db)));
+    const all = tally();
+    const initialCap = Math.max(INITIAL_GENRE_CAPACITY, genreKeys.length);
+    let genreCount = new Float64Array(initialCap);
+    let genreMeasuredMs = new Float64Array(initialCap);
+    let genreMeasuredEvents = new Float64Array(initialCap);
+    let genreEstimatedMs = new Float64Array(initialCap);
+    let genreEstimatedEvents = new Float64Array(initialCap);
+    const genreArtists: (Map<number, LeaderTally> | undefined)[] = new Array(
+      initialCap,
+    );
+    const artistIdByKey = new Map<string, number>();
+    let nextArtistId = 0;
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i];
       const artist = data.resolveArtist(row);
       count(all, row);
       const allocations = allocate(row, artist);
-      for (let j = 0; j < allocations.length; j++) {
-        const entry = allocations[j];
-        if (entry.tag === unknownGenre) {
-          count(unknown, row, entry.weight);
-          continue;
+      let dense = allocGenreIds.get(allocations);
+      if (dense === undefined) dense = registerGenreIds(allocations);
+      const maxId = dense.maxId;
+      if (maxId >= genreCount.length) {
+        const nextLen = Math.max(maxId + 1, genreCount.length * 2);
+        const grow = (arr: Float64Array) => {
+          const next = new Float64Array(nextLen);
+          next.set(arr);
+          return next;
+        };
+        genreCount = grow(genreCount);
+        genreMeasuredMs = grow(genreMeasuredMs);
+        genreMeasuredEvents = grow(genreMeasuredEvents);
+        genreEstimatedMs = grow(genreEstimatedMs);
+        genreEstimatedEvents = grow(genreEstimatedEvents);
+      }
+      const ms = row.ms_played ?? 0;
+      const hasMeasured = row.ms_played !== null;
+      const estMs = !hasMeasured ? (row.track_duration_ms ?? -1) : -1;
+      const hasEstimated = !hasMeasured && row.track_duration_ms !== null;
+      const ids = dense.ids;
+      const weights = dense.weights;
+      let artistId = -1;
+      for (let j = 0; j < ids.length; j++) {
+        const id = ids[j];
+        const weight = weights[j];
+        const weightedMs = ms * weight;
+        genreCount[id] += weight;
+        genreMeasuredMs[id] += weightedMs;
+        if (hasMeasured) genreMeasuredEvents[id] += weight;
+        else if (hasEstimated) {
+          genreEstimatedMs[id] += estMs * weight;
+          genreEstimatedEvents[id] += weight;
         }
-        let genre = byGenre.get(entry.tag);
-        if (!genre) {
-          genre = {
-            key: entry.key,
-            name: entry.tag,
-            totals: tally(),
-            artists: new Map(),
+        if (id === 0) continue;
+        if (artistId < 0) {
+          const existingId = artistIdByKey.get(artist.key);
+          if (existingId !== undefined) {
+            artistId = existingId;
+          } else {
+            artistId = nextArtistId++;
+            artistIdByKey.set(artist.key, artistId);
+          }
+        }
+        let artists = genreArtists[id];
+        if (!artists) {
+          artists = new Map<number, LeaderTally>();
+          genreArtists[id] = artists;
+        }
+        let leader = artists.get(artistId);
+        if (!leader) {
+          leader = {
+            key: artist.key,
+            name: artist.name,
+            artist: artist.name,
+            count: 0,
+            measured_ms: 0,
+            detail: true,
           };
-          byGenre.set(entry.tag, genre);
+          artists.set(artistId, leader);
         }
-        count(genre.totals, row, entry.weight);
-        lead(
-          genre.artists,
-          artist.key,
-          artist.name,
-          artist.name,
-          row,
-          entry.weight,
-          true,
-        );
+        leader.count += weight;
+        leader.measured_ms += weightedMs;
       }
     }
-    const buckets: GenreBucket[] = [...byGenre.values()].map((genre) => {
-      const totals = rounded(genre.totals);
-      return {
+    const buckets: GenreBucket[] = [];
+    const len = Math.min(genreCount.length, genreKeys.length);
+    for (let id = 1; id < len; id++) {
+      const rawCount = genreCount[id];
+      if (rawCount <= 0) continue;
+      const totals: Tally = {
+        count: round(rawCount),
+        measured_ms: Math.round(genreMeasuredMs[id]),
+        measured_events: round(genreMeasuredEvents[id]),
+        estimated_ms: Math.round(genreEstimatedMs[id]),
+        estimated_events: round(genreEstimatedEvents[id]),
+      };
+      const artists = genreArtists[id]!;
+      buckets.push({
         kind: 'genres',
         base: {
-          key: genre.key,
-          name: genre.name,
+          key: genreKeys[id],
+          name: genreNames[id],
           ...totals,
           share: round(totals.count / all.count),
-          artist_count: genre.artists.size,
+          artist_count: artists.size,
         },
-        leaders: leaders(genre.artists),
-        searchText: normalize(genre.name),
-      };
-    });
+        leaders: leaders(artists),
+        searchText: genreSearchText[id],
+      });
+    }
     return {
-      coverage: coverage(all, unknown),
+      coverage: coverage(all, {
+        count: genreCount[0],
+        measured_ms: genreMeasuredMs[0],
+        measured_events: genreMeasuredEvents[0],
+        estimated_ms: genreEstimatedMs[0],
+        estimated_events: genreEstimatedEvents[0],
+      }),
       buckets,
       views: {},
     };
   }
-  function decades(rows: Observation[]): Omit<Built, 'period'> {
+  function decades(
+    rows: Observation[],
+    data: Selection,
+  ): Omit<Built, 'period'> {
     const all = tally(),
       unknown = tally();
     const source =
-      typeof catalog.snapshot === 'function' ? catalog.snapshot() : catalog;
+      cachedSource ??
+      (cachedSource =
+        typeof catalog.snapshot === 'function' ? catalog.snapshot() : catalog);
     if ('isEmpty' in source && source.isEmpty) {
       for (const row of rows) {
         count(all, row);
@@ -250,15 +361,7 @@ export function createMetadataRankings(
         views: {},
       };
     }
-    type TrackRelease = {
-      year: number | null;
-      /** The album name saved with the track, for records that name none. */
-      album: string | null;
-    };
-    const trackByUri = new Map<string, TrackRelease>();
-    const trackByTitle = new Map<string, Map<string, TrackRelease>>();
-    const albumYears = new Map<string, Map<string, number | null>>();
-    const albumKey = createAlbumKeyMemoizer();
+    const albumKey = data.albumKey ?? createAlbumKeyMemoizer();
     // The saved track's release date wins; the saved album matched by the
     // record's album name only dates a listen whose track has none.
     const trackRelease = (row: Observation): TrackRelease => {
@@ -332,10 +435,13 @@ export function createMetadataRankings(
         byDecade.set(start, decade);
       }
       count(decade.totals, row);
-      const inYear = decade.years.get(year) ?? { count: 0, measured_ms: 0 };
+      let inYear = decade.years.get(year);
+      if (!inYear) {
+        inYear = { count: 0, measured_ms: 0 };
+        decade.years.set(year, inYear);
+      }
       inYear.count++;
       inYear.measured_ms += row.ms_played ?? 0;
-      decade.years.set(year, inYear);
       // Album identity is the Albums ranking's: credited artist and album
       // name. Records that name no album join through the saved track's album.
       const album = row.album || track.album;
@@ -400,6 +506,16 @@ export function createMetadataRankings(
     const current = readArchiveCatalogStamp(db);
     if (current !== stamp) {
       built.clear();
+      cachedAllocate = null;
+      genreIdByTag = new Map<string, number>([[unknownGenre, 0]]);
+      genreKeys = ['unknown'];
+      genreNames = [unknownGenre];
+      genreSearchText = [normalize(unknownGenre)];
+      allocGenreIds = new Map<GenreAllocation, DenseGenreIds>();
+      cachedSource = null;
+      trackByUri.clear();
+      trackByTitle.clear();
+      albumYears.clear();
       stamp = current;
     }
     // Music only. "All content" keeps its own period and drops the rest; any
@@ -418,7 +534,9 @@ export function createMetadataRankings(
       const data = analytics.exploreData(selection);
       const rows = data.rows.filter((row) => row.content_type === 'music');
       entry = {
-        ...(request.kind === 'genres' ? genres(rows, data) : decades(rows)),
+        ...(request.kind === 'genres'
+          ? genres(rows, data)
+          : decades(rows, data)),
         period: { from: data.from, to: data.to },
       };
       // A handful of selections at most: both lists are small aggregates.

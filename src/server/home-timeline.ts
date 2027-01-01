@@ -13,15 +13,17 @@ import {
   type HomeTimelineWall,
 } from '../shared/home-timeline';
 import type { Analytics } from './explore/shared';
-import { formatLocalDay } from './analytics/calendar';
+import { formatLocalDay, MS_PER_DAY } from './analytics/calendar';
 import { createCatalog } from './catalog';
 import { artistProfileMap } from './artists';
 import { readArchiveCatalogStamp } from './database';
 import { createAlbumKeyMemoizer } from './importer';
+import { lowerBound, upperBound } from './observation-bounds';
 import {
   isPartialMonth,
   isSupportedMonth,
   loadStoryWindow,
+  nextMonth,
   windowMonths,
 } from './story-values';
 import { createStoryArtwork } from './story-artwork';
@@ -30,6 +32,56 @@ const LEADERS = 6,
   LEADER_CAP = 10,
   SONGS = 5,
   ALBUMS = 6;
+
+type MonthDayTracker = {
+  lastDay: string;
+  count: number;
+  mask: number;
+  set: Set<string> | null;
+};
+
+function createMonthDayTracker(): MonthDayTracker {
+  return { lastDay: '', count: 0, mask: 0, set: null };
+}
+
+function resetMonthDayTracker(t: MonthDayTracker) {
+  t.lastDay = '';
+  t.count = 0;
+  t.mask = 0;
+  t.set = null;
+}
+
+function activeMonthDays(t: MonthDayTracker): number {
+  return t.set !== null ? t.set.size : t.count;
+}
+
+function recordMonthDay(t: MonthDayTracker, day: string, month: string) {
+  if (t.set !== null) {
+    t.set.add(day);
+    return;
+  }
+  if (day === t.lastDay) return;
+  const dd = day.charCodeAt(8) * 10 + day.charCodeAt(9) - 528;
+  if (day > t.lastDay) {
+    t.lastDay = day;
+    t.count++;
+    if (dd >= 1 && dd <= 31) {
+      t.mask |= 1 << (dd - 1);
+    } else {
+      t.set = new Set<string>([day]);
+    }
+  } else {
+    // Non-monotonic local day (e.g. DST fall-back): fall back to Set<string>.
+    const set = new Set<string>();
+    for (let d = 1; d <= 31; d++) {
+      if (t.mask & (1 << (d - 1))) {
+        set.add(d < 10 ? `${month}-0${d}` : `${month}-${d}`);
+      }
+    }
+    set.add(day);
+    t.set = set;
+  }
+}
 
 export function withTies<T extends { events: number }>(
   items: T[],
@@ -132,13 +184,502 @@ export function createHomeTimeline(
       targetMonth,
     ]);
     if (cached && cacheKey === key) return cached;
-    const wantMonthDetail = (month: string) =>
-      view === 'full' ||
-      ((view === 'overview' || view === 'month') && month === targetMonth);
+    const finish = <T extends HomeTimelineResult>(result: T): T => {
+      if (cacheResult) {
+        cacheKey = key;
+        cached = result;
+      }
+      return result;
+    };
     const { data, rows, first, last, start } = loadStoryWindow(
       analytics,
       filters,
     );
+    const silentMonth = (month: string): HomeMonth => {
+      const partial = isPartialMonth(month, first, last);
+      return {
+        month,
+        events: 0,
+        measured_ms: 0,
+        measured_events: 0,
+        active_days: 0,
+        partial,
+        supported: isSupportedMonth(partial, 0, 0),
+        leaders: [],
+        songs: [],
+        albums: [],
+      };
+    };
+    const allWindowMonths = windowMonths(start, last);
+
+    if (view === 'month') {
+      if (!allWindowMonths.includes(targetMonth)) {
+        return finish<HomeTimelineMonth>({
+          view: 'month',
+          revision,
+          period: { from: data.from, to: data.to },
+          from: first,
+          to: last,
+          month: null,
+          media: {},
+        });
+      }
+      const minMs = Date.parse(targetMonth + '-01T00:00:00Z');
+      const maxMs = Date.parse(nextMonth(targetMonth) + '-01T00:00:00Z');
+      const lo = Number.isFinite(minMs)
+        ? lowerBound(rows, minMs - MS_PER_DAY)
+        : 0;
+      const hi = Number.isFinite(maxMs)
+        ? upperBound(rows, maxMs + MS_PER_DAY)
+        : rows.length;
+
+      const albumKey = data.albumKey ?? createAlbumKeyMemoizer();
+      const artistIds = new Map<string, number>();
+      const artistKeys: string[] = [];
+      const artistNames: string[] = [];
+      const artistMusicNames: (string | undefined)[] = [];
+      const artistEvents: number[] = [];
+      const artistMs: number[] = [];
+
+      const trackIds = new Map<string, number>();
+      const trackKeys: string[] = [];
+      const trackTitles: string[] = [];
+      const trackArtists: string[] = [];
+      const trackLastTitles: string[] = [];
+      const trackLastArtists: string[] = [];
+      const trackEvents: number[] = [];
+      const trackMs: number[] = [];
+
+      const albumIds = new Map<string, number>();
+      const albumKeys: string[] = [];
+      const albumNames: string[] = [];
+      const albumArtists: string[] = [];
+      const albumEvents: number[] = [];
+      const albumMs: number[] = [];
+
+      let monthEvents = 0;
+      let monthMs = 0;
+      let monthMeasured = 0;
+      const dayTracker = createMonthDayTracker();
+
+      for (let r = lo; r < hi; r++) {
+        const row = rows[r];
+        const day = data.local(row.occurred_at).day;
+        if (day.slice(0, 7) !== targetMonth) continue;
+        const ms = row.ms_played ?? 0;
+        const isMusic = row.content_type === 'music';
+        monthEvents++;
+        monthMs += ms;
+        if (row.ms_played !== null) monthMeasured++;
+        recordMonthDay(dayTracker, day, targetMonth);
+
+        const artist = data.resolveArtist(row);
+        let artistId = artistIds.get(artist.key);
+        if (artistId === undefined) {
+          artistId = artistKeys.length;
+          artistIds.set(artist.key, artistId);
+          artistKeys.push(artist.key);
+          artistNames.push(artist.name);
+          artistMusicNames.push(isMusic ? artist.name : undefined);
+          artistEvents.push(1);
+          artistMs.push(ms);
+        } else {
+          artistEvents[artistId]++;
+          artistMs[artistId] += ms;
+          if (isMusic && artistMusicNames[artistId] === undefined) {
+            artistMusicNames[artistId] = artist.name;
+          }
+        }
+
+        if (isMusic) {
+          const trackKey = data.keyForTrack(row);
+          let tid = trackIds.get(trackKey);
+          if (tid === undefined) {
+            tid = trackKeys.length;
+            trackIds.set(trackKey, tid);
+            trackKeys.push(trackKey);
+            trackTitles.push(row.title);
+            trackArtists.push(row.artist);
+            trackLastTitles.push(row.title);
+            trackLastArtists.push(row.artist);
+            trackEvents.push(1);
+            trackMs.push(ms);
+          } else {
+            trackEvents[tid]++;
+            trackMs[tid] += ms;
+            trackLastTitles[tid] = row.title;
+            trackLastArtists[tid] = row.artist;
+          }
+
+          if (row.album) {
+            const rowAlbumKey = albumKey(row.artist, row.album);
+            if (rowAlbumKey) {
+              let aid = albumIds.get(rowAlbumKey);
+              if (aid === undefined) {
+                aid = albumKeys.length;
+                albumIds.set(rowAlbumKey, aid);
+                albumKeys.push(rowAlbumKey);
+                albumNames.push(row.album);
+                albumArtists.push(row.artist);
+                albumEvents.push(1);
+                albumMs.push(ms);
+              } else {
+                albumEvents[aid]++;
+                albumMs[aid] += ms;
+              }
+            }
+          }
+        }
+      }
+
+      if (monthEvents === 0) {
+        return finish<HomeTimelineMonth>({
+          view: 'month',
+          revision,
+          period: { from: data.from, to: data.to },
+          from: first,
+          to: last,
+          month: silentMonth(targetMonth),
+          media: {},
+        });
+      }
+
+      const activeDays = activeMonthDays(dayTracker);
+      const partial = isPartialMonth(targetMonth, first, last);
+      const leaders = withTies(
+        topK(artistKeys.length, artistEvents, artistKeys, LEADER_CAP).map(
+          (id): StoryValue => {
+            const ev = artistEvents[id];
+            const m = artistMs[id];
+            return {
+              key: artistKeys[id],
+              name: artistNames[id],
+              events: ev,
+              measured_ms: m,
+              share: monthEvents ? ev / monthEvents : 0,
+              time_share: monthMs ? m / monthMs : 0,
+            };
+          },
+        ),
+        LEADERS,
+        LEADER_CAP,
+      );
+      const songs: HomeSong[] = topK(
+        trackKeys.length,
+        trackEvents,
+        trackKeys,
+        SONGS,
+      ).map((id) => ({
+        key: trackKeys[id],
+        name: trackTitles[id],
+        artist: trackArtists[id],
+        events: trackEvents[id],
+        measured_ms: trackMs[id],
+      }));
+      const albums: StoryAlbum[] = topK(
+        albumKeys.length,
+        albumEvents,
+        albumKeys,
+        ALBUMS,
+      ).map((id) => ({
+        key: albumKeys[id],
+        name: albumNames[id],
+        artist: albumArtists[id],
+        image: null,
+        events: albumEvents[id],
+        measured_ms: albumMs[id],
+      }));
+
+      const art = createStoryArtwork(catalog, artistProfileMap(db));
+      const mediaKeys = new Set<string>();
+      const musicArtists = new Map<string, string>();
+      const missingMusicArtists = new Set<string>();
+      for (const l of leaders) {
+        mediaKeys.add('artist:' + l.key);
+        const id = artistIds.get(l.key)!;
+        const musicName = artistMusicNames[id];
+        if (musicName !== undefined) {
+          musicArtists.set(l.key, musicName);
+        } else if (filters.content !== 'music') {
+          missingMusicArtists.add(l.key);
+        }
+      }
+      if (missingMusicArtists.size) {
+        for (let r = 0; r < rows.length; r++) {
+          const row = rows[r];
+          if (row.content_type !== 'music') continue;
+          const artist = data.resolveArtist(row);
+          if (missingMusicArtists.has(artist.key)) {
+            musicArtists.set(artist.key, artist.name);
+            missingMusicArtists.delete(artist.key);
+            if (!missingMusicArtists.size) break;
+          }
+        }
+      }
+      const trackLabels = new Map<string, { title: string; artist: string }>();
+      for (const s of songs) {
+        mediaKeys.add('track:' + s.key);
+        const id = trackIds.get(s.key)!;
+        trackLabels.set(
+          s.key,
+          art.canFallback
+            ? { title: trackTitles[id], artist: trackArtists[id] }
+            : { title: trackLastTitles[id], artist: trackLastArtists[id] },
+        );
+      }
+      const albumLabels = new Map<string, { name: string; artist: string }>();
+      for (const a of albums) {
+        mediaKeys.add('album:' + a.key);
+        albumLabels.set(a.key, { name: a.name, artist: a.artist });
+      }
+      const media = mediaKeys.size
+        ? art.resolveBatch({
+            keys: mediaKeys,
+            rows,
+            startIndex: art.canFallback ? 0 : -1,
+            artistNames: musicArtists,
+            trackLabels,
+            albumLabels,
+            resolveArtistKey: (row) => data.resolveArtist(row).key,
+            resolveTrackKey: (row) => data.keyForTrack(row),
+            resolveAlbumKey: (row) => albumKey(row.artist, row.album!) ?? '',
+          })
+        : {};
+      const monthEntry: HomeMonth = {
+        month: targetMonth,
+        events: monthEvents,
+        measured_ms: monthMs,
+        measured_events: monthMeasured,
+        active_days: activeDays,
+        partial,
+        supported: isSupportedMonth(partial, monthEvents, activeDays),
+        leaders,
+        songs,
+        albums: albums.length ? art.hydrateAlbums(albums) : albums,
+      };
+      return finish<HomeTimelineMonth>({
+        view: 'month',
+        revision,
+        period: { from: data.from, to: data.to },
+        from: first,
+        to: last,
+        month: monthEntry,
+        media,
+      });
+    }
+
+    if (view === 'wall') {
+      if (!rows.length) {
+        return finish<HomeTimelineWall>({
+          view: 'wall',
+          revision,
+          period: { from: data.from, to: data.to },
+          from: first,
+          to: last,
+          truncated: false,
+          months: [],
+          media: {},
+        });
+      }
+      const art = createStoryArtwork(catalog, artistProfileMap(db));
+      const artistIds = new Map<string, number>();
+      const artistKeys: string[] = [];
+      const artistMusicNames: (string | undefined)[] = [];
+      const artistMonthEpoch: number[] = [];
+      const artistMonthEvents: number[] = [];
+      const artistMonthMs: number[] = [];
+      const artistMonthNames: string[] = [];
+      const touchedArtists: number[] = [];
+
+      const finalizedMonths = new Map<string, HomeMonth>();
+      let outOfOrderMonths: Set<string> | null = null;
+      let currentMonth = '';
+      let epoch = 1;
+      let monthEvents = 0;
+      let monthMs = 0;
+      let monthMeasured = 0;
+      const dayTracker = createMonthDayTracker();
+
+      const buildWallMonth = (month: string, activeDays: number): HomeMonth => {
+        const partial = isPartialMonth(month, first, last);
+        const leaders = topK(
+          touchedArtists,
+          artistMonthEvents,
+          artistKeys,
+          1,
+        ).map((id): StoryValue => {
+          const ev = artistMonthEvents[id];
+          const m = artistMonthMs[id];
+          return {
+            key: artistKeys[id],
+            name: artistMonthNames[id],
+            events: ev,
+            measured_ms: m,
+            share: monthEvents ? ev / monthEvents : 0,
+            time_share: monthMs ? m / monthMs : 0,
+          };
+        });
+        return {
+          month,
+          events: monthEvents,
+          measured_ms: monthMs,
+          measured_events: monthMeasured,
+          active_days: activeDays,
+          partial,
+          supported: isSupportedMonth(partial, monthEvents, activeDays),
+          leaders,
+          songs: [],
+          albums: [],
+        };
+      };
+
+      const resetWallMonthState = () => {
+        monthEvents = 0;
+        monthMs = 0;
+        monthMeasured = 0;
+        resetMonthDayTracker(dayTracker);
+        touchedArtists.length = 0;
+      };
+
+      const accumulateWallRow = (
+        row: Observation,
+        artistId: number,
+        artistName: string,
+      ) => {
+        const ms = row.ms_played ?? 0;
+        monthEvents++;
+        monthMs += ms;
+        if (row.ms_played !== null) monthMeasured++;
+        if (artistMonthEpoch[artistId] !== epoch) {
+          artistMonthEpoch[artistId] = epoch;
+          artistMonthEvents[artistId] = 1;
+          artistMonthMs[artistId] = ms;
+          artistMonthNames[artistId] = artistName;
+          touchedArtists.push(artistId);
+        } else {
+          artistMonthEvents[artistId]++;
+          artistMonthMs[artistId] += ms;
+        }
+      };
+
+      const flushWallMonth = () => {
+        finalizedMonths.set(
+          currentMonth,
+          buildWallMonth(currentMonth, activeMonthDays(dayTracker)),
+        );
+        epoch++;
+        resetWallMonthState();
+      };
+
+      const internArtist = (
+        artist: { key: string; name: string },
+        isMusic: boolean,
+      ) => {
+        let artistId = artistIds.get(artist.key);
+        if (artistId === undefined) {
+          artistId = artistKeys.length;
+          artistIds.set(artist.key, artistId);
+          artistKeys.push(artist.key);
+          artistMusicNames.push(isMusic ? artist.name : undefined);
+          artistMonthEpoch.push(0);
+          artistMonthEvents.push(0);
+          artistMonthMs.push(0);
+          artistMonthNames.push('');
+        } else if (isMusic && artistMusicNames[artistId] === undefined) {
+          artistMusicNames[artistId] = artist.name;
+        }
+        return artistId;
+      };
+
+      for (let r = 0; r < rows.length; r++) {
+        const row = rows[r];
+        const day = data.local(row.occurred_at).day;
+        const month = day.slice(0, 7);
+        const isMusic = row.content_type === 'music';
+
+        if (start && month < start) {
+          if (isMusic) {
+            const artist = data.resolveArtist(row);
+            internArtist(artist, true);
+            if (art.canFallback) art.captureCandidate(row, artist.key);
+          }
+          continue;
+        }
+
+        const artist = data.resolveArtist(row);
+        const artistId = internArtist(artist, isMusic);
+        if (isMusic && art.canFallback) art.captureCandidate(row, artist.key);
+
+        if (month !== currentMonth) {
+          if (currentMonth !== '') {
+            if (month < currentMonth) {
+              (outOfOrderMonths ??= new Set()).add(month);
+              continue;
+            }
+            flushWallMonth();
+          }
+          currentMonth = month;
+        }
+
+        recordMonthDay(dayTracker, day, month);
+        accumulateWallRow(row, artistId, artist.name);
+      }
+
+      if (currentMonth !== '') flushWallMonth();
+
+      if (outOfOrderMonths !== null) {
+        for (const outMonth of outOfOrderMonths) {
+          const days = new Set<string>();
+          resetWallMonthState();
+          for (let r = 0; r < rows.length; r++) {
+            const row = rows[r];
+            const day = data.local(row.occurred_at).day;
+            if (day.slice(0, 7) !== outMonth) continue;
+            days.add(day);
+            const artist = data.resolveArtist(row);
+            const artistId = artistIds.get(artist.key)!;
+            accumulateWallRow(row, artistId, artist.name);
+          }
+          finalizedMonths.set(outMonth, buildWallMonth(outMonth, days.size));
+          epoch++;
+        }
+      }
+
+      const mediaKeys = new Set<string>();
+      const musicArtists = new Map<string, string>();
+      const months: HomeMonth[] = [];
+      for (const month of allWindowMonths) {
+        const existing = finalizedMonths.get(month);
+        if (existing) {
+          if (existing.leaders[0]) {
+            const k = existing.leaders[0].key;
+            mediaKeys.add('artist:' + k);
+            const id = artistIds.get(k);
+            if (id !== undefined && artistMusicNames[id] !== undefined) {
+              musicArtists.set(k, artistMusicNames[id]);
+            }
+          }
+          months.push(existing);
+        } else {
+          months.push(silentMonth(month));
+        }
+      }
+
+      const media = art.resolveKeys(mediaKeys, { artists: musicArtists });
+      return finish<HomeTimelineWall>({
+        view: 'wall',
+        revision,
+        period: { from: data.from, to: data.to },
+        from: first,
+        to: last,
+        truncated: !!(first && start && first.slice(0, 7) < start),
+        months,
+        media,
+      });
+    }
+
+    const wantMonthDetail = (month: string) =>
+      view === 'full' || (view === 'overview' && month === targetMonth);
     const art = createStoryArtwork(catalog, artistProfileMap(db));
     const albumKey = data.albumKey ?? createAlbumKeyMemoizer();
 
@@ -209,10 +750,7 @@ export function createHomeTimeline(
     let monthEvents = 0;
     let monthMs = 0;
     let monthMeasured = 0;
-    let monthLastDay = '';
-    let monthActiveDays = 0;
-    let monthDayMask = 0;
-    let monthDaysSet: Set<string> | null = null;
+    const dayTracker = createMonthDayTracker();
 
     const selectRankings = (
       monthly: boolean,
@@ -297,13 +835,11 @@ export function createHomeTimeline(
       const partial = isPartialMonth(month, first, last);
       const rankings = wantMonthDetail(month)
         ? selectRankings(true, monthEvents, monthMs, albNames, albArtists)
-        : view === 'month'
-          ? { leaders: [], songs: [], albums: [] }
-          : {
-              leaders: selectTopLeader(monthEvents, monthMs),
-              songs: [],
-              albums: [],
-            };
+        : {
+            leaders: selectTopLeader(monthEvents, monthMs),
+            songs: [],
+            albums: [],
+          };
       return {
         month,
         events: monthEvents,
@@ -320,10 +856,7 @@ export function createHomeTimeline(
       monthEvents = 0;
       monthMs = 0;
       monthMeasured = 0;
-      monthLastDay = '';
-      monthActiveDays = 0;
-      monthDayMask = 0;
-      monthDaysSet = null;
+      resetMonthDayTracker(dayTracker);
       touchedArtists.length = 0;
       touchedTracks.length = 0;
       touchedAlbums.length = 0;
@@ -381,8 +914,7 @@ export function createHomeTimeline(
     };
 
     const flushActiveMonth = () => {
-      const activeDays =
-        monthDaysSet !== null ? monthDaysSet.size : monthActiveDays;
+      const activeDays = activeMonthDays(dayTracker);
       wholeActiveDays += activeDays;
       finalizedMonths.set(
         currentMonth,
@@ -395,33 +927,6 @@ export function createHomeTimeline(
       );
       epoch++;
       resetMonthState();
-    };
-
-    const recordMonthDay = (day: string, month: string) => {
-      if (monthDaysSet !== null) {
-        monthDaysSet.add(day);
-        return;
-      }
-      if (day === monthLastDay) return;
-      const dd = day.charCodeAt(8) * 10 + day.charCodeAt(9) - 528;
-      if (day > monthLastDay) {
-        monthLastDay = day;
-        monthActiveDays++;
-        if (dd >= 1 && dd <= 31) {
-          monthDayMask |= 1 << (dd - 1);
-        } else {
-          monthDaysSet = new Set<string>([day]);
-        }
-      } else {
-        // Non-monotonic local day (e.g. DST fall-back): fall back to Set<string>.
-        monthDaysSet = new Set<string>();
-        for (let d = 1; d <= 31; d++) {
-          if (monthDayMask & (1 << (d - 1))) {
-            monthDaysSet.add(d < 10 ? `${month}-0${d}` : `${month}-${d}`);
-          }
-        }
-        monthDaysSet.add(day);
-      }
     };
 
     for (let r = 0; r < rows.length; r++) {
@@ -544,7 +1049,7 @@ export function createHomeTimeline(
         currentMonth = month;
       }
 
-      recordMonthDay(day, month);
+      recordMonthDay(dayTracker, day, month);
       accumulateMonthRow(
         row,
         artistId,
@@ -680,21 +1185,6 @@ export function createHomeTimeline(
       for (const s of songs) mediaKeys.add('track:' + s.key);
       for (const a of albums) mediaKeys.add('album:' + a.key);
     };
-    const silentMonth = (month: string): HomeMonth => {
-      const partial = isPartialMonth(month, first, last);
-      return {
-        month,
-        events: 0,
-        measured_ms: 0,
-        measured_events: 0,
-        active_days: 0,
-        partial,
-        supported: isSupportedMonth(partial, 0, 0),
-        leaders: [],
-        songs: [],
-        albums: [],
-      };
-    };
     const resolveMedia = () => {
       const musicArtists = new Map<string, string>();
       const trackLabels = new Map<string, { title: string; artist: string }>();
@@ -736,38 +1226,6 @@ export function createHomeTimeline(
       });
     };
 
-    const allWindowMonths = windowMonths(start, last);
-    if (view === 'month') {
-      let monthEntry: HomeMonth | null = null;
-      if (allWindowMonths.includes(targetMonth)) {
-        const existing = finalizedMonths.get(targetMonth);
-        if (existing) {
-          addMediaKeys(existing.leaders, existing.songs, existing.albums);
-          monthEntry = existing;
-        } else {
-          monthEntry = silentMonth(targetMonth);
-        }
-      }
-      const media = mediaKeys.size ? resolveMedia() : {};
-      if (monthEntry && monthEntry.albums.length) {
-        monthEntry.albums = art.hydrateAlbums(monthEntry.albums);
-      }
-      const result: HomeTimelineMonth = {
-        view: 'month',
-        revision,
-        period: { from: data.from, to: data.to },
-        from: first,
-        to: last,
-        month: monthEntry,
-        media,
-      };
-      if (cacheResult) {
-        cacheKey = key;
-        cached = result;
-      }
-      return result;
-    }
-
     const months: HomeMonth[] = [];
     for (const month of allWindowMonths) {
       const existing = finalizedMonths.get(month);
@@ -781,25 +1239,6 @@ export function createHomeTimeline(
       } else {
         months.push(silentMonth(month));
       }
-    }
-
-    if (view === 'wall') {
-      const media = resolveMedia();
-      const result: HomeTimelineWall = {
-        view: 'wall',
-        revision,
-        period: { from: data.from, to: data.to },
-        from: first,
-        to: last,
-        truncated: !!(first && start && first.slice(0, 7) < start),
-        months,
-        media,
-      };
-      if (cacheResult) {
-        cacheKey = key;
-        cached = result;
-      }
-      return result;
     }
 
     const summaryRankings = rows.length
@@ -863,11 +1302,7 @@ export function createHomeTimeline(
             summary,
             media,
           };
-    if (cacheResult) {
-      cacheKey = key;
-      cached = result;
-    }
-    return result;
+    return finish(result);
   }
   return compute;
 }

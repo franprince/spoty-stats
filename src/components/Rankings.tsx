@@ -196,7 +196,7 @@ function EntityRankings({
 }) {
   const [countdownOpen, setCountdownOpen] = useState(false);
   const { search, term, offset, onSearchChange, rankings, tableRef, go } =
-    useRankingQuery<RankingPage>(kind, query, undefined, sort);
+    useRankingQuery<RankingPage>(kind, query, sort);
   // Shares the page-1 queryKey and gateway retry policy with useRankingQuery so
   // React Query deduplicates it on page 1 while keeping the No. 1 spotlight and countdown aligned on later pages.
   const leadersQuery = useQuery({

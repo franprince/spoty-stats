@@ -8,7 +8,7 @@ import {
   useState,
 } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeftRight, ChevronDown } from 'lucide-react';
+import { ArrowLeftRight, Check, ChevronDown } from 'lucide-react';
 import { api } from '../api';
 import { isInvertedDateRange as hasInvertedDateRange } from '../shared/calendar';
 import { formatCalendarDate } from '../shared/format';
@@ -272,6 +272,12 @@ export function SoundtrackStudio({
     boundsTo,
     timezone,
     orderedChapters,
+  );
+  const dashboardPeriodApplied = Boolean(
+    dashboardPeriod &&
+    settings.period === 'custom' &&
+    options.from === dashboardPeriod.from &&
+    options.to === dashboardPeriod.to,
   );
   const fromError =
     settings.period === 'custom' && boundsFrom && boundsTo
@@ -641,7 +647,9 @@ export function SoundtrackStudio({
                   variant="quiet"
                   size="compact"
                   className="soundtrack-dashboard-shortcut"
+                  aria-disabled={dashboardPeriodApplied}
                   onClick={() => {
+                    if (dashboardPeriodApplied) return;
                     setSelectedPreset(null);
                     setSettings((old) => ({
                       ...old,
@@ -651,7 +659,12 @@ export function SoundtrackStudio({
                     }));
                   }}
                 >
-                  Use dashboard period ({dashboardPeriod.label})
+                  {dashboardPeriodApplied && (
+                    <Check size={14} aria-hidden="true" />
+                  )}
+                  {dashboardPeriodApplied
+                    ? `Using dashboard period (${dashboardPeriod.label})`
+                    : `Use dashboard period (${dashboardPeriod.label})`}
                 </Button>
               )}
             </div>

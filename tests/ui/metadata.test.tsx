@@ -1096,3 +1096,163 @@ it('syncs the artwork URL input when catalog transitions from automatic to custo
   expect(input).toHaveValue('');
   expect(screen.getByText('Artwork hidden')).toBeInTheDocument();
 });
+
+it.each([
+  {
+    label: 'save',
+    buttonName: 'Save artwork URL',
+    expectedMethod: 'POST',
+    expectedBody: {
+      kind: 'track',
+      id,
+      image: 'https://i.scdn.co/image/ab67616d0000b273draft00000000003',
+    },
+  },
+  {
+    label: 'hide',
+    buttonName: 'Hide artwork',
+    expectedMethod: 'POST',
+    expectedBody: { kind: 'track', id, image: null },
+  },
+  {
+    label: 'restore',
+    buttonName: 'Restore Spotify artwork',
+    expectedMethod: 'DELETE',
+    expectedBody: { kind: 'track', id },
+  },
+])(
+  'shows error message, keeps input intact, and re-enables buttons when $label artwork override fails',
+  async ({ buttonName, expectedMethod, expectedBody }) => {
+    const user = userEvent.setup();
+    const savedUrl = 'https://i.scdn.co/image/ab67616d0000b273saved00000000001';
+    const draftUrl = 'https://i.scdn.co/image/ab67616d0000b273draft00000000003';
+    let resolveRequest!: (response: Response) => void;
+    const fetcher = vi.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveRequest = resolve;
+        }),
+    );
+    vi.stubGlobal('fetch', fetcher);
+
+    mount(
+      <MetadataControls
+        kind="track"
+        id={id}
+        catalog={{
+          kind: 'track',
+          id,
+          name: 'Gamma Knife',
+          image: savedUrl,
+          overrides: { image: savedUrl },
+        }}
+      />,
+    );
+
+    await user.click(screen.getByText('Refresh or correct artwork'));
+    const input = screen.getByLabelText('Spotify artwork URL');
+    await user.clear(input);
+    await user.type(input, draftUrl);
+
+    const saveButton = screen.getByRole('button', {
+      name: 'Save artwork URL',
+    });
+    const hideButton = screen.getByRole('button', { name: 'Hide artwork' });
+    const restoreButton = screen.getByRole('button', {
+      name: 'Restore Spotify artwork',
+    });
+
+    await user.click(screen.getByRole('button', { name: buttonName }));
+    expect(saveButton).toBeDisabled();
+    expect(hideButton).toBeDisabled();
+    expect(restoreButton).toBeDisabled();
+
+    await act(async () => {
+      resolveRequest(
+        new Response(
+          JSON.stringify({ error: 'Artwork override request failed.' }),
+          { status: 500 },
+        ),
+      );
+    });
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveClass('ui-notice', 'is-error');
+    expect(alert).toHaveTextContent('Artwork override request failed.');
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(input).toHaveValue(draftUrl);
+    expect(saveButton).toBeEnabled();
+    expect(hideButton).toBeEnabled();
+    expect(restoreButton).toBeEnabled();
+    expect(fetcher).toHaveBeenCalledWith(
+      '/api/metadata/artwork',
+      expect.objectContaining({
+        method: expectedMethod,
+        body: JSON.stringify(expectedBody),
+      }),
+    );
+  },
+);
+
+it('falls back to "Override failed." on non-Error rejections from api and query invalidation', async () => {
+  const user = userEvent.setup();
+  const savedUrl = 'https://i.scdn.co/image/ab67616d0000b273saved00000000001';
+  const fetcher = vi
+    .fn<() => Promise<Response>>()
+    .mockRejectedValueOnce('network failure')
+    .mockResolvedValueOnce(new Response(JSON.stringify({ updated: true })));
+  vi.stubGlobal('fetch', fetcher);
+
+  const { client } = mount(
+    <MetadataControls
+      kind="track"
+      id={id}
+      catalog={{
+        kind: 'track',
+        id,
+        name: 'Gamma Knife',
+        image: savedUrl,
+        overrides: { image: savedUrl },
+      }}
+    />,
+  );
+
+  await user.click(screen.getByText('Refresh or correct artwork'));
+  const input = screen.getByLabelText('Spotify artwork URL');
+  const saveButton = screen.getByRole('button', { name: 'Save artwork URL' });
+  const hideButton = screen.getByRole('button', { name: 'Hide artwork' });
+  const restoreButton = screen.getByRole('button', {
+    name: 'Restore Spotify artwork',
+  });
+
+  // Non-Error rejection from fetch/api
+  await user.click(hideButton);
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Override failed.',
+  );
+  expect(input).toHaveValue(savedUrl);
+  expect(saveButton).toBeEnabled();
+  expect(hideButton).toBeEnabled();
+  expect(restoreButton).toBeEnabled();
+
+  // Blank URL submit clears the previous alert error without calling fetch or toggling busy.
+  await user.clear(input);
+  await user.click(saveButton);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('alert')).toHaveTextContent(
+    'Enter a Spotify artwork URL, or click Hide artwork.',
+  );
+  expect(saveButton).toBeEnabled();
+
+  // Non-Error rejection from client.invalidateQueries()
+  vi.spyOn(client, 'invalidateQueries').mockRejectedValueOnce(
+    'invalidation failed',
+  );
+  await user.click(restoreButton);
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Override failed.',
+  );
+  expect(saveButton).toBeEnabled();
+  expect(hideButton).toBeEnabled();
+  expect(restoreButton).toBeEnabled();
+});

@@ -1,6 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../api';
-import type { DashboardReport } from '../shared/types';
 import type { ArchiveData } from './archive/types';
 import { navigation } from '../navigation';
 import { SectionShell } from './SectionShell';
@@ -34,7 +33,6 @@ export function YourData({
   query,
   filters,
   timezone,
-  report,
   archive,
   archiveSettled = false,
   archiveEmpty,
@@ -49,7 +47,6 @@ export function YourData({
 }: FilteredViewProps & {
   section: string;
   timezone: string;
-  report?: DashboardReport;
   archiveSettled?: boolean;
   archiveEmpty?: boolean;
   coverageYear?: number | null;
@@ -65,13 +62,13 @@ export function YourData({
 }) {
   const currentLabel =
     sections.find((item) => item.id === section)?.label ?? 'Your data';
-  const coverageReady = archive !== undefined || !!report || archiveSettled;
+  const coverageReady = archive !== undefined || archiveSettled;
   const archiveQuery = useQuery({
     queryKey: ['archive'],
     queryFn: () => api<ArchiveData>('/api/archive'),
-    enabled: section === 'coverage' && !report,
+    enabled: section === 'coverage',
   });
-  const archiveCoverage = report?.coverage ?? archiveQuery.data?.coverage;
+  const archiveCoverage = archiveQuery.data?.coverage;
   return (
     <div className="ui-panel-stack">
       <SectionShell
@@ -97,7 +94,6 @@ export function YourData({
             <div className="archive-group">
               <CoverageCalendar
                 active
-                report={report}
                 archive={archive}
                 timezone={timezone}
                 sources={archiveCoverage?.sources}
@@ -109,9 +105,9 @@ export function YourData({
               />
               {archiveCoverage ? (
                 <ArchiveCoverage coverage={archiveCoverage} />
-              ) : !report && archiveQuery.isPending ? (
+              ) : archiveQuery.isPending ? (
                 <p role="status">Loading archive coverage…</p>
-              ) : !report && archiveQuery.error ? (
+              ) : archiveQuery.error ? (
                 <InlineError
                   title="Couldn't load archive coverage."
                   message={archiveQuery.error.message}

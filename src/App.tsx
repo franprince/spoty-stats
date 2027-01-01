@@ -6,9 +6,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { QueryFeedback } from './components/QueryFeedback';
 import { SectionShell } from './components/SectionShell';
-import { refreshDependentAnalytics } from './analytics-queries';
 import { useAnalyticsFreshness } from './analytics-freshness';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArchivePoster } from './components/ArchivePoster';
@@ -16,21 +14,15 @@ import { Brand } from './components/Brand';
 import { SectionRail } from './components/SectionRail';
 import { LogOut } from 'lucide-react';
 import { api, type SessionEndReason } from './api';
-import {
-  GATEWAY_RETRY_DELAY,
-  recoveringFromGateway,
-  retryGateway,
-} from './lib/gateway-retry';
 import { habitsQuery } from './components/explore/habits-query';
 import { useRankingPeriod } from './components/favorites/ranking-query';
 import { formatCalendarDate } from './shared/format';
-import type { DashboardReport, Filters } from './shared/types';
+import type { Filters } from './shared/types';
 import type { ArchiveData } from './components/archive/types';
 import { ThemeToggle } from './components/ThemeToggle';
 import {
   Button,
   EmptyArchiveState,
-  EmptySelectionState,
   ErrorBoundary,
   InlineError,
   Notice,
@@ -57,7 +49,7 @@ import './sign-in.css';
 import type { SessionStatus } from './shared/auth';
 import { parseChapters } from './shared/chapters';
 import type { LifeChapter } from './shared/explore';
-import type { HomeTimeline } from './shared/home-timeline';
+import { homeTimelineQuery, type HomeTimeline } from './shared/home-timeline';
 import type { ListeningStories } from './shared/listening-stories';
 import {
   comparePeriodsKey,
@@ -341,6 +333,8 @@ function Workspace({
   const [signOutError, setSignOutError] = useState(false);
   const [sessionEndReason, setSessionEndReason] =
     useState<SessionEndReason | null>(null);
+  const [retryingSessionError, setRetryingSessionError] =
+    useState<Error | null>(null);
   // Browsers also spell America/Argentina/Buenos_Aires as America/Buenos_Aires.
   // Keep the seeded query key for aliases, but respect a genuinely different zone.
   const [browserZone] = useState(() =>
@@ -382,16 +376,7 @@ function Workspace({
     !view.filters.period ||
     filters.range !== 'custom' ||
     (!!filters.from && !!filters.to && filters.from <= filters.to);
-  const needsReport = view.report !== 'none';
   const showFilters = hasAnyFilter(view.filters);
-  const report = useQuery({
-    queryKey: ['report', query],
-    queryFn: ({ signal }) =>
-      api<DashboardReport>('/api/report?' + query, { signal }),
-    enabled: !!session.data?.authenticated && customValid && needsReport,
-    retry: retryGateway,
-    retryDelay: GATEWAY_RETRY_DELAY,
-  });
   // Habits and Top lists read their own endpoints; the banner shows their resolved period.
   const onHabits = tab === 'explore' && currentSection?.id === 'habits';
   const habits = useQuery({
@@ -414,28 +399,20 @@ function Workspace({
     [chaptersQuery.data],
   );
   const archiveEmpty =
-    freshness.data?.first_day === null && freshness.data?.last_day === null
-      ? true
-      : freshness.data?.first_day != null || freshness.data?.last_day != null
-        ? false
-        : report.data?.coverage.last === null;
-  // Views without the report read the banner's coverage from the archive,
-  // which is the same unfiltered coverage the report carries. Empty Home also
-  // reads it to gate the Connect Spotify onboarding link on server config.
+    freshness.data?.first_day === null && freshness.data?.last_day === null;
+  // Empty Home reads /api/archive to gate the Connect Spotify onboarding link
+  // on server config. Coverage banners read from /api/analytics/revision.
   const archiveCoverage = useQuery({
     queryKey: ['archive'],
-    queryFn: () => api<ArchiveData>('/api/archive'),
-    enabled:
-      authenticated &&
-      ((view.coverageBanner && !needsReport) ||
-        (tab === 'home' && !!archiveEmpty)),
+    queryFn: ({ signal }) => api<ArchiveData>('/api/archive', { signal }),
+    enabled: authenticated && tab === 'home' && archiveEmpty,
   });
+  const archiveCatalogActive = tab === 'data' && section === 'library';
   const archiveStamp =
     freshness.data &&
     (freshness.data.revision !== undefined ||
-      freshness.data.catalog_revision !== undefined ||
       freshness.data.instance !== undefined)
-      ? `${freshness.data.instance ?? ''}:${freshness.data.revision ?? ''}:${freshness.data.catalog_revision ?? ''}`
+      ? `${freshness.data.instance ?? ''}:${freshness.data.revision ?? ''}`
       : undefined;
   const lastArchiveStamp = useRef<string | undefined>(undefined);
   useEffect(() => {
@@ -447,6 +424,22 @@ function Workspace({
       void client.invalidateQueries({ queryKey: ['archive'] });
     lastArchiveStamp.current = archiveStamp;
   }, [client, archiveStamp]);
+  const catalogRevision = freshness.data?.catalog_revision;
+  const lastCatalogArchiveRevision = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (catalogRevision === undefined) return;
+    if (
+      archiveCatalogActive &&
+      lastCatalogArchiveRevision.current !== undefined &&
+      lastCatalogArchiveRevision.current !== catalogRevision
+    )
+      void client.invalidateQueries({ queryKey: ['archive'] });
+    if (
+      archiveCatalogActive ||
+      lastCatalogArchiveRevision.current === undefined
+    )
+      lastCatalogArchiveRevision.current = catalogRevision;
+  }, [client, archiveCatalogActive, catalogRevision]);
   useEffect(() => {
     if (!authenticated || !customValid) return;
     // Start the page's data alongside its lazy chunks instead of after them.
@@ -454,7 +447,11 @@ function Workspace({
       void client.prefetchQuery({
         queryKey: ['home-timeline', query],
         queryFn: ({ signal }) =>
-          api<HomeTimeline>('/api/home-timeline?' + query, { signal }),
+          api<HomeTimeline>(
+            '/api/home-timeline?' +
+              homeTimelineQuery(query, { view: 'overview' }),
+            { signal },
+          ),
       });
     if (view.prefetch === 'stories')
       void client.prefetchQuery({
@@ -463,15 +460,6 @@ function Workspace({
           api<ListeningStories>('/api/listening-stories?' + query, { signal }),
       });
   }, [authenticated, client, customValid, query, view]);
-  const recoveringReport = recoveringFromGateway(report);
-  const lastRevision = useRef<number | undefined>(undefined);
-  const revision = report.data?.coverage.revision;
-  useEffect(() => {
-    if (revision === undefined) return;
-    if (lastRevision.current !== undefined && lastRevision.current !== revision)
-      void refreshDependentAnalytics(client);
-    lastRevision.current = revision;
-  }, [client, revision]);
   const syncFiltersToUrl = useCallback((next: Filters) => {
     const search = locationSearch({ ...readLocation(), filters: next });
     if (search !== window.location.search)
@@ -969,23 +957,37 @@ function Workspace({
       persistTimezone(value, previousTimezone);
     }
   }
-  if (session.isPending)
+  const sessionError =
+    session.error ?? (session.isFetching ? retryingSessionError : null);
+  if (session.isPending && !sessionError)
     return (
       <main className="login">
         <ThemeToggle {...appearance} />
         <p className="login-line">Opening your archive…</p>
       </main>
     );
-  if (session.error)
+  if (sessionError)
     return (
       <ArchivePoster appearance={appearance}>
         <h1 className="login-title">Archive unavailable</h1>
         <p className="login-line" role="alert">
-          {session.error.message}
+          {sessionError.message}
         </p>
-        <Button onClick={() => void session.refetch()}>Try again</Button>
+        <Button
+          disabled={session.isFetching}
+          aria-busy={session.isFetching || undefined}
+          onClick={() => {
+            if (session.isFetching) return;
+            setRetryingSessionError(sessionError);
+            void session.refetch().finally(() => setRetryingSessionError(null));
+          }}
+        >
+          {session.isFetching ? 'Trying again…' : 'Try again'}
+        </Button>
         <p className="login-line">
-          In development, start both the Vite and Bun servers.
+          {import.meta.env.DEV
+            ? 'In development, start both the Vite and Bun servers.'
+            : 'Check your connection and try again, or reload the page if the problem continues.'}
         </p>
       </ArchivePoster>
     );
@@ -1017,35 +1019,38 @@ function Workspace({
         </Suspense>
       </ErrorBoundary>
     );
-  const c = !view.coverageBanner
-    ? undefined
-    : needsReport
-      ? report.data?.coverage
-      : archiveCoverage.data?.coverage;
-  // Habits and Top lists show their own response's window; other report-free
-  // views show the report's only if it is already cached.
+  const revisionCoverage =
+    freshness.data &&
+    (freshness.data.first !== undefined ||
+      freshness.data.last !== undefined ||
+      freshness.data.review !== undefined ||
+      freshness.data.rejected !== undefined)
+      ? {
+          first: freshness.data.first ?? null,
+          last: freshness.data.last ?? null,
+          review: freshness.data.review ?? 0,
+          rejected: freshness.data.rejected ?? 0,
+        }
+      : undefined;
+  const c = view.coverageBanner ? revisionCoverage : undefined;
+  // Habits and Top lists show their own response's window.
   const selectedWindow = !view.filters.period
     ? undefined
     : onHabits
       ? habits.data?.period
       : onTopLists
         ? topListsPeriod
-        : report.data?.period;
-  const reportReady = needsReport && customValid ? report.data : undefined;
-  // Report-free tools cannot see an empty selection, so an empty archive
-  // (from the freshness poll) opens their import onboarding instead.
-  // Keep Coverage calendar mounted when archive coverage reports rejected or
-  // ambiguous review records so Inspect review records stays accessible.
+        : undefined;
+  // An empty archive (from the freshness poll) opens import onboarding on
+  // views that request it. Keep Coverage calendar mounted when archive
+  // coverage reports rejected or ambiguous review records so Inspect review
+  // records stays accessible.
   const coverageHasReviewRecords =
     tab === 'data' &&
     section === 'coverage' &&
     ((c?.rejected ?? 0) > 0 || (c?.review ?? 0) > 0);
   const emptySelection =
-    (!!reportReady && !view.allowEmpty && reportReady.summary.events === 0) ||
-    (!needsReport &&
-      !!view.emptyArchiveOnboarding &&
-      archiveEmpty &&
-      !coverageHasReviewRecords);
+    !!view.emptyArchiveOnboarding && archiveEmpty && !coverageHasReviewRecords;
   const openImport = () => navigate({ tab: 'data', section: 'import' });
   const openMilestones = () =>
     navigate({ tab: 'moments', section: 'milestones' });
@@ -1367,41 +1372,19 @@ function Workspace({
                   </Notice>
                 );
               })()}
-            {needsReport && (
-              <QueryFeedback
-                query={report}
-                recoveryLabel={
-                  recoveringReport
-                    ? 'The report is taking longer than expected. Retrying the same selection…'
-                    : undefined
-                }
-                enabled={customValid}
-                layout={view.layout}
-              />
-            )}
             {emptySelection ? (
-              archiveEmpty ? (
-                <EmptyArchiveState
-                  variant="compact"
-                  title="Your archive is empty"
-                  description={
-                    tab === 'favorites'
-                      ? 'Import your Spotify listening history to unlock your top artists, songs, albums, and shareable cards.'
-                      : tab === 'data'
-                        ? 'Import your Spotify listening history to see your archive coverage calendar and recorded days.'
-                        : 'Import your Spotify listening history to compare eras, explore listening habits, and trace discovery journeys.'
-                  }
-                  onImport={openImport}
-                />
-              ) : (
-                <EmptySelectionState
-                  filters={filters}
-                  capabilities={view.filters}
-                  archive={archiveSpan}
-                  resolvedPeriod={selectedWindow}
-                  recovery={filterRecovery}
-                />
-              )
+              <EmptyArchiveState
+                variant="compact"
+                title="Your archive is empty"
+                description={
+                  tab === 'favorites'
+                    ? 'Import your Spotify listening history to unlock your top artists, songs, albums, and shareable cards.'
+                    : tab === 'data'
+                      ? 'Import your Spotify listening history to see your archive coverage calendar and recorded days.'
+                      : 'Import your Spotify listening history to compare eras, explore listening habits, and trace discovery journeys.'
+                }
+                onImport={openImport}
+              />
             ) : (
               <SectionShell
                 name={currentSection ? currentSection.label : current.label}
@@ -1499,39 +1482,34 @@ function Workspace({
                     recovery={filterRecovery}
                   />
                 )}
-                {tab === 'favorites' &&
-                  customValid &&
-                  (!needsReport || !!reportReady) && (
-                    <Favorites
-                      query={query}
-                      filters={filters}
-                      archive={archiveSpan}
-                      timezone={filters.timezone}
-                      revision={
-                        freshness.data?.revision ??
-                        reportReady?.coverage.revision
-                      }
-                      section={section}
-                      rankingKind={rankingKind}
-                      spokenKind={location.spokenKind}
-                      recovery={filterRecovery}
-                      onSection={(id) =>
-                        navigate(rememberedSectionTarget('favorites', id))
-                      }
-                      onKindChange={(kind) => {
-                        const next = { ...readLocation(), rankingKind: kind };
-                        const search = locationSearch({
-                          ...next,
-                          filters: localFiltersRef.current,
-                        });
-                        if (search !== window.location.search)
-                          history.replaceState(null, '', search);
-                        setLocation(next);
-                      }}
-                      onSpokenKindChange={setSpokenKind}
-                      onOpenConnections={openConnections}
-                    />
-                  )}
+                {tab === 'favorites' && customValid && (
+                  <Favorites
+                    query={query}
+                    filters={filters}
+                    archive={archiveSpan}
+                    timezone={filters.timezone}
+                    revision={freshness.data?.revision}
+                    section={section}
+                    rankingKind={rankingKind}
+                    spokenKind={location.spokenKind}
+                    recovery={filterRecovery}
+                    onSection={(id) =>
+                      navigate(rememberedSectionTarget('favorites', id))
+                    }
+                    onKindChange={(kind) => {
+                      const next = { ...readLocation(), rankingKind: kind };
+                      const search = locationSearch({
+                        ...next,
+                        filters: localFiltersRef.current,
+                      });
+                      if (search !== window.location.search)
+                        history.replaceState(null, '', search);
+                      setLocation(next);
+                    }}
+                    onSpokenKindChange={setSpokenKind}
+                    onOpenConnections={openConnections}
+                  />
+                )}
                 {tab === 'explore' && customValid && (
                   <Explore
                     archive={archiveSpan}
@@ -1580,7 +1558,6 @@ function Workspace({
                     query={query}
                     filters={filters}
                     timezone={filters.timezone}
-                    report={reportReady}
                     archive={archiveSpan}
                     archiveSettled={!freshness.isPending}
                     archiveEmpty={archiveEmpty}

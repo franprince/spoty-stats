@@ -128,7 +128,8 @@ const q = (range: string, extra: Record<string, string> = {}) =>
     minimum_ms: '0',
     ...extra,
   }).toString();
-const timelineUrl = (query: string) => '/api/home-timeline?' + query;
+const timelineUrl = (query: string, view: 'overview' | 'wall' = 'overview') =>
+  '/api/home-timeline?' + query + '&view=' + view;
 
 /** Each mounted client's freshness model, stopped after its test. */
 const stops: (() => void)[] = [];
@@ -225,8 +226,8 @@ function mount({
     onAllHistory,
     idle: () => waitFor(() => expect(client.isFetching()).toBe(0)),
     /** The timeline requests made for `query`. */
-    asked: (query: string) =>
-      calls.filter((url) => url === timelineUrl(query)).length,
+    asked: (query: string, view: 'overview' | 'wall' = 'overview') =>
+      calls.filter((url) => url === timelineUrl(query, view)).length,
     rerender: (next: string) => act(() => control.current!.show(next)),
     /** Lets the held answer through. */
     release: () => act(release),
@@ -326,7 +327,7 @@ it('keeps the wall whole when a period is picked', async () => {
     ).toBeInTheDocument();
   }
   await idle();
-  expect(asked(q('all'))).toBe(1);
+  expect(asked(q('all'), 'wall')).toBe(1);
 });
 
 it("holds the wall in place under Home's loading state while a new period loads", async () => {
@@ -355,7 +356,7 @@ it("holds the wall in place under Home's loading state while a new period loads"
   await screen.findByRole('heading', { name: 'Now playing · Last 6 months' });
   expect(document.querySelector('.home > .analytics-loading')).toBeNull();
   expect(wallWords()).toEqual(words);
-  expect(asked(q('all'))).toBe(1);
+  expect(asked(q('all'), 'wall')).toBe(1);
 });
 
 it('opens a month the period covers in place', async () => {
@@ -385,7 +386,7 @@ it("brings the deck back without a smooth scroll under the app's reduced motion"
   await user.click(tile(/^June 2024:/));
   expect(onAllHistory).toHaveBeenCalledOnce();
   expect(
-    screen.getByRole('heading', { name: 'On the deck · June 2024' }),
+    await screen.findByRole('heading', { name: 'On the deck · June 2024' }),
   ).toHaveFocus();
   expect(scroll.mock.calls).toEqual([
     [{ block: 'start', behavior: 'auto' }],
@@ -414,8 +415,8 @@ it.each([
     vi.setSystemTime(Date.now() + 60000);
     await user.click(chosen);
     expect(onAllHistory).toHaveBeenCalledOnce();
-    // The deck draws the month at once, from the wall's answer.
-    const view = screen.getByRole('region', { name });
+    // Switching to All history fetches the overview for the deck (while the wall used view=wall).
+    const view = await screen.findByRole('region', { name });
     expect(
       within(view).getByRole('heading', { name: `On the deck · ${name}` }),
     ).toHaveFocus();
@@ -426,14 +427,14 @@ it.each([
       `${share}.0%`,
     );
     expect(scroll).toHaveBeenCalledWith({ block: 'start', behavior: 'smooth' });
-    expect(screen.queryByText('Gathering your monthly timeline…')).toBeNull();
     expect(screen.queryByText('Updating your listening data…')).toBeNull();
     expect(
       within(wall()).getByRole('button', { pressed: true }),
     ).toHaveAccessibleName(new RegExp(`^${name}:`));
     await idle();
     expect(screen.queryByText('Updating your listening data…')).toBeNull();
-    expect(asked(q('all'))).toBe(1);
+    expect(asked(q('all'), 'wall')).toBe(1);
+    expect(asked(q('all'), 'overview')).toBe(1);
   },
 );
 
@@ -455,7 +456,7 @@ it('still draws the wall when the period holds no listening', async () => {
   await user.click(tile(/^March 2023:/));
   expect(onAllHistory).toHaveBeenCalledOnce();
   expect(
-    screen.getByRole('region', { name: 'March 2023' }),
+    await screen.findByRole('region', { name: 'March 2023' }),
   ).toBeInTheDocument();
   expect(screen.queryByText('No listening in this selection.')).toBeNull();
 });
@@ -474,7 +475,7 @@ it('drops a month left waiting when the switch never comes', async () => {
   await screen.findByRole('heading', { name: 'Now playing · Last 6 months' });
   rerender(q('all'));
   expect(
-    screen.getByRole('heading', { name: 'Now playing · All history' }),
+    await screen.findByRole('heading', { name: 'Now playing · All history' }),
   ).toBeInTheDocument();
   expect(screen.queryByRole('region', { name: 'June 2024' })).toBeNull();
   expect(within(wall()).queryByRole('button', { pressed: true })).toBeNull();
@@ -491,7 +492,7 @@ it('leaves an uncovered month alone when Home has no way to All history', async 
   expect(screen.queryByRole('region', { name: 'July 2024' })).toBeNull();
   expect(within(wall()).queryByRole('button', { pressed: true })).toBeNull();
   await idle();
-  expect(asked(q('all'))).toBe(1);
+  expect(asked(q('all'), 'wall')).toBe(1);
   expect(asked(q('12m'))).toBe(1);
 });
 
@@ -515,6 +516,7 @@ it('keeps opened years open across a period change', async () => {
     within(wall()).queryByRole('button', { name: /^Show all/ }),
   ).toBeNull();
   expect(asked(q('all'))).toBe(1);
+  expect(asked(q('all'), 'wall')).toBe(0);
 });
 
 it('marks the month on the deck', async () => {
@@ -571,10 +573,65 @@ it('follows content and minimum length', async () => {
   const filters = [podcast, { ...podcast, minimum_ms: '30000' }];
   for (const filter of filters) {
     rerender(q('12m', filter));
-    await waitFor(() => expect(asked(q('all', filter))).toBe(1));
+    await waitFor(() => expect(asked(q('all', filter), 'wall')).toBe(1));
     await findWall();
   }
   await idle();
   for (const filter of [{}, ...filters])
-    expect(asked(q('all', filter))).toBe(1);
+    expect(asked(q('all', filter), 'wall')).toBe(1);
+});
+
+it('fetches the wall when the cached All history overview is invalidated while inactive', async () => {
+  const updated = timeline(
+    RECENT.months.map((m) =>
+      m.month === '2024-06'
+        ? month('2024-06', { leaders: [leader('omega', 35, 0.7)] })
+        : m,
+    ),
+  );
+  let current = RECENT;
+  const calls: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      calls.push(url);
+      return url.startsWith('/api/home-timeline')
+        ? new Response(JSON.stringify(answer(url, current)))
+        : homeReply(url);
+    }),
+  );
+  const client = createQueryClient({
+    defaultOptions: { queries: { retry: 1, staleTime: 30000 } },
+  });
+  stops.push(installAnalyticsFreshness(client));
+
+  const first = renderWithQuery(
+    <Home query={q('all')} timezone="UTC" onPlayStory={vi.fn()} />,
+    client,
+  );
+  await findWall();
+  expect(tile(/^June 2024:/)).toHaveAccessibleName(/^June 2024: GAMMA 34%/);
+
+  // Leave Home so the All history overview is inactive, then change the archive.
+  first.unmount();
+  current = updated;
+  await client.invalidateQueries({ queryKey: ['home-timeline'] });
+  expect(client.getQueryState(['home-timeline', q('all')])?.isInvalidated).toBe(
+    true,
+  );
+
+  // Returning to Home on a 6-month period must fetch the wall rather than
+  // copying the invalidated overview as fresh initialData.
+  renderWithQuery(
+    <Home query={q('6m')} timezone="UTC" onPlayStory={vi.fn()} />,
+    client,
+  );
+  await screen.findByRole('heading', { name: 'Now playing · Last 6 months' });
+  await findWall();
+  await waitFor(() =>
+    expect(
+      calls.filter((url) => url === timelineUrl(q('all'), 'wall')),
+    ).toHaveLength(1),
+  );
+  expect(tile(/^June 2024:/)).toHaveAccessibleName(/^June 2024: OMEGA 70%/);
 });

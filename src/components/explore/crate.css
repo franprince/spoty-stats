@@ -38,6 +38,7 @@
     grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
     gap: var(--space-24);
     align-items: start;
+    scroll-margin-top: 16px;
   }
   /* Clipped, so a sleeve flipping in toward the viewer never widens the page. */
   .crate-box {

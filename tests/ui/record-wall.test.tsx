@@ -537,12 +537,14 @@ it('asks once it nears the screen, or at once when the deck shares its answer', 
     ),
   );
   await findWall();
-  expect(calls).toEqual(['/api/home-timeline?' + query]);
+  expect(calls).toEqual(['/api/home-timeline?' + query + '&view=wall']);
 
   cleanup();
   const shared = mountWall({ shared: true });
   await waitFor(() =>
-    expect(shared.calls).toEqual(['/api/home-timeline?' + QUERY]),
+    expect(shared.calls).toEqual([
+      '/api/home-timeline?' + QUERY + '&view=overview',
+    ]),
   );
   // The deck's own loading state speaks for the shared answer: the wall adds
   // none of its own.

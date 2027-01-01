@@ -126,7 +126,7 @@ export function MetadataRankings({
   const sort = controlledSort ?? uncontrolledSort;
   const onSortChange = controlledOnSortChange ?? setUncontrolledSort;
   const { search, term, offset, onSearchChange, rankings, tableRef, go } =
-    useRankingQuery<MetadataRankingPage>(kind, query, undefined, sort);
+    useRankingQuery<MetadataRankingPage>(kind, query, sort);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [selected, setSelected] = useState<EntityDetailTarget | null>(null);
   const shown = rankings.data;

@@ -1,19 +1,22 @@
-import { Component, Fragment, type ReactNode } from 'react';
+import { Component, Fragment, type ReactNode, type RefObject } from 'react';
 import { CircleAlert } from 'lucide-react';
 import { Brand } from '../Brand';
 import { Button } from './Button';
+import { Dialog } from './Dialog';
 import { cx } from './classes';
 import {
   LazyRetryContext,
   type LazyRetrySignal,
 } from '../../lib/lazy-retry-signal';
 
-export type ErrorBoundaryTier = 'app' | 'section' | 'widget';
+export type ErrorBoundaryTier = 'app' | 'section' | 'widget' | 'dialog';
 
 type ResetKey = string | number | boolean | null | undefined;
 
+let nextErrorDialogId = 0;
+
 export interface ErrorBoundaryProps {
-  /** Presentation tier: full-page app poster, inline section card, or compact/silent widget. */
+  /** Presentation tier: full-page app poster, inline section card, modal dialog, or compact/silent widget. */
   tier?: ErrorBoundaryTier;
   /** Human-readable name of the route, section, tool, or widget (e.g. "Compare eras"). */
   name?: string;
@@ -37,8 +40,12 @@ export interface ErrorBoundaryProps {
    * inactive and automatically resets the boundary when made active again.
    */
   active?: boolean;
-  /** Optional dismiss handler (e.g. for modals/dialogs in widget tier). */
+  /** Optional dismiss handler (e.g. for modals/dialogs in dialog or widget tier). */
   onDismiss?: () => void;
+  /** Opener element ref to restore keyboard focus to when a `dialog` tier fallback closes. */
+  returnFocusTo?: RefObject<HTMLElement | null>;
+  /** Accessible label for the top-right close button in `dialog` tier. */
+  closeLabel?: string;
   /** Override reload action (used by tests). */
   onReload?: () => void;
   /** Override home navigation action for `app` tier (used by tests). */
@@ -102,6 +109,7 @@ export function AppErrorFallback({
  * Shared tiered React error boundary.
  * - `app`: full-page branded recovery poster with Reload app and Go to Home.
  * - `section`: centered inline recovery card with Try again and Reload page.
+ * - `dialog`: portalled modal recovery dialog with Try again and Close.
  * - `widget`: silent skip (`silent`) or compact inline alert with Try again.
  */
 export class ErrorBoundary extends Component<
@@ -114,6 +122,8 @@ export class ErrorBoundary extends Component<
     prevResetKey: this.props.resetKey,
     prevActive: this.props.active ?? true,
   };
+
+  private readonly dialogId = `ui-error-dialog-${++nextErrorDialogId}`;
 
   // A new signal per attempt: lazy children that failed load again only then.
   private signal: LazyRetrySignal | null = null;
@@ -184,6 +194,8 @@ export class ErrorBoundary extends Component<
       silent = false,
       active = true,
       onDismiss,
+      returnFocusTo,
+      closeLabel = 'Close dialog',
       onReload = defaultReload,
       onGoHome = defaultGoHome,
       className,
@@ -208,6 +220,48 @@ export class ErrorBoundary extends Component<
           onReload={onReload}
           onGoHome={onGoHome}
         />
+      );
+    }
+
+    if (tier === 'dialog') {
+      const headingText = title ?? `${name} couldn’t load`;
+      const bodyText =
+        description ??
+        `Something went wrong while opening ${subject}. Your listening data is safe and the rest of Music Stats is unaffected.`;
+      const titleId = `${this.dialogId}-title`;
+      const bodyId = `${this.dialogId}-body`;
+      return (
+        <Dialog
+          labelledBy={titleId}
+          describedBy={bodyId}
+          closeLabel={closeLabel}
+          closeOnBackdrop
+          returnFocusTo={returnFocusTo}
+          onClose={onDismiss ?? this.handleReset}
+          className={cx('ui-error-dialog', className)}
+        >
+          <div className="ui-error-dialog-body" role="alert">
+            <div className="ui-error-icon" aria-hidden="true">
+              <CircleAlert size={24} />
+            </div>
+            <h2 id={titleId} className="ui-error-title">
+              {headingText}
+            </h2>
+            <p id={bodyId} className="ui-error-body">
+              {bodyText}
+            </p>
+            <div className="ui-error-actions">
+              <Button variant="primary" onClick={this.handleReset}>
+                Try again
+              </Button>
+              {onDismiss && (
+                <Button variant="secondary" onClick={onDismiss}>
+                  Close
+                </Button>
+              )}
+            </div>
+          </div>
+        </Dialog>
       );
     }
 

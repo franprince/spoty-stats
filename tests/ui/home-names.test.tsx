@@ -381,10 +381,14 @@ it('asks for chapters and era names only after the timeline, and never for the s
       : homeReply(url, { timeline, chapters, eraNames: eras }),
   );
   await vi.waitFor(() => expect(calls).toHaveLength(1));
-  expect(calls).toEqual(['/api/home-timeline?range=all&timezone=UTC']);
+  expect(calls).toEqual([
+    '/api/home-timeline?range=all&timezone=UTC&view=overview',
+  ]);
   release(new Response(JSON.stringify(timeline)));
   await screen.findByRole('button', { name: /^January 2025: .*Berlin$/ });
-  expect(calls[0]).toBe('/api/home-timeline?range=all&timezone=UTC');
+  expect(calls[0]).toBe(
+    '/api/home-timeline?range=all&timezone=UTC&view=overview',
+  );
   expect(calls.filter((url) => url === '/api/chapters')).toHaveLength(1);
   expect(
     calls.filter((url) => url === '/api/listening-era-names'),

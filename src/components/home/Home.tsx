@@ -13,7 +13,12 @@ import {
 } from 'react';
 import { flushSync } from 'react-dom';
 import { useQuery } from '@tanstack/react-query';
-import type { HomeTimeline } from '../../shared/home-timeline';
+import {
+  homeTimelineQuery,
+  monthHasDetail,
+  type HomeTimeline,
+  type HomeTimelineMonth,
+} from '../../shared/home-timeline';
 import { api } from '../../api';
 import { allFilters } from '../../navigation';
 import { useReadOnly } from '../../read-only';
@@ -59,6 +64,8 @@ const WeekFavorite = lazyWithRetry(
 
 /** The room kept above the deck's heading when it scrolls back (its scroll-margin-top). */
 const HEADING_ROOM = 32;
+/** Wait for a chosen month to settle before requesting its full detail. */
+const MONTH_DETAIL_DELAY_MS = 250;
 
 type Props = FilteredViewProps & {
   timezone: string;
@@ -217,7 +224,10 @@ function HomeView({
   const timeline = useQuery({
     queryKey: ['home-timeline', query],
     queryFn: ({ signal }) =>
-      api<HomeTimeline>('/api/home-timeline?' + query, { signal }),
+      api<HomeTimeline>(
+        '/api/home-timeline?' + homeTimelineQuery(query, { view: 'overview' }),
+        { signal },
+      ),
   });
   const urlMonth = month || null;
   const syncVersion = monthSyncVersion ?? 0;
@@ -274,6 +284,50 @@ function HomeView({
   };
   // Until a month is picked, the view is the summary of the whole selection.
   const selected = listened.find((m) => m.month === picked);
+  const needsMonthDetail = Boolean(
+    selected && data && !readOnly && !monthHasDetail(data, selected.month),
+  );
+  const selectedMonthKey = selected?.month ?? '';
+  const [settledMonth, setSettledMonth] = useState('');
+  if (
+    settledMonth &&
+    (!needsMonthDetail || settledMonth !== selectedMonthKey)
+  ) {
+    setSettledMonth('');
+  }
+  useEffect(() => {
+    if (!needsMonthDetail || !selectedMonthKey) return;
+    const timer = window.setTimeout(() => {
+      setSettledMonth(selectedMonthKey);
+    }, MONTH_DETAIL_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [needsMonthDetail, selectedMonthKey]);
+  const monthDetail = useQuery({
+    queryKey: ['home-timeline', 'month', query, selectedMonthKey],
+    queryFn: ({ signal }) =>
+      api<HomeTimelineMonth>(
+        '/api/home-timeline?' +
+          homeTimelineQuery(query, {
+            view: 'month',
+            month: selectedMonthKey,
+          }),
+        { signal },
+      ),
+    enabled: needsMonthDetail && settledMonth === selectedMonthKey,
+    staleTime: Infinity,
+  });
+  const loadedMonth =
+    needsMonthDetail && monthDetail.data?.month?.month === selectedMonthKey
+      ? monthDetail.data.month
+      : null;
+  const activeMonth = loadedMonth ?? selected;
+  const detailMedia = needsMonthDetail ? monthDetail.data?.media : undefined;
+  const activeMedia = useMemo(() => {
+    if (!data) return {};
+    if (!detailMedia) return data.media;
+    return { ...data.media, ...detailMedia };
+  }, [data, detailMedia]);
+  const monthDetailReady = !needsMonthDetail || loadedMonth !== null;
   // Drop an out-of-range or silent URL month once the timeline has answered.
   useEffect(() => {
     if (!data || !picked || selected) return;
@@ -474,12 +528,13 @@ function HomeView({
       {shown && (
         <section className="home-view" aria-labelledby={nameId}>
           <NowPlayingDeck
-            counts={selected ?? data.summary}
+            counts={activeMonth ?? data.summary}
             month={selected?.month ?? null}
+            detailReady={monthDetailReady}
             label={label}
             nameId={nameId}
             headingRef={deckHeading}
-            media={data.media}
+            media={activeMedia}
             query={
               selected ? monthQuery(query, selected.month, data.period) : query
             }
@@ -528,17 +583,25 @@ function HomeView({
             />
           </NowPlayingDeck>
           {selected ? (
-            <MonthDetail
-              key={selected.month}
-              month={selected}
-              media={data.media}
-              query={query}
-              period={data.period}
-              timezone={timezone}
-              onPlayStory={onPlayStory}
-              names={names}
-              onOpenChapters={onOpenChapters}
-            />
+            monthDetailReady && activeMonth ? (
+              <MonthDetail
+                key={activeMonth.month}
+                month={activeMonth}
+                media={activeMedia}
+                query={query}
+                period={data.period}
+                timezone={timezone}
+                onPlayStory={onPlayStory}
+                names={names}
+                onOpenChapters={onOpenChapters}
+              />
+            ) : (
+              <QueryFeedback
+                query={monthDetail}
+                label={`Gathering ${monthName(selected.month)}…`}
+                layout="cards"
+              />
+            )
           ) : (
             <LeaderDetail
               counts={data.summary}

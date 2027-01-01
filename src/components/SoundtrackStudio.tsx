@@ -647,8 +647,9 @@ export function SoundtrackStudio({
                   variant="quiet"
                   size="compact"
                   className="soundtrack-dashboard-shortcut"
-                  disabled={dashboardPeriodApplied}
+                  aria-disabled={dashboardPeriodApplied}
                   onClick={() => {
+                    if (dashboardPeriodApplied) return;
                     setSelectedPreset(null);
                     setSettings((old) => ({
                       ...old,

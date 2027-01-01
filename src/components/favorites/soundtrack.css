@@ -30,14 +30,13 @@
   .soundtrack-dashboard-shortcut.ui-button {
     color: var(--muted);
   }
-  .soundtrack-dashboard-shortcut.ui-button:hover:not(:disabled) {
+  .soundtrack-dashboard-shortcut.ui-button:hover:not([aria-disabled='true']) {
     color: var(--text);
   }
-  .soundtrack-dashboard-shortcut.ui-button:disabled {
+  .soundtrack-dashboard-shortcut.ui-button[aria-disabled='true'] {
     border-color: var(--line);
     background: var(--surface-soft);
     color: var(--text);
-    opacity: 1;
     cursor: default;
   }
   .soundtrack-date-range {

@@ -66,25 +66,23 @@ test('one startup pass waits for busy work and runs only the four default views 
   await pass;
   expect(calls.map((path) => path.split('?')[0])).toEqual([
     '/api/home-timeline',
-    '/api/report',
     '/api/listening-stories',
     '/api/explore/habits',
     '/api/listening-stories/favorites',
   ]);
   expect(calls[0]).toContain('view=overview');
-  expect(calls[1]).not.toContain('insights=0');
-  expect(calls[3]).not.toContain('insights=0');
+  expect(calls[2]).not.toContain('insights=0');
   // The timeline Stories opens with, canonicalised like a viewer's request.
-  expect(calls[4]).toContain('kind=artist');
-  expect(calls[4]).toContain('metric=events');
+  expect(calls[3]).toContain('kind=artist');
+  expect(calls[3]).toContain('metric=events');
   expect(warmup.status()).toEqual({
     state: 'complete',
-    total: 5,
-    completed: 5,
+    total: 4,
+    completed: 4,
     failed: 0,
   });
   await warmup.start();
-  expect(calls).toHaveLength(5);
+  expect(calls).toHaveLength(4);
 });
 
 test('failed or unretained views do not stop later warming', async () => {
@@ -100,9 +98,9 @@ test('failed or unretained views do not stop later warming', async () => {
   await warmup.start();
   expect(warmup.status()).toEqual({
     state: 'partial',
-    total: 5,
+    total: 4,
     completed: 1,
-    failed: 4,
+    failed: 3,
   });
 });
 

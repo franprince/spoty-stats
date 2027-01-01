@@ -859,14 +859,13 @@ test('startup warms default views, preserves gzip parity and still invalidates o
   await cache.startWarmup();
   expect(cache.diagnostics().warmup).toEqual({
     state: 'complete',
-    total: 5,
-    completed: 5,
+    total: 4,
+    completed: 4,
     failed: 0,
   });
-  expect(cache.stats.computations).toBe(5);
+  expect(cache.stats.computations).toBe(4);
   for (const path of [
     '/api/home-timeline?view=overview',
-    '/api/report',
     '/api/listening-stories',
     '/api/explore/habits',
   ]) {
@@ -894,13 +893,21 @@ test('startup warms default views, preserves gzip parity and still invalidates o
         await get(cache, path + (path.includes('?') ? '&' : '?') + zone)
       ).headers.get('X-Analytics-Cache'),
     ).toBe('hit');
-  expect(cache.stats.computations).toBe(5);
+  expect(cache.stats.computations).toBe(4);
   expect(
     (
       await get(cache, '/api/listening-stories/favorites?kind=track&' + zone)
     ).headers.get('X-Analytics-Cache'),
   ).toBe('miss');
   importHistory(db, 'warmup-new.json', [row(31)]);
+  expect(
+    (
+      await get(
+        cache,
+        '/api/home-timeline?view=overview&timezone=America/Buenos_Aires',
+      )
+    ).headers.get('X-Analytics-Cache'),
+  ).toBe('miss');
   const fresh = await get(cache, '/api/report?timezone=America/Buenos_Aires');
   expect(fresh.headers.get('X-Analytics-Cache')).toBe('miss');
   expect((await fresh.json()).summary.events).toBe(31);
@@ -934,13 +941,12 @@ test('a visitor joins an active warm calculation and foreground work precedes th
   expect(calls).toEqual([
     '/api/home-timeline',
     '/api/history',
-    '/api/report',
     '/api/listening-stories',
     '/api/explore/habits',
     '/api/listening-stories/favorites',
   ]);
   expect(cache.stats.joined).toBe(1);
-  expect(cache.stats.computations).toBe(6);
+  expect(cache.stats.computations).toBe(5);
 });
 
 test('file-backed startup warming leaves HTTP health and authentication available', async () => {
@@ -973,7 +979,9 @@ test('file-backed startup warming leaves HTTP health and authentication availabl
   expect(unauthorized.status).toBe(401);
   expect(cache.diagnostics().warmup.state).toBe('complete');
   expect(
-    (await get(cache, '/api/report')).headers.get('X-Analytics-Cache'),
+    (await get(cache, '/api/home-timeline?view=overview')).headers.get(
+      'X-Analytics-Cache',
+    ),
   ).toBe('hit');
 });
 
@@ -1049,7 +1057,7 @@ test('the real server startup honors the warm timezone without an owner visit', 
     }
     expect(state).toBe('complete');
     for (const endpoint of [
-      '/api/report',
+      '/api/home-timeline?view=overview',
       '/api/listening-stories',
       '/api/explore/habits',
       '/api/listening-stories/favorites',

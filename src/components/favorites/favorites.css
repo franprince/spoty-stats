@@ -164,16 +164,20 @@
   .countdown-controls .countdown-button {
     min-height: 44px;
     padding: 0 var(--space-20);
-    border: 1px solid var(--line);
+    border: 1px solid var(--orbit-rule);
     border-radius: var(--radius-pill);
-    background: none;
-    color: var(--text);
+    background: color-mix(in srgb, var(--orbit-ink) 78%, transparent);
+    color: var(--orbit-cream);
     font-size: var(--fs-lead);
     font-weight: 600;
   }
   .countdown-controls .countdown-button:hover {
-    background: none;
-    border-color: var(--muted);
+    background: var(--orbit-ink);
+    border-color: var(--orbit-cream);
+  }
+  .countdown-controls .countdown-button[aria-pressed='true'] {
+    background: var(--orbit-ink);
+    border-color: var(--countdown-a);
   }
   .countdown-controls .countdown-button.is-primary {
     border-color: var(--countdown-a);
@@ -183,7 +187,11 @@
   }
   .countdown-progress {
     margin-left: auto;
-    color: var(--muted);
+    padding: var(--space-4) var(--space-12);
+    border: 1px solid var(--orbit-rule);
+    border-radius: var(--radius-pill);
+    background: color-mix(in srgb, var(--orbit-ink) 72%, transparent);
+    color: var(--orbit-secondary);
     font-size: var(--fs-body);
     font-variant-numeric: tabular-nums;
   }
@@ -251,6 +259,23 @@
     color: var(--orbit-cream);
     border-radius: var(--radius-panel);
     padding: var(--space-32) 3.5%;
+  }
+  .top-countdown .kit-countdown {
+    background:
+      linear-gradient(
+        180deg,
+        transparent 55%,
+        color-mix(in srgb, var(--orbit-ink) 60%, transparent)
+      ),
+      var(--orbit-stage);
+  }
+  .top-countdown .kit-countdown-place {
+    color: var(--orbit-secondary);
+    text-shadow: 0 1px 2px var(--orbit-ink);
+  }
+  .top-countdown .kit-countdown-col[data-current] .kit-countdown-place,
+  .top-countdown .kit-countdown-col:first-child .kit-countdown-place {
+    color: var(--orbit-cream);
   }
   .top-countdown .kit-countdown-lights,
   .top-countdown .kit-countdown-rank {

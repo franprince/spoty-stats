@@ -488,8 +488,15 @@ function Workspace({
       });
       return;
     }
+    // Top lists and Activity update sort/search directly in the URL; read
+    // the live URL so filter changes never prefetch with stale parameters.
+    const liveLocation = readLocation();
     prefetchRouteQuery(client, {
-      location,
+      location: {
+        ...location,
+        rankingSort: liveLocation.rankingSort,
+        search: liveLocation.search,
+      },
       sectionQuery,
       timezone: filters.timezone,
     });

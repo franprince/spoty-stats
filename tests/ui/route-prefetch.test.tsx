@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import App from '../../src/App';
 import {
   installChunkRecovery,
@@ -572,6 +572,235 @@ describe('authenticated root query prefetching and cache deduplication', () => {
       unmount();
       vi.restoreAllMocks();
       vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe('prefetch uses current URL sort and search after filter changes', () => {
+  function mockAppFetch(handler: (url: string) => unknown, recorded: string[]) {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string) => {
+        recorded.push(input);
+        if (input === '/api/session') {
+          return new Response(JSON.stringify({ authenticated: true }));
+        }
+        if (input.startsWith('/api/analytics/revision')) {
+          return new Response(
+            JSON.stringify({
+              revision: 1,
+              first_day: '2024-01-01',
+              last_day: '2025-12-31',
+            }),
+          );
+        }
+        if (input === '/api/chapters') {
+          return new Response(JSON.stringify({ chapters: [] }));
+        }
+        return new Response(JSON.stringify(handler(input)));
+      }),
+    );
+  }
+
+  function rankingPayload(url: string) {
+    const params = new URLSearchParams(url.split('?')[1] ?? '');
+    return {
+      kind: params.get('kind') ?? 'tracks',
+      total: 1,
+      offset: 0,
+      limit: 50,
+      items: [
+        {
+          key: 'track-1',
+          name: 'Paranoid Android',
+          artist: 'Radiohead',
+          count: 10,
+          measured_ms: 3600000,
+          measured_events: 10,
+          uri: null,
+        },
+      ],
+      selection: { events: 10, measured_events: 10, ms: 3600000 },
+    };
+  }
+
+  function activityPayload() {
+    return {
+      total: 1,
+      offset: 0,
+      items: [
+        {
+          id: 1,
+          occurred_at: 1704067200000,
+          title: 'Paranoid Android',
+          artist: 'Radiohead',
+          album: 'OK Computer',
+          ms_played: 383000,
+          source: 'export',
+          content_type: 'music',
+          timestamp_kind: 'end',
+          precision: 'ms',
+          uri: null,
+        },
+      ],
+    };
+  }
+
+  async function selectAllHistoryPeriod() {
+    const periodToggle = screen.getByRole('button', {
+      name: /period and filters/i,
+    });
+    fireEvent.click(periodToggle);
+    const allHistory = await screen.findByRole('button', {
+      name: /all history/i,
+    });
+    fireEvent.click(allHistory);
+  }
+
+  it('does not request Top lists with the old sort after switching to Measured time and changing period', async () => {
+    history.replaceState(null, '', '/?tab=favorites&section=top&range=12m');
+    const fetches: string[] = [];
+    mockAppFetch((url) => rankingPayload(url), fetches);
+
+    renderWithQuery(<App />);
+
+    const measuredTimeBtn = await screen.findByRole('button', {
+      name: /^measured time$/i,
+    });
+    fireEvent.click(measuredTimeBtn);
+
+    await waitFor(() =>
+      expect(
+        fetches.some(
+          (u) =>
+            u.startsWith('/api/rankings?') &&
+            new URLSearchParams(u.split('?')[1]).get('sort') ===
+              'measured_time',
+        ),
+      ).toBe(true),
+    );
+
+    const beforePeriodChange = fetches.length;
+    await selectAllHistoryPeriod();
+
+    await waitFor(() =>
+      expect(
+        fetches
+          .slice(beforePeriodChange)
+          .some(
+            (u) =>
+              u.startsWith('/api/rankings?') &&
+              new URLSearchParams(u.split('?')[1]).get('range') === 'all' &&
+              new URLSearchParams(u.split('?')[1]).get('sort') ===
+                'measured_time',
+          ),
+      ).toBe(true),
+    );
+
+    const rankingFetchesAfterPeriod = fetches
+      .slice(beforePeriodChange)
+      .filter((u) => u.startsWith('/api/rankings?'));
+    expect(rankingFetchesAfterPeriod.length).toBe(1);
+    for (const url of rankingFetchesAfterPeriod) {
+      expect(new URLSearchParams(url.split('?')[1]).get('sort')).toBe(
+        'measured_time',
+      );
+    }
+  });
+
+  it('does not request Top lists with the old search after searching and changing period', async () => {
+    history.replaceState(null, '', '/?tab=favorites&section=top&range=12m');
+    const fetches: string[] = [];
+    mockAppFetch((url) => rankingPayload(url), fetches);
+
+    renderWithQuery(<App />);
+
+    const searchInput = await screen.findByLabelText(/search these rankings/i);
+    fireEvent.change(searchInput, { target: { value: 'radiohead' } });
+
+    await waitFor(() =>
+      expect(
+        fetches.some(
+          (u) =>
+            u.startsWith('/api/rankings?') &&
+            new URLSearchParams(u.split('?')[1]).get('search') === 'radiohead',
+        ),
+      ).toBe(true),
+    );
+
+    const beforePeriodChange = fetches.length;
+    await selectAllHistoryPeriod();
+
+    await waitFor(() =>
+      expect(
+        fetches
+          .slice(beforePeriodChange)
+          .some(
+            (u) =>
+              u.startsWith('/api/rankings?') &&
+              new URLSearchParams(u.split('?')[1]).get('range') === 'all' &&
+              new URLSearchParams(u.split('?')[1]).get('search') ===
+                'radiohead',
+          ),
+      ).toBe(true),
+    );
+
+    const rankingFetchesAfterPeriod = fetches
+      .slice(beforePeriodChange)
+      .filter((u) => u.startsWith('/api/rankings?'));
+    expect(rankingFetchesAfterPeriod.length).toBe(1);
+    for (const url of rankingFetchesAfterPeriod) {
+      expect(new URLSearchParams(url.split('?')[1]).get('search')).toBe(
+        'radiohead',
+      );
+    }
+  });
+
+  it('does not request Activity with the old search after searching and changing period', async () => {
+    history.replaceState(null, '', '/?tab=data&section=activity&range=12m');
+    const fetches: string[] = [];
+    mockAppFetch(() => activityPayload(), fetches);
+
+    renderWithQuery(<App />);
+
+    const searchInput = await screen.findByLabelText(/search history/i);
+    fireEvent.change(searchInput, { target: { value: 'radiohead' } });
+
+    await waitFor(() =>
+      expect(
+        fetches.some(
+          (u) =>
+            u.startsWith('/api/history?') &&
+            new URLSearchParams(u.split('?')[1]).get('search') === 'radiohead',
+        ),
+      ).toBe(true),
+    );
+
+    const beforePeriodChange = fetches.length;
+    await selectAllHistoryPeriod();
+
+    await waitFor(() =>
+      expect(
+        fetches
+          .slice(beforePeriodChange)
+          .some(
+            (u) =>
+              u.startsWith('/api/history?') &&
+              new URLSearchParams(u.split('?')[1]).get('range') === 'all' &&
+              new URLSearchParams(u.split('?')[1]).get('search') ===
+                'radiohead',
+          ),
+      ).toBe(true),
+    );
+
+    const historyFetchesAfterPeriod = fetches
+      .slice(beforePeriodChange)
+      .filter((u) => u.startsWith('/api/history?'));
+    expect(historyFetchesAfterPeriod.length).toBe(1);
+    for (const url of historyFetchesAfterPeriod) {
+      expect(new URLSearchParams(url.split('?')[1]).get('search')).toBe(
+        'radiohead',
+      );
     }
   });
 });

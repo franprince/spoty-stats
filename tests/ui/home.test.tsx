@@ -1520,3 +1520,177 @@ it('does not claim sole leadership on a tied month while view=month is loading o
     ),
   );
 });
+
+it('requests view=overview with active month on mount and keeps MonthDetail mounted across refetches', async () => {
+  const query = 'range=all&timezone=UTC';
+  const febBase = timeline.months.find((m) => m.month === '2025-02')!;
+  const febFull = {
+    ...febBase,
+    leaders: [leader('gamma', 30, 0.6), leader('delta', 20, 0.4)],
+    songs: [
+      {
+        key: 'feb-song',
+        name: 'February Song',
+        artist: 'GAMMA',
+        events: 12,
+        measured_ms: 1800000,
+      },
+    ],
+  };
+  const overviewWithDetail: HomeTimeline = {
+    ...timeline,
+    view: 'overview',
+    detail_month: '2025-02',
+    months: timeline.months.map((m) =>
+      m.month === '2025-02'
+        ? febFull
+        : { ...m, leaders: m.leaders.slice(0, 1), songs: [], albums: [] },
+    ),
+  };
+  const overviewWithoutDetail: HomeTimeline = {
+    ...timeline,
+    view: 'overview',
+    months: timeline.months.map((m) => ({
+      ...m,
+      leaders: m.leaders.slice(0, 1),
+      songs: [],
+      albums: [],
+    })),
+  };
+  const calls: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      calls.push(url);
+      if (url.startsWith('/api/home-timeline')) {
+        const params = new URL(url, 'http://localhost').searchParams;
+        const body =
+          params.get('view') === 'overview' && params.get('month') === '2025-02'
+            ? overviewWithDetail
+            : overviewWithoutDetail;
+        return homeReply(url, { timeline: body });
+      }
+      return homeReply(url, { timeline: overviewWithDetail });
+    }),
+  );
+
+  const { client } = renderWithQuery(
+    <Home query={query} timezone="UTC" month="2025-02" />,
+  );
+
+  const detailHeading = await screen.findByRole('heading', {
+    name: 'Up next in February 2025',
+  });
+  expect(screen.getByText('February Song')).toBeInTheDocument();
+  expect(calls.filter((u) => u.startsWith('/api/home-timeline'))).toEqual([
+    '/api/home-timeline?range=all&timezone=UTC&view=overview&month=2025-02',
+  ]);
+  expect(calls.filter((u) => u.includes('view=month'))).toHaveLength(0);
+
+  await act(async () => {
+    await client.invalidateQueries({ queryKey: ['home-timeline', query] });
+  });
+
+  await waitFor(() =>
+    expect(
+      calls.filter((u) => u.startsWith('/api/home-timeline')),
+    ).toHaveLength(2),
+  );
+  expect(calls.filter((u) => u.startsWith('/api/home-timeline'))).toEqual([
+    '/api/home-timeline?range=all&timezone=UTC&view=overview&month=2025-02',
+    '/api/home-timeline?range=all&timezone=UTC&view=overview&month=2025-02',
+  ]);
+  expect(calls.filter((u) => u.includes('view=month'))).toHaveLength(0);
+  expect(
+    screen.getByRole('heading', { name: 'Up next in February 2025' }),
+  ).toBe(detailHeading);
+  expect(screen.queryByText(/Gathering February 2025/)).not.toBeInTheDocument();
+});
+
+it('does not refetch overview when switching months on the scrubber and preserves the 250ms view=month debounce', async () => {
+  vi.useFakeTimers();
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  const febBase = timeline.months.find((m) => m.month === '2025-02')!;
+  const novBase = timeline.months.find((m) => m.month === '2024-11')!;
+  const novFull = {
+    ...novBase,
+    leaders: [novBase.leaders[0], leader('beta', 10, 0.2)],
+    songs: [
+      {
+        key: 'nov-song',
+        name: 'November Song',
+        artist: 'ALPHA',
+        events: 8,
+        measured_ms: 1200000,
+      },
+    ],
+  };
+  const overviewWithFebDetail: HomeTimeline = {
+    ...timeline,
+    view: 'overview',
+    detail_month: '2025-02',
+    months: timeline.months.map((m) =>
+      m.month === '2025-02'
+        ? { ...febBase, leaders: [leader('gamma', 30, 0.6)] }
+        : { ...m, leaders: m.leaders.slice(0, 1), songs: [], albums: [] },
+    ),
+  };
+  const calls: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      calls.push(url);
+      if (url.includes('view=month') && url.includes('month=2024-11')) {
+        return new Response(
+          JSON.stringify({
+            view: 'month',
+            revision: timeline.revision,
+            period: timeline.period,
+            from: timeline.from,
+            to: timeline.to,
+            month: novFull,
+            media: {},
+          }),
+        );
+      }
+      return homeReply(url, { timeline: overviewWithFebDetail });
+    }),
+  );
+
+  renderWithQuery(
+    <Home query="range=all&timezone=UTC" timezone="UTC" month="2025-02" />,
+  );
+
+  await screen.findByRole('region', { name: 'February 2025' });
+  expect(calls.filter((u) => u.includes('view=overview'))).toEqual([
+    '/api/home-timeline?range=all&timezone=UTC&view=overview&month=2025-02',
+  ]);
+  expect(calls.filter((u) => u.includes('view=month'))).toEqual([]);
+
+  const novButton = screen.getByRole('button', {
+    name: /November 2024:/,
+  });
+  await user.click(novButton);
+  expect(
+    screen.getByRole('region', { name: 'November 2024' }),
+  ).toBeInTheDocument();
+  expect(calls.filter((u) => u.includes('view=overview'))).toHaveLength(1);
+  expect(calls.filter((u) => u.includes('view=month'))).toEqual([]);
+
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(249);
+  });
+  expect(calls.filter((u) => u.includes('view=month'))).toEqual([]);
+
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1);
+  });
+  expect(
+    await screen.findByRole('heading', { name: 'Up next in November 2024' }),
+  ).toBeInTheDocument();
+  expect(screen.getByText('November Song')).toBeInTheDocument();
+  expect(calls.filter((u) => u.includes('view=overview'))).toHaveLength(1);
+  expect(calls.filter((u) => u.includes('view=month'))).toEqual([
+    '/api/home-timeline?range=all&timezone=UTC&view=month&month=2024-11',
+  ]);
+});

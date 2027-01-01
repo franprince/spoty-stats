@@ -480,12 +480,21 @@ function Workspace({
     if (!authenticated || !customValid || skipEmptyPrefetch) return;
     // Start the page's data alongside its lazy chunks instead of after them.
     if (view.prefetch === 'timeline') {
+      const activeMonth =
+        location.tab === 'home'
+          ? typeof window === 'undefined'
+            ? location.month
+            : readLocation().month
+          : '';
       void client.prefetchQuery({
         queryKey: ['home-timeline', query],
         queryFn: ({ signal }) =>
           api<HomeTimeline>(
             '/api/home-timeline?' +
-              homeTimelineQuery(query, { view: 'overview' }),
+              homeTimelineQuery(query, {
+                view: 'overview',
+                month: activeMonth || undefined,
+              }),
             { signal },
           ),
       });

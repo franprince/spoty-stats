@@ -37,6 +37,18 @@ it('requests the Home timeline while the Home chunk is still loading', async () 
   expect(calls.some((u) => u.startsWith('/api/listening-stories'))).toBe(false);
 });
 
+it('includes the active URL month when prefetching the Home timeline overview', async () => {
+  history.replaceState(null, '', '/?tab=home&month=2025-02');
+  const calls = mount();
+  await waitFor(() =>
+    expect(calls.some((u) => u.startsWith('/api/home-timeline?'))).toBe(true),
+  );
+  const timelineUrl = calls.find((u) => u.startsWith('/api/home-timeline?'))!;
+  const params = new URL(timelineUrl, 'http://localhost').searchParams;
+  expect(params.get('view')).toBe('overview');
+  expect(params.get('month')).toBe('2025-02');
+});
+
 it('requests Stories while the Explore chunks are still loading', async () => {
   history.replaceState(null, '', '/?tab=explore&section=stories');
   const calls = mount();

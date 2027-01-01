@@ -221,14 +221,6 @@ function HomeView({
   setWall: Dispatch<SetStateAction<WallHold>>;
   RecordWall: ReturnType<typeof useRecordWall>;
 }) {
-  const timeline = useQuery({
-    queryKey: ['home-timeline', query],
-    queryFn: ({ signal }) =>
-      api<HomeTimeline>(
-        '/api/home-timeline?' + homeTimelineQuery(query, { view: 'overview' }),
-        { signal },
-      ),
-  });
   const urlMonth = month || null;
   const syncVersion = monthSyncVersion ?? 0;
   const [picked, setPicked] = useState<string | null>(() =>
@@ -246,6 +238,22 @@ function HomeView({
     setPrevSync({ month: urlMonth, version: syncVersion });
     setPicked(urlMonth);
   }
+  const pickedRef = useRef(picked);
+  useEffect(() => {
+    pickedRef.current = picked;
+  }, [picked]);
+  const timeline = useQuery({
+    queryKey: ['home-timeline', query],
+    queryFn: ({ signal }) =>
+      api<HomeTimeline>(
+        '/api/home-timeline?' +
+          homeTimelineQuery(query, {
+            view: 'overview',
+            month: pickedRef.current ?? undefined,
+          }),
+        { signal },
+      ),
+  });
   // The wall's month waiting as this view opened: its own to reveal, or a
   // leftover from a switch that never came.
   const arrival = useRef(wall.pending);
@@ -624,6 +632,7 @@ function HomeView({
         <RecordWall
           query={allQuery}
           shared={allQuery === query}
+          activeMonth={picked}
           deck={data?.months ?? null}
           period={shown && !isAllHistory(query) ? label : null}
           selected={selected?.month ?? null}

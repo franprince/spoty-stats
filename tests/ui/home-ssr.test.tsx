@@ -240,3 +240,128 @@ it('renders the public copy as the deck without the owner’s shell or any name 
   expect(html).not.toContain('name-button"');
   expect(html).not.toContain('/api/');
 });
+
+it('keeps the SSR month view mounted without a loading skeleton on a revision-triggered refetch', async () => {
+  history.replaceState(null, '', '/?tab=home&month=2025-02');
+  try {
+    const monthBootstrap: HomeBootstrap = {
+      ...initial,
+      month: '2025-02',
+      timeline: {
+        ...initial.timeline,
+        view: 'overview',
+        detail_month: '2025-02',
+        months: [
+          {
+            ...initial.timeline.months[0],
+            leaders: [
+              {
+                key: 'artist',
+                name: 'Archive Artist',
+                events: 50,
+                measured_ms: 3600000,
+                share: 1,
+                time_share: 1,
+              },
+            ],
+            songs: [
+              {
+                key: 'song-1',
+                name: 'February Track',
+                artist: 'Archive Artist',
+                events: 15,
+                measured_ms: 1800000,
+              },
+            ],
+          },
+        ],
+      },
+    };
+    const strippedOverview = {
+      ...monthBootstrap.timeline,
+      detail_month: undefined,
+      months: monthBootstrap.timeline.months.map((m) => ({
+        ...m,
+        songs: [],
+        albums: [],
+      })),
+    };
+
+    vi.stubGlobal('window', undefined);
+    const markup = renderHome(monthBootstrap);
+    vi.unstubAllGlobals();
+
+    const calls: string[] = [];
+    vi.stubGlobal('fetch', async (url: string) => {
+      calls.push(url);
+      if (url.startsWith('/api/analytics/revision'))
+        return Response.json({
+          ...monthBootstrap.revision,
+          catalog_revision: 2,
+        });
+      if (url.startsWith('/api/home-timeline')) {
+        const params = new URL(url, 'http://localhost').searchParams;
+        const timelineBody =
+          params.get('view') === 'overview' && params.get('month') === '2025-02'
+            ? monthBootstrap.timeline
+            : strippedOverview;
+        return homeReply(url, { timeline: timelineBody });
+      }
+      return homeReply(url);
+    });
+
+    const container = document.body.appendChild(document.createElement('div'));
+    container.innerHTML = markup;
+    const deck = container.querySelector('.home-deck');
+    expect(deck).toHaveAttribute('data-view', 'month');
+    expect(container.textContent).toContain('February Track');
+
+    let sawLoadingSkeleton = false;
+    const observer = new MutationObserver(() => {
+      if (
+        container.textContent?.includes('Gathering February 2025') ||
+        container.querySelector('.query-feedback')
+      ) {
+        sawLoadingSkeleton = true;
+      }
+    });
+    observer.observe(container, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+
+    const client = createQueryClient(monthBootstrap);
+    const view = render(
+      <StrictMode>
+        <QueryClientProvider client={client}>
+          <App initialHome={Home} initialTimezone={timezone} />
+        </QueryClientProvider>
+      </StrictMode>,
+      { container, hydrate: true },
+    );
+
+    await waitFor(() =>
+      expect(
+        calls.filter((url) => url.startsWith('/api/home-timeline')),
+      ).toHaveLength(1),
+    );
+    const [timelineUrl] = calls.filter((url) =>
+      url.startsWith('/api/home-timeline'),
+    );
+    const params = new URL(timelineUrl, 'http://localhost').searchParams;
+    expect(params.get('view')).toBe('overview');
+    expect(params.get('month')).toBe('2025-02');
+    expect(calls.filter((url) => url.includes('view=month'))).toHaveLength(0);
+    expect(container.querySelector('.home-deck')).toBe(deck);
+    expect(deck).toHaveAttribute('data-view', 'month');
+    expect(container.textContent).toContain('February Track');
+    expect(sawLoadingSkeleton).toBe(false);
+
+    observer.disconnect();
+    view.unmount();
+    client.clear();
+  } finally {
+    history.replaceState(null, '', '/');
+  }
+});

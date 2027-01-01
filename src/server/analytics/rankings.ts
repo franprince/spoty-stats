@@ -4,7 +4,6 @@ import {
   isRankingSort,
   rankingPageLimit,
   rankingSearchLimit,
-  type EntityRankingKind,
   type RankingKind,
   type RankingPage,
   type RankingSort,
@@ -14,12 +13,27 @@ import type { artistResolver } from '../artists';
 import type { calendar } from './calendar';
 import { parsePagination } from './filters';
 
+export type RankedEntry = Ranking & {
+  /** Artist ranking key for track and album entries, captured on first encounter. */
+  artist_key?: string;
+};
+
+/** Drop the internal artist_key from track and album entries where omitted. */
+export function omitArtistKey({ artist_key, ...item }: RankedEntry): Ranking {
+  void artist_key;
+  return item;
+}
+
 /**
  * Every ranked entry of one selection, best first. Only the kinds counted from
  * the records live here: this is cached by the archive revision alone, so the
  * catalog-dependent kinds (genres, decades) are built in ../metadata-rankings.
  */
-export type RankedSelection = Record<EntityRankingKind, Ranking[]>;
+export type RankedSelection = {
+  tracks: RankedEntry[];
+  artists: Ranking[];
+  albums: RankedEntry[];
+};
 
 export interface RankingRequest {
   kind: RankingKind;
@@ -85,9 +99,9 @@ export function rankSelection({
   firstArtistTimestamps?: ReadonlyMap<string, number>;
   albumKey?: (artist: string, album: string) => string;
 }): RankedSelection {
-  const tracks = new Map<string, Ranking>();
+  const tracks = new Map<string, RankedEntry>();
   const artists = new Map<string, Ranking>();
-  const albums = new Map<string, Ranking>();
+  const albums = new Map<string, RankedEntry>();
   // An artist's first recorded day ignores the date range and minimum duration.
   let firstArtist: Map<string, string> | undefined;
   if (!firstArtistTimestamps) {
@@ -98,25 +112,31 @@ export function rankSelection({
         firstArtist.set(artist, local(row.occurred_at).day);
     }
   }
-  const rank = (
-    map: Map<string, Ranking>,
+  const rank = <T extends RankedEntry>(
+    map: Map<string, T>,
     key: string,
     name: string,
     row: Observation,
     day: string,
+    artistKey?: string,
   ) => {
-    const item = map.get(key) || {
-      key,
-      name,
-      artist: row.artist,
-      uri: key.startsWith('spotify:track:') ? key : row.uri,
-      count: 0,
-      measured_ms: 0,
-      measured_events: 0,
-      estimated_ms: 0,
-      estimated_events: 0,
-      first_observed: day,
-    };
+    let item = map.get(key);
+    if (!item) {
+      item = {
+        key,
+        name,
+        artist: row.artist,
+        uri: key.startsWith('spotify:track:') ? key : row.uri,
+        count: 0,
+        measured_ms: 0,
+        measured_events: 0,
+        estimated_ms: 0,
+        estimated_events: 0,
+        first_observed: day,
+        ...(artistKey !== undefined ? { artist_key: artistKey } : {}),
+      } as T;
+      map.set(key, item);
+    }
     item.count++;
     item.measured_ms += row.ms_played ?? 0;
     item.measured_events += Number(row.ms_played !== null);
@@ -126,13 +146,12 @@ export function rankSelection({
       item.estimated_ms! += row.track_duration_ms;
       item.estimated_events!++;
     }
-    map.set(key, item);
     return item;
   };
   for (const row of rows) {
     const { day } = local(row.occurred_at);
-    rank(tracks, keyForTrack(row), row.title, row, day);
     const artist = resolveArtist(row);
+    rank(tracks, keyForTrack(row), row.title, row, day, artist.key);
     let artistFirstDay = day;
     if (!artists.has(artist.key)) {
       if (firstArtistTimestamps) {
@@ -154,9 +173,16 @@ export function rankSelection({
       (artistRank.music_artist ?? true) && row.content_type === 'music';
     // Records without an album name are never ranked as an album.
     if (row.album)
-      rank(albums, albumKey(row.artist, row.album), row.album, row, day);
+      rank(
+        albums,
+        albumKey(row.artist, row.album),
+        row.album,
+        row,
+        day,
+        artist.key,
+      );
   }
-  const sorted = (map: Map<string, Ranking>) =>
+  const sorted = <T extends Ranking>(map: Map<string, T>) =>
     [...map.values()].sort(byEvents);
   return {
     tracks: sorted(tracks),

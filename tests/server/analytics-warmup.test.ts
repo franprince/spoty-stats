@@ -71,6 +71,7 @@ test('one startup pass waits for busy work and runs only the four default views 
     '/api/explore/habits',
     '/api/listening-stories/favorites',
   ]);
+  expect(calls[0]).toContain('view=overview');
   expect(calls[1]).not.toContain('insights=0');
   expect(calls[3]).not.toContain('insights=0');
   // The timeline Stories opens with, canonicalised like a viewer's request.

@@ -36,6 +36,10 @@ test('the revision poll reports no recorded span for an empty archive', async ()
       day: '2026-11-18',
       first_day: null,
       last_day: null,
+      first: null,
+      last: null,
+      review: 0,
+      rejected: 0,
     });
   } finally {
     close();
@@ -53,21 +57,35 @@ test('the recorded span is the first and last local day in the selected timezone
     expect(await revision()).toMatchObject({
       first_day: '2019-01-01',
       last_day: '2026-01-01',
+      first: '2019-01-01T02:00:00.000Z',
+      last: '2026-01-01T00:30:00.000Z',
+      review: 0,
+      rejected: 0,
     });
-    // The same instants fall in other calendar years west and east of UTC.
+    // The same instants fall in other calendar years west and east of UTC,
+    // while first/last stay exact UTC ISO timestamps for the coverage banner.
     expect(await revision('America/Los_Angeles')).toMatchObject({
       first_day: '2018-12-31',
       last_day: '2025-12-31',
+      first: '2019-01-01T02:00:00.000Z',
+      last: '2026-01-01T00:30:00.000Z',
     });
     expect(await revision('Asia/Tokyo')).toMatchObject({
       day: '2026-11-18',
       first_day: '2019-01-01',
       last_day: '2026-01-01',
+      first: '2019-01-01T02:00:00.000Z',
+      last: '2026-01-01T00:30:00.000Z',
     });
     // The span ignores the period, content and minimum-duration selection.
     expect(
       await revision('UTC', '&range=28d&content=podcast&minimum_ms=30000'),
-    ).toMatchObject({ first_day: '2019-01-01', last_day: '2026-01-01' });
+    ).toMatchObject({
+      first_day: '2019-01-01',
+      last_day: '2026-01-01',
+      first: '2019-01-01T02:00:00.000Z',
+      last: '2026-01-01T00:30:00.000Z',
+    });
   } finally {
     close();
   }
@@ -88,16 +106,43 @@ test('the recorded span follows new imports and skips reconciled-away records', 
     expect(await revision()).toMatchObject({
       first_day: '2016-02-02',
       last_day: '2024-08-08',
+      first: '2016-02-02T10:00:00.000Z',
+      last: '2024-08-08T10:00:00.000Z',
+      review: 0,
+      rejected: 0,
     });
-    // Records waiting for reconciliation are not counted anywhere else either.
+    // Records waiting for reconciliation are not counted anywhere else either,
+    // and review/rejected counts are reported via indexed lookups.
     db.run(
       `INSERT INTO reconciliation (observation_id,status,reason)
        SELECT id,'review','test' FROM observations WHERE title IN ('Older','Later')`,
     );
+    const importId = db
+      .query<{ id: string }, []>('SELECT id FROM imports LIMIT 1')
+      .get()!.id;
+    db.run(
+      `INSERT INTO rejected_records (import_id, row_number, reason, raw_json)
+       VALUES (?, 99, 'missing timestamp', '{}')`,
+      [importId],
+    );
     expect(await revision()).toMatchObject({
       first_day: '2021-05-05',
       last_day: '2021-05-05',
+      first: '2021-05-05T10:00:00.000Z',
+      last: '2021-05-05T10:00:00.000Z',
+      review: 2,
+      rejected: 1,
     });
+    const plan = db
+      .query<{ detail: string }, []>(
+        `EXPLAIN QUERY PLAN SELECT
+          (SELECT COUNT(*) FROM reconciliation WHERE status = 'review') AS review,
+          (SELECT COUNT(*) FROM rejected_records) AS rejected`,
+      )
+      .all()
+      .map((row) => row.detail)
+      .join(' | ');
+    expect(plan).toContain('COVERING INDEX reconciliation_status');
   } finally {
     close();
   }

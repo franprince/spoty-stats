@@ -39,6 +39,7 @@ import './deck.css';
 export function NowPlayingDeck({
   counts,
   month,
+  detailReady = true,
   label,
   nameId,
   headingRef,
@@ -62,6 +63,8 @@ export function NowPlayingDeck({
   counts: LeaderCounts;
   /** 'YYYY-MM' on a month; null on the summary. */
   month: string | null;
+  /** Whether full month detail (runner-up, ties, top song) has loaded. */
+  detailReady?: boolean;
   /** The selection's label: "All history". */
   label: string;
   /** The id of the span that names Home's region. */
@@ -121,19 +124,21 @@ export function NowPlayingDeck({
   const frameTriggerRef = useFrameFocusReturn(leadKey, isFraming);
   const fit = lead ? nameFit(lead.name) : null;
   const sentence =
-    index === 0
-      ? deckSentence(counts, month, { readOnly })
-      : [
-          'Ranked ',
-          {
-            strong:
-              '#' +
-              (1 +
-                counts.leaders.filter((row) => row.events > lead.events)
-                  .length),
-          },
-          ' by counted listens in this selection.',
-        ];
+    month && !detailReady
+      ? null
+      : index === 0
+        ? deckSentence(counts, month, { readOnly })
+        : [
+            'Ranked ',
+            {
+              strong:
+                '#' +
+                (1 +
+                  counts.leaders.filter((row) => row.events > lead.events)
+                    .length),
+            },
+            ' by counted listens in this selection.',
+          ];
   const unknownTime = counts.measured_events === 0;
   // A step changes the deck away from the focus, so it is announced; a bar
   // chosen on the waveform says so itself.

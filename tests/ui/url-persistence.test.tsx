@@ -33,11 +33,22 @@ function createFetchMock() {
     if (parsed.pathname === '/api/preferences') {
       return Response.json({ values: { timezone: 'UTC' } });
     }
-    if (parsed.pathname === '/api/analytics/freshness') {
+    if (
+      parsed.pathname === '/api/analytics/freshness' ||
+      parsed.pathname === '/api/analytics/revision'
+    ) {
       return Response.json({
         revision: 1,
+        catalog_revision: 0,
+        version: 'test',
+        instance: 'test',
+        day: '2026-06-01',
         first_day: '2022-01-01',
         last_day: '2026-06-01',
+        first: '2022-01-01T00:00:00.000Z',
+        last: '2026-06-01T00:00:00.000Z',
+        review: 0,
+        rejected: 0,
       });
     }
     if (parsed.pathname === '/api/archive') {

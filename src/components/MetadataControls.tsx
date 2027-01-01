@@ -72,6 +72,35 @@ export function MetadataControls({
       setBusy(false);
     }
   }
+  async function submitArtworkOverride({
+    method,
+    body,
+    nextOverride,
+    successMessage,
+  }: {
+    method: 'POST' | 'DELETE';
+    body: { kind: CatalogKind; id: string; image?: string | null };
+    nextOverride: string;
+    successMessage: string;
+  }) {
+    setBusy(true);
+    setError('');
+    setMessage('');
+    setOverrideError('');
+    try {
+      await api('/api/metadata/artwork', {
+        method,
+        body: JSON.stringify(body),
+      });
+      setOverride(nextOverride);
+      setMessage(successMessage);
+      await client.invalidateQueries();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Override failed.');
+    } finally {
+      setBusy(false);
+    }
+  }
   async function saveCustomUrl() {
     const trimmed = override.trim();
     if (!trimmed) {
@@ -80,63 +109,29 @@ export function MetadataControls({
       setOverrideError('Enter a Spotify artwork URL, or click Hide artwork.');
       return;
     }
-    setBusy(true);
-    setError('');
-    setMessage('');
-    setOverrideError('');
-    try {
-      await api('/api/metadata/artwork', {
-        method: 'POST',
-        body: JSON.stringify({ kind, id, image: trimmed }),
-      });
-      setOverride(trimmed);
-      setMessage(
+    await submitArtworkOverride({
+      method: 'POST',
+      body: { kind, id, image: trimmed },
+      nextOverride: trimmed,
+      successMessage:
         'Custom artwork URL saved; provider refreshes will not replace it.',
-      );
-      await client.invalidateQueries();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Override failed.');
-    } finally {
-      setBusy(false);
-    }
+    });
   }
   async function hideArtwork() {
-    setBusy(true);
-    setError('');
-    setMessage('');
-    setOverrideError('');
-    try {
-      await api('/api/metadata/artwork', {
-        method: 'POST',
-        body: JSON.stringify({ kind, id, image: null }),
-      });
-      setOverride('');
-      setMessage('Artwork hidden; provider refreshes will not replace it.');
-      await client.invalidateQueries();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Override failed.');
-    } finally {
-      setBusy(false);
-    }
+    await submitArtworkOverride({
+      method: 'POST',
+      body: { kind, id, image: null },
+      nextOverride: '',
+      successMessage: 'Artwork hidden; provider refreshes will not replace it.',
+    });
   }
   async function restoreArtwork() {
-    setBusy(true);
-    setError('');
-    setMessage('');
-    setOverrideError('');
-    try {
-      await api('/api/metadata/artwork', {
-        method: 'DELETE',
-        body: JSON.stringify({ kind, id }),
-      });
-      setOverride('');
-      setMessage('Automatic Spotify artwork restored.');
-      await client.invalidateQueries();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Override failed.');
-    } finally {
-      setBusy(false);
-    }
+    await submitArtworkOverride({
+      method: 'DELETE',
+      body: { kind, id },
+      nextOverride: '',
+      successMessage: 'Automatic Spotify artwork restored.',
+    });
   }
   const artworkStatusLabel = hasCustomUrl
     ? 'Custom URL active'

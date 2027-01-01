@@ -69,6 +69,10 @@ function mount(
                   version: 'redis-v1',
                   instance: 'test',
                   day: '2026-09-28',
+                  first: '2025-01-01T00:00:00.000Z',
+                  last: '2026-06-01T00:00:00.000Z',
+                  review: 0,
+                  rejected: 0,
                 }),
               )
             : fetchReport(url),
@@ -246,7 +250,11 @@ it('keeps the selected coverage day during refresh', async () => {
     vi.fn(() => request.promise.then((response) => response.clone())),
   );
   const { client: cache } = renderWithQuery(
-    <CoverageCalendar active report={report()} />,
+    <CoverageCalendar
+      active
+      archive={{ first_day: '2025-01-01', last_day: '2026-06-01' }}
+      timezone="UTC"
+    />,
     cacheOptions,
   );
   expect(

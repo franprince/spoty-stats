@@ -31,6 +31,8 @@ export function createWarmup(options: {
         .map((path) => {
           const url = new URL(path, 'http://analytics.local');
           url.searchParams.set('timezone', options.timezone!);
+          if (path === '/api/home-timeline')
+            url.searchParams.set('view', 'overview');
           return calculationFor(url)!;
         })
     : [];

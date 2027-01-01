@@ -169,8 +169,14 @@
   .kit-shelf-spine[data-short] .kit-shelf-name {
     --room: 64px;
   }
+  .kit-shelf-spine[data-short][data-multi-year] .kit-shelf-name {
+    --room: 39px;
+  }
   .kit-shelf-spine[data-short][data-pressing] .kit-shelf-name {
     --room: 53px;
+  }
+  .kit-shelf-spine[data-short][data-multi-year][data-pressing] .kit-shelf-name {
+    --room: 28px;
   }
   /* "Now pressing", under the ledge, ending at its spine's right edge. */
   .kit-shelf-tag {

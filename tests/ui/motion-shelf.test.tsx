@@ -165,18 +165,36 @@ it('marks multi-year spines with data-multi-year', () => {
         spine('1', 4, { years: '2024' }),
         spine('2', 7, { years: '2022–24' }),
         spine('3', 5, { years: '2025–26', pressing: true }),
+        spine('4', 3.5, { title: 'Muse', years: '2024–25', short: true }),
+        spine('5', 3.5, {
+          title: 'Cake',
+          years: '2025–26',
+          short: true,
+          pressing: true,
+        }),
       ]}
       pulled={null}
       onPull={() => {}}
       label="Multi-year test"
     />,
   );
-  const [singleYear, multiYear, multiYearPressing] =
-    screen.getAllByRole('button');
+  const [
+    singleYear,
+    multiYear,
+    multiYearPressing,
+    shortMultiYear,
+    shortMultiYearPressing,
+  ] = screen.getAllByRole('button');
   expect(singleYear).not.toHaveAttribute('data-multi-year');
   expect(multiYear).toHaveAttribute('data-multi-year', '');
   expect(multiYearPressing).toHaveAttribute('data-multi-year', '');
   expect(multiYearPressing).toHaveAttribute('data-pressing', '');
+  expect(shortMultiYear).toHaveAttribute('data-short', '');
+  expect(shortMultiYear).toHaveAttribute('data-multi-year', '');
+  expect(shortMultiYear).not.toHaveAttribute('data-pressing');
+  expect(shortMultiYearPressing).toHaveAttribute('data-short', '');
+  expect(shortMultiYearPressing).toHaveAttribute('data-multi-year', '');
+  expect(shortMultiYearPressing).toHaveAttribute('data-pressing', '');
 });
 
 it('styles the shelf from tokens and guards its motion', () => {
@@ -217,7 +235,13 @@ it('wraps a long single-word name down the spine instead of clipping it', () => 
     '.kit-shelf-spine[data-short] .kit-shelf-name { --room: 64px; }',
   );
   expect(css).toContain(
+    '.kit-shelf-spine[data-short][data-multi-year] .kit-shelf-name { --room: 39px; }',
+  );
+  expect(css).toContain(
     '.kit-shelf-spine[data-short][data-pressing] .kit-shelf-name { --room: 53px; }',
+  );
+  expect(css).toContain(
+    '.kit-shelf-spine[data-short][data-multi-year][data-pressing] .kit-shelf-name { --room: 28px; }',
   );
   expect(css).not.toMatch(/--room-(years|pressing)/);
   // The pressing bar sits in flow between the name and the years.

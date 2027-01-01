@@ -1,4 +1,5 @@
 import { addExclusion, listExclusions } from '../../src/server/exclusions';
+import { Database } from 'bun:sqlite';
 import { afterEach, expect, spyOn, test } from 'bun:test';
 import { readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -11,10 +12,24 @@ import {
 } from './fixtures/database';
 import { createTempDir, removeTempDirs } from './fixtures/temp-dir';
 import { createExports } from '../../src/server/exporter';
-import { buildPartialExportQueries } from '../../src/server/export-worker';
-import { exportBackup, importHistory } from '../../src/server/importer';
 import {
+  buildPartialExportQueries,
+  candidatesKey,
+  openExportDatabase,
+  selectCatalog,
+  SELECTED_OBSERVATIONS_DDL,
+  streamPartialExport,
+  type CatalogSelectionKeys,
+} from '../../src/server/export-worker';
+import {
+  exportBackup,
+  importHistory,
+  normalize,
+} from '../../src/server/importer';
+import {
+  exportAssociations,
   exportCatalog,
+  mergeCatalog,
   restoreAssociations,
   restoreCatalog,
 } from '../../src/server/catalog';
@@ -571,10 +586,11 @@ test('limits prepared/running artifacts, uses private modes, rejects unsafe IDs,
 
 test('reports a failed child and frees its slot; restart cleanup only removes UUID artifacts', async () => {
   const f = await fixture();
+  importHistory(f.db, 'extended.json', [extended()]);
   f.db
     .query('INSERT INTO catalog (kind, id, data_json) VALUES (?,?,?)')
     .run('track', id('a'), 'malformed JSON');
-  await expect(f.exports.prepare({})).rejects.toThrow(
+  await expect(f.exports.prepare({ source: 'extended' })).rejects.toThrow(
     'Export preparation failed',
   );
   expect(checkpoints(f.db)).toEqual([]);
@@ -831,8 +847,9 @@ test('worker aborts mid-stream and deletes partial file when written bytes excee
   expect(checkpoints(f.db)).toEqual([]);
 });
 
-test('partial export query plans use observations_date_id and observations_source_date_id for one-sided and two-sided ranges, gate arrivals on active checkpoints, and stream unfiltered exports without temp sorts', () => {
+test('partial export query plans materialize filtered selections once into a clustered temp table, drive incremental selections from observation_arrivals first, and stream unfiltered exports without temp tables or temp sorts', () => {
   const db = memory();
+  db.run(SELECTED_OBSERVATIONS_DDL);
   const explain = (sql: string, params: (number | string)[]) =>
     db
       .query<{ detail: string }, (number | string)[]>(
@@ -840,6 +857,51 @@ test('partial export query plans use observations_date_id and observations_sourc
       )
       .all(...params)
       .map((row) => row.detail);
+
+  const assertFilteredSectionPlans = (
+    queries: ReturnType<typeof buildPartialExportQueries>,
+  ) => {
+    for (const sql of [
+      queries.metadata,
+      queries.observations,
+      queries.imports,
+      queries.importObservations,
+      queries.sourceRecords,
+    ]) {
+      const plan = explain(sql, []);
+      expect(plan.some((d) => d.includes('MATERIALIZE selected'))).toBe(false);
+      expect(plan.some((d) => d.includes('observation_arrivals'))).toBe(false);
+      expect(
+        plan.some((d) =>
+          /^SCAN (o|observations|import_observations|io|source_records|sr)\b/.test(
+            d,
+          ),
+        ),
+      ).toBe(false);
+    }
+
+    for (const sql of [
+      queries.metadata,
+      queries.observations,
+      queries.sourceRecords,
+    ]) {
+      const plan = explain(sql, []);
+      expect(
+        plan.some((d) =>
+          d.includes('SEARCH o USING INTEGER PRIMARY KEY (rowid=?)'),
+        ),
+      ).toBe(true);
+    }
+
+    const linksPlan = explain(queries.importObservations, []);
+    expect(
+      linksPlan.some((d) => d.includes('import_observations_observation')),
+    ).toBe(true);
+    const sourcesPlan = explain(queries.sourceRecords, []);
+    expect(
+      sourcesPlan.some((d) => d.includes('source_records_observation')),
+    ).toBe(true);
+  };
 
   const dateCases = [
     {
@@ -870,43 +932,38 @@ test('partial export query plans use observations_date_id and observations_sourc
 
   for (const filters of dateCases) {
     const queries = buildPartialExportQueries(filters, 0, 100);
-    const metaPlan = explain(queries.metadata, queries.parameters);
-    expect(metaPlan.some((d) => d.includes('observations_date_id'))).toBe(true);
-    expect(metaPlan.some((d) => d.includes('observation_arrivals'))).toBe(
-      false,
-    );
-    expect(metaPlan.some((d) => /^SCAN (o|observations)\b/.test(d))).toBe(
-      false,
-    );
-
-    for (const sql of [
-      queries.observations,
-      queries.imports,
-      queries.importObservations,
-      queries.sourceRecords,
-    ]) {
-      const plan = explain(sql, queries.parameters);
-      expect(plan.some((d) => d.includes('MATERIALIZE selected'))).toBe(true);
-      expect(plan.some((d) => d.includes('observations_date_id'))).toBe(true);
-      expect(plan.some((d) => d.includes('observation_arrivals'))).toBe(false);
-      expect(
-        plan.some((d) =>
-          /^SCAN (observations|import_observations|io|source_records|s)\b/.test(
-            d,
-          ),
-        ),
-      ).toBe(false);
-    }
-
-    const linksPlan = explain(queries.importObservations, queries.parameters);
-    expect(
-      linksPlan.some((d) => d.includes('import_observations_observation')),
-    ).toBe(true);
-    const sourcesPlan = explain(queries.sourceRecords, queries.parameters);
-    expect(
-      sourcesPlan.some((d) => d.includes('source_records_observation')),
-    ).toBe(true);
+    expect(queries.materialize).not.toBeNull();
+    const matPlan = explain(queries.materialize!, queries.parameters);
+    expect(matPlan.some((d) => d.includes('observations_date_id'))).toBe(true);
+    expect(matPlan.some((d) => d.includes('observation_arrivals'))).toBe(false);
+    expect(matPlan.some((d) => /^SCAN (o|observations)\b/.test(d))).toBe(false);
+    assertFilteredSectionPlans(queries);
   }
+
+  const sourceOnlyQueries = buildPartialExportQueries(
+    { source: 'extended', from: null, to: null, incremental: false },
+    0,
+    100,
+  );
+  expect(sourceOnlyQueries.materialize).not.toBeNull();
+  const sourceOnlyPlan = explain(
+    sourceOnlyQueries.materialize!,
+    sourceOnlyQueries.parameters,
+  );
+  expect(
+    sourceOnlyPlan.some(
+      (d) =>
+        d.includes('observations_source_match') ||
+        d.includes('observations_source_date_id'),
+    ),
+  ).toBe(true);
+  expect(sourceOnlyPlan.some((d) => d.includes('observation_arrivals'))).toBe(
+    false,
+  );
+  expect(sourceOnlyPlan.some((d) => /^SCAN (o|observations)\b/.test(d))).toBe(
+    false,
+  );
+  assertFilteredSectionPlans(sourceOnlyQueries);
 
   const sourceDateCases = [
     {
@@ -967,122 +1024,53 @@ test('partial export query plans use observations_date_id and observations_sourc
 
   for (const { filters, expectedPredicate } of sourceDateCases) {
     const queries = buildPartialExportQueries(filters, 0, 100);
-    const metaPlan = explain(queries.metadata, queries.parameters);
+    expect(queries.materialize).not.toBeNull();
+    const matPlan = explain(queries.materialize!, queries.parameters);
     expect(
-      metaPlan.some(
+      matPlan.some(
         (d) =>
           d.includes('observations_source_date_id') &&
           d.includes(expectedPredicate),
       ),
     ).toBe(true);
-    expect(metaPlan.some((d) => d.includes('observations_source_match'))).toBe(
+    expect(matPlan.some((d) => d.includes('observations_source_match'))).toBe(
       false,
     );
-    expect(metaPlan.some((d) => d.includes('observation_arrivals'))).toBe(
-      false,
-    );
-    expect(metaPlan.some((d) => /^SCAN (o|observations)\b/.test(d))).toBe(
-      false,
-    );
-
-    for (const sql of [
-      queries.observations,
-      queries.imports,
-      queries.importObservations,
-      queries.sourceRecords,
-    ]) {
-      const plan = explain(sql, queries.parameters);
-      expect(plan.some((d) => d.includes('MATERIALIZE selected'))).toBe(true);
-      expect(
-        plan.some(
-          (d) =>
-            d.includes('observations_source_date_id') &&
-            d.includes(expectedPredicate),
-        ),
-      ).toBe(true);
-      expect(plan.some((d) => d.includes('observations_source_match'))).toBe(
-        false,
-      );
-      expect(plan.some((d) => d.includes('observation_arrivals'))).toBe(false);
-      expect(
-        plan.some((d) =>
-          /^SCAN (observations|import_observations|io|source_records|s)\b/.test(
-            d,
-          ),
-        ),
-      ).toBe(false);
-    }
-
-    const linksPlan = explain(queries.importObservations, queries.parameters);
-    expect(
-      linksPlan.some((d) => d.includes('import_observations_observation')),
-    ).toBe(true);
-    const sourcesPlan = explain(queries.sourceRecords, queries.parameters);
-    expect(
-      sourcesPlan.some((d) => d.includes('source_records_observation')),
-    ).toBe(true);
+    expect(matPlan.some((d) => d.includes('observation_arrivals'))).toBe(false);
+    expect(matPlan.some((d) => /^SCAN (o|observations)\b/.test(d))).toBe(false);
+    assertFilteredSectionPlans(queries);
   }
 
-  const incrementalQueries = buildPartialExportQueries(
-    { source: 'all', from: null, to: null, incremental: true },
-    50,
-    100,
-  );
-  expect(incrementalQueries.fromClause).toContain('observation_arrivals');
-  for (const sql of [
-    incrementalQueries.metadata,
-    incrementalQueries.observations,
-    incrementalQueries.imports,
-    incrementalQueries.importObservations,
-    incrementalQueries.sourceRecords,
-  ]) {
-    const plan = explain(sql, incrementalQueries.parameters);
-    expect(
-      plan.some((d) =>
-        d.includes('SEARCH a USING INTEGER PRIMARY KEY (rowid>? AND rowid<?)'),
-      ),
-    ).toBe(true);
-  }
-
-  const incrementalSourceDateQueries = buildPartialExportQueries(
+  const incrementalCases = [
+    { source: 'all' as const, from: null, to: null, incremental: true },
+    { source: 'extended' as const, from: null, to: null, incremental: true },
     {
-      source: 'extended',
+      source: 'extended' as const,
       from: '2026-01-01',
       to: '2026-01-31',
       incremental: true,
     },
-    50,
-    100,
-  );
-  expect(incrementalSourceDateQueries.fromClause).toContain(
-    'observation_arrivals',
-  );
-  for (const sql of [
-    incrementalSourceDateQueries.metadata,
-    incrementalSourceDateQueries.observations,
-    incrementalSourceDateQueries.imports,
-    incrementalSourceDateQueries.importObservations,
-    incrementalSourceDateQueries.sourceRecords,
-  ]) {
-    const plan = explain(sql, incrementalSourceDateQueries.parameters);
-    expect(
-      plan.some(
-        (d) =>
-          d.includes('observations_source_date_id') &&
-          d.includes('(source=? AND occurred_at>? AND occurred_at<?)'),
-      ),
-    ).toBe(true);
-    expect(plan.some((d) => d.includes('SEARCH a USING'))).toBe(true);
-    expect(plan.some((d) => d.includes('observations_source_match'))).toBe(
+  ];
+
+  for (const filters of incrementalCases) {
+    const queries = buildPartialExportQueries(filters, 50, 100);
+    expect(queries.fromClause).toContain(
+      'observation_arrivals a CROSS JOIN observations o',
+    );
+    expect(queries.materialize).not.toBeNull();
+    const matPlan = explain(queries.materialize!, queries.parameters);
+    expect(matPlan[0]).toContain(
+      'SEARCH a USING INTEGER PRIMARY KEY (rowid>? AND rowid<?)',
+    );
+    expect(matPlan.some((d) => d.includes('observations_source_match'))).toBe(
       false,
     );
     expect(
-      plan.some((d) =>
-        /^SCAN (observations|a|observation_arrivals|import_observations|io|source_records|s)\b/.test(
-          d,
-        ),
+      matPlan.some((d) =>
+        /^SCAN (o|observations|a|observation_arrivals)\b/.test(d),
       ),
     ).toBe(false);
+    assertFilteredSectionPlans(queries);
   }
 
   for (const incremental of [false, true]) {
@@ -1091,6 +1079,7 @@ test('partial export query plans use observations_date_id and observations_sourc
       0,
       100,
     );
+    expect(unfiltered.materialize).toBeNull();
     expect(unfiltered.parameters).toEqual([]);
     for (const sql of [
       unfiltered.metadata,
@@ -1099,6 +1088,7 @@ test('partial export query plans use observations_date_id and observations_sourc
       unfiltered.importObservations,
       unfiltered.sourceRecords,
     ]) {
+      expect(sql).not.toContain('selected_observations');
       const plan = explain(sql, unfiltered.parameters);
       expect(plan.some((d) => d.includes('MATERIALIZE'))).toBe(false);
       expect(plan.some((d) => d.includes('observation_arrivals'))).toBe(false);
@@ -1114,6 +1104,159 @@ test('partial export query plans use observations_date_id and observations_sourc
       );
     }
   }
+});
+
+test('export worker database connection allows temp table creation while blocking writes to main archive tables', async () => {
+  const f = await fixture();
+  importHistory(f.db, 'extended.json', [
+    extended('2026-01-15T12:00:00Z', 2000, 'a'),
+  ]);
+
+  const workerDb = trackDatabase(openExportDatabase(f.path));
+  workerDb.run(SELECTED_OBSERVATIONS_DDL);
+  workerDb
+    .query(
+      'INSERT INTO temp.selected_observations (obs_rowid, id) SELECT rowid, id FROM observations',
+    )
+    .run();
+  expect(
+    workerDb
+      .query<{ n: number }, []>(
+        'SELECT COUNT(*) AS n FROM temp.selected_observations',
+      )
+      .get()!.n,
+  ).toBe(1);
+
+  expect(() =>
+    workerDb
+      .query("INSERT INTO state (key, value) VALUES ('forbidden', '1')")
+      .run(),
+  ).toThrow(/readonly/i);
+  expect(() => workerDb.query('DELETE FROM observations').run()).toThrow(
+    /readonly/i,
+  );
+  expect(() =>
+    workerDb.query("UPDATE state SET value = '0' WHERE key = 'revision'").run(),
+  ).toThrow(/readonly/i);
+
+  workerDb.run('DROP TABLE temp.selected_observations');
+  workerDb.run('COMMIT');
+});
+
+test('streamPartialExport enables PRAGMA query_only before metadata reads and rejects temp and main writes for both filtered and unfiltered exports', async () => {
+  const f = await fixture();
+  importHistory(f.db, 'extended.json', [
+    extended('2026-01-15T12:00:00Z', 2000, 'a'),
+  ]);
+  importHistory(f.db, 'recent.json', [recent('2026-01-16T12:00:00Z', 'b')]);
+
+  const cases = [
+    {
+      name: 'filtered',
+      filters: {
+        source: 'extended' as const,
+        from: '2026-01-15',
+        to: '2026-01-15',
+        incremental: false,
+      },
+      expectedCount: 1,
+      hasTempTable: true,
+    },
+    {
+      name: 'unfiltered',
+      filters: {
+        source: 'all' as const,
+        from: null,
+        to: null,
+        incremental: false,
+      },
+      expectedCount: 2,
+      hasTempTable: false,
+    },
+  ];
+
+  for (const testCase of cases) {
+    const workerDb = trackDatabase(openExportDatabase(f.path));
+    const origPrepare = workerDb.prepare.bind(workerDb);
+    let queryOnlyAtMetadataRead: number | undefined;
+    workerDb.prepare = ((sql: string) => {
+      if (
+        queryOnlyAtMetadataRead === undefined &&
+        sql.includes('content_type')
+      ) {
+        const pragma = origPrepare('PRAGMA query_only');
+        try {
+          queryOnlyAtMetadataRead = (
+            pragma.get() as { query_only: number } | null
+          )?.query_only;
+        } finally {
+          pragma.finalize();
+        }
+      }
+      return origPrepare(sql);
+    }) as typeof workerDb.prepare;
+
+    const chunks: string[] = [];
+    const result = await streamPartialExport(
+      workerDb,
+      testCase.filters,
+      `archive_export_checkpoint:${testCase.name}`,
+      (chunk) => {
+        chunks.push(chunk);
+      },
+    );
+
+    expect(queryOnlyAtMetadataRead).toBe(1);
+    expect(
+      workerDb.query<{ query_only: number }, []>('PRAGMA query_only').get()
+        ?.query_only,
+    ).toBe(1);
+    expect(result.observations).toBe(testCase.expectedCount);
+    const parsed = JSON.parse(chunks.join('')) as Payload;
+    expect(parsed.observations).toHaveLength(testCase.expectedCount);
+
+    expect(() =>
+      workerDb.run('CREATE TEMP TABLE forbidden_temp (id INTEGER)'),
+    ).toThrow(/readonly/i);
+    if (testCase.hasTempTable) {
+      expect(() =>
+        workerDb
+          .query(
+            "INSERT INTO temp.selected_observations (obs_rowid, id) VALUES (999999, 'forbidden')",
+          )
+          .run(),
+      ).toThrow(/readonly/i);
+      expect(() =>
+        workerDb.run('DROP TABLE temp.selected_observations'),
+      ).toThrow(/readonly/i);
+    }
+
+    expect(() =>
+      workerDb
+        .query("INSERT INTO state (key, value) VALUES ('forbidden', '1')")
+        .run(),
+    ).toThrow(/readonly/i);
+    expect(() => workerDb.query('DELETE FROM observations').run()).toThrow(
+      /readonly/i,
+    );
+    expect(() =>
+      workerDb
+        .query("UPDATE state SET value = '0' WHERE key = 'revision'")
+        .run(),
+    ).toThrow(/readonly/i);
+
+    workerDb.run('COMMIT');
+  }
+
+  const prepared = await f.exports.prepare({
+    source: 'extended',
+    from: '2026-01-15',
+    to: '2026-01-15',
+  });
+  expect(prepared.observations).toBe(1);
+  const { backup } = await contents(f.exports, prepared);
+  expect(backup.observations).toHaveLength(1);
+  expect(backup.observations[0].source).toBe('extended');
 });
 
 test('partial export parity holds across one-sided/two-sided ranges, incremental checkpoints, and unfiltered exports with rejected-only imports', async () => {
@@ -1230,4 +1373,508 @@ test('partial export parity holds across one-sided/two-sided ranges, incremental
   );
   expect(incBackup.imports.map((imp) => imp.name)).toEqual(['late-jan.json']);
   await f.exports.release(incAfter.id);
+
+  // Incremental source export filters arrivals by source while preserving raw_json deduplication.
+  const initialExt = await f.exports.prepare({
+    source: 'extended',
+    incremental: true,
+  });
+  await f.exports.confirm(initialExt.id);
+  await f.exports.release(initialExt.id);
+
+  importHistory(f.db, 'late-recent.json', [
+    recent('2026-01-20T10:00:00Z', 'f'),
+  ]);
+  importHistory(f.db, 'late-extended.json', [
+    extended('2026-01-20T12:00:00Z', 5000, 'g'),
+  ]);
+  const fullAfterLate = exportBackup(f.db);
+  const lateExtObs = (fullAfterLate.observations as Observation[]).find(
+    (o) => o.occurred_at === Date.parse('2026-01-20T12:00:00Z'),
+  )!;
+  const incExt = await f.exports.prepare({
+    source: 'extended',
+    incremental: true,
+  });
+  const { backup: incExtBackup } = await contents(f.exports, incExt);
+  expect(incExt.observations).toBe(1);
+  expect(incExtBackup.observations).toEqual([lateExtObs]);
+  expect(incExtBackup.imports.map((imp) => imp.name)).toEqual([
+    'late-extended.json',
+  ]);
+  expect(incExtBackup.import_observations).toEqual(
+    (
+      fullAfterLate.import_observations as Payload['import_observations']
+    ).filter((l) => l.observation_id === lateExtObs.id),
+  );
+  expect(incExtBackup.source_records).toEqual(
+    (fullAfterLate.source_records as Payload['source_records']).filter(
+      (s) => s.observation_id === lateExtObs.id,
+    ),
+  );
+  await f.exports.release(incExt.id);
 }, 30000);
+
+function baselineSelectCatalog(db: Database, keys: CatalogSelectionKeys) {
+  const namesKey = (name: string, artist: string) =>
+    JSON.stringify([normalize(name), normalize(artist)]);
+  const { names, candidates, uris } = keys;
+  const artistNames = new Set(keys.artistNames);
+  const artistSettings = exportArtistSettings(db, artistNames);
+  const artistTargets = new Set(
+    artistSettings.artist_profiles.map((p) => p.artist_id),
+  );
+  for (const group of artistSettings.artist_groups)
+    for (const name of group.members) artistNames.add(name);
+  const associations = exportAssociations(db) as {
+    name: string;
+    artist: string;
+    track_id: string;
+    selected_at: string;
+  }[];
+  const selectedAssociations = associations.filter((row) =>
+    names.has(namesKey(row.name, row.artist)),
+  );
+  const targets = new Set(selectedAssociations.map((row) => row.track_id));
+  const catalog = exportCatalog(db);
+  const byId = new Map(
+    catalog.map((item) => [`${item.kind}:${item.id}`, item]),
+  );
+  const retained = new Set<string>();
+  const pending: CatalogItem[] = [];
+  function retain(item: CatalogItem | undefined) {
+    if (!item) return;
+    const key = `${item.kind}:${item.id}`;
+    if (retained.has(key)) return;
+    retained.add(key);
+    pending.push(item);
+  }
+  for (const item of catalog) {
+    if (
+      item.kind === 'artist' &&
+      (artistNames.has(normalize(item.name)) || artistTargets.has(item.id))
+    )
+      retain(item);
+    if (
+      item.kind === 'track' &&
+      (uris.has(`spotify:track:${item.id}`) ||
+        candidates.has(candidatesKey(item.name, item.artist)) ||
+        targets.has(item.id))
+    )
+      retain(item);
+  }
+  for (const targetId of targets)
+    if (!retained.has(`track:${targetId}`))
+      throw new Error('A selected display association has no catalog track.');
+  while (pending.length) {
+    const item = pending.pop()!;
+    if (item.album_id) retain(byId.get(`album:${item.album_id}`));
+    for (const artist of item.artists ?? [])
+      retain(byId.get(`artist:${artist.id}`));
+  }
+  return {
+    ...artistSettings,
+    catalog: catalog.filter((item) => retained.has(`${item.kind}:${item.id}`)),
+    associations: selectedAssociations,
+    track_groups: exportTrackGroups(db).filter((group) =>
+      group.members.every((memberUri) => uris.has(memberUri)),
+    ),
+  };
+}
+
+test('selectCatalog matches baseline output across empty, small, medium, and Unicode cases in read-only mode without validating unrelated rows', () => {
+  const dir = createTempDir('spotystats-select-catalog-parity-');
+  const dbPath = join(dir, 'archive.db');
+  const db = trackDatabase(openDatabase(dbPath));
+
+  // Verify catalog table does not add extra lookup columns or indexes.
+  const catalogColumns = db
+    .query<{ name: string }, []>('PRAGMA table_info(catalog)')
+    .all()
+    .map((c) => c.name);
+  expect(catalogColumns).not.toContain('name_norm');
+  expect(catalogColumns).not.toContain('candidate_key');
+  const lookupIndexes = db
+    .query<{ name: string }, []>(
+      "SELECT name FROM sqlite_master WHERE type='index' AND name IN ('catalog_kind_name_norm', 'catalog_kind_candidate_key')",
+    )
+    .all();
+  expect(lookupIndexes).toEqual([]);
+
+  const padId = (prefix: string, n: number) =>
+    `${prefix}${String(n).padStart(22 - prefix.length, '0')}`;
+
+  const items: CatalogItem[] = [];
+  for (let i = 1; i <= 100; i++) {
+    const artistId = padId('ar', i);
+    const albumArtistId = padId('aa', i);
+    const albumId = padId('al', i);
+    const trackId = padId('tr', i);
+    items.push(
+      cached('artist', 'a', { id: artistId, name: `Artist ${i}` }),
+      cached('artist', 'a', { id: albumArtistId, name: `Album Artist ${i}` }),
+      cached('album', 'a', {
+        id: albumId,
+        name: `Album ${i}`,
+        artists: [{ id: albumArtistId, name: `Album Artist ${i}` }],
+      }),
+      cached('track', 'a', {
+        id: trackId,
+        name: `Track ${i}`,
+        artist: `Artist ${i}`,
+        album_id: albumId,
+        artists: [{ id: artistId, name: `Artist ${i}` }],
+      }),
+    );
+  }
+  // Unicode NFC & NFKC variants + missing transitive album/artist metadata.
+  const unicodeTrackId = padId('ut', 1);
+  const fullwidthTrackId = padId('ut', 2);
+  const assocTargetId = padId('ut', 3);
+  const unicodeArtistId = padId('ua', 1);
+  const profileArtistId = padId('ua', 2);
+  const groupArtistId = padId('ua', 3);
+  const unicodeAlbumId = padId('ul', 1);
+  items.push(
+    cached('artist', 'a', { id: unicodeArtistId, name: ' CAFE\u0301 ' }),
+    cached('artist', 'a', {
+      id: profileArtistId,
+      name: 'Profile Only Artist',
+    }),
+    cached('artist', 'a', { id: groupArtistId, name: 'Grouped Alias' }),
+    cached('album', 'a', {
+      id: unicodeAlbumId,
+      name: 'Unicode Album',
+      artists: [{ id: padId('mx', 1), name: 'Missing Artist Metadata' }],
+    }),
+    cached('track', 'a', {
+      id: unicodeTrackId,
+      name: ' CAFE\u0301 ',
+      artist: ' ARTIST ',
+      album_id: unicodeAlbumId,
+    }),
+    cached('track', 'a', {
+      id: fullwidthTrackId,
+      name: 'Ｃａｆé',
+      artist: 'Ａｒｔｉｓｔ',
+      album_id: padId('ma', 1), // Missing album row
+    }),
+    cached('track', 'a', {
+      id: assocTargetId,
+      name: 'Association Target',
+      artist: 'Other',
+    }),
+  );
+  restoreCatalog(db, items);
+  restoreAssociations(db, [
+    {
+      name: 'café',
+      artist: 'artist',
+      track_id: assocTargetId,
+      selected_at: '2026-09-12T00:00:00Z',
+    },
+  ]);
+  db.query(
+    'INSERT INTO artist_profiles (artist_key, artist_id, selected_at) VALUES (?, ?, ?)',
+  ).run('café', profileArtistId, '2026-09-12T00:00:00Z');
+  db.query(
+    'INSERT INTO artist_groups (key, name, updated_at) VALUES (?, ?, ?)',
+  ).run('group:cafe', 'Café Group', '2026-09-12T00:00:00Z');
+  db.query(
+    'INSERT INTO artist_group_members (artist_key, group_key) VALUES (?, ?)',
+  ).run('café', 'group:cafe');
+  db.query(
+    'INSERT INTO artist_group_members (artist_key, group_key) VALUES (?, ?)',
+  ).run('grouped alias', 'group:cafe');
+
+  // Verify EXPLAIN QUERY PLAN uses the primary key index for ID lookups and kind-scoped reads.
+  const ro = trackDatabase(
+    new Database(dbPath, { readonly: true, strict: true }),
+  );
+  ro.run('PRAGMA query_only=ON');
+  const idPlan = ro
+    .query<{ detail: string }, [string, string]>(
+      'EXPLAIN QUERY PLAN SELECT kind, id, data_json FROM catalog WHERE kind = ? AND id IN (SELECT value FROM json_each(?))',
+    )
+    .all('track', JSON.stringify([padId('tr', 1)]))
+    .map((r) => r.detail);
+  expect(
+    idPlan.some((d) =>
+      d.includes('SEARCH catalog USING INDEX sqlite_autoindex_catalog_1'),
+    ),
+  ).toBe(true);
+
+  const cases: { name: string; keys: CatalogSelectionKeys }[] = [
+    {
+      name: 'empty',
+      keys: {
+        names: new Set(),
+        candidates: new Set(),
+        uris: new Set(),
+        artistNames: new Set(),
+      },
+    },
+    {
+      name: 'small',
+      keys: {
+        names: new Set(),
+        candidates: new Set(),
+        uris: new Set([`spotify:track:${padId('tr', 1)}`]),
+        artistNames: new Set([normalize('Artist 2')]),
+      },
+    },
+    {
+      name: 'medium',
+      keys: {
+        names: new Set(),
+        candidates: new Set(
+          Array.from({ length: 25 }, (_, idx) =>
+            candidatesKey(`Track ${idx + 1}`, `Artist ${idx + 1}`),
+          ),
+        ),
+        uris: new Set(
+          Array.from(
+            { length: 25 },
+            (_, idx) => `spotify:track:${padId('tr', idx + 26)}`,
+          ),
+        ),
+        artistNames: new Set(
+          Array.from({ length: 20 }, (_, idx) =>
+            normalize(`Artist ${idx + 51}`),
+          ),
+        ),
+      },
+    },
+    {
+      name: 'unicode-nfkc-nfc-and-associations',
+      keys: {
+        names: new Set([
+          JSON.stringify([normalize('café'), normalize('artist')]),
+        ]),
+        candidates: new Set([candidatesKey('café', 'artist')]),
+        uris: new Set(),
+        artistNames: new Set([normalize('café')]),
+      },
+    },
+  ];
+
+  for (const testCase of cases) {
+    const actual = selectCatalog(ro, testCase.keys);
+    const expected = baselineSelectCatalog(db, testCase.keys);
+    expect(JSON.stringify(actual)).toBe(JSON.stringify(expected));
+  }
+
+  // Verify empty selection executes zero catalog queries, and non-empty selection never runs a full catalog scan.
+  const catalogSqls: string[] = [];
+  const origQuery = ro.query.bind(ro);
+  ro.query = ((sql: string) => {
+    if (sql.includes('FROM catalog') && !sql.includes('catalog_associations')) {
+      catalogSqls.push(sql);
+    }
+    return origQuery(sql);
+  }) as typeof ro.query;
+
+  selectCatalog(ro, cases[0].keys);
+  expect(catalogSqls).toEqual([]);
+
+  selectCatalog(ro, cases[1].keys);
+  expect(catalogSqls.length).toBeGreaterThan(0);
+  expect(
+    catalogSqls.some(
+      (sql) =>
+        sql.includes('ORDER BY kind,id') || !sql.includes('WHERE kind ='),
+    ),
+  ).toBe(false);
+
+  // Unrelated malformed or invalid-schema rows in catalog must not be validated by selectCatalog.
+  db.query('INSERT INTO catalog (kind, id, data_json) VALUES (?, ?, ?)').run(
+    'track',
+    padId('zz', 99),
+    'malformed JSON',
+  );
+  db.query('INSERT INTO catalog (kind, id, data_json) VALUES (?, ?, ?)').run(
+    'artist',
+    padId('zz', 98),
+    JSON.stringify({
+      kind: 'artist',
+      id: padId('zz', 98),
+      name: 'Unrelated Invalid',
+      source: 'bogus',
+    }),
+  );
+  const roAfterCorrupt = trackDatabase(
+    new Database(dbPath, { readonly: true, strict: true }),
+  );
+  roAfterCorrupt.run('PRAGMA query_only=ON');
+  expect(
+    roAfterCorrupt
+      .query<{ n: number }, [string]>(
+        "SELECT COUNT(*) AS n FROM catalog WHERE kind = 'track' AND id = ?",
+      )
+      .get(padId('zz', 99))?.n,
+  ).toBe(1);
+  expect(
+    selectCatalog(roAfterCorrupt, cases[1].keys).catalog.length,
+  ).toBeGreaterThan(0);
+  expect(
+    selectCatalog(roAfterCorrupt, cases[2].keys).catalog.length,
+  ).toBeGreaterThan(0);
+  expect(selectCatalog(roAfterCorrupt, cases[0].keys).catalog).toEqual([]);
+
+  // Missing association target throws the exact baseline error.
+  db.query('DELETE FROM catalog WHERE kind = ? AND id = ?').run(
+    'track',
+    assocTargetId,
+  );
+  const roAfterDelete = trackDatabase(
+    new Database(dbPath, { readonly: true, strict: true }),
+  );
+  roAfterDelete.run('PRAGMA query_only=ON');
+  expect(() => selectCatalog(roAfterDelete, cases[3].keys)).toThrow(
+    'A selected display association has no catalog track.',
+  );
+});
+
+test('selectCatalog maintains parity after previous-version rollback inserts and renames catalog rows on the same volume', () => {
+  const dir = createTempDir('spotystats-select-catalog-rollback-parity-');
+  const dbPath = join(dir, 'archive.db');
+  const padId = (prefix: string, n: number) =>
+    `${prefix}${String(n).padStart(22 - prefix.length, '0')}`;
+
+  const existingArtistId = padId('ra', 1);
+  const existingTrackId = padId('rt', 1);
+  const newArtistId = padId('ra', 2);
+  const newTrackId = padId('rt', 2);
+
+  // 1. Initial database opened and populated by the current version.
+  const initial = openDatabase(dbPath);
+  mergeCatalog(
+    initial,
+    'artist',
+    existingArtistId,
+    { name: 'Old Artist' },
+    'spotify-oembed',
+  );
+  mergeCatalog(
+    initial,
+    'track',
+    existingTrackId,
+    { name: 'Old Track', artist: 'Old Artist' },
+    'spotify-oembed',
+  );
+  initial.close();
+
+  // 2. Simulate rollback to the previous version using the same SQLite volume:
+  //    previous version only writes the original 7 catalog columns on insert/update.
+  const rolledBack = new Database(dbPath, { strict: true });
+  const prevUpsert = rolledBack.query(
+    `INSERT INTO catalog (kind, id, data_json, updated_rev, has_image, has_album_id, has_release_date)
+     VALUES (?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(kind, id) DO UPDATE SET
+       data_json=excluded.data_json,
+       updated_rev=excluded.updated_rev,
+       has_image=excluded.has_image,
+       has_album_id=excluded.has_album_id,
+       has_release_date=excluded.has_release_date`,
+  );
+  // Insert brand-new artist and track as the previous version.
+  prevUpsert.run(
+    'artist',
+    newArtistId,
+    JSON.stringify(
+      cached('artist', 'a', { id: newArtistId, name: 'Rollback New Artist' }),
+    ),
+    3,
+    0,
+    0,
+    0,
+  );
+  prevUpsert.run(
+    'track',
+    newTrackId,
+    JSON.stringify(
+      cached('track', 'a', {
+        id: newTrackId,
+        name: 'Rollback New Track',
+        artist: 'Rollback New Artist',
+      }),
+    ),
+    4,
+    0,
+    0,
+    0,
+  );
+  // Rename existing artist and track as the previous version.
+  prevUpsert.run(
+    'artist',
+    existingArtistId,
+    JSON.stringify(
+      cached('artist', 'a', { id: existingArtistId, name: 'Renamed Artist' }),
+    ),
+    5,
+    0,
+    0,
+    0,
+  );
+  prevUpsert.run(
+    'track',
+    existingTrackId,
+    JSON.stringify(
+      cached('track', 'a', {
+        id: existingTrackId,
+        name: 'Renamed Track',
+        artist: 'Renamed Artist',
+      }),
+    ),
+    6,
+    0,
+    0,
+    0,
+  );
+  rolledBack.close();
+
+  // 3. Re-upgrade by reopening with openDatabase, then query via read-only connection.
+  const upgraded = trackDatabase(openDatabase(dbPath));
+  const ro = trackDatabase(
+    new Database(dbPath, { readonly: true, strict: true }),
+  );
+  ro.run('PRAGMA query_only=ON');
+
+  const cases: { name: string; keys: CatalogSelectionKeys }[] = [
+    {
+      name: 'rollback-inserted-artist-and-track',
+      keys: {
+        names: new Set(),
+        candidates: new Set([
+          candidatesKey('Rollback New Track', 'Rollback New Artist'),
+        ]),
+        uris: new Set(),
+        artistNames: new Set([normalize('Rollback New Artist')]),
+      },
+    },
+    {
+      name: 'rollback-renamed-artist-and-track',
+      keys: {
+        names: new Set(),
+        candidates: new Set([candidatesKey('Renamed Track', 'Renamed Artist')]),
+        uris: new Set(),
+        artistNames: new Set([normalize('Renamed Artist')]),
+      },
+    },
+    {
+      name: 'stale-old-names-must-not-match',
+      keys: {
+        names: new Set(),
+        candidates: new Set([candidatesKey('Old Track', 'Old Artist')]),
+        uris: new Set(),
+        artistNames: new Set([normalize('Old Artist')]),
+      },
+    },
+  ];
+
+  for (const testCase of cases) {
+    const actual = selectCatalog(ro, testCase.keys);
+    const expected = baselineSelectCatalog(upgraded, testCase.keys);
+    expect(JSON.stringify(actual)).toBe(JSON.stringify(expected));
+  }
+});

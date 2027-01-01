@@ -8,8 +8,9 @@ import {
   partialExportNotice,
   type ArchiveExportFilters,
 } from '../shared/archive-export';
-import type { CatalogItem, Observation } from '../shared/types';
-import { exportAssociations, exportCatalog } from './catalog';
+import type { CatalogItem, CatalogKind, Observation } from '../shared/types';
+import { exportAssociations } from './catalog';
+import { validate } from './catalog/validation';
 import { normalize } from './importer';
 import { exportTrackGroups } from './track-groups';
 
@@ -97,24 +98,96 @@ const namesKey = (name: string, artist: string) =>
   JSON.stringify([normalize(name), normalize(artist)]);
 // Match the broader owner-reviewed edition candidates in createCatalog.
 // Association keys and observation identities continue to use NFC.
-const candidatesKey = (name: string, artist: string) =>
+export const candidatesKey = (name: string, artist: string) =>
   JSON.stringify(
     [name, artist].map((value) => value.normalize('NFKC').trim().toLowerCase()),
   );
+
+const TRACK_URI_PREFIX = 'spotify:track:';
+
+type CatalogRow = { kind: CatalogKind; id: string; data_json: string };
+
+function queryCatalogByIds(
+  db: Database,
+  kind: CatalogKind,
+  ids: Iterable<string>,
+): CatalogRow[] {
+  const list = Array.isArray(ids) ? ids : [...ids];
+  if (list.length === 0) return [];
+  return db
+    .query<CatalogRow, [CatalogKind, string]>(
+      'SELECT kind, id, data_json FROM catalog WHERE kind = ? AND id IN (SELECT value FROM json_each(?))',
+    )
+    .all(kind, JSON.stringify(list));
+}
+
+function queryArtistIdsByNames(
+  db: Database,
+  names: Set<string>,
+  retained: Map<string, CatalogItem>,
+): string[] {
+  if (names.size === 0) return [];
+  const matched: string[] = [];
+  const stmt = db.query<{ id: string; name: unknown }, []>(
+    "SELECT id, CASE WHEN json_valid(data_json) THEN json_extract(data_json, '$.name') END AS name FROM catalog WHERE kind = 'artist'",
+  );
+  try {
+    for (const row of stmt.iterate()) {
+      if (retained.has(`artist:${row.id}`)) continue;
+      if (typeof row.name === 'string' && names.has(normalize(row.name))) {
+        matched.push(row.id);
+      }
+    }
+  } finally {
+    stmt.finalize();
+  }
+  return matched;
+}
+
+function queryTrackIdsByCandidates(
+  db: Database,
+  candidates: Set<string>,
+  retained: Map<string, CatalogItem>,
+): string[] {
+  if (candidates.size === 0) return [];
+  const matched: string[] = [];
+  const stmt = db.query<{ id: string; name: unknown; artist: unknown }, []>(
+    "SELECT id, CASE WHEN json_valid(data_json) THEN json_extract(data_json, '$.name') END AS name, CASE WHEN json_valid(data_json) THEN json_extract(data_json, '$.artist') END AS artist FROM catalog WHERE kind = 'track'",
+  );
+  try {
+    for (const row of stmt.iterate()) {
+      if (retained.has(`track:${row.id}`)) continue;
+      if (
+        typeof row.name === 'string' &&
+        candidates.has(
+          candidatesKey(
+            row.name,
+            typeof row.artist === 'string' ? row.artist : '',
+          ),
+        )
+      ) {
+        matched.push(row.id);
+      }
+    }
+  } finally {
+    stmt.finalize();
+  }
+  return matched;
+}
 
 type MetadataRow = Pick<
   Observation,
   'content_type' | 'uri' | 'title' | 'artist' | 'occurred_at'
 >;
 
-interface CatalogSelectionKeys {
+export interface CatalogSelectionKeys {
   names: Set<string>;
   candidates: Set<string>;
   uris: Set<string>;
   artistNames: Set<string>;
 }
 
-function selectCatalog(db: Database, keys: CatalogSelectionKeys) {
+export function selectCatalog(db: Database, keys: CatalogSelectionKeys) {
   const { names, candidates, uris } = keys;
   const artistNames = new Set(keys.artistNames);
   const artistSettings = exportArtistSettings(db, artistNames);
@@ -133,55 +206,117 @@ function selectCatalog(db: Database, keys: CatalogSelectionKeys) {
     names.has(namesKey(row.name, row.artist)),
   );
   const targets = new Set(selectedAssociations.map((row) => row.track_id));
-  const catalog = exportCatalog(db);
-  const byId = new Map(
-    catalog.map((item) => [`${item.kind}:${item.id}`, item]),
+  const trackIds = new Set<string>(targets);
+  for (const uri of uris) {
+    if (uri.startsWith(TRACK_URI_PREFIX)) {
+      trackIds.add(uri.slice(TRACK_URI_PREFIX.length));
+    }
+  }
+  const trackGroups = exportTrackGroups(db).filter((group) =>
+    group.members.every((uri) => uris.has(uri)),
   );
-  const retained = new Set<string>();
+  if (
+    artistNames.size === 0 &&
+    artistTargets.size === 0 &&
+    trackIds.size === 0 &&
+    candidates.size === 0 &&
+    targets.size === 0
+  ) {
+    return {
+      ...artistSettings,
+      catalog: [] as CatalogItem[],
+      associations: selectedAssociations,
+      track_groups: trackGroups,
+    };
+  }
+  const retained = new Map<string, CatalogItem>();
   const pending: CatalogItem[] = [];
-  function retain(item: CatalogItem | undefined) {
-    if (!item) return; // Album and artist identities can be saved without full metadata.
-    const key = `${item.kind}:${item.id}`;
+  function retainRow(row: CatalogRow) {
+    const key = `${row.kind}:${row.id}`;
     if (retained.has(key)) return;
-    retained.add(key);
+    const item = validate(JSON.parse(row.data_json));
+    retained.set(`${item.kind}:${item.id}`, item);
     pending.push(item);
   }
-  for (const item of catalog) {
-    if (
-      item.kind === 'artist' &&
-      (artistNames.has(normalize(item.name)) || artistTargets.has(item.id))
-    )
-      retain(item);
-    if (
-      item.kind === 'track' &&
-      (uris.has(`spotify:track:${item.id}`) ||
-        candidates.has(candidatesKey(item.name, item.artist)) ||
-        targets.has(item.id))
-    )
-      retain(item);
-  }
+  for (const row of queryCatalogByIds(db, 'artist', artistTargets))
+    retainRow(row);
+  for (const row of queryCatalogByIds(db, 'track', trackIds)) retainRow(row);
+  for (const row of queryCatalogByIds(
+    db,
+    'artist',
+    queryArtistIdsByNames(db, artistNames, retained),
+  ))
+    retainRow(row);
+  for (const row of queryCatalogByIds(
+    db,
+    'track',
+    queryTrackIdsByCandidates(db, candidates, retained),
+  ))
+    retainRow(row);
   for (const id of targets)
     if (!retained.has(`track:${id}`))
       throw new Error('A selected display association has no catalog track.');
-  while (pending.length) {
-    const item = pending.pop()!;
-    if (item.album_id) retain(byId.get(`album:${item.album_id}`));
-    for (const artist of item.artists ?? [])
-      retain(byId.get(`artist:${artist.id}`));
+  const queriedAlbums = new Set<string>();
+  const queriedArtists = new Set<string>(artistTargets);
+  while (pending.length > 0) {
+    const albumIds: string[] = [];
+    const artistIds: string[] = [];
+    while (pending.length > 0) {
+      const item = pending.pop()!;
+      if (
+        item.album_id &&
+        !retained.has(`album:${item.album_id}`) &&
+        !queriedAlbums.has(item.album_id)
+      ) {
+        queriedAlbums.add(item.album_id);
+        albumIds.push(item.album_id);
+      }
+      for (const artist of item.artists ?? []) {
+        if (
+          !retained.has(`artist:${artist.id}`) &&
+          !queriedArtists.has(artist.id)
+        ) {
+          queriedArtists.add(artist.id);
+          artistIds.push(artist.id);
+        }
+      }
+    }
+    for (const row of queryCatalogByIds(db, 'album', albumIds)) retainRow(row);
+    for (const row of queryCatalogByIds(db, 'artist', artistIds))
+      retainRow(row);
   }
+  const catalog = [...retained.values()].sort((a, b) =>
+    a.kind < b.kind
+      ? -1
+      : a.kind > b.kind
+        ? 1
+        : a.id < b.id
+          ? -1
+          : a.id > b.id
+            ? 1
+            : 0,
+  );
   return {
     ...artistSettings,
-    catalog: catalog.filter((item) => retained.has(`${item.kind}:${item.id}`)),
+    catalog,
     associations: selectedAssociations,
-    track_groups: exportTrackGroups(db).filter((group) =>
-      group.members.every((uri) => uris.has(uri)),
-    ),
+    track_groups: trackGroups,
   };
+}
+
+export const SELECTED_OBSERVATIONS_DDL =
+  'CREATE TEMP TABLE selected_observations (obs_rowid INTEGER PRIMARY KEY, id TEXT NOT NULL)';
+
+export function openExportDatabase(databasePath: string): Database {
+  const db = new Database(databasePath, { readonly: true, strict: true });
+  db.run('PRAGMA busy_timeout=5000; BEGIN');
+  return db;
 }
 
 export interface PartialExportQueries {
   fromClause: string;
   parameters: (number | string)[];
+  materialize: string | null;
   metadata: string;
   observations: string;
   imports: string;
@@ -196,7 +331,7 @@ export function buildPartialExportQueries(
 ): PartialExportQueries {
   const useArrivals = filters.incremental && checkpoint > 0;
   const fromClause = useArrivals
-    ? 'observations o JOIN observation_arrivals a ON a.observation_id=o.id'
+    ? 'observation_arrivals a CROSS JOIN observations o ON o.id=a.observation_id'
     : 'observations o';
   const clauses: string[] = [];
   const parameters: (number | string)[] = [];
@@ -217,15 +352,14 @@ export function buildPartialExportQueries(
     parameters.push(Date.parse(filters.to + 'T00:00:00Z') + 86400000);
   }
   const whereSql = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
-  const metadata = `SELECT o.content_type,o.uri,o.title,o.artist,o.occurred_at
-     FROM ${fromClause}
-     ${whereSql}`;
 
   if (clauses.length === 0) {
     return {
       fromClause,
       parameters,
-      metadata,
+      materialize: null,
+      metadata: `SELECT o.content_type,o.uri,o.title,o.artist,o.occurred_at
+        FROM ${fromClause}`,
       observations: 'SELECT o.* FROM observations o ORDER BY o.id',
       imports: `SELECT * FROM imports WHERE id IN (
         SELECT import_id FROM import_observations
@@ -243,32 +377,31 @@ export function buildPartialExportQueries(
   return {
     fromClause,
     parameters,
-    metadata,
-    observations: `WITH selected AS MATERIALIZED (
-        SELECT o.* FROM ${fromClause} ${whereSql}
-      )
-      SELECT * FROM selected ORDER BY id`,
-    imports: `WITH selected AS MATERIALIZED (
-        SELECT o.id FROM ${fromClause} ${whereSql}
-      )
-      SELECT * FROM imports WHERE id IN (
-        SELECT io.import_id FROM selected o CROSS JOIN import_observations io ON io.observation_id=o.id
-        UNION SELECT s.import_id FROM selected o CROSS JOIN source_records s ON s.observation_id=o.id
-      ) ORDER BY id`,
-    importObservations: `WITH selected AS MATERIALIZED (
-        SELECT o.id FROM ${fromClause} ${whereSql}
-      )
-      SELECT io.* FROM selected o
-      CROSS JOIN import_observations io ON io.observation_id=o.id
+    materialize: `INSERT INTO temp.selected_observations (obs_rowid,id)
+      SELECT o.rowid,o.id FROM ${fromClause} ${whereSql}`,
+    metadata: `SELECT o.content_type,o.uri,o.title,o.artist,o.occurred_at
+      FROM temp.selected_observations s
+      CROSS JOIN observations o ON o.rowid=s.obs_rowid`,
+    observations: `SELECT o.*
+      FROM temp.selected_observations s
+      CROSS JOIN observations o ON o.rowid=s.obs_rowid
+      ORDER BY o.id`,
+    imports: `SELECT * FROM imports WHERE id IN (
+      SELECT io.import_id FROM temp.selected_observations s
+      CROSS JOIN import_observations io ON io.observation_id=s.id
+      UNION SELECT sr.import_id FROM temp.selected_observations s
+      CROSS JOIN source_records sr ON sr.observation_id=s.id
+    ) ORDER BY id`,
+    importObservations: `SELECT io.*
+      FROM temp.selected_observations s
+      CROSS JOIN import_observations io ON io.observation_id=s.id
       ORDER BY io.import_id,io.observation_id`,
-    sourceRecords: `WITH selected AS MATERIALIZED (
-        SELECT o.id,o.raw_json FROM ${fromClause} ${whereSql}
-      )
-      SELECT s.import_id,s.row_number,s.observation_id,
-        CASE WHEN s.raw_json=o.raw_json THEN NULL ELSE s.raw_json END AS raw_json
-      FROM selected o
-      CROSS JOIN source_records s ON s.observation_id=o.id
-      ORDER BY s.import_id,s.row_number`,
+    sourceRecords: `SELECT sr.import_id,sr.row_number,sr.observation_id,
+        CASE WHEN sr.raw_json=o.raw_json THEN NULL ELSE sr.raw_json END AS raw_json
+      FROM temp.selected_observations s
+      CROSS JOIN observations o ON o.rowid=s.obs_rowid
+      CROSS JOIN source_records sr ON sr.observation_id=s.id
+      ORDER BY sr.import_id,sr.row_number`,
   };
 }
 
@@ -320,7 +453,7 @@ function collectMetadataKeys(
   };
 }
 
-async function streamPartialExport(
+export async function streamPartialExport(
   db: Database,
   filters: ArchiveExportFilters,
   checkpointKey: string,
@@ -344,7 +477,14 @@ async function streamPartialExport(
   if (!Number.isSafeInteger(checkpoint) || checkpoint < 0)
     throw new Error('Invalid export checkpoint.');
   const queries = buildPartialExportQueries(filters, checkpoint, watermark);
-  const keys = collectMetadataKeys(db, queries.metadata, queries.parameters);
+  if (queries.materialize) {
+    db.run('DROP TABLE IF EXISTS temp.selected_observations');
+    db.run(SELECTED_OBSERVATIONS_DDL);
+    db.query(queries.materialize).run(...queries.parameters);
+  }
+  db.run('PRAGMA query_only=ON');
+  const queryParams = queries.materialize ? [] : queries.parameters;
+  const keys = collectMetadataKeys(db, queries.metadata, queryParams);
 
   const header = {
     format: 'spoty-stats-archive',
@@ -376,17 +516,12 @@ async function streamPartialExport(
     writer,
     db,
     queries.observations,
-    queries.parameters,
+    queryParams,
   );
 
   const wImports = writer.write(',"imports":');
   if (wImports) await wImports;
-  await writeJsonArrayFromQuery(
-    writer,
-    db,
-    queries.imports,
-    queries.parameters,
-  );
+  await writeJsonArrayFromQuery(writer, db, queries.imports, queryParams);
 
   const wLinks = writer.write(',"import_observations":');
   if (wLinks) await wLinks;
@@ -394,17 +529,12 @@ async function streamPartialExport(
     writer,
     db,
     queries.importObservations,
-    queries.parameters,
+    queryParams,
   );
 
   const wSources = writer.write(',"source_records":');
   if (wSources) await wSources;
-  await writeJsonArrayFromQuery(
-    writer,
-    db,
-    queries.sourceRecords,
-    queries.parameters,
-  );
+  await writeJsonArrayFromQuery(writer, db, queries.sourceRecords, queryParams);
 
   const wEnd = writer.write(',"rejected_records":[]}');
   if (wEnd) await wEnd;
@@ -426,8 +556,7 @@ if (import.meta.main) {
     const maxBytes = Number(limit);
     if (!Number.isSafeInteger(maxBytes) || maxBytes < 1)
       throw new Error('The export storage limit has been reached.');
-    db = new Database(databasePath, { readonly: true, strict: true });
-    db.run('PRAGMA query_only=ON; PRAGMA busy_timeout=5000; BEGIN');
+    db = openExportDatabase(databasePath);
     let bytes = 0;
     const writeFileChunk = (chunk: string) => {
       const buf = Buffer.from(chunk, 'utf8');

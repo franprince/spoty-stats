@@ -17,6 +17,7 @@ import {
 } from '../../shared/analytics-cache';
 export { analyticalPaths, type CalculationKind };
 import { contextView } from '../../shared/explore-context';
+import { homeTimelineSelection } from '../../shared/home-timeline';
 import { parseDay } from '../on-this-day';
 import { spokenEpisodeParams } from '../spoken';
 import { favoriteSelection } from '../favorite-stories';
@@ -247,6 +248,11 @@ export function calculationFor(url: URL): Calculation | null {
     const { q, limit } = originArtistSelection(url.searchParams);
     if (q) params.set('q', q);
     params.set('limit', String(limit));
+  }
+  if (kind === '/api/home-timeline') {
+    const { view, month } = homeTimelineSelection(url.searchParams);
+    if (view !== 'full') params.set('view', view);
+    if (month) params.set('month', month);
   }
   if (kind === '/api/on-this-day') {
     const day = parseDay(url.searchParams.get('day'));

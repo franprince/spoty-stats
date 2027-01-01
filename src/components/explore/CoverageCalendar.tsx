@@ -19,7 +19,7 @@ import type {
   CoverageDayRecord,
   CoverageYearSummary,
 } from '../../shared/explore';
-import type { Coverage, DashboardReport, Source } from '../../shared/types';
+import type { Coverage, Source } from '../../shared/types';
 import type { RecordedSpan } from '../filters/period-years';
 import { formatSource } from '../../shared/labels';
 import { QueryFeedback } from '../QueryFeedback';
@@ -88,7 +88,6 @@ const statusOf = (
  */
 export function CoverageCalendar({
   active,
-  report,
   archive,
   timezone,
   sources: archiveSources,
@@ -99,10 +98,9 @@ export function CoverageCalendar({
   onOpenActivityDay,
 }: {
   active: boolean;
-  report?: DashboardReport;
   archive?: RecordedSpan;
   timezone?: string;
-  /** Sources from the archive's coverage, when the report is not loaded. */
+  /** Sources from the archive's coverage. */
   sources?: Coverage['sources'];
   year?: number | null;
   selectedDay?: string;
@@ -129,7 +127,7 @@ export function CoverageCalendar({
     summaryError,
     summaryFeedback,
     loaded,
-  } = useCoverageYears({ report, archive, timezone }, active, year);
+  } = useCoverageYears({ archive, timezone }, active, year);
   const isDayControlled = controlledSelectedDay !== undefined;
   const [localSelectedDay, setLocalSelectedDay] = useState('');
   const selectedDay = isDayControlled
@@ -314,7 +312,7 @@ export function CoverageCalendar({
   const step = (by: -1 | 1) => load(shown + by);
 
   if (!active) return null;
-  const sources = archiveSources ?? report?.coverage.sources ?? [];
+  const sources = archiveSources ?? [];
   // Only the years read count: one still loading or failed says so instead.
   const onTape = summaries.filter((item) => item && item.onTape > 0);
   const recordedYears = onTape.filter((item) => item!.recorded).length;

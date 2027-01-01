@@ -53,6 +53,7 @@ const monthAt = (year: string, column: number) =>
 export function RecordWall({
   query,
   shared,
+  activeMonth,
   deck,
   period,
   selected,
@@ -65,6 +66,8 @@ export function RecordWall({
   query: string;
   /** The deck asks with the same query, so the wall never waits to ask. */
   shared: boolean;
+  /** Active month for the shared Home overview query, if any. */
+  activeMonth?: string | null;
   /** The months of the deck's answer; null while it has none. */
   deck: HomeMonth[] | null;
   /** The picked period's name outside All history, else null. */
@@ -83,6 +86,11 @@ export function RecordWall({
   const readOnly = !!useReadOnly();
   const { ref, shown } = useShown<HTMLElement>();
   const client = useQueryClient();
+  const overviewMonth = activeMonth ?? selected;
+  const overviewMonthRef = useRef(overviewMonth);
+  useEffect(() => {
+    overviewMonthRef.current = overviewMonth;
+  }, [overviewMonth]);
   const timeline = useQuery({
     queryKey: shared
       ? ['home-timeline', query]
@@ -90,7 +98,10 @@ export function RecordWall({
     queryFn: ({ signal }) =>
       api<HomeTimelineWall>(
         '/api/home-timeline?' +
-          homeTimelineQuery(query, { view: shared ? 'overview' : 'wall' }),
+          homeTimelineQuery(query, {
+            view: shared ? 'overview' : 'wall',
+            month: shared ? (overviewMonthRef.current ?? undefined) : undefined,
+          }),
         { signal },
       ),
     initialData: shared

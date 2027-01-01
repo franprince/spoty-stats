@@ -128,8 +128,16 @@ const q = (range: string, extra: Record<string, string> = {}) =>
     minimum_ms: '0',
     ...extra,
   }).toString();
-const timelineUrl = (query: string, view: 'overview' | 'wall' = 'overview') =>
-  '/api/home-timeline?' + query + '&view=' + view;
+const timelineUrl = (
+  query: string,
+  view: 'overview' | 'wall' = 'overview',
+  month?: string,
+) =>
+  '/api/home-timeline?' +
+  query +
+  '&view=' +
+  view +
+  (month ? '&month=' + month : '');
 
 /** Each mounted client's freshness model, stopped after its test. */
 const stops: (() => void)[] = [];
@@ -226,8 +234,11 @@ function mount({
     onAllHistory,
     idle: () => waitFor(() => expect(client.isFetching()).toBe(0)),
     /** The timeline requests made for `query`. */
-    asked: (query: string, view: 'overview' | 'wall' = 'overview') =>
-      calls.filter((url) => url === timelineUrl(query, view)).length,
+    asked: (
+      query: string,
+      view: 'overview' | 'wall' = 'overview',
+      month?: string,
+    ) => calls.filter((url) => url === timelineUrl(query, view, month)).length,
     rerender: (next: string) => act(() => control.current!.show(next)),
     /** Lets the held answer through. */
     release: () => act(release),
@@ -396,11 +407,11 @@ it("brings the deck back without a smooth scroll under the app's reduced motion"
 
 // June is outside the period. July is its first, partially covered month.
 it.each([
-  ['June 2024', '34'],
-  ['July 2024', '38'],
+  ['June 2024', '2024-06', '34'],
+  ['July 2024', '2024-07', '38'],
 ])(
   'opens %s from the cached full archive when the period does not cover it whole',
-  async (name, share) => {
+  async (name, monthKey, share) => {
     const user = userEvent.setup();
     const { onAllHistory, asked, idle, scroll } = await mountPeriod();
     const lead = 'GAMMA';
@@ -434,7 +445,7 @@ it.each([
     await idle();
     expect(screen.queryByText('Updating your listening data…')).toBeNull();
     expect(asked(q('all'), 'wall')).toBe(1);
-    expect(asked(q('all'), 'overview')).toBe(1);
+    expect(asked(q('all'), 'overview', monthKey)).toBe(1);
   },
 );
 
@@ -634,4 +645,110 @@ it('fetches the wall when the cached All history overview is invalidated while i
     ).toHaveLength(1),
   );
   expect(tile(/^June 2024:/)).toHaveAccessibleName(/^June 2024: OMEGA 70%/);
+});
+
+it('keeps the active month and MonthDetail mounted when invalidating after focusing the wall on All history', async () => {
+  const user = userEvent.setup();
+  const detailedMay = month('2025-05', {
+    leaders: [leader('delta', 15, 0.3)],
+    songs: [
+      {
+        key: 'may-song',
+        name: 'May song',
+        artist: 'DELTA',
+        events: 9,
+        measured_ms: 0,
+      },
+    ],
+  });
+  const baseAll = timeline(
+    RECENT.months.map((m) =>
+      m.month === '2025-05' ? { ...detailedMay, songs: [] } : m,
+    ),
+  );
+  const calls: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      calls.push(url);
+      if (url.startsWith('/api/home-timeline?')) {
+        const params = new URLSearchParams(url.split('?')[1]);
+        const view = params.get('view');
+        const requestedMonth = params.get('month');
+        if (view === 'month' && requestedMonth === '2025-05') {
+          return new Response(
+            JSON.stringify({
+              revision: baseAll.revision,
+              period: baseAll.period,
+              month: detailedMay,
+              media: {},
+            }),
+          );
+        }
+        const includeDetail = requestedMonth === '2025-05';
+        return new Response(
+          JSON.stringify({
+            ...baseAll,
+            view: 'overview',
+            detail_month: includeDetail ? '2025-05' : null,
+            months: includeDetail
+              ? baseAll.months.map((m) =>
+                  m.month === '2025-05' ? detailedMay : m,
+                )
+              : baseAll.months,
+          }),
+        );
+      }
+      return homeReply(url);
+    }),
+  );
+  const client = createQueryClient({
+    defaultOptions: { queries: { retry: 1, staleTime: 30000 } },
+  });
+  stops.push(installAnalyticsFreshness(client));
+
+  renderWithQuery(
+    <Home query={q('all')} timezone="UTC" onPlayStory={vi.fn()} />,
+    client,
+  );
+  await findWall();
+
+  // Pick May 2025 on the scrubber and wait for MonthDetail to mount.
+  await user.click(within(strip()).getByRole('button', { name: /^May 2025:/ }));
+  const songBefore = await screen.findByText('May song');
+  expect(screen.queryByText('Gathering May 2025…')).toBeNull();
+
+  // Focus a tile on the real RecordWall so RecordWall re-renders on its own
+  // and updates its observer on the shared ['home-timeline', query] cache key.
+  act(() => {
+    tile(/^May 2025:/).focus();
+  });
+
+  // Invalidate the shared overview query; the refetch must still include
+  // month=2025-05 so MonthDetail stays mounted without a skeleton or extra
+  // view=month request.
+  await act(async () => {
+    await client.invalidateQueries({
+      queryKey: ['home-timeline', q('all')],
+    });
+  });
+  await waitFor(() => expect(client.isFetching()).toBe(0));
+
+  const overviewCalls = calls.filter(
+    (url) =>
+      url.startsWith('/api/home-timeline?') &&
+      new URLSearchParams(url.split('?')[1]).get('view') === 'overview',
+  );
+  const monthCalls = calls.filter(
+    (url) =>
+      url.startsWith('/api/home-timeline?') &&
+      new URLSearchParams(url.split('?')[1]).get('view') === 'month',
+  );
+  expect(overviewCalls).toHaveLength(2);
+  expect(new URLSearchParams(overviewCalls[1].split('?')[1]).get('month')).toBe(
+    '2025-05',
+  );
+  expect(monthCalls).toHaveLength(1);
+  expect(screen.getByText('May song')).toBe(songBefore);
+  expect(screen.queryByText('Gathering May 2025…')).toBeNull();
 });

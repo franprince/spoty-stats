@@ -632,6 +632,7 @@ function HomeView({
         <RecordWall
           query={allQuery}
           shared={allQuery === query}
+          activeMonth={picked}
           deck={data?.months ?? null}
           period={shown && !isAllHistory(query) ? label : null}
           selected={selected?.month ?? null}

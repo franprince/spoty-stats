@@ -694,3 +694,105 @@ it('degrades safely without ResizeObserver and scrolls an off-screen active view
   rendered.rerender(<ListeningContext active query={query} view="places" />);
   expect(scrollTo).toHaveBeenCalledWith({ left: 203.5 });
 });
+
+it('clears overflow edge cues when only inline container padding remains off-edge', () => {
+  const ro = stubResizeObserver();
+  mount({ details: fields, starts });
+
+  const frame = document.querySelector<HTMLDivElement>('.context-views-frame')!;
+  const scroller = frame.querySelector<HTMLDivElement>('.context-views')!;
+  scroller.style.paddingLeft = '2px';
+  scroller.style.paddingRight = '2px';
+
+  const measure = (
+    scrollLeft: number,
+    clientWidth: number,
+    scrollWidth: number,
+  ) => {
+    Object.defineProperties(scroller, {
+      scrollLeft: { configurable: true, value: scrollLeft },
+      clientWidth: { configurable: true, value: clientWidth },
+      scrollWidth: { configurable: true, value: scrollWidth },
+    });
+    ro.trigger();
+  };
+
+  // Native focus scrolling stops 2px short (115 of 117): trailing padding alone clears data-more-end.
+  measure(115, 316, 433);
+  expect(frame).toHaveAttribute('data-more-start');
+  expect(frame).not.toHaveAttribute('data-more-end');
+
+  // More than padding + 1px remaining off-edge keeps data-more-end active.
+  measure(113, 316, 433);
+  expect(frame).toHaveAttribute('data-more-start');
+  expect(frame).toHaveAttribute('data-more-end');
+
+  // Leading padding alone (2px) clears data-more-start.
+  measure(2, 316, 433);
+  expect(frame).not.toHaveAttribute('data-more-start');
+  expect(frame).toHaveAttribute('data-more-end');
+
+  // More than padding + 1px scrolled past start keeps data-more-start active.
+  measure(4, 316, 433);
+  expect(frame).toHaveAttribute('data-more-start');
+  expect(frame).toHaveAttribute('data-more-end');
+});
+
+it('snaps first and last active view chips to the scrollport edge even when already inside the frame', () => {
+  vi.stubGlobal('ResizeObserver', undefined);
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response(JSON.stringify(fields), { status: 200 })),
+  );
+
+  const rendered = renderWithQuery(
+    <ListeningContext active query={query} view="details" />,
+  );
+  const frame = document.querySelector<HTMLDivElement>('.context-views-frame')!;
+  const scroller = frame.querySelector<HTMLDivElement>('.context-views')!;
+
+  const scrollTo = vi.fn();
+  scroller.scrollTo = scrollTo;
+  scroller.getBoundingClientRect = () =>
+    ({ left: 0, right: 316, width: 316 }) as DOMRect;
+  const detailsButton = within(scroller).getByRole('button', {
+    name: 'Recorded details',
+  });
+  const placesButton = within(scroller).getByRole('button', {
+    name: 'Places and devices',
+  });
+  // Both edge buttons fit within the frame (simulating browser focus scroll stopping 2px short).
+  detailsButton.getBoundingClientRect = () =>
+    ({ left: 0, right: 140, width: 140 }) as DOMRect;
+  placesButton.getBoundingClientRect = () =>
+    ({ left: 173, right: 314, width: 141 }) as DOMRect;
+
+  Object.defineProperties(scroller, {
+    scrollLeft: { configurable: true, value: 115 },
+    clientWidth: { configurable: true, value: 316 },
+    scrollWidth: { configurable: true, value: 433 },
+  });
+
+  // Selecting the last chip snaps to maxScroll (117) despite already fitting in frame.
+  rendered.rerender(<ListeningContext active query={query} view="places" />);
+  expect(scrollTo).toHaveBeenCalledWith({ left: 117 });
+
+  // Selecting the first chip when scrolled 2px past start snaps cleanly to 0.
+  scrollTo.mockClear();
+  Object.defineProperty(scroller, 'scrollLeft', {
+    configurable: true,
+    value: 2,
+  });
+  rendered.rerender(<ListeningContext active query={query} view="details" />);
+  expect(scrollTo).toHaveBeenCalledWith({ left: 0 });
+
+  // No horizontal overflow (desktop): selecting an edge chip does not call scrollTo.
+  scrollTo.mockClear();
+  Object.defineProperties(scroller, {
+    scrollLeft: { configurable: true, value: 0 },
+    clientWidth: { configurable: true, value: 440 },
+    scrollWidth: { configurable: true, value: 440 },
+  });
+  rendered.rerender(<ListeningContext active query={query} view="places" />);
+  expect(scrollTo).not.toHaveBeenCalled();
+});

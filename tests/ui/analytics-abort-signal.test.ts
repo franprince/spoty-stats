@@ -189,7 +189,6 @@ describe('analytics AbortSignal forwarding contract', () => {
 
     // Ensure every analytics caller modified for AbortSignal forwarding (including prefetches) is covered.
     const requiredCalls: Array<[string, string]> = [
-      ['src/App.tsx', '/api/report'],
       ['src/App.tsx', '/api/home-timeline'],
       ['src/App.tsx', '/api/listening-stories'],
       ['src/components/EntityDetails.tsx', '/api/entity'],

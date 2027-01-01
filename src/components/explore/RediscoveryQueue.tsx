@@ -21,7 +21,9 @@ import {
 import { Frame } from '../home/Frame';
 import { identityColor } from '../motion/identityColor';
 import { MomentReplay } from '../motion/MomentReplay';
+import { useMotionPreference } from '../motion/motion-preference';
 import { Sleeve } from '../motion/Sleeve';
+import { scrollDeckIntoView } from '../motion/TapeDeckTransport';
 import { useMoment } from '../motion/useMoment';
 import { ArtworkLookup } from './ArtworkLookup';
 import './crate.css';
@@ -123,6 +125,8 @@ export function RediscoveryQueue({
   const [front, setFront] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const root = useRef<HTMLElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
+  const { reducedMotion } = useMotionPreference();
   const items = rediscovery.data?.items ?? [];
   const { uris: exportableUris, validTrackCount } =
     extractExportableUris(items);
@@ -144,6 +148,12 @@ export function RediscoveryQueue({
   const flip = (to: number) => {
     setFront(((to % count) + count) % count);
     setFlipped(true);
+  };
+  const pick = (to: number, scroll: boolean) => {
+    flip(to);
+    // Bring the crate stage into view for a pointer only, so a keyboard's
+    // focus never stays behind off screen.
+    if (scroll) scrollDeckIntoView(stage.current, reducedMotion);
   };
   const keys = (event: KeyboardEvent) => {
     const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
@@ -209,7 +219,7 @@ export function RediscoveryQueue({
             </div>
             {item ? (
               <>
-                <div className="crate-body">
+                <div ref={stage} className="crate-body">
                   <div
                     className="crate-box"
                     role="group"
@@ -343,7 +353,7 @@ export function RediscoveryQueue({
                         <button
                           type="button"
                           aria-current={k === at ? 'true' : undefined}
-                          onClick={() => flip(k)}
+                          onClick={(event) => pick(k, event.detail > 0)}
                         >
                           <span className="crate-index-number">
                             {pad(k + 1)}

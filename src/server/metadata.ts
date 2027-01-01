@@ -11,6 +11,18 @@ import {
 } from './catalog';
 import { readRevisionState, readState, writeState } from './database';
 import { createSpotify, SpotifyError } from './spotify';
+import {
+  coverageRevisionKey,
+  createMetadataScanner,
+  type MetadataCoverage,
+  type MetadataCoverageScanResult,
+} from './metadata-scan';
+import {
+  createMetadataWorkerClient,
+  MetadataWorkerError,
+  MetadataWorkerFallbackError,
+  type MetadataWorkerClientOptions,
+} from './metadata-worker-client';
 
 type Provider = 'spotify-api' | 'spotify-oembed';
 interface Job {
@@ -30,11 +42,10 @@ interface MetadataResult {
   job: Job;
   catalog: CatalogItem | null;
 }
-interface MetadataCoverage {
-  tracks: number;
-  events: number | null;
-  tracks_with_artwork: number | null;
-  events_with_artwork: number | null;
+interface CoverageFlight {
+  promise: Promise<MetadataCoverage>;
+  waiters: number;
+  controller: AbortController;
 }
 const day = 86400000;
 
@@ -50,20 +61,24 @@ function pickNextTickJob(queued: Job | null, running: Job | null): Job | null {
 export function createMetadata(
   db: Database,
   spotify: ReturnType<typeof createSpotify>,
-  options: { fetch?: typeof fetch; now?: () => number } = {},
+  options: {
+    fetch?: typeof fetch;
+    now?: () => number;
+    worker?: MetadataWorkerClientOptions & { disabled?: boolean };
+  } = {},
 ) {
   const fetcher = options.fetch ?? fetch;
   const now = options.now ?? Date.now;
   const active = new Map<string, Promise<MetadataResult>>();
   let ticking = false;
   let worker: Promise<unknown> = Promise.resolve();
-  let archiveTrackCountsCache: {
-    key: string;
-    counts: Map<string, number>;
-    tracks: number;
-    events: number;
-  } | null = null;
+  const scanner = createMetadataScanner(db);
+  const scanWorker =
+    !options.worker?.disabled && db.filename && db.filename !== ':memory:'
+      ? createMetadataWorkerClient(db.filename, options.worker)
+      : undefined;
   let coverageCache: { key: string; value: MetadataCoverage } | null = null;
+  const coverageFlights = new Map<string, CoverageFlight>();
   const getJob = (key: string) =>
     db
       .query<Job, [string]>('SELECT * FROM metadata_jobs WHERE job_key=?')
@@ -332,69 +347,110 @@ export function createMetadata(
     void task.finally(() => active.delete(key)).catch(() => {});
     return task;
   }
-  function archiveTrackCounts(archiveKey: string) {
-    if (archiveTrackCountsCache && archiveTrackCountsCache.key === archiveKey)
-      return archiveTrackCountsCache;
-    const rows = db
-      .query<{ id: string; n: number }, []>(
-        `SELECT substr(uri,15) AS id,COUNT(*) AS n FROM effective_events
-        WHERE content_type='music' AND uri>='spotify:track:' AND uri<'spotify:track;'
-        GROUP BY uri`,
-      )
-      .all();
-    const counts = new Map<string, number>();
-    let events = 0;
-    for (const row of rows) {
-      counts.set(row.id, row.n);
-      events += row.n;
-    }
-    archiveTrackCountsCache = {
-      key: archiveKey,
-      counts,
-      tracks: rows.length,
-      events,
-    };
-    return archiveTrackCountsCache;
-  }
   function coverage(): MetadataCoverage {
-    const state = readRevisionState(db);
-    const archiveKey = `${state.revision ?? ''}\0${state.revision_lineage ?? ''}`;
-    const key = `${archiveKey}\0${state.catalog_revision ?? ''}\0${state.catalog_lineage ?? ''}`;
+    const key = coverageRevisionKey(readRevisionState(db));
     if (coverageCache && coverageCache.key === key)
       return { ...coverageCache.value };
-    const trackCounts = archiveTrackCounts(archiveKey);
-    let value: MetadataCoverage;
-    if (trackCounts.tracks === 0) {
-      value = {
-        tracks: 0,
-        events: null,
-        tracks_with_artwork: null,
-        events_with_artwork: null,
-      };
-    } else {
-      let tracks_with_artwork = 0;
-      let events_with_artwork = 0;
-      const rows = db
-        .query<{ id: string }, []>(
-          "SELECT id FROM catalog WHERE kind='track' AND has_image=1",
-        )
-        .all();
-      for (const row of rows) {
-        const count = trackCounts.counts.get(row.id);
-        if (count !== undefined) {
-          tracks_with_artwork += 1;
-          events_with_artwork += count;
-        }
-      }
-      value = {
-        tracks: trackCounts.tracks,
-        events: trackCounts.events,
-        tracks_with_artwork,
-        events_with_artwork,
-      };
+    const scanned = scanner.coverage();
+    coverageCache = { key: scanned.key, value: scanned.coverage };
+    return { ...scanned.coverage };
+  }
+  function awaitFlight(
+    flight: CoverageFlight,
+    signal?: AbortSignal,
+  ): Promise<MetadataCoverage> {
+    if (signal?.aborted) {
+      return Promise.reject(
+        new MetadataWorkerError('Metadata request cancelled.'),
+      );
     }
-    coverageCache = { key, value };
-    return { ...value };
+    flight.waiters++;
+    let settled = false;
+    return new Promise((resolve, reject) => {
+      const cleanup = () => {
+        if (settled) return;
+        settled = true;
+        signal?.removeEventListener('abort', onAbort);
+        flight.waiters--;
+      };
+      const onAbort = () => {
+        cleanup();
+        if (flight.waiters <= 0) {
+          flight.controller.abort();
+        }
+        reject(new MetadataWorkerError('Metadata request cancelled.'));
+      };
+      signal?.addEventListener('abort', onAbort, { once: true });
+      flight.promise.then(
+        (result) => {
+          if (settled) return;
+          cleanup();
+          resolve({ ...result });
+        },
+        (error) => {
+          if (settled) return;
+          cleanup();
+          reject(error);
+        },
+      );
+    });
+  }
+  async function coverageAsync(
+    signal?: AbortSignal,
+  ): Promise<MetadataCoverage> {
+    if (signal?.aborted) {
+      throw new MetadataWorkerError('Metadata request cancelled.');
+    }
+    const key = coverageRevisionKey(readRevisionState(db));
+    if (coverageCache && coverageCache.key === key) {
+      return { ...coverageCache.value };
+    }
+    if (!scanWorker) {
+      return coverage();
+    }
+    let flight = coverageFlights.get(key);
+    if (!flight) {
+      const controller = new AbortController();
+      const promise = (async (): Promise<MetadataCoverage> => {
+        for (let attempt = 0; attempt < 2; attempt++) {
+          if (controller.signal.aborted) {
+            throw new MetadataWorkerError('Metadata request cancelled.');
+          }
+          const currentKey = coverageRevisionKey(readRevisionState(db));
+          if (coverageCache && coverageCache.key === currentKey) {
+            return { ...coverageCache.value };
+          }
+          let scanned: MetadataCoverageScanResult;
+          try {
+            scanned = await scanWorker.coverage(controller.signal);
+          } catch (error) {
+            if (
+              !controller.signal.aborted &&
+              error instanceof MetadataWorkerFallbackError
+            ) {
+              return coverage();
+            }
+            throw error;
+          }
+          if (controller.signal.aborted) {
+            throw new MetadataWorkerError('Metadata request cancelled.');
+          }
+          const afterKey = coverageRevisionKey(readRevisionState(db));
+          if (scanned.key === afterKey) {
+            coverageCache = { key: afterKey, value: scanned.coverage };
+            return { ...scanned.coverage };
+          }
+        }
+        return coverage();
+      })().finally(() => {
+        if (coverageFlights.get(key) === flight) {
+          coverageFlights.delete(key);
+        }
+      });
+      flight = { promise, waiters: 0, controller };
+      coverageFlights.set(key, flight);
+    }
+    return awaitFlight(flight, signal);
   }
   function formatEntityLabel(
     kind: CatalogKind,
@@ -431,7 +487,7 @@ export function createMetadata(
     }
     return null;
   }
-  function status() {
+  function buildStatus(cov: MetadataCoverage) {
     const recent = db
       .query<Job, []>(
         'SELECT * FROM metadata_jobs ORDER BY updated_at DESC,job_key LIMIT 20',
@@ -454,12 +510,30 @@ export function createMetadata(
         )
         .all(),
       recent,
-      coverage: coverage(),
+      coverage: { ...cov },
     };
+  }
+  function status() {
+    return buildStatus(coverage());
+  }
+  async function statusAsync(signal?: AbortSignal) {
+    const cov = await coverageAsync(signal);
+    if (signal?.aborted) {
+      throw new MetadataWorkerError('Metadata request cancelled.');
+    }
+    return buildStatus(cov);
   }
   return {
     status,
+    statusAsync,
     isBusy: () => ticking || active.size > 0,
+    close() {
+      for (const flight of coverageFlights.values()) {
+        flight.controller.abort();
+      }
+      coverageFlights.clear();
+      scanWorker?.close();
+    },
     async resolve(
       kind: CatalogKind,
       id: string,

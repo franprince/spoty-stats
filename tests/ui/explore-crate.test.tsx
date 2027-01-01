@@ -1,9 +1,10 @@
 import '@testing-library/jest-dom/vitest';
-import { screen, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { EntityDetailsProvider } from '../../src/components/entity-details-context';
 import { RediscoveryQueue } from '../../src/components/explore/RediscoveryQueue';
+import { MOTION_EVENT, MOTION_KEY } from '../../src/preference-storage';
 import type { RediscoveryItem } from '../../src/shared/explore';
 import { renderWithQuery } from './fixtures/query-harness';
 
@@ -88,6 +89,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   sessionStorage.clear();
+  localStorage.clear();
 });
 
 it('flips through the crate with Next and Previous, round the ends', async () => {
@@ -133,6 +135,86 @@ it('picking from the crate list brings a record to the front', async () => {
   expect(within(front()).getByRole('heading')).toHaveTextContent('Song 3');
   expect(picks[2]).toHaveAttribute('aria-current', 'true');
   expect(picks[0]).not.toHaveAttribute('aria-current');
+});
+
+it('scrolls the crate stage into view on pointer index pick only when offscreen, respecting reduced motion', async () => {
+  const user = userEvent.setup();
+  const scroll = vi.fn();
+  const originalScroll = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = scroll;
+  let stageTop = -600;
+  const box = vi
+    .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockImplementation(function (this: HTMLElement) {
+      const top = this.classList.contains('crate-body') ? stageTop : 0;
+      return {
+        top,
+        bottom: top,
+        left: 0,
+        right: 0,
+        width: 0,
+        height: 0,
+      } as DOMRect;
+    });
+  try {
+    mount();
+    const crate = await screen.findByRole('group', { name: 'The crate' });
+    const list = screen.getByRole('list');
+    const picks = within(list).getAllByRole('button');
+    const stage = document.querySelector('.crate-body');
+    expect(stage).not.toBeNull();
+
+    // Pointer pick while .crate-body is offscreen scrolls smoothly to start.
+    await user.click(picks[2]);
+    expect(within(front()).getByRole('heading')).toHaveTextContent('Song 3');
+    expect(scroll).toHaveBeenCalledTimes(1);
+    expect(scroll.mock.instances[0]).toBe(stage);
+    expect(scroll).toHaveBeenLastCalledWith({
+      behavior: 'smooth',
+      block: 'start',
+    });
+
+    // Pointer pick while .crate-body is already in the top half of the viewport is a no-op.
+    scroll.mockClear();
+    stageTop = 100;
+    await user.click(picks[1]);
+    expect(within(front()).getByRole('heading')).toHaveTextContent('Song 2');
+    expect(scroll).not.toHaveBeenCalled();
+
+    // Keyboard activation on the index never scrolls, even when offscreen.
+    stageTop = -600;
+    picks[3].focus();
+    await user.keyboard('{Enter}');
+    expect(within(front()).getByRole('heading')).toHaveTextContent('Song 4');
+    expect(picks[3]).toHaveFocus();
+    expect(scroll).not.toHaveBeenCalled();
+
+    // Previous, Next, and arrow keys do not scroll even when offscreen.
+    await user.click(within(crate).getByRole('button', { name: 'Previous' }));
+    await user.click(within(crate).getByRole('button', { name: 'Next' }));
+    await user.keyboard('{ArrowRight}');
+    expect(scroll).not.toHaveBeenCalled();
+
+    // Reduced-motion preference uses 'auto' instead of 'smooth'.
+    act(() => {
+      localStorage.setItem(MOTION_KEY, 'true');
+      window.dispatchEvent(new Event(MOTION_EVENT));
+    });
+    await user.click(picks[0]);
+    expect(within(front()).getByRole('heading')).toHaveTextContent('Song 1');
+    expect(scroll).toHaveBeenCalledTimes(1);
+    expect(scroll).toHaveBeenLastCalledWith({
+      behavior: 'auto',
+      block: 'start',
+    });
+  } finally {
+    box.mockRestore();
+    if (originalScroll) {
+      Element.prototype.scrollIntoView = originalScroll;
+    } else {
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    }
+  }
 });
 
 it('opens track and artist details, separates the Spotify link, and keeps counts, lookup and URI download', async () => {

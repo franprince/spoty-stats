@@ -261,6 +261,8 @@ export function createHomePage(
       if (inFlight.size >= maxInFlight) return null;
       const endpoint = new URL('/api/home-timeline', url);
       endpoint.searchParams.set('timezone', timezone);
+      endpoint.searchParams.set('view', 'overview');
+      if (month) endpoint.searchParams.set('month', month);
       const promise = (async (): Promise<CachedHomePage | null> => {
         // On a cold miss, let the browser open the shell and join the same worker.
         const signal = AbortSignal.timeout(150);

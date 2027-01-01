@@ -2124,16 +2124,68 @@ it('shows Use dashboard period only for narrowed filters, copies the range once,
     name: 'Use dashboard period (Last 12 months)',
   });
   expect(shortcut).toHaveClass('ui-button', 'is-quiet', 'is-compact');
+  expect(shortcut).toBeEnabled();
+  expect(shortcut).toHaveAttribute('aria-disabled', 'false');
 
-  await user.click(shortcut);
+  shortcut.focus();
+  expect(shortcut).toHaveFocus();
+  await user.keyboard('{Enter}');
   const start = screen.getByLabelText('Video starts');
   const end = screen.getByLabelText('Video ends');
   expect(start).toBeEnabled();
   expect(end).toBeEnabled();
   expect(start).toHaveValue('2025-09-12');
   expect(end).toHaveValue('2026-09-12');
+  const appliedShortcut = screen.getByRole('button', {
+    name: 'Using dashboard period (Last 12 months)',
+  });
+  expect(appliedShortcut).toBeEnabled();
+  expect(appliedShortcut).toHaveAttribute('aria-disabled', 'true');
+  expect(appliedShortcut).toHaveFocus();
 
-  // Changing the dashboard filter later does NOT overwrite the studio's copied dates.
+  // A second activation while applied is a no-op and keeps focus.
+  await user.keyboard('{Enter}');
+  expect(appliedShortcut).toHaveFocus();
+  expect(appliedShortcut).toHaveAttribute('aria-disabled', 'true');
+  expect(start).toHaveValue('2025-09-12');
+  expect(end).toHaveValue('2026-09-12');
+
+  // Editing a date input re-enables the shortcut.
+  await user.clear(start);
+  await user.type(start, '2025-10-01');
+  const editedShortcut = screen.getByRole('button', {
+    name: 'Use dashboard period (Last 12 months)',
+  });
+  expect(editedShortcut).toBeEnabled();
+  expect(editedShortcut).toHaveAttribute('aria-disabled', 'false');
+
+  // Typing matching dates marks the shortcut as applied again.
+  await user.clear(start);
+  await user.type(start, '2025-09-12');
+  const reappliedByTyping = screen.getByRole('button', {
+    name: 'Using dashboard period (Last 12 months)',
+  });
+  expect(reappliedByTyping).toBeEnabled();
+  expect(reappliedByTyping).toHaveAttribute('aria-disabled', 'true');
+
+  // Selecting Full history re-enables the shortcut.
+  await user.click(screen.getByRole('button', { name: 'Full history' }));
+  const reenabledShortcut = screen.getByRole('button', {
+    name: 'Use dashboard period (Last 12 months)',
+  });
+  expect(reenabledShortcut).toBeEnabled();
+  expect(reenabledShortcut).toHaveAttribute('aria-disabled', 'false');
+
+  // Re-apply before changing dashboard filters.
+  await user.click(reenabledShortcut);
+  const reappliedShortcut = screen.getByRole('button', {
+    name: 'Using dashboard period (Last 12 months)',
+  });
+  expect(reappliedShortcut).toBeEnabled();
+  expect(reappliedShortcut).toHaveAttribute('aria-disabled', 'true');
+
+  // Changing the dashboard filter later does NOT overwrite the studio's copied dates,
+  // and re-enables the shortcut for the new dashboard period.
   const twentyEightDaysFilters: Filters = {
     ...allHistoryFilters,
     range: '28d',
@@ -2148,9 +2200,11 @@ it('shows Use dashboard period only for narrowed filters, copies the range once,
   );
   expect(start).toHaveValue('2025-09-12');
   expect(end).toHaveValue('2026-09-12');
-  expect(
-    screen.getByRole('button', { name: 'Use dashboard period (Last 28 days)' }),
-  ).toBeInTheDocument();
+  const nextShortcut = screen.getByRole('button', {
+    name: 'Use dashboard period (Last 28 days)',
+  });
+  expect(nextShortcut).toBeEnabled();
+  expect(nextShortcut).toHaveAttribute('aria-disabled', 'false');
 });
 
 it('keeps the selected life chapter marked when two chapters clamp to the same history dates', async () => {

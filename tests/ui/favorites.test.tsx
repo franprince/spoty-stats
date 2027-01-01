@@ -406,7 +406,7 @@ it('keeps Rankings mounted and preserves the search input when rankingKind chang
     />
   );
   const { rerender } = renderWithQuery(renderFavorites('tracks'));
-  const searchInput = await screen.findByLabelText('Search these rankings');
+  const searchInput = screen.getByLabelText('Search these rankings');
   await user.type(searchInput, 'radiohead');
   expect(searchInput).toHaveValue('radiohead');
 
@@ -419,9 +419,8 @@ it('keeps Rankings mounted and preserves the search input when rankingKind chang
   expect(
     screen.getByRole('heading', { name: 'Your most recorded artists' }),
   ).toBeInTheDocument();
-  expect(await screen.findByLabelText('Search these rankings')).toHaveValue(
-    'radiohead',
-  );
+  expect(screen.getByLabelText('Search these rankings')).toBe(searchInput);
+  expect(searchInput).toHaveValue('radiohead');
 });
 
 it('renders the weekly favorites link from ranking selection totals without a report', async () => {

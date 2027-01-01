@@ -130,7 +130,6 @@ it('finds merged artist rankings by either original name and keeps the group exp
   await user.click(
     screen.getByRole('button', { name: 'artists', exact: true }),
   );
-  await screen.findByLabelText('Search these rankings');
   await user.type(search(), 'UEDA MARIE');
   expect(
     await screen.findByText('1 result for “UEDA MARIE”'),
@@ -262,7 +261,6 @@ it('offers filter-broadening recovery actions on zero-match search and empty nar
     archive: { first_day: '2024-01-01', last_day: '2026-11-25' },
     recovery: { onAllHistory, onResetFilters },
   });
-  await screen.findByRole('table');
   await user.type(search(), 'missing');
   expect(
     await screen.findByRole('heading', { name: 'No rankings match “missing”' }),
@@ -379,9 +377,8 @@ it('offers a retry when a page cannot be loaded', async () => {
   );
   expect(fetcher).toHaveBeenCalledTimes(6);
   expect(screen.queryByRole('table')).not.toBeInTheDocument();
-  expect(
-    screen.queryByLabelText('Search these rankings'),
-  ).not.toBeInTheDocument();
+  expect(screen.getByLabelText('Search these rankings')).toBeInTheDocument();
+  expect(screen.getByRole('group', { name: 'Rank by' })).toBeInTheDocument();
   expect(screen.queryByText('Counting results…')).not.toBeInTheDocument();
   expect(document.querySelector('.ranking-count')).toBeNull();
   expect(
@@ -843,7 +840,6 @@ it('does not display rows from the previous measure under the new heading while 
 
   try {
     mount(lists);
-    await screen.findByRole('table');
     // Search forces an /api/rankings fetch under the default events measure so the query has cached previous data.
     await user.type(search(), 'Short');
     expect(await screen.findByText('1 result for “Short”')).toBeInTheDocument();
@@ -890,9 +886,7 @@ it('recovers automatically from a gateway timeout while preserving the selected 
     await user.click(measured());
     await screen.findByText(/taking longer than expected/);
     expect(screen.queryByRole('alert')).toBeNull();
-    expect(
-      screen.queryByRole('group', { name: 'Rank by' }),
-    ).not.toBeInTheDocument();
+    expect(measured()).toHaveAttribute('aria-pressed', 'true');
     expect(heading('Your most listened tracks')).toBeInTheDocument();
     await waitFor(() => expect(tries).toBe(2));
     release();
@@ -914,7 +908,7 @@ it('recovers automatically from a gateway timeout while preserving the selected 
   }
 });
 
-it('omits search bar, counting placeholder, and table footer when paused offline without data', async () => {
+it('omits counting placeholder and table footer while keeping controls mounted when paused offline without data', async () => {
   const user = userEvent.setup();
   serve(archive);
   mount(archive);
@@ -932,12 +926,8 @@ it('omits search bar, counting placeholder, and table footer when paused offline
     expect(
       await screen.findByText('Waiting for a connection.'),
     ).toBeInTheDocument();
-    expect(
-      screen.queryByLabelText('Search these rankings'),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole('group', { name: 'Rank by' }),
-    ).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Search these rankings')).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Rank by' })).toBeInTheDocument();
     expect(screen.queryByText('Counting results…')).not.toBeInTheDocument();
     expect(document.querySelector('.ranking-count')).toBeNull();
     expect(
@@ -946,4 +936,89 @@ it('omits search bar, counting placeholder, and table footer when paused offline
   } finally {
     onlineManager.setOnline(true);
   }
+});
+
+it('keeps the measure control mounted and focused on measure-switch errors so users can return to the previous measure', async () => {
+  setTopUrl('tracks');
+  const user = userEvent.setup();
+  const lists = measureSwitchLists();
+  const fetcher = serveSortable(lists);
+  const base = fetcher.getMockImplementation()!;
+  fetcher.mockImplementation(async (url: string) =>
+    url.includes('sort=measured_time')
+      ? Response.json({ error: 'Measure unavailable.' }, { status: 500 })
+      : base(url),
+  );
+
+  try {
+    mount(lists);
+    const table = await screen.findByRole('table');
+    expect(within(table).getByText('Short Hit')).toBeInTheDocument();
+
+    const measured = measureBtn('Measured time');
+    await user.click(measured);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "Couldn't load these results.Measure unavailable.",
+    );
+    expect(measureBtn('Measured time')).toBe(measured);
+    expect(measured).toHaveAttribute('aria-pressed', 'true');
+    expect(measured).toHaveFocus();
+    expect(screen.queryByText('Counting results…')).not.toBeInTheDocument();
+    expect(document.querySelector('.ranking-count')).toBeNull();
+    expect(
+      screen.queryByText(/Open a name for listening details/),
+    ).not.toBeInTheDocument();
+
+    const listensBtn = measureBtn('Listens');
+    await user.click(listensBtn);
+    const recoveredTable = await screen.findByRole('table');
+    expect(within(recoveredTable).getByText('Short Hit')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(listensBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(listensBtn).toHaveFocus();
+    expect(screen.getByText('2 results')).toBeInTheDocument();
+    expect(
+      screen.getByText(/Open a name for listening details/),
+    ).toBeInTheDocument();
+  } finally {
+    window.history.replaceState(null, '', '/');
+  }
+});
+
+it('keeps the search input mounted and focused on search errors so users can clear the term and recover the list', async () => {
+  const user = userEvent.setup();
+  serve(archive, (url) =>
+    url.searchParams.get('search') === 'broken'
+      ? Response.json({ error: 'Search failed.' }, { status: 500 })
+      : undefined,
+  );
+  mount(archive);
+  await screen.findByRole('table');
+
+  const input = search();
+  await user.type(input, 'broken');
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    "Couldn't load these results.Search failed.",
+  );
+  expect(search()).toBe(input);
+  expect(input).toHaveValue('broken');
+  expect(input).toHaveFocus();
+  expect(screen.queryByText('Counting results…')).not.toBeInTheDocument();
+  expect(document.querySelector('.ranking-count')).toBeNull();
+  expect(
+    screen.queryByText(/Open a name for listening details/),
+  ).not.toBeInTheDocument();
+
+  await user.clear(input);
+  const recoveredTable = await screen.findByRole('table');
+  expect(within(recoveredTable).getByText('Favorite song')).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(search()).toBe(input);
+  expect(input).toHaveFocus();
+  expect(screen.getByText('1 result')).toBeInTheDocument();
+  expect(
+    screen.getByText(/Open a name for listening details/),
+  ).toBeInTheDocument();
 });

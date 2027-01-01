@@ -439,7 +439,7 @@ it('syncs Favorites ranking tabs with URL and React state without clearing ranki
   mount();
   await screen.findByRole('heading', { name: 'Your most recorded tracks' });
 
-  const searchInput = await screen.findByLabelText('Search these rankings');
+  const searchInput = screen.getByLabelText('Search these rankings');
   await user.type(searchInput, 'radiohead');
   expect(searchInput).toHaveValue('radiohead');
 
@@ -455,7 +455,7 @@ it('syncs Favorites ranking tabs with URL and React state without clearing ranki
   expect(
     screen.getByRole('heading', { name: 'Your most recorded artists' }),
   ).toBeInTheDocument();
-  expect(await screen.findByLabelText('Search these rankings')).toHaveValue(
+  expect(screen.getByLabelText('Search these rankings')).toHaveValue(
     'radiohead',
   );
 
@@ -479,7 +479,7 @@ it('syncs Favorites ranking tabs with URL and React state without clearing ranki
   expect(
     await screen.findByRole('heading', { name: 'Your most recorded artists' }),
   ).toBeInTheDocument();
-  expect(await screen.findByLabelText('Search these rankings')).toHaveValue(
+  expect(screen.getByLabelText('Search these rankings')).toHaveValue(
     'radiohead',
   );
   expect(

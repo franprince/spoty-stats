@@ -327,21 +327,21 @@ function EntityRankings({
           </div>
         </section>
       )}
-      {shown && (
-        <div className="ranking-search-bar">
-          <RankingSearchField
-            label="Search these rankings"
-            placeholder="Artist, track or album"
-            value={search}
-            onChange={onSearchChange}
-          />
-          <RankingSortControl value={sort} onChange={onSortChange} />
+      <div className="ranking-search-bar">
+        <RankingSearchField
+          label="Search these rankings"
+          placeholder="Artist, track or album"
+          value={search}
+          onChange={onSearchChange}
+        />
+        <RankingSortControl value={sort} onChange={onSortChange} />
+        {shown && (
           <p className="ranking-count" aria-live="polite">
             {`${number(shown.total)} ${shown.total === 1 ? 'result' : 'results'}` +
               (term && !stale ? ` for “${term}”` : '')}
           </p>
-        </div>
-      )}
+        )}
+      </div>
       {details.notice && <p className="ui-notice">{details.notice}</p>}
       <QueryFeedback
         query={{

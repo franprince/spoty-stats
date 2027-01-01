@@ -453,7 +453,7 @@ function collectMetadataKeys(
   };
 }
 
-async function streamPartialExport(
+export async function streamPartialExport(
   db: Database,
   filters: ArchiveExportFilters,
   checkpointKey: string,
@@ -482,74 +482,65 @@ async function streamPartialExport(
     db.run(SELECTED_OBSERVATIONS_DDL);
     db.query(queries.materialize).run(...queries.parameters);
   }
+  db.run('PRAGMA query_only=ON');
   const queryParams = queries.materialize ? [] : queries.parameters;
-  try {
-    const keys = collectMetadataKeys(db, queries.metadata, queryParams);
+  const keys = collectMetadataKeys(db, queries.metadata, queryParams);
 
-    const header = {
-      format: 'spoty-stats-archive',
-      version: 9,
-      exclusions: exportExclusionsForKeys(db, {
-        tracks: keys.tracks,
-        artists: keys.artistNames,
-      }),
-      chapters: [],
-      era_names: listEraNames(db).filter((era) =>
-        keys.observedMonths.has(era.month),
-      ),
-      artist_origins: listArtistOrigins(db).filter((origin) =>
-        keys.originArtistKeys.has(origin.artist_key),
-      ),
-      partial: true,
-      notice: partialExportNotice,
-      exported_at: new Date().toISOString(),
-      ...selectCatalog(db, keys),
-    };
+  const header = {
+    format: 'spoty-stats-archive',
+    version: 9,
+    exclusions: exportExclusionsForKeys(db, {
+      tracks: keys.tracks,
+      artists: keys.artistNames,
+    }),
+    chapters: [],
+    era_names: listEraNames(db).filter((era) =>
+      keys.observedMonths.has(era.month),
+    ),
+    artist_origins: listArtistOrigins(db).filter((origin) =>
+      keys.originArtistKeys.has(origin.artist_key),
+    ),
+    partial: true,
+    notice: partialExportNotice,
+    exported_at: new Date().toISOString(),
+    ...selectCatalog(db, keys),
+  };
 
-    const writer = createJsonChunkWriter(writeChunk);
-    const wHeader = writer.write(JSON.stringify(header).slice(0, -1));
-    if (wHeader) await wHeader;
+  const writer = createJsonChunkWriter(writeChunk);
+  const wHeader = writer.write(JSON.stringify(header).slice(0, -1));
+  if (wHeader) await wHeader;
 
-    const wObs = writer.write(',"observations":');
-    if (wObs) await wObs;
-    const observations = await writeJsonArrayFromQuery(
-      writer,
-      db,
-      queries.observations,
-      queryParams,
-    );
+  const wObs = writer.write(',"observations":');
+  if (wObs) await wObs;
+  const observations = await writeJsonArrayFromQuery(
+    writer,
+    db,
+    queries.observations,
+    queryParams,
+  );
 
-    const wImports = writer.write(',"imports":');
-    if (wImports) await wImports;
-    await writeJsonArrayFromQuery(writer, db, queries.imports, queryParams);
+  const wImports = writer.write(',"imports":');
+  if (wImports) await wImports;
+  await writeJsonArrayFromQuery(writer, db, queries.imports, queryParams);
 
-    const wLinks = writer.write(',"import_observations":');
-    if (wLinks) await wLinks;
-    await writeJsonArrayFromQuery(
-      writer,
-      db,
-      queries.importObservations,
-      queryParams,
-    );
+  const wLinks = writer.write(',"import_observations":');
+  if (wLinks) await wLinks;
+  await writeJsonArrayFromQuery(
+    writer,
+    db,
+    queries.importObservations,
+    queryParams,
+  );
 
-    const wSources = writer.write(',"source_records":');
-    if (wSources) await wSources;
-    await writeJsonArrayFromQuery(
-      writer,
-      db,
-      queries.sourceRecords,
-      queryParams,
-    );
+  const wSources = writer.write(',"source_records":');
+  if (wSources) await wSources;
+  await writeJsonArrayFromQuery(writer, db, queries.sourceRecords, queryParams);
 
-    const wEnd = writer.write(',"rejected_records":[]}');
-    if (wEnd) await wEnd;
-    await writer.flush();
+  const wEnd = writer.write(',"rejected_records":[]}');
+  if (wEnd) await wEnd;
+  await writer.flush();
 
-    return { observations, watermark };
-  } finally {
-    if (queries.materialize)
-      db.run('DROP TABLE IF EXISTS temp.selected_observations');
-  }
+  return { observations, watermark };
 }
 
 if (import.meta.main) {

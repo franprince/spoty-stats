@@ -18,6 +18,7 @@ import {
   openExportDatabase,
   selectCatalog,
   SELECTED_OBSERVATIONS_DDL,
+  streamPartialExport,
   type CatalogSelectionKeys,
 } from '../../src/server/export-worker';
 import {
@@ -1140,6 +1141,122 @@ test('export worker database connection allows temp table creation while blockin
 
   workerDb.run('DROP TABLE temp.selected_observations');
   workerDb.run('COMMIT');
+});
+
+test('streamPartialExport enables PRAGMA query_only before metadata reads and rejects temp and main writes for both filtered and unfiltered exports', async () => {
+  const f = await fixture();
+  importHistory(f.db, 'extended.json', [
+    extended('2026-01-15T12:00:00Z', 2000, 'a'),
+  ]);
+  importHistory(f.db, 'recent.json', [recent('2026-01-16T12:00:00Z', 'b')]);
+
+  const cases = [
+    {
+      name: 'filtered',
+      filters: {
+        source: 'extended' as const,
+        from: '2026-01-15',
+        to: '2026-01-15',
+        incremental: false,
+      },
+      expectedCount: 1,
+      hasTempTable: true,
+    },
+    {
+      name: 'unfiltered',
+      filters: {
+        source: 'all' as const,
+        from: null,
+        to: null,
+        incremental: false,
+      },
+      expectedCount: 2,
+      hasTempTable: false,
+    },
+  ];
+
+  for (const testCase of cases) {
+    const workerDb = trackDatabase(openExportDatabase(f.path));
+    const origPrepare = workerDb.prepare.bind(workerDb);
+    let queryOnlyAtMetadataRead: number | undefined;
+    workerDb.prepare = ((sql: string) => {
+      if (
+        queryOnlyAtMetadataRead === undefined &&
+        sql.includes('content_type')
+      ) {
+        const pragma = origPrepare('PRAGMA query_only');
+        try {
+          queryOnlyAtMetadataRead = (
+            pragma.get() as { query_only: number } | null
+          )?.query_only;
+        } finally {
+          pragma.finalize();
+        }
+      }
+      return origPrepare(sql);
+    }) as typeof workerDb.prepare;
+
+    const chunks: string[] = [];
+    const result = await streamPartialExport(
+      workerDb,
+      testCase.filters,
+      `archive_export_checkpoint:${testCase.name}`,
+      (chunk) => {
+        chunks.push(chunk);
+      },
+    );
+
+    expect(queryOnlyAtMetadataRead).toBe(1);
+    expect(
+      workerDb.query<{ query_only: number }, []>('PRAGMA query_only').get()
+        ?.query_only,
+    ).toBe(1);
+    expect(result.observations).toBe(testCase.expectedCount);
+    const parsed = JSON.parse(chunks.join('')) as Payload;
+    expect(parsed.observations).toHaveLength(testCase.expectedCount);
+
+    expect(() =>
+      workerDb.run('CREATE TEMP TABLE forbidden_temp (id INTEGER)'),
+    ).toThrow(/readonly/i);
+    if (testCase.hasTempTable) {
+      expect(() =>
+        workerDb
+          .query(
+            "INSERT INTO temp.selected_observations (obs_rowid, id) VALUES (999999, 'forbidden')",
+          )
+          .run(),
+      ).toThrow(/readonly/i);
+      expect(() =>
+        workerDb.run('DROP TABLE temp.selected_observations'),
+      ).toThrow(/readonly/i);
+    }
+
+    expect(() =>
+      workerDb
+        .query("INSERT INTO state (key, value) VALUES ('forbidden', '1')")
+        .run(),
+    ).toThrow(/readonly/i);
+    expect(() => workerDb.query('DELETE FROM observations').run()).toThrow(
+      /readonly/i,
+    );
+    expect(() =>
+      workerDb
+        .query("UPDATE state SET value = '0' WHERE key = 'revision'")
+        .run(),
+    ).toThrow(/readonly/i);
+
+    workerDb.run('COMMIT');
+  }
+
+  const prepared = await f.exports.prepare({
+    source: 'extended',
+    from: '2026-01-15',
+    to: '2026-01-15',
+  });
+  expect(prepared.observations).toBe(1);
+  const { backup } = await contents(f.exports, prepared);
+  expect(backup.observations).toHaveLength(1);
+  expect(backup.observations[0].source).toBe('extended');
 });
 
 test('partial export parity holds across one-sided/two-sided ranges, incremental checkpoints, and unfiltered exports with rejected-only imports', async () => {

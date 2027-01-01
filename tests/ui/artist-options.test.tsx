@@ -789,7 +789,7 @@ it('omits the framed search results list when zero candidates are available', as
   expect(document.querySelector('.artist-search-summary')).toBeNull();
 });
 
-it('shows the matching count without a scroll cue for four or fewer candidates and appends a scroll cue for five or more while preserving the 100-match notice', async () => {
+it('shows the matching count without a scroll cue for four or fewer candidates, appends a scroll cue for five or more, and labels truncated results as shown entries while preserving the 100-match notice', async () => {
   const user = userEvent.setup();
   const makeEntries = (count: number) =>
     Array.from({ length: count }, (_, index) => ({
@@ -806,6 +806,9 @@ it('shows the matching count without a scroll cue for four or fewer candidates a
     }
     if (search === 'four') {
       return Response.json({ total: 4, entries: makeEntries(4) });
+    }
+    if (search === 'fourteen') {
+      return Response.json({ total: 14, entries: makeEntries(14) });
     }
     if (search === 'many') {
       return Response.json({ total: 120, entries: makeEntries(14) });
@@ -838,10 +841,22 @@ it('shows the matching count without a scroll cue for four or fewer candidates a
   expect(screen.queryByText(/Scroll to view more/)).not.toBeInTheDocument();
 
   await user.clear(searchInput);
-  await user.type(searchInput, 'many');
+  await user.type(searchInput, 'fourteen');
   expect(
     await screen.findByText('14 matching entries · Scroll to view more'),
   ).toHaveClass('artist-search-summary');
+  expect(
+    screen.queryByText(
+      'Showing the first 100 matches. Refine your search to find another entry.',
+    ),
+  ).not.toBeInTheDocument();
+
+  await user.clear(searchInput);
+  await user.type(searchInput, 'many');
+  expect(
+    await screen.findByText('14 entries shown · Scroll to view more'),
+  ).toHaveClass('artist-search-summary');
+  expect(screen.queryByText(/14 matching entries/)).not.toBeInTheDocument();
   expect(
     screen.getByText(
       'Showing the first 100 matches. Refine your search to find another entry.',

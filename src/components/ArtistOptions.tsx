@@ -46,6 +46,9 @@ export function ArtistOptions({
     review.data?.entries.filter(
       (entry) => !members.some((m) => m.key === entry.key),
     ) ?? [];
+  const truncated = Boolean(
+    review.data && review.data.total > review.data.entries.length,
+  );
   async function save(
     path: string,
     body: Record<string, unknown>,
@@ -251,16 +254,22 @@ export function ArtistOptions({
               })}
             </ul>
             <p className="ui-muted artist-search-summary">
-              {sentence(
-                availableEntries.length,
-                'matching entry',
-                'matching entries',
-              )}
+              {truncated
+                ? sentence(
+                    availableEntries.length,
+                    'entry shown',
+                    'entries shown',
+                  )
+                : sentence(
+                    availableEntries.length,
+                    'matching entry',
+                    'matching entries',
+                  )}
               {availableEntries.length > 4 ? ' · Scroll to view more' : ''}
             </p>
           </>
         )}
-        {review.data && review.data.total > review.data.entries.length && (
+        {truncated && (
           <p>
             Showing the first 100 matches. Refine your search to find another
             entry.

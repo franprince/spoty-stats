@@ -51,6 +51,8 @@ import { parseChapters } from './shared/chapters';
 import type { LifeChapter } from './shared/explore';
 import { homeTimelineQuery, type HomeTimeline } from './shared/home-timeline';
 import type { ListeningStories } from './shared/listening-stories';
+import { prefetchRouteChunks, routeLoaders } from './route-prefetch';
+import { prefetchRouteQuery } from './route-queries';
 import {
   comparePeriodsKey,
   defaultSection,
@@ -79,27 +81,21 @@ import {
   viewQuery,
 } from './navigation';
 
-const LazyHome = lazyWithRetry(() => import('./components/home/Home'), 'Home', {
+const LazyHome = lazyWithRetry(routeLoaders.home, 'Home', {
   key: 'route-home',
 });
-const Moments = lazyWithRetry(
-  () => import('./components/moments/Moments'),
-  'Moments',
-  { key: 'route-moments' },
-);
-const Favorites = lazyWithRetry(
-  () => import('./components/favorites/Favorites'),
-  'Favorites',
-  { key: 'route-favorites' },
-);
-const Explore = lazyWithRetry(() => import('./components/Explore'), 'Explore', {
+const Moments = lazyWithRetry(routeLoaders.moments, 'Moments', {
+  key: 'route-moments',
+});
+const Favorites = lazyWithRetry(routeLoaders.favorites, 'Favorites', {
+  key: 'route-favorites',
+});
+const Explore = lazyWithRetry(routeLoaders.explore, 'Explore', {
   key: 'route-explore',
 });
-const YourData = lazyWithRetry(
-  () => import('./components/YourData'),
-  'YourData',
-  { key: 'route-data' },
-);
+const YourData = lazyWithRetry(routeLoaders.data, 'YourData', {
+  key: 'route-data',
+});
 const SignIn = lazyWithRetry(() => import('./components/SignIn'), 'SignIn', {
   key: 'route-sign-in',
 });
@@ -440,10 +436,39 @@ function Workspace({
     )
       lastCatalogArchiveRevision.current = catalogRevision;
   }, [client, archiveCatalogActive, catalogRevision]);
+  const hasInitialHome = !!initialHome;
   useEffect(() => {
-    if (!authenticated || !customValid) return;
+    // Download the active route's tab, section, and subview chunks in parallel
+    // with /api/session before the session.isPending gate renders.
+    prefetchRouteChunks(
+      {
+        tab: location.tab,
+        section: location.section,
+        contextView: location.contextView,
+        rankingKind: location.rankingKind,
+      },
+      { skipHome: hasInitialHome },
+    );
+  }, [
+    hasInitialHome,
+    location.contextView,
+    location.rankingKind,
+    location.section,
+    location.tab,
+  ]);
+  const sectionQuery = viewQuery(query, view.filters);
+  const skipEmptyPrefetch =
+    !!view.emptyArchiveOnboarding &&
+    archiveEmpty &&
+    !(
+      tab === 'data' &&
+      section === 'coverage' &&
+      ((freshness.data?.rejected ?? 0) > 0 || (freshness.data?.review ?? 0) > 0)
+    );
+  useEffect(() => {
+    if (!authenticated || !customValid || skipEmptyPrefetch) return;
     // Start the page's data alongside its lazy chunks instead of after them.
-    if (view.prefetch === 'timeline')
+    if (view.prefetch === 'timeline') {
       void client.prefetchQuery({
         queryKey: ['home-timeline', query],
         queryFn: ({ signal }) =>
@@ -453,13 +478,32 @@ function Workspace({
             { signal },
           ),
       });
-    if (view.prefetch === 'stories')
+      return;
+    }
+    if (view.prefetch === 'stories') {
       void client.prefetchQuery({
         queryKey: ['listening-stories', query],
         queryFn: ({ signal }) =>
           api<ListeningStories>('/api/listening-stories?' + query, { signal }),
       });
-  }, [authenticated, client, customValid, query, view]);
+      return;
+    }
+    prefetchRouteQuery(client, {
+      location,
+      sectionQuery,
+      timezone: filters.timezone,
+    });
+  }, [
+    authenticated,
+    client,
+    customValid,
+    filters.timezone,
+    location,
+    query,
+    sectionQuery,
+    skipEmptyPrefetch,
+    view,
+  ]);
   const syncFiltersToUrl = useCallback((next: Filters) => {
     const search = locationSearch({ ...readLocation(), filters: next });
     if (search !== window.location.search)

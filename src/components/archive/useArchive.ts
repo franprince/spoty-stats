@@ -13,6 +13,7 @@ export function useArchive() {
   const [error, setError] = useState('');
   const [lastFailedAction, setLastFailedAction] =
     useState<FailedSpotifyAction | null>(null);
+  const defaultStaleTime = client.getDefaultOptions().queries?.staleTime;
   const {
     data,
     error: queryError,
@@ -22,6 +23,7 @@ export function useArchive() {
   } = useQuery({
     queryKey: ['archive'],
     queryFn: ({ signal }) => api<ArchiveData>('/api/archive', { signal }),
+    staleTime: typeof defaultStaleTime === 'number' ? defaultStaleTime : 1_000,
     refetchInterval: (current) =>
       current.state.data?.spotify?.syncing ? 2000 : false,
   });

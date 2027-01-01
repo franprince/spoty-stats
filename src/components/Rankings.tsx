@@ -26,6 +26,7 @@ import {
   type FilteredViewProps,
 } from './ui';
 import { lazyWithRetry } from '../lib/lazy-recovery';
+import { routeLoaders } from '../route-prefetch';
 import { recoveringFromGateway } from '../lib/gateway-retry';
 import { TimeListened } from './favorites/TimeListened';
 import {
@@ -48,7 +49,7 @@ const CountdownModal = lazyWithRetry(
 );
 // Genres and decades are their own view, loaded only when one is opened.
 const MetadataRankings = lazyWithRetry(
-  () => import('./favorites/MetadataRankings'),
+  routeLoaders.rankingsMetadata,
   'MetadataRankings',
   { key: 'rankings-metadata' },
 );

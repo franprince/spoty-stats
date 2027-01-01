@@ -1,0 +1,577 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { screen, waitFor } from '@testing-library/react';
+import App from '../../src/App';
+import {
+  installChunkRecovery,
+  prefetchChunk,
+} from '../../src/lib/lazy-recovery';
+import { routeLoaders } from '../../src/route-prefetch';
+import { renderWithQuery } from './fixtures/query-harness';
+
+type LoaderKey = keyof typeof routeLoaders;
+
+const NON_HOME_ROUTE_CASES: ReadonlyArray<{
+  name: string;
+  url: string;
+  expectedLoaders: readonly LoaderKey[];
+}> = [
+  {
+    name: 'moments / on-this-day',
+    url: '/?tab=moments&section=on-this-day',
+    expectedLoaders: ['moments'],
+  },
+  {
+    name: 'moments / milestones',
+    url: '/?tab=moments&section=milestones',
+    expectedLoaders: ['moments'],
+  },
+  {
+    name: 'favorites / top (tracks)',
+    url: '/?tab=favorites&section=top&kind=tracks',
+    expectedLoaders: ['favorites'],
+  },
+  {
+    name: 'favorites / top (artists)',
+    url: '/?tab=favorites&section=top&kind=artists',
+    expectedLoaders: ['favorites'],
+  },
+  {
+    name: 'favorites / top (albums)',
+    url: '/?tab=favorites&section=top&kind=albums',
+    expectedLoaders: ['favorites'],
+  },
+  {
+    name: 'favorites / top (genres)',
+    url: '/?tab=favorites&section=top&kind=genres',
+    expectedLoaders: ['favorites', 'rankingsMetadata'],
+  },
+  {
+    name: 'favorites / top (decades)',
+    url: '/?tab=favorites&section=top&kind=decades',
+    expectedLoaders: ['favorites', 'rankingsMetadata'],
+  },
+  {
+    name: 'favorites / on-repeat',
+    url: '/?tab=favorites&section=on-repeat',
+    expectedLoaders: ['favorites', 'favoritesOnRepeat'],
+  },
+  {
+    name: 'favorites / video',
+    url: '/?tab=favorites&section=video',
+    expectedLoaders: ['favorites', 'favoritesSoundtrack'],
+  },
+  {
+    name: 'favorites / weekly',
+    url: '/?tab=favorites&section=weekly',
+    expectedLoaders: ['favorites', 'favoritesWeekly'],
+  },
+  {
+    name: 'favorites / spoken',
+    url: '/?tab=favorites&section=spoken',
+    expectedLoaders: ['favorites', 'favoritesSpoken'],
+  },
+  {
+    name: 'explore / chapters',
+    url: '/?tab=explore&section=chapters',
+    expectedLoaders: ['explore', 'exploreChapters'],
+  },
+  {
+    name: 'explore / stories',
+    url: '/?tab=explore&section=stories',
+    expectedLoaders: ['explore', 'exploreStories'],
+  },
+  {
+    name: 'explore / compare',
+    url: '/?tab=explore&section=compare',
+    expectedLoaders: ['explore', 'exploreCompare'],
+  },
+  {
+    name: 'explore / habits',
+    url: '/?tab=explore&section=habits',
+    expectedLoaders: ['explore', 'exploreHabits'],
+  },
+  {
+    name: 'explore / sessions',
+    url: '/?tab=explore&section=sessions',
+    expectedLoaders: ['explore', 'exploreSessions'],
+  },
+  {
+    name: 'explore / context (details)',
+    url: '/?tab=explore&section=context',
+    expectedLoaders: ['explore', 'exploreContext'],
+  },
+  {
+    name: 'explore / context (starts)',
+    url: '/?tab=explore&section=context&view=starts',
+    expectedLoaders: ['explore', 'exploreContext', 'contextPlayStarts'],
+  },
+  {
+    name: 'explore / context (places)',
+    url: '/?tab=explore&section=context&view=places',
+    expectedLoaders: ['explore', 'exploreContext', 'contextPlacesDevices'],
+  },
+  {
+    name: 'explore / rediscovery',
+    url: '/?tab=explore&section=rediscovery',
+    expectedLoaders: ['explore', 'exploreRediscovery'],
+  },
+  {
+    name: 'explore / journeys',
+    url: '/?tab=explore&section=journeys',
+    expectedLoaders: ['explore', 'exploreJourneys'],
+  },
+  {
+    name: 'data / import',
+    url: '/?tab=data&section=import',
+    expectedLoaders: ['data', 'dataImport'],
+  },
+  {
+    name: 'data / library',
+    url: '/?tab=data&section=library',
+    expectedLoaders: ['data', 'dataLibrary'],
+  },
+  {
+    name: 'data / connections',
+    url: '/?tab=data&section=connections',
+    expectedLoaders: ['data', 'dataConnections'],
+  },
+  {
+    name: 'data / access',
+    url: '/?tab=data&section=access',
+    expectedLoaders: ['data', 'dataAccess'],
+  },
+  {
+    name: 'data / activity',
+    url: '/?tab=data&section=activity',
+    expectedLoaders: ['data', 'dataActivity'],
+  },
+  {
+    name: 'data / coverage',
+    url: '/?tab=data&section=coverage',
+    expectedLoaders: ['data', 'dataCoverage', 'dataArchiveCoverage'],
+  },
+];
+
+function spyAllRouteLoaders() {
+  const keys = Object.keys(routeLoaders) as LoaderKey[];
+  const spies = {} as Record<LoaderKey, ReturnType<typeof vi.spyOn>>;
+  for (const key of keys) {
+    spies[key] = vi
+      .spyOn(routeLoaders, key)
+      .mockImplementation(() => new Promise(() => {}));
+  }
+  return spies;
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  window.sessionStorage.clear();
+  history.replaceState(null, '', '/');
+});
+
+describe('boot-time route chunk prefetching', () => {
+  it.each(NON_HOME_ROUTE_CASES)(
+    'invokes every required loader for $name before /api/session resolves and starts no analytics queries',
+    ({ url, expectedLoaders }) => {
+      history.replaceState(null, '', url);
+      const spies = spyAllRouteLoaders();
+      const fetchCalls: string[] = [];
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((input: string) => {
+          fetchCalls.push(input);
+          // Keep /api/session permanently pending.
+          return new Promise<Response>(() => {});
+        }),
+      );
+
+      renderWithQuery(<App />);
+
+      // Every required tab, section, and subview loader ran while session is pending.
+      for (const key of expectedLoaders) {
+        expect(spies[key]).toHaveBeenCalledTimes(1);
+      }
+
+      // No unrelated route loaders ran.
+      const expectedSet = new Set<LoaderKey>(expectedLoaders);
+      for (const key of Object.keys(routeLoaders) as LoaderKey[]) {
+        if (!expectedSet.has(key)) {
+          expect(spies[key]).not.toHaveBeenCalled();
+        }
+      }
+
+      // Strict auth gating: only /api/session was requested while session.isPending.
+      expect(fetchCalls).toEqual(['/api/session']);
+    },
+  );
+
+  it('never includes heavy or modal-only chunks in route-prefetch.ts', () => {
+    const source = readFileSync(
+      join(__dirname, '../../src/route-prefetch.ts'),
+      'utf8',
+    );
+    expect(source).not.toMatch(
+      /import\(\s*['"][^'"]*SoundtrackPlayer['"]\s*\)/,
+    );
+    expect(source).not.toMatch(/import\(\s*['"][^'"]*TopLists['"]\s*\)/);
+    expect(source).not.toMatch(/import\(\s*['"][^'"]*Origins['"]\s*\)/);
+    expect(source).not.toMatch(/import\(\s*['"][^'"]*ExportControls['"]\s*\)/);
+    expect(source).not.toMatch(/import\(\s*['"][^'"]*Unlock['"]\s*\)/);
+  });
+
+  it('starts no analytics /api/* requests when /api/session resolves unauthenticated', async () => {
+    history.replaceState(null, '', '/?tab=explore&section=context&view=places');
+    const spies = spyAllRouteLoaders();
+    const fetchCalls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        fetchCalls.push(url);
+        return new Response(
+          JSON.stringify({
+            authenticated: false,
+            password_required: true,
+            passkeys_available: false,
+          }),
+        );
+      }),
+    );
+
+    renderWithQuery(<App />);
+
+    expect(spies.explore).toHaveBeenCalledTimes(1);
+    expect(spies.exploreContext).toHaveBeenCalledTimes(1);
+    expect(spies.contextPlacesDevices).toHaveBeenCalledTimes(1);
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: /open archive/i }),
+      ).toBeTruthy(),
+    );
+    expect(fetchCalls).toEqual(['/api/session']);
+  });
+});
+
+describe('silent chunk preload error handling', () => {
+  it('swallows rejected boot preload promises without unhandled rejections or reloads', async () => {
+    history.replaceState(null, '', '/?tab=explore&section=context&view=places');
+    const reload = vi.fn();
+    const uninstall = installChunkRecovery(reload);
+    const unhandled = vi.fn();
+    window.addEventListener('unhandledrejection', unhandled);
+
+    vi.spyOn(routeLoaders, 'explore').mockImplementation(() =>
+      Promise.reject(new Error('Failed to fetch dynamically imported module')),
+    );
+    vi.spyOn(routeLoaders, 'exploreContext').mockImplementation(() =>
+      Promise.reject(new Error('Failed to fetch dynamically imported module')),
+    );
+    vi.spyOn(routeLoaders, 'contextPlacesDevices').mockImplementation(() =>
+      Promise.reject(new Error('Failed to fetch dynamically imported module')),
+    );
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise<Response>(() => {})),
+    );
+
+    try {
+      renderWithQuery(<App />);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(unhandled).not.toHaveBeenCalled();
+      expect(reload).not.toHaveBeenCalled();
+    } finally {
+      uninstall();
+      window.removeEventListener('unhandledrejection', unhandled);
+    }
+  });
+
+  it('suppresses vite:preloadError auto-reload while prefetchChunk is in flight', async () => {
+    const reload = vi.fn();
+    const uninstall = installChunkRecovery(reload);
+    let rejectLoad!: (error: Error) => void;
+
+    try {
+      prefetchChunk(
+        () =>
+          new Promise((_, reject) => {
+            rejectLoad = reject;
+          }),
+      );
+      window.dispatchEvent(new Event('vite:preloadError'));
+      expect(reload).not.toHaveBeenCalled();
+
+      rejectLoad(new Error('Failed to fetch dynamically imported module'));
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(reload).not.toHaveBeenCalled();
+    } finally {
+      uninstall();
+    }
+  });
+});
+
+describe('authenticated root query prefetching and cache deduplication', () => {
+  const QUERY_DEDUP_CASES: ReadonlyArray<{
+    name: string;
+    url: string;
+    expectedEndpointPrefix: string;
+    expectedQueryKeyPrefix: readonly unknown[];
+    mockPayload: unknown;
+  }> = [
+    {
+      name: 'favorites / top (genres)',
+      url: '/?tab=favorites&section=top&kind=genres',
+      expectedEndpointPrefix: '/api/rankings?',
+      expectedQueryKeyPrefix: ['rankings'],
+      mockPayload: {
+        kind: 'genres',
+        total: 0,
+        offset: 0,
+        limit: 50,
+        items: [],
+        coverage: { total: 0, known: 0, unknown: 0 },
+      },
+    },
+    {
+      name: 'favorites / on-repeat',
+      url: '/?tab=favorites&section=on-repeat',
+      expectedEndpointPrefix: '/api/on-repeat?',
+      expectedQueryKeyPrefix: ['on-repeat'],
+      mockPayload: {
+        empty: true,
+        period: { from: '2025-01-01', to: '2025-12-31' },
+      },
+    },
+    {
+      name: 'favorites / weekly',
+      url: '/?tab=favorites&section=weekly',
+      expectedEndpointPrefix: '/api/weekly-favorites?',
+      expectedQueryKeyPrefix: ['weekly-favorites', 'section'],
+      mockPayload: { weekly: [] },
+    },
+    {
+      name: 'favorites / spoken',
+      url: '/?tab=favorites&section=spoken&content=music',
+      expectedEndpointPrefix: '/api/spoken?',
+      expectedQueryKeyPrefix: ['spoken'],
+      mockPayload: {
+        podcast: {
+          events: 0,
+          measured_events: 0,
+          ms: 0,
+          shows: [],
+          months: [],
+        },
+        audiobook: {
+          events: 0,
+          measured_events: 0,
+          ms: 0,
+          shows: [],
+          months: [],
+        },
+      },
+    },
+    {
+      name: 'explore / sessions',
+      url: '/?tab=explore&section=sessions',
+      expectedEndpointPrefix: '/api/explore/sessions?',
+      expectedQueryKeyPrefix: ['explore-sessions'],
+      mockPayload: {
+        sessions: {
+          count: 0,
+          gap_minutes: 30,
+          median_events: 0,
+          median_ms: 0,
+          longest: null,
+          by_hour: [],
+          openers: [],
+        },
+        album_runs: { count: 0, minimum_tracks: 3, runs: [] },
+      },
+    },
+    {
+      name: 'explore / context (places)',
+      url: '/?tab=explore&section=context&view=places',
+      expectedEndpointPrefix: '/api/explore/context?',
+      expectedQueryKeyPrefix: ['explore-context'],
+      mockPayload: {
+        eligible: 0,
+        places: {
+          countries: [],
+          placeholder: 0,
+          missing: 0,
+          months: [],
+          raw: [],
+          raw_more: { values: 0, events: 0 },
+        },
+        devices: {
+          families: [],
+          missing: 0,
+          months: [],
+          raw: [],
+          raw_more: { values: 0, events: 0 },
+        },
+      },
+    },
+    {
+      name: 'explore / rediscovery',
+      url: '/?tab=explore&section=rediscovery&range=30d',
+      expectedEndpointPrefix: '/api/explore/rediscovery?',
+      expectedQueryKeyPrefix: ['explore-rediscovery'],
+      mockPayload: { anchor: null, items: [] },
+    },
+    {
+      name: 'explore / journeys',
+      url: '/?tab=explore&section=journeys&artist=radiohead',
+      expectedEndpointPrefix: '/api/explore/journeys?',
+      expectedQueryKeyPrefix: ['explore-journeys'],
+      mockPayload: { choices: [], journey: null },
+    },
+    {
+      name: 'moments / milestones',
+      url: '/?tab=moments&section=milestones',
+      expectedEndpointPrefix: '/api/milestones?',
+      expectedQueryKeyPrefix: ['milestones'],
+      mockPayload: {
+        reached: [],
+        upcoming: [],
+        next: null,
+        total_events: 0,
+        total_ms: 0,
+      },
+    },
+    {
+      name: 'data / activity',
+      url: '/?tab=data&section=activity',
+      expectedEndpointPrefix: '/api/history?',
+      expectedQueryKeyPrefix: ['activity'],
+      mockPayload: { total: 0, items: [], offset: 0 },
+    },
+  ];
+
+  it.each(QUERY_DEDUP_CASES)(
+    'populates the exact React Query cache key for $name without duplicate fetches',
+    async ({
+      url,
+      expectedEndpointPrefix,
+      expectedQueryKeyPrefix,
+      mockPayload,
+    }) => {
+      history.replaceState(null, '', url);
+      const fetchCounts = new Map<string, number>();
+
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: string) => {
+          fetchCounts.set(input, (fetchCounts.get(input) ?? 0) + 1);
+          if (input === '/api/session') {
+            return new Response(JSON.stringify({ authenticated: true }));
+          }
+          if (input.startsWith('/api/analytics/revision')) {
+            return new Response(
+              JSON.stringify({
+                revision: 1,
+                first_day: '2024-01-01',
+                last_day: '2025-12-31',
+              }),
+            );
+          }
+          if (input === '/api/chapters') {
+            return new Response(JSON.stringify({ chapters: [] }));
+          }
+          if (input.startsWith(expectedEndpointPrefix)) {
+            return new Response(JSON.stringify(mockPayload));
+          }
+          return new Response(JSON.stringify({}));
+        }),
+      );
+
+      const { client } = renderWithQuery(<App />);
+
+      await waitFor(() => {
+        const entries = client
+          .getQueryCache()
+          .findAll({ queryKey: expectedQueryKeyPrefix });
+        expect(entries.length).toBeGreaterThan(0);
+        expect(entries.some((entry) => entry.state.status === 'success')).toBe(
+          true,
+        );
+      });
+
+      // Allow mounted lazy sections to resolve and subscribe to the cached query.
+      await new Promise((resolve) => setTimeout(resolve, 40));
+
+      const matchingFetches = [...fetchCounts.entries()].filter(([u]) =>
+        u.startsWith(expectedEndpointPrefix),
+      );
+      expect(matchingFetches).toHaveLength(1);
+      expect(matchingFetches[0][1]).toBe(1);
+
+      // Verify SpokenContent strips `content` from its prefetched URL.
+      if (expectedEndpointPrefix === '/api/spoken?') {
+        expect(matchingFetches[0][0]).not.toContain('content=');
+      }
+      // Verify Rediscovery strips `range` from its prefetched URL.
+      if (expectedEndpointPrefix === '/api/explore/rediscovery?') {
+        expect(matchingFetches[0][0]).not.toContain('range=');
+      }
+    },
+  );
+
+  it('preloads CompareEras and CoverageCalendar chunks before /api/analytics/revision settles while keeping mount guards', async () => {
+    for (const [url, expectedLoaders, skeletonText] of [
+      [
+        '/?tab=explore&section=compare',
+        ['explore', 'exploreCompare'] as const,
+        /loading compare eras/i,
+      ],
+      [
+        '/?tab=data&section=coverage',
+        ['data', 'dataCoverage', 'dataArchiveCoverage'] as const,
+        /loading coverage/i,
+      ],
+    ] as const) {
+      history.replaceState(null, '', url);
+      const loaderCalls: Record<string, number> = {};
+      for (const key of expectedLoaders) {
+        const orig = routeLoaders[key];
+        vi.spyOn(routeLoaders, key).mockImplementation(() => {
+          loaderCalls[key] = (loaderCalls[key] ?? 0) + 1;
+          return orig();
+        });
+      }
+
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((input: string) => {
+          if (input === '/api/session') {
+            return Promise.resolve(
+              new Response(JSON.stringify({ authenticated: true })),
+            );
+          }
+          if (input.startsWith('/api/analytics/revision')) {
+            // Keep revision pending so archiveSettled remains false.
+            return new Promise<Response>(() => {});
+          }
+          return Promise.resolve(new Response(JSON.stringify({})));
+        }),
+      );
+
+      const { unmount } = renderWithQuery(<App />);
+
+      // Chunks started loading immediately on boot, before revision settled.
+      for (const key of expectedLoaders) {
+        expect(loaderCalls[key]).toBeGreaterThanOrEqual(1);
+      }
+
+      // Mount guard stays active until /api/analytics/revision settles.
+      await waitFor(() => expect(screen.getByText(skeletonText)).toBeTruthy());
+
+      unmount();
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    }
+  });
+});

@@ -19,41 +19,40 @@ import {
 import { SectionShell } from './SectionShell';
 import type { FilteredViewProps } from './ui';
 import { lazyWithRetry } from '../lib/lazy-recovery';
+import { routeLoaders } from '../route-prefetch';
 import { EntityDetailsProvider } from './entity-details-context';
-const CompareEras = lazyWithRetry(
-  () => import('./explore/CompareEras'),
-  'CompareEras',
-  { key: 'explore-compare' },
-);
+const CompareEras = lazyWithRetry(routeLoaders.exploreCompare, 'CompareEras', {
+  key: 'explore-compare',
+});
 const LifeChapters = lazyWithRetry(
-  () => import('./explore/LifeChapters'),
+  routeLoaders.exploreChapters,
   'LifeChapters',
   { key: 'explore-chapters' },
 );
 const RediscoveryQueue = lazyWithRetry(
-  () => import('./explore/RediscoveryQueue'),
+  routeLoaders.exploreRediscovery,
   'RediscoveryQueue',
   { key: 'explore-rediscovery' },
 );
 const DiscoveryJourneys = lazyWithRetry(
-  () => import('./explore/DiscoveryJourneys'),
+  routeLoaders.exploreJourneys,
   'DiscoveryJourneys',
   { key: 'explore-journeys' },
 );
-const Habits = lazyWithRetry(() => import('./explore/Habits'), 'Habits', {
+const Habits = lazyWithRetry(routeLoaders.exploreHabits, 'Habits', {
   key: 'explore-habits',
 });
 const ListeningStories = lazyWithRetry(
-  () => import('./ListeningStories'),
+  routeLoaders.exploreStories,
   'ListeningStories',
   { key: 'explore-stories' },
 );
 const ListeningContext = lazyWithRetry(
-  () => import('./explore/ListeningContext'),
+  routeLoaders.exploreContext,
   'ListeningContext',
   { key: 'explore-context' },
 );
-const Sessions = lazyWithRetry(() => import('./explore/Sessions'), 'Sessions', {
+const Sessions = lazyWithRetry(routeLoaders.exploreSessions, 'Sessions', {
   key: 'explore-sessions',
 });
 import './explore.css';

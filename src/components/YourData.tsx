@@ -6,6 +6,7 @@ import { SectionShell } from './SectionShell';
 import { AnalyticsSkeleton } from './QueryFeedback';
 import { InlineError, type FilteredViewProps } from './ui';
 import { lazyWithRetry } from '../lib/lazy-recovery';
+import { routeLoaders } from '../route-prefetch';
 import {
   AccessSection,
   ConnectionsSection,
@@ -13,16 +14,16 @@ import {
   LibrarySection,
 } from './archive/sections';
 
-const Activity = lazyWithRetry(() => import('./Activity'), 'Activity', {
+const Activity = lazyWithRetry(routeLoaders.dataActivity, 'Activity', {
   key: 'data-activity',
 });
 const CoverageCalendar = lazyWithRetry(
-  () => import('./explore/CoverageCalendar'),
+  routeLoaders.dataCoverage,
   'CoverageCalendar',
   { key: 'data-coverage' },
 );
 const ArchiveCoverage = lazyWithRetry(
-  () => import('./archive/ArchiveCoverage'),
+  routeLoaders.dataArchiveCoverage,
   'ArchiveCoverage',
   { key: 'data-archive-coverage' },
 );

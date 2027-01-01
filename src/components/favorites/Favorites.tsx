@@ -10,26 +10,27 @@ import { AnalyticsSkeleton } from '../QueryFeedback';
 import { ErrorBoundary, type FilteredViewProps } from '../ui';
 import { EntityDetailsProvider } from '../entity-details-context';
 import { lazyWithRetry } from '../../lib/lazy-recovery';
+import { routeLoaders } from '../../route-prefetch';
 import { Rankings } from '../Rankings';
 import './favorites.css';
 
 const OnRepeatSection = lazyWithRetry(
-  () => import('./OnRepeatSection'),
+  routeLoaders.favoritesOnRepeat,
   'OnRepeatSection',
   { key: 'favorites-on-repeat' },
 );
 const SoundtrackStudio = lazyWithRetry(
-  () => import('../SoundtrackStudio'),
+  routeLoaders.favoritesSoundtrack,
   'SoundtrackStudio',
   { key: 'favorites-soundtrack' },
 );
 const WeeklyFavoritesSection = lazyWithRetry(
-  () => import('./WeeklyFavoritesSection'),
+  routeLoaders.favoritesWeekly,
   'WeeklyFavoritesSection',
   { key: 'favorites-weekly' },
 );
 const SpokenContent = lazyWithRetry(
-  () => import('./SpokenContent'),
+  routeLoaders.favoritesSpoken,
   'SpokenContent',
   { key: 'favorites-spoken' },
 );

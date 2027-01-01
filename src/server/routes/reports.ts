@@ -9,7 +9,7 @@ import {
 } from '../catalog';
 import type { ArtistLookupSnapshot, createArtists } from '../artists';
 import type { createTrackGroups } from '../track-groups';
-import { parseRankingRequest } from '../analytics/rankings';
+import { parseRankingRequest, parseSearchRequest } from '../analytics/rankings';
 import { parseWeeklyFavoritesRequest } from '../analytics/weekly';
 import { json } from './response';
 import { findArtistCatalog, rankingDecorators } from './ranking-decoration';
@@ -91,6 +91,51 @@ export function routeReports(
       return json(services.metadataRankings(filters, { ...request, kind }));
     const page = analytics.rankings(filters, request);
     return json({ ...page, items: decorate[kind](page.items) });
+  }
+  if (path === '/api/search' && req.method === 'GET') {
+    const request = parseSearchRequest(url.searchParams);
+    const filters = parseFilters(url.searchParams);
+    const effectiveFilters =
+      request.scope === 'all'
+        ? {
+            ...filters,
+            range: 'all' as const,
+            anchor: 'latest' as const,
+            from: '',
+            to: '',
+            minimum_ms: 0,
+          }
+        : filters;
+    const result = analytics.search(effectiveFilters, request);
+    const hasItems =
+      result.artists.length > 0 ||
+      result.tracks.length > 0 ||
+      result.albums.length > 0;
+    if (!hasItems) {
+      return json({
+        query: request.q,
+        scope: request.scope,
+        ...result,
+      });
+    }
+    const snap = catalog.snapshot();
+    const artistSnap = result.artists.some((item) => item.music_artist)
+      ? artists.lookupSnapshot()
+      : undefined;
+    const searchDecorate = rankingDecorators(
+      catalog,
+      artists,
+      snap,
+      artistSnap,
+    );
+    return json({
+      query: request.q,
+      scope: request.scope,
+      artists: searchDecorate.artists(result.artists),
+      tracks: searchDecorate.tracks(result.tracks),
+      albums: searchDecorate.albums(result.albums),
+      totals: result.totals,
+    });
   }
   if (path === '/api/on-repeat' && req.method === 'GET') {
     const filters = parseFilters(url.searchParams);

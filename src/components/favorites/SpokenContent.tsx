@@ -35,12 +35,14 @@ const words = {
     tab: 'Podcasts',
     show: 'show',
     episode: 'episode',
+    episodes: 'Episodes',
     none: 'No podcast records in this selection.',
   },
   audiobook: {
     tab: 'Audiobooks',
     show: 'book',
     episode: 'chapter',
+    episodes: 'Chapters',
     none: 'No audiobook records in this selection.',
   },
 } as const;
@@ -494,7 +496,7 @@ function Episodes({
           <p className="ui-muted">
             {data.total
               ? data.items.length
-                ? `${noun.episode}s ${number(data.offset + 1)}–${number(data.offset + data.items.length)} of ${number(data.total)}, most measured time first. Several events for one ${noun.episode} can be separate sittings: they are recorded events, not plays.`
+                ? `${noun.episodes} ${number(data.offset + 1)}–${number(data.offset + data.items.length)} of ${number(data.total)}, most measured time first. Several events for one ${noun.episode} can be separate sittings: they are recorded events, not plays.`
                 : `${sentence(data.total, noun.episode)}, most measured time first. Several events for one ${noun.episode} can be separate sittings: they are recorded events, not plays.`
               : `No ${noun.episode} records in this selection.`}
           </p>
@@ -537,13 +539,13 @@ function Rules({ minimum }: { minimum: number }) {
       <h3>What is counted</h3>
       <ul>
         <li>
-          The skip rule applies to music only, so every recorded podcast and
-          audiobook event counts here, however short.
+          The skip rule applies to music only and does not drop short podcast or
+          audiobook events.
         </li>
         <li>
           {minimum > 0
             ? 'The Count filter is set to “Measured listens ≥30s”, so spoken events shorter than 30 seconds, or without a measured time, are left out.'
-            : 'The Count filter is set to “Every event”. Choosing “Measured listens ≥30s” in More filters also leaves out spoken events shorter than 30 seconds.'}
+            : 'The Count filter is set to “Every event”, so every recorded spoken event counts. Choosing “Measured listens ≥30s” in More filters leaves out spoken events shorter than 30 seconds, or without a measured time.'}
         </li>
         <li>
           Exclusions are music rules and never remove a show or a book. The

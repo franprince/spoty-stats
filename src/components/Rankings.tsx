@@ -327,21 +327,21 @@ function EntityRankings({
           </div>
         </section>
       )}
-      <div className="ranking-search-bar">
-        <RankingSearchField
-          label="Search these rankings"
-          placeholder="Artist, track or album"
-          value={search}
-          onChange={onSearchChange}
-        />
-        <RankingSortControl value={sort} onChange={onSortChange} />
-        <p className="ranking-count" aria-live="polite">
-          {total === null
-            ? 'Counting results…'
-            : `${number(total)} ${total === 1 ? 'result' : 'results'}` +
+      {shown && (
+        <div className="ranking-search-bar">
+          <RankingSearchField
+            label="Search these rankings"
+            placeholder="Artist, track or album"
+            value={search}
+            onChange={onSearchChange}
+          />
+          <RankingSortControl value={sort} onChange={onSortChange} />
+          <p className="ranking-count" aria-live="polite">
+            {`${number(shown.total)} ${shown.total === 1 ? 'result' : 'results'}` +
               (term && !stale ? ` for “${term}”` : '')}
-        </p>
-      </div>
+          </p>
+        </div>
+      )}
       {details.notice && <p className="ui-notice">{details.notice}</p>}
       <QueryFeedback
         query={{
@@ -493,10 +493,12 @@ function EntityRankings({
       {shown && (
         <RankingPagination offset={offset} total={total} onPageChange={go} />
       )}
-      <p className="ui-muted">
-        Open a name for listening details. Artwork and catalog data come from
-        your saved catalog; missing images do not affect statistics.
-      </p>
+      {shown && shown.items.length > 0 && (
+        <p className="ui-muted">
+          Open a name for listening details. Artwork and catalog data come from
+          your saved catalog; missing images do not affect statistics.
+        </p>
+      )}
       <EntityDetailsDialog
         detail={selected}
         query={query}

@@ -96,6 +96,7 @@ export function Activity({
   const displayOffset = isPlaceholderData ? settledOffset : offset;
   const activeFilters = filters ?? filtersFromQuery(query);
   const isEmpty = Boolean(data && !isPlaceholderData && data.total === 0);
+  const showEmptyArchive = Boolean(archiveEmpty && !data?.total);
   const format = activityDateTimeFormat.get(timezone);
   return (
     <section className="ui-panel ui-section-body">
@@ -107,11 +108,11 @@ export function Activity({
             API timestamps are provisional.
           </p>
         </div>
-        <span className="ui-badge">
-          {data ? counted(data.total, 'event') : '… events'}
-        </span>
+        {data && typeof data.total === 'number' && !showEmptyArchive && (
+          <span className="ui-badge">{counted(data.total, 'event')}</span>
+        )}
       </div>
-      {archiveEmpty && !data?.total ? (
+      {showEmptyArchive ? (
         <EmptyArchiveState
           variant="compact"
           title="Your archive is empty"

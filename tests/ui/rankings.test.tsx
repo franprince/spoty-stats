@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { onlineManager } from '@tanstack/react-query';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
@@ -129,6 +130,7 @@ it('finds merged artist rankings by either original name and keeps the group exp
   await user.click(
     screen.getByRole('button', { name: 'artists', exact: true }),
   );
+  await screen.findByLabelText('Search these rankings');
   await user.type(search(), 'UEDA MARIE');
   expect(
     await screen.findByText('1 result for “UEDA MARIE”'),
@@ -188,6 +190,9 @@ it('searches the list, hides the empty table with recovery actions, and updates 
   ).toBeInTheDocument();
   expect(screen.getByText('0 results for “missing”')).toBeInTheDocument();
   expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  expect(
+    screen.queryByText(/Open a name for listening details/),
+  ).not.toBeInTheDocument();
   // Clicking the empty-state Clear search button restores the list at once.
   const emptySection = screen
     .getByRole('heading', { name: 'No rankings match “missing”' })
@@ -257,6 +262,7 @@ it('offers filter-broadening recovery actions on zero-match search and empty nar
     archive: { first_day: '2024-01-01', last_day: '2026-11-25' },
     recovery: { onAllHistory, onResetFilters },
   });
+  await screen.findByRole('table');
   await user.type(search(), 'missing');
   expect(
     await screen.findByRole('heading', { name: 'No rankings match “missing”' }),
@@ -373,11 +379,24 @@ it('offers a retry when a page cannot be loaded', async () => {
   );
   expect(fetcher).toHaveBeenCalledTimes(6);
   expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  expect(
+    screen.queryByLabelText('Search these rankings'),
+  ).not.toBeInTheDocument();
+  expect(screen.queryByText('Counting results…')).not.toBeInTheDocument();
+  expect(document.querySelector('.ranking-count')).toBeNull();
+  expect(
+    screen.queryByText(/Open a name for listening details/),
+  ).not.toBeInTheDocument();
   failing = false;
   await user.click(button('Try again'));
   await waitFor(() => expect(rows()[0]).toBe('01'));
   expect(rows()).toHaveLength(50);
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(screen.getByLabelText('Search these rankings')).toBeInTheDocument();
+  expect(screen.getByText('130 results')).toBeInTheDocument();
+  expect(
+    screen.getByText(/Open a name for listening details/),
+  ).toBeInTheDocument();
 });
 
 it('steps back to the last page when the ranking shrinks underneath it', async () => {
@@ -824,6 +843,7 @@ it('does not display rows from the previous measure under the new heading while 
 
   try {
     mount(lists);
+    await screen.findByRole('table');
     // Search forces an /api/rankings fetch under the default events measure so the query has cached previous data.
     await user.type(search(), 'Short');
     expect(await screen.findByText('1 result for “Short”')).toBeInTheDocument();
@@ -870,7 +890,9 @@ it('recovers automatically from a gateway timeout while preserving the selected 
     await user.click(measured());
     await screen.findByText(/taking longer than expected/);
     expect(screen.queryByRole('alert')).toBeNull();
-    expect(measured()).toHaveAttribute('aria-pressed', 'true');
+    expect(
+      screen.queryByRole('group', { name: 'Rank by' }),
+    ).not.toBeInTheDocument();
     expect(heading('Your most listened tracks')).toBeInTheDocument();
     await waitFor(() => expect(tries).toBe(2));
     release();
@@ -889,5 +911,39 @@ it('recovers automatically from a gateway timeout while preserving the selected 
   } finally {
     release();
     window.history.replaceState(null, '', '/');
+  }
+});
+
+it('omits search bar, counting placeholder, and table footer when paused offline without data', async () => {
+  const user = userEvent.setup();
+  serve(archive);
+  mount(archive);
+  await screen.findByRole('table');
+  expect(
+    screen.getByText(/Open a name for listening details/),
+  ).toBeInTheDocument();
+
+  onlineManager.setOnline(false);
+  try {
+    // Switching kind discards placeholderData so shown becomes undefined while paused offline.
+    await user.click(
+      screen.getByRole('button', { name: 'artists', exact: true }),
+    );
+    expect(
+      await screen.findByText('Waiting for a connection.'),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByLabelText('Search these rankings'),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('group', { name: 'Rank by' }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText('Counting results…')).not.toBeInTheDocument();
+    expect(document.querySelector('.ranking-count')).toBeNull();
+    expect(
+      screen.queryByText(/Open a name for listening details/),
+    ).not.toBeInTheDocument();
+  } finally {
+    onlineManager.setOnline(true);
   }
 });

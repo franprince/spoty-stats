@@ -42,10 +42,14 @@ export function prefetchRouteQuery(
     location,
     sectionQuery,
     timezone,
+    journeySearch,
+    journeyContent,
   }: {
     location: Location;
     sectionQuery: string;
     timezone: string;
+    journeySearch?: string;
+    journeyContent?: 'music';
   },
 ): void {
   const { tab, section } = location;
@@ -217,7 +221,9 @@ export function prefetchRouteQuery(
       });
     } else if (section === 'journeys') {
       const journeyQuery = new URLSearchParams(sectionQuery);
+      if (journeyContent) journeyQuery.set('content', journeyContent);
       if (location.artist) journeyQuery.set('key', location.artist);
+      if (journeySearch) journeyQuery.set('search', journeySearch);
       const serialized = journeyQuery.toString();
       void client.prefetchQuery({
         queryKey: ['explore-journeys', serialized],

@@ -74,6 +74,7 @@ export function Explore({
   compare,
   contextView,
   onArtistChange,
+  onJourneySearchChange,
   onCompareChange,
   onContextViewChange,
   onStoryMonthChange,
@@ -98,6 +99,7 @@ export function Explore({
   compare?: ComparePeriods | null;
   contextView?: ContextView;
   onArtistChange?: (artist: string) => void;
+  onJourneySearchChange?: (search: string) => void;
   onCompareChange?: (periods: ComparePeriods) => void;
   onContextViewChange?: (view: ContextView) => void;
   onStoryMonthChange?: (month: string) => void;
@@ -118,6 +120,8 @@ export function Explore({
       artist?: string;
       compare?: ComparePeriods | null;
       chapter?: string;
+      journeyContent?: 'music';
+      resetJourneySearch?: boolean;
     },
   ) => void;
 }) {
@@ -238,7 +242,11 @@ export function Explore({
     setJourneyKey(normalized);
     setJourneyRequest((value) => value + 1);
     setJourneyReturn(from ?? null);
-    onSection('journeys', { artist: normalized });
+    onSection('journeys', {
+      artist: normalized,
+      journeyContent: content,
+      resetJourneySearch: true,
+    });
     if (artist === undefined) writeUrlParam('artist', normalized, 'push');
   }
 
@@ -396,6 +404,7 @@ export function Explore({
               key={journeyRequest}
               selectedKey={journeyKey}
               onSelectKey={handleSelectJourneyKey}
+              onSearchChange={onJourneySearchChange}
               returnLabel={journeyReturn?.label}
               onReturn={
                 journeyReturn

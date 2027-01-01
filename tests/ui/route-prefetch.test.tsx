@@ -804,3 +804,223 @@ describe('prefetch uses current URL sort and search after filter changes', () =>
     }
   });
 });
+
+describe('Discovery journeys prefetch respects local search and forced content', () => {
+  function mockExploreFetch(
+    handler: (url: string) => unknown,
+    recorded: string[],
+  ) {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string) => {
+        recorded.push(input);
+        if (input === '/api/session') {
+          return new Response(JSON.stringify({ authenticated: true }));
+        }
+        if (input.startsWith('/api/analytics/revision')) {
+          return new Response(
+            JSON.stringify({
+              revision: 1,
+              first_day: '2024-01-01',
+              last_day: '2025-12-31',
+            }),
+          );
+        }
+        if (input === '/api/chapters') {
+          return new Response(JSON.stringify({ chapters: [] }));
+        }
+        return new Response(JSON.stringify(handler(input)));
+      }),
+    );
+  }
+
+  function makeJourney(key: string, name: string) {
+    return {
+      key,
+      name,
+      first_day: '2024-01-15',
+      last_day: '2025-03-10',
+      events: 42,
+      measured_ms: 9_000_000,
+      months: [
+        { month: '2024-01', events: 20 },
+        { month: '2025-03', events: 22 },
+      ],
+      returns: [],
+      catalog: null,
+    };
+  }
+
+  it('sends a single journeys request with active search when searching and selecting an artist', async () => {
+    history.replaceState(null, '', '/?tab=explore&section=journeys');
+    const fetches: string[] = [];
+    const allChoices = [
+      { key: 'alpha', name: 'Alpha Artist', events: 50, catalog: null },
+      { key: 'radiohead', name: 'Radiohead', events: 42, catalog: null },
+      { key: 'radio-dept', name: 'The Radio Dept.', events: 18, catalog: null },
+    ];
+    mockExploreFetch((url) => {
+      if (url.startsWith('/api/explore/journeys?')) {
+        const params = new URLSearchParams(url.split('?')[1] ?? '');
+        const search = (params.get('search') ?? '').toLowerCase();
+        const key = params.get('key');
+        const choices = search
+          ? allChoices.filter((item) =>
+              item.name.toLowerCase().includes(search),
+            )
+          : allChoices;
+        const selected =
+          choices.find((item) => item.key === key) ?? choices[0] ?? null;
+        return {
+          choices,
+          journey: selected ? makeJourney(selected.key, selected.name) : null,
+        };
+      }
+      return {};
+    }, fetches);
+
+    renderWithQuery(<App />);
+
+    const searchInput = await screen.findByLabelText(/find an artist/i);
+    await screen.findByText('A LISTENING HISTORY');
+
+    const beforeSearch = fetches.length;
+    fireEvent.change(searchInput, { target: { value: 'radio' } });
+
+    await waitFor(() =>
+      expect(
+        fetches
+          .slice(beforeSearch)
+          .some(
+            (u) =>
+              u.startsWith('/api/explore/journeys?') &&
+              new URLSearchParams(u.split('?')[1]).get('search') === 'radio',
+          ),
+      ).toBe(true),
+    );
+    await screen.findByRole('button', { name: /the radio dept\./i });
+
+    const searchFetches = fetches
+      .slice(beforeSearch)
+      .filter((u) => u.startsWith('/api/explore/journeys?'));
+    expect(searchFetches).toHaveLength(1);
+    expect(
+      new URLSearchParams(searchFetches[0].split('?')[1]).get('search'),
+    ).toBe('radio');
+
+    const beforeSelect = fetches.length;
+    fireEvent.click(screen.getByRole('button', { name: /the radio dept\./i }));
+
+    await waitFor(() =>
+      expect(
+        fetches
+          .slice(beforeSelect)
+          .some(
+            (u) =>
+              u.startsWith('/api/explore/journeys?') &&
+              new URLSearchParams(u.split('?')[1]).get('key') === 'radio-dept',
+          ),
+      ).toBe(true),
+    );
+    await screen.findByRole('heading', { level: 3, name: 'The Radio Dept.' });
+
+    const selectFetches = fetches
+      .slice(beforeSelect)
+      .filter((u) => u.startsWith('/api/explore/journeys?'));
+    expect(selectFetches).toHaveLength(1);
+    const selectParams = new URLSearchParams(selectFetches[0].split('?')[1]);
+    expect(selectParams.get('key')).toBe('radio-dept');
+    expect(selectParams.get('search')).toBe('radio');
+  });
+
+  it('sends a single journeys request with forced music content when opening an artist from Rediscovery under Podcast filter', async () => {
+    history.replaceState(
+      null,
+      '',
+      '/?tab=explore&section=rediscovery&content=podcast',
+    );
+    const fetches: string[] = [];
+    mockExploreFetch((url) => {
+      if (url.startsWith('/api/explore/rediscovery?')) {
+        return {
+          anchor: '2025-12-31',
+          items: [
+            {
+              key: 'track-1',
+              title: 'Paranoid Android',
+              artist: 'Radiohead',
+              artist_key: 'radiohead',
+              plays: 12,
+              days_away: 140,
+              last_day: '2025-08-01',
+              uri: null,
+              catalog: null,
+            },
+          ],
+        };
+      }
+      if (url.startsWith('/api/details?')) {
+        return {
+          kind: 'artist',
+          key: 'radiohead',
+          name: 'Radiohead',
+          events: 42,
+          measured_events: 42,
+          ms: 9_000_000,
+          first_day: '2024-01-15',
+          last_day: '2025-08-01',
+          selection_events: 42,
+          selection_share: 1,
+          months: [],
+          top_tracks: [],
+          top_albums: [],
+          recent: [],
+          catalog: null,
+        };
+      }
+      if (url.startsWith('/api/explore/journeys?')) {
+        const params = new URLSearchParams(url.split('?')[1] ?? '');
+        const content = params.get('content');
+        if (content !== 'music') {
+          return { choices: [], journey: null };
+        }
+        return {
+          choices: [
+            { key: 'radiohead', name: 'Radiohead', events: 42, catalog: null },
+          ],
+          journey: makeJourney('radiohead', 'Radiohead'),
+        };
+      }
+      return {};
+    }, fetches);
+
+    renderWithQuery(<App />);
+
+    const artistBtn = await screen.findByRole('button', { name: 'Radiohead' });
+    fireEvent.click(artistBtn);
+
+    const openJourneyBtn = await screen.findByRole('button', {
+      name: /discovery journey/i,
+    });
+
+    const beforeOpenJourney = fetches.length;
+    fireEvent.click(openJourneyBtn);
+
+    await screen.findByText('A LISTENING HISTORY');
+    await waitFor(() =>
+      expect(
+        fetches
+          .slice(beforeOpenJourney)
+          .some((u) => u.startsWith('/api/explore/journeys?')),
+      ).toBe(true),
+    );
+
+    const journeyFetches = fetches
+      .slice(beforeOpenJourney)
+      .filter((u) => u.startsWith('/api/explore/journeys?'));
+    expect(journeyFetches).toHaveLength(1);
+    const journeyParams = new URLSearchParams(journeyFetches[0].split('?')[1]);
+    expect(journeyParams.get('key')).toBe('radiohead');
+    expect(journeyParams.get('content')).toBe('music');
+  });
+});

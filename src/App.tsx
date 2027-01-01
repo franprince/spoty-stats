@@ -184,6 +184,11 @@ function Workspace({
       ? location.artist
       : '',
   );
+  const journeySearchRef = useRef('');
+  const journeyContentRef = useRef<'music' | undefined>(undefined);
+  const handleJourneySearchChange = useCallback((search: string) => {
+    journeySearchRef.current = search;
+  }, []);
   const [exploreContextView, setExploreContextView] = useState<ContextView>(
     () =>
       location.tab === 'explore' && location.section === 'context'
@@ -250,17 +255,23 @@ function Workspace({
     if (next.tab !== 'explore') {
       setExploreCompare(null);
       setExploreArtist('');
+      journeySearchRef.current = '';
+      journeyContentRef.current = undefined;
       setExploreContextView('details');
       setExploreChapter('');
       exploreStoryMonthRef.current = '';
       setExploreStoryMonth('');
       setExploreStoryMetric('share');
     } else if (next.section === 'stories') {
+      journeyContentRef.current = undefined;
       exploreStoryMonthRef.current = next.month;
       setExploreStoryMonth(next.month);
       setExploreStoryMetric(next.storyMetric);
     } else {
       setExploreStoryMonth(exploreStoryMonthRef.current);
+      if (next.section !== 'journeys') {
+        journeyContentRef.current = undefined;
+      }
       if (next.section === 'compare') {
         setExploreCompare(next.compare);
       } else if (next.section === 'journeys') {
@@ -499,6 +510,8 @@ function Workspace({
       },
       sectionQuery,
       timezone: filters.timezone,
+      journeySearch: journeySearchRef.current,
+      journeyContent: journeyContentRef.current,
     });
   }, [
     authenticated,
@@ -941,6 +954,8 @@ function Workspace({
   const openArtistJourney = useCallback(
     (artistKey: string) => {
       const from = journeyOriginRef.current;
+      journeySearchRef.current = '';
+      journeyContentRef.current = undefined;
       setJourneyLaunch((prev) => ({
         key: artistKey,
         from,
@@ -1577,6 +1592,7 @@ function Workspace({
                     compare={location.compare}
                     contextView={location.contextView}
                     onArtistChange={setJourneyArtist}
+                    onJourneySearchChange={handleJourneySearchChange}
                     onCompareChange={setComparePeriods}
                     onContextViewChange={setContextView}
                     onStoryMonthChange={setStoryMonth}
@@ -1591,16 +1607,27 @@ function Workspace({
                       navigate({ tab: from.tab, section: from.section });
                     }}
                     recovery={filterRecovery}
-                    onSection={(id, params) =>
+                    onSection={(id, params) => {
+                      const {
+                        journeyContent,
+                        resetJourneySearch,
+                        ...navParams
+                      } = params ?? {};
+                      if (id === 'journeys') {
+                        if (resetJourneySearch) journeySearchRef.current = '';
+                        journeyContentRef.current = journeyContent;
+                      } else {
+                        journeyContentRef.current = undefined;
+                      }
                       navigate({
                         ...rememberedSectionTarget(
                           'explore',
                           id,
                           exploreStoryMonthRef.current,
                         ),
-                        ...params,
-                      })
-                    }
+                        ...navParams,
+                      });
+                    }}
                   />
                 )}
                 {tab === 'data' && (

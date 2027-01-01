@@ -263,14 +263,17 @@ test('discards the partial cache mid-scan when dictionary strings exceed limit w
   // Initial typed-array footprint is 5 * 16 = 80 bytes; allow 120 bytes so
   // allocation starts but dictionary interning overflows mid-scan.
   const index = createContextIndex(db, 120);
-  const seen: string[] = [];
-  index.each(source, (id, labels) => {
-    seen.push(`${id}:${labels[fieldAt('platform')]}`);
-  });
+  expect(index.prepare(source)).toBeUndefined();
   expect(index.retained()).toBe(false);
   expect(index.bytes()).toBe(0);
+  const seen: string[] = [];
+  index.streamFiltered(source, (row, labels) => {
+    seen.push(`${row.id}:${labels[fieldAt('platform')]}`);
+  });
   expect(seen).toHaveLength(5);
   expect(seen[4]).toContain('Unique Platform Name Number 4');
+  expect(index.retained()).toBe(false);
+  expect(index.bytes()).toBe(0);
 });
 
 test('widens a column from Uint16Array to Uint32Array when unique labels exceed 65,535', () => {
@@ -292,46 +295,43 @@ test('widens a column from Uint16Array to Uint32Array when unique labels exceed 
   const platformIdx = fieldAt('platform');
   const countryIdx = fieldAt('country');
 
-  const coldSample = new Map<string, string>();
-  roomy.each(source, (id, labels) => {
-    if (
-      id === 'ext-0' ||
-      id === 'ext-65534' ||
-      id === 'ext-65535' ||
-      id === 'ext-65536' ||
-      id === 'ext-65539'
-    ) {
-      coldSample.set(id, `${labels[platformIdx]}|${labels[countryIdx]}`);
-    }
-  });
+  const scan = roomy.prepare(source);
+  expect(scan).toBeDefined();
   expect(roomy.retained()).toBe(true);
+  expect(scan!.columns[platformIdx]).toBeInstanceOf(Uint32Array);
+  expect(roomy.prepare(source)).toBe(scan);
 
-  const warmSample = new Map<string, string>();
-  let warmCount = 0;
-  roomy.each(source, (id, labels) => {
-    warmCount++;
+  const sample = new Map<string, string>();
+  let visitedCount = 0;
+  scan!.forEachRow(source, (row, slot) => {
+    visitedCount++;
     if (
-      id === 'ext-0' ||
-      id === 'ext-65534' ||
-      id === 'ext-65535' ||
-      id === 'ext-65536' ||
-      id === 'ext-65539'
+      row.id === 'ext-0' ||
+      row.id === 'ext-65534' ||
+      row.id === 'ext-65535' ||
+      row.id === 'ext-65536' ||
+      row.id === 'ext-65539'
     ) {
-      warmSample.set(id, `${labels[platformIdx]}|${labels[countryIdx]}`);
+      const platform =
+        scan!.dicts[platformIdx][scan!.columns[platformIdx][slot]];
+      const country = scan!.dicts[countryIdx][scan!.columns[countryIdx][slot]];
+      sample.set(row.id, `${platform}|${country}`);
     }
   });
-  expect(warmCount).toBe(total);
-  expect(warmSample).toEqual(coldSample);
-  expect(warmSample.get('ext-0')).toBe('p-0|US');
-  expect(warmSample.get('ext-65534')).toBe('p-65534|US');
-  expect(warmSample.get('ext-65535')).toBe('p-65535|US');
-  expect(warmSample.get('ext-65536')).toBe('p-65536|US');
-  expect(warmSample.get('ext-65539')).toBe('p-65539|US');
+  expect(visitedCount).toBe(total);
+  expect(sample.get('ext-0')).toBe('p-0|US');
+  expect(sample.get('ext-65534')).toBe('p-65534|US');
+  expect(sample.get('ext-65535')).toBe('p-65535|US');
+  expect(sample.get('ext-65536')).toBe('p-65536|US');
+  expect(sample.get('ext-65539')).toBe('p-65539|US');
 
   // A limit that cannot accommodate the widened column discards the cache cleanly.
   const tight = createContextIndex(db, roomy.bytes() - 1);
+  expect(tight.prepare(source)).toBeUndefined();
+  expect(tight.retained()).toBe(false);
+  expect(tight.bytes()).toBe(0);
   let tightCount = 0;
-  tight.each(source, () => {
+  tight.streamFiltered(source, () => {
     tightCount++;
   });
   expect(tightCount).toBe(total);
@@ -882,36 +882,6 @@ test('ignores reconciled rows in observation_context and handles chunked read-on
     });
     expect(queries.counts.observationsFallbackQueries).toBe(3);
     assertExpectedLabels(streamedLabels);
-
-    // Verify each() ignores reconciled rows and returns all six expected labels for every chunk
-    // on both cached (cold and warm) and over-limit uncached paths.
-    queries.reset();
-    const eachCachedIndex = createContextIndex(reader);
-    const eachCachedCold = new Map<string, string[]>();
-    eachCachedIndex.each(data.statisticalAll, (id, labels) => {
-      eachCachedCold.set(id, [...labels]);
-    });
-    expect(queries.counts.observationsFallbackQueries).toBe(3);
-    expect(eachCachedIndex.retained()).toBe(true);
-    assertExpectedLabels(eachCachedCold);
-
-    queries.reset();
-    const eachCachedWarm = new Map<string, string[]>();
-    eachCachedIndex.each(data.statisticalAll, (id, labels) => {
-      eachCachedWarm.set(id, [...labels]);
-    });
-    expect(queries.counts.observationsFallbackQueries).toBe(0);
-    assertExpectedLabels(eachCachedWarm);
-
-    queries.reset();
-    const eachUncached = new Map<string, string[]>();
-    createContextIndex(reader, 1).each(data.statisticalAll, (id, labels) => {
-      eachUncached.set(id, [...labels]);
-    });
-    expect(queries.counts.observationsFallbackQueries).toBe(3);
-    assertExpectedLabels(eachUncached);
-    expect(eachCachedCold).toEqual(eachUncached);
-    expect(eachCachedWarm).toEqual(eachUncached);
   } finally {
     queries.restore();
   }
@@ -922,13 +892,20 @@ test('ignores reconciled rows in observation_context and handles chunked read-on
   db.run("UPDATE state SET value = '3' WHERE key = 'revision'");
   const freshAnalytics = createAnalytics(reader);
   const freshSource = freshAnalytics.exploreData(f).statisticalAll;
+  const corruptedPrepared = createContextIndex(reader).prepare(freshSource)!;
+  expect(corruptedPrepared).toBeDefined();
   const corruptedCached = new Map<string, string[]>();
-  createContextIndex(reader).each(freshSource, (id, labels) => {
-    corruptedCached.set(id, [...labels]);
+  corruptedPrepared.forEachRow(freshSource, (row, slot) => {
+    corruptedCached.set(
+      row.id,
+      corruptedPrepared.columns.map(
+        (col, idx) => corruptedPrepared.dicts[idx][col[slot]],
+      ),
+    );
   });
   const corruptedUncached = new Map<string, string[]>();
-  createContextIndex(reader, 1).each(freshSource, (id, labels) => {
-    corruptedUncached.set(id, [...labels]);
+  createContextIndex(reader, 1).streamFiltered(freshSource, (row, labels) => {
+    corruptedUncached.set(row.id, [...labels]);
   });
   expect(corruptedCached.get('ext-100')).toEqual(['', '', '', '', '', '']);
   expect(corruptedUncached.get('ext-100')).toEqual(['', '', '', '', '', '']);

@@ -8,8 +8,9 @@ import {
   partialExportNotice,
   type ArchiveExportFilters,
 } from '../shared/archive-export';
-import type { CatalogItem, Observation } from '../shared/types';
-import { exportAssociations, exportCatalog } from './catalog';
+import type { CatalogItem, CatalogKind, Observation } from '../shared/types';
+import { exportAssociations } from './catalog';
+import { validate } from './catalog/validation';
 import { normalize } from './importer';
 import { exportTrackGroups } from './track-groups';
 
@@ -97,24 +98,96 @@ const namesKey = (name: string, artist: string) =>
   JSON.stringify([normalize(name), normalize(artist)]);
 // Match the broader owner-reviewed edition candidates in createCatalog.
 // Association keys and observation identities continue to use NFC.
-const candidatesKey = (name: string, artist: string) =>
+export const candidatesKey = (name: string, artist: string) =>
   JSON.stringify(
     [name, artist].map((value) => value.normalize('NFKC').trim().toLowerCase()),
   );
+
+const TRACK_URI_PREFIX = 'spotify:track:';
+
+type CatalogRow = { kind: CatalogKind; id: string; data_json: string };
+
+function queryCatalogByIds(
+  db: Database,
+  kind: CatalogKind,
+  ids: Iterable<string>,
+): CatalogRow[] {
+  const list = Array.isArray(ids) ? ids : [...ids];
+  if (list.length === 0) return [];
+  return db
+    .query<CatalogRow, [CatalogKind, string]>(
+      'SELECT kind, id, data_json FROM catalog WHERE kind = ? AND id IN (SELECT value FROM json_each(?))',
+    )
+    .all(kind, JSON.stringify(list));
+}
+
+function queryArtistIdsByNames(
+  db: Database,
+  names: Set<string>,
+  retained: Map<string, CatalogItem>,
+): string[] {
+  if (names.size === 0) return [];
+  const matched: string[] = [];
+  const stmt = db.query<{ id: string; name: unknown }, []>(
+    "SELECT id, CASE WHEN json_valid(data_json) THEN json_extract(data_json, '$.name') END AS name FROM catalog WHERE kind = 'artist'",
+  );
+  try {
+    for (const row of stmt.iterate()) {
+      if (retained.has(`artist:${row.id}`)) continue;
+      if (typeof row.name === 'string' && names.has(normalize(row.name))) {
+        matched.push(row.id);
+      }
+    }
+  } finally {
+    stmt.finalize();
+  }
+  return matched;
+}
+
+function queryTrackIdsByCandidates(
+  db: Database,
+  candidates: Set<string>,
+  retained: Map<string, CatalogItem>,
+): string[] {
+  if (candidates.size === 0) return [];
+  const matched: string[] = [];
+  const stmt = db.query<{ id: string; name: unknown; artist: unknown }, []>(
+    "SELECT id, CASE WHEN json_valid(data_json) THEN json_extract(data_json, '$.name') END AS name, CASE WHEN json_valid(data_json) THEN json_extract(data_json, '$.artist') END AS artist FROM catalog WHERE kind = 'track'",
+  );
+  try {
+    for (const row of stmt.iterate()) {
+      if (retained.has(`track:${row.id}`)) continue;
+      if (
+        typeof row.name === 'string' &&
+        candidates.has(
+          candidatesKey(
+            row.name,
+            typeof row.artist === 'string' ? row.artist : '',
+          ),
+        )
+      ) {
+        matched.push(row.id);
+      }
+    }
+  } finally {
+    stmt.finalize();
+  }
+  return matched;
+}
 
 type MetadataRow = Pick<
   Observation,
   'content_type' | 'uri' | 'title' | 'artist' | 'occurred_at'
 >;
 
-interface CatalogSelectionKeys {
+export interface CatalogSelectionKeys {
   names: Set<string>;
   candidates: Set<string>;
   uris: Set<string>;
   artistNames: Set<string>;
 }
 
-function selectCatalog(db: Database, keys: CatalogSelectionKeys) {
+export function selectCatalog(db: Database, keys: CatalogSelectionKeys) {
   const { names, candidates, uris } = keys;
   const artistNames = new Set(keys.artistNames);
   const artistSettings = exportArtistSettings(db, artistNames);
@@ -133,49 +206,101 @@ function selectCatalog(db: Database, keys: CatalogSelectionKeys) {
     names.has(namesKey(row.name, row.artist)),
   );
   const targets = new Set(selectedAssociations.map((row) => row.track_id));
-  const catalog = exportCatalog(db);
-  const byId = new Map(
-    catalog.map((item) => [`${item.kind}:${item.id}`, item]),
+  const trackIds = new Set<string>(targets);
+  for (const uri of uris) {
+    if (uri.startsWith(TRACK_URI_PREFIX)) {
+      trackIds.add(uri.slice(TRACK_URI_PREFIX.length));
+    }
+  }
+  const trackGroups = exportTrackGroups(db).filter((group) =>
+    group.members.every((uri) => uris.has(uri)),
   );
-  const retained = new Set<string>();
+  if (
+    artistNames.size === 0 &&
+    artistTargets.size === 0 &&
+    trackIds.size === 0 &&
+    candidates.size === 0 &&
+    targets.size === 0
+  ) {
+    return {
+      ...artistSettings,
+      catalog: [] as CatalogItem[],
+      associations: selectedAssociations,
+      track_groups: trackGroups,
+    };
+  }
+  const retained = new Map<string, CatalogItem>();
   const pending: CatalogItem[] = [];
-  function retain(item: CatalogItem | undefined) {
-    if (!item) return; // Album and artist identities can be saved without full metadata.
-    const key = `${item.kind}:${item.id}`;
+  function retainRow(row: CatalogRow) {
+    const key = `${row.kind}:${row.id}`;
     if (retained.has(key)) return;
-    retained.add(key);
+    const item = validate(JSON.parse(row.data_json));
+    retained.set(`${item.kind}:${item.id}`, item);
     pending.push(item);
   }
-  for (const item of catalog) {
-    if (
-      item.kind === 'artist' &&
-      (artistNames.has(normalize(item.name)) || artistTargets.has(item.id))
-    )
-      retain(item);
-    if (
-      item.kind === 'track' &&
-      (uris.has(`spotify:track:${item.id}`) ||
-        candidates.has(candidatesKey(item.name, item.artist)) ||
-        targets.has(item.id))
-    )
-      retain(item);
-  }
+  for (const row of queryCatalogByIds(db, 'artist', artistTargets))
+    retainRow(row);
+  for (const row of queryCatalogByIds(db, 'track', trackIds)) retainRow(row);
+  for (const row of queryCatalogByIds(
+    db,
+    'artist',
+    queryArtistIdsByNames(db, artistNames, retained),
+  ))
+    retainRow(row);
+  for (const row of queryCatalogByIds(
+    db,
+    'track',
+    queryTrackIdsByCandidates(db, candidates, retained),
+  ))
+    retainRow(row);
   for (const id of targets)
     if (!retained.has(`track:${id}`))
       throw new Error('A selected display association has no catalog track.');
-  while (pending.length) {
-    const item = pending.pop()!;
-    if (item.album_id) retain(byId.get(`album:${item.album_id}`));
-    for (const artist of item.artists ?? [])
-      retain(byId.get(`artist:${artist.id}`));
+  const queriedAlbums = new Set<string>();
+  const queriedArtists = new Set<string>(artistTargets);
+  while (pending.length > 0) {
+    const albumIds: string[] = [];
+    const artistIds: string[] = [];
+    while (pending.length > 0) {
+      const item = pending.pop()!;
+      if (
+        item.album_id &&
+        !retained.has(`album:${item.album_id}`) &&
+        !queriedAlbums.has(item.album_id)
+      ) {
+        queriedAlbums.add(item.album_id);
+        albumIds.push(item.album_id);
+      }
+      for (const artist of item.artists ?? []) {
+        if (
+          !retained.has(`artist:${artist.id}`) &&
+          !queriedArtists.has(artist.id)
+        ) {
+          queriedArtists.add(artist.id);
+          artistIds.push(artist.id);
+        }
+      }
+    }
+    for (const row of queryCatalogByIds(db, 'album', albumIds)) retainRow(row);
+    for (const row of queryCatalogByIds(db, 'artist', artistIds))
+      retainRow(row);
   }
+  const catalog = [...retained.values()].sort((a, b) =>
+    a.kind < b.kind
+      ? -1
+      : a.kind > b.kind
+        ? 1
+        : a.id < b.id
+          ? -1
+          : a.id > b.id
+            ? 1
+            : 0,
+  );
   return {
     ...artistSettings,
-    catalog: catalog.filter((item) => retained.has(`${item.kind}:${item.id}`)),
+    catalog,
     associations: selectedAssociations,
-    track_groups: exportTrackGroups(db).filter((group) =>
-      group.members.every((uri) => uris.has(uri)),
-    ),
+    track_groups: trackGroups,
   };
 }
 

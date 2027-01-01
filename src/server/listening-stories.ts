@@ -8,7 +8,6 @@ import {
   type ListeningStoriesOrigins,
   type StoryAlbum,
   type StoryGenreArtist,
-  type StoryMedia,
   type StoryMetric,
   type StoryMonth,
   type StoryOriginMonth,
@@ -46,6 +45,7 @@ import { artistProfileMap } from './artists';
 import { readArchiveCatalogStamp, readRevisionState } from './database';
 import { listEraNames } from './listening-stories-eras';
 import { listArtistOrigins } from './listening-stories-origins';
+import { lowerBound } from './observation-bounds';
 import { topK } from './top-k';
 
 function shareMap(items: StoryValue[]): Map<string, number> {
@@ -431,27 +431,6 @@ function foldArtistMap(
     time_share: ms ? otherMs / ms : 0,
   });
   return keep;
-}
-function resolveArtistMedia(
-  artistKeys: Iterable<string>,
-  musicArtists: Map<string, string>,
-  data: ReturnType<Analytics['exploreData']>,
-  firstEligible: number,
-  catalog: ReturnType<typeof createCatalog>,
-  profiles: Map<string, string>,
-): Record<string, StoryMedia> {
-  const boundedKeys = [...new Set(artistKeys)]
-    .map((key) => 'artist:' + key)
-    .slice(0, 4096);
-  if (!boundedKeys.length) return {};
-  return createStoryArtwork(catalog, profiles).resolveBatch({
-    keys: boundedKeys,
-    rows: data.rows,
-    startIndex: firstEligible,
-    artistNames: musicArtists,
-    resolveArtistKey: (row) => data.resolveArtist(row).key,
-    includePlaceholders: true,
-  });
 }
 interface ArtistAllocationEntry {
   key: string;
@@ -1013,6 +992,8 @@ export function createListeningStories(
   };
 }
 
+const SAFE_MONTH_MARGIN_MS = 15 * 3_600_000;
+
 /**
  * Compact eras payload for Life chapters and Artist details: month totals,
  * leaders, turning-point months, era names and leader-scoped artwork.
@@ -1028,30 +1009,103 @@ export function createListeningStoriesEras(
       filters,
     );
     const profiles = artistProfileMap(db);
+    const art = createStoryArtwork(catalog, profiles);
     const monthData = new Map<
       string,
       { artists: Values; events: number; ms: number; days: Set<string> }
     >();
     const musicArtists = new Map<string, string>();
-    let firstEligible = -1;
-    for (let i = 0; i < rows.length; i++) {
+    let startIndex = 0;
+    if (start && first && first.slice(0, 7) < start) {
+      const year = Number(start.slice(0, 4));
+      const monthIndex = Number(start.slice(5, 7)) - 1;
+      const safeStart = Date.UTC(year, monthIndex, 1) - SAFE_MONTH_MARGIN_MS;
+      startIndex = lowerBound(rows, safeStart);
+    }
+    const isUtc =
+      filters.timezone === 'UTC' ||
+      new Intl.DateTimeFormat('en-CA', {
+        timeZone: filters.timezone,
+      }).resolvedOptions().timeZone === 'UTC';
+    let cachedDay = '';
+    let cachedMonth = '';
+    let cachedBucket:
+      | { artists: Values; events: number; ms: number; days: Set<string> }
+      | undefined;
+    let skipMonth = false;
+    let cachedDayStartMs = Number.POSITIVE_INFINITY;
+    let cachedDayEndMs = Number.NEGATIVE_INFINITY;
+    for (let i = startIndex; i < rows.length; i++) {
       const row = rows[i];
-      const day = data.local(row.occurred_at).day,
-        month = day.slice(0, 7);
-      if (start && month < start) continue;
-      if (firstEligible === -1) firstEligible = i;
+      const ts = row.occurred_at;
+      let bucket: {
+        artists: Values;
+        events: number;
+        ms: number;
+        days: Set<string>;
+      };
+      if (ts >= cachedDayStartMs && ts < cachedDayEndMs) {
+        if (skipMonth) continue;
+        bucket = cachedBucket!;
+      } else {
+        const loc = data.local(ts);
+        if (isUtc) {
+          const dayStart = Math.floor(ts / MS_PER_DAY) * MS_PER_DAY;
+          cachedDayStartMs = dayStart;
+          cachedDayEndMs = dayStart + MS_PER_DAY;
+        } else if (loc.hour >= 2 && loc.hour <= 20) {
+          const probeEnd = ts + (21 - loc.hour) * MS_PER_HOUR;
+          const endLoc = data.local(probeEnd);
+          if (endLoc.day === loc.day && endLoc.hour >= loc.hour) {
+            cachedDayStartMs = ts;
+            cachedDayEndMs = probeEnd;
+          } else {
+            cachedDayStartMs = Number.POSITIVE_INFINITY;
+            cachedDayEndMs = Number.NEGATIVE_INFINITY;
+          }
+        } else {
+          cachedDayStartMs = Number.POSITIVE_INFINITY;
+          cachedDayEndMs = Number.NEGATIVE_INFINITY;
+        }
+        if (loc.day !== cachedDay) {
+          cachedDay = loc.day;
+          const month = cachedDay.slice(0, 7);
+          if (month !== cachedMonth) {
+            cachedMonth = month;
+            skipMonth = Boolean(start && month < start);
+            if (skipMonth) {
+              cachedBucket = undefined;
+              continue;
+            }
+            let existing = monthData.get(month);
+            if (!existing) {
+              existing = {
+                artists: new Map(),
+                events: 0,
+                ms: 0,
+                days: new Set(),
+              };
+              monthData.set(month, existing);
+            }
+            cachedBucket = existing;
+          } else if (skipMonth) {
+            continue;
+          }
+          cachedBucket!.days.add(cachedDay);
+        } else if (skipMonth) {
+          continue;
+        }
+        bucket = cachedBucket!;
+      }
       const artist = data.resolveArtist(row),
         ms = row.ms_played ?? 0;
-      if (row.content_type === 'music' && !musicArtists.has(artist.key))
-        musicArtists.set(artist.key, artist.name);
-      let bucket = monthData.get(month);
-      if (!bucket) {
-        bucket = { artists: new Map(), events: 0, ms: 0, days: new Set() };
-        monthData.set(month, bucket);
+      if (row.content_type === 'music') {
+        if (!musicArtists.has(artist.key))
+          musicArtists.set(artist.key, artist.name);
+        if (art.canFallback) art.captureCandidate(row, artist.key);
       }
       bucket.events++;
       bucket.ms += ms;
-      bucket.days.add(day);
       add(bucket.artists, artist.key, artist.name, 1, ms);
     }
     const turningMonths: TurningPointCountMonth[] = [];
@@ -1110,14 +1164,12 @@ export function createListeningStoriesEras(
       }
     }
     flushEraLeader();
-    const resolvedMedia = resolveArtistMedia(
-      leaderKeys,
-      musicArtists,
-      data,
-      firstEligible,
-      catalog,
-      profiles,
-    );
+    const boundedKeys = [...leaderKeys]
+      .map((key) => 'artist:' + key)
+      .slice(0, 4096);
+    const resolvedMedia = boundedKeys.length
+      ? art.resolveKeys(boundedKeys, { artists: musicArtists }, true)
+      : {};
     const media = Object.fromEntries(
       Object.entries(resolvedMedia).filter(([, item]) => item.image !== null),
     );
@@ -1133,7 +1185,6 @@ export function createListeningStoriesEras(
 }
 
 const EMPTY_COUNTRIES: string[] = [];
-const SAFE_MONTH_MARGIN_MS = 15 * 3_600_000;
 
 type OriginMonthBucket = {
   countries: Values;

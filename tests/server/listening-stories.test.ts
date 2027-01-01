@@ -5,10 +5,13 @@ import { createAnalytics } from '../../src/server/analytics';
 import { createArtists, artistProfileMap } from '../../src/server/artists';
 import {
   createListeningStories,
+  createListeningStoriesEras,
   createListeningStoriesGenreArtists,
   createListeningStoriesOrigins,
   selectTurningPointIndices,
 } from '../../src/server/listening-stories';
+import { listEraNames } from '../../src/server/listening-stories-eras';
+import { createStoryArtwork } from '../../src/server/story-artwork';
 import {
   createFavoriteStories,
   extractFavoriteStoryEvents,
@@ -28,12 +31,17 @@ import {
   createCatalog,
   ingestSpotifyCatalog,
   mergeCatalog,
+  setImageOverride,
 } from '../../src/server/catalog';
 import { genreAllocator } from '../../src/server/genre-attribution';
 import {
   add,
+  isPartialMonth,
+  isSupportedMonth,
+  loadStoryWindow,
   topValues,
   values as mapValues,
+  windowMonths,
   type Values,
 } from '../../src/server/story-values';
 import { createApp } from '../../src/server/http';
@@ -1356,6 +1364,425 @@ test('createListeningStories matches row-by-row reference with exact deepStrictE
         deepStrictEqual(m.genres, expectedFolded);
       }
     }
+  } finally {
+    db.close();
+  }
+});
+
+test('createListeningStoriesEras matches row-by-row reference with exact deepStrictEqual parity across UTC, DST windows, extreme offsets, truncated 25-year spans, and artwork fallback paths', () => {
+  const db = openDatabase(':memory:');
+  try {
+    const id = (n: number) => String(n).padStart(22, 'E');
+    // Artist 0: direct profile artwork
+    mergeCatalog(
+      db,
+      'artist',
+      id(1),
+      {
+        name: 'Artist 0',
+        artist: 'Artist 0',
+        image: 'https://i.scdn.co/image/artist0',
+      },
+      'spotify-api',
+    );
+    // Artist 1: hidden profile image override (must stay hidden even though its track has cover art)
+    mergeCatalog(
+      db,
+      'artist',
+      id(2),
+      {
+        name: 'Artist 1',
+        artist: 'Artist 1',
+        image: 'https://i.scdn.co/image/artist1hidden',
+      },
+      'spotify-api',
+    );
+    setImageOverride(db, 'artist', id(2), null);
+    ingestSpotifyCatalog(db, 'track', {
+      id: id(101),
+      name: 'Track 1',
+      artists: [{ id: id(2), name: 'Artist 1' }],
+      album: {
+        id: id(201),
+        name: 'Album 1',
+        artists: [{ id: id(2), name: 'Artist 1' }],
+        images: [{ url: 'https://i.scdn.co/image/album1' }],
+      },
+    });
+    // Artist 2: no direct profile artwork; first track has no image, second track has album artwork
+    ingestSpotifyCatalog(db, 'track', {
+      id: id(102),
+      name: 'Track 2 Plain',
+      artists: [{ id: id(3), name: 'Artist 2' }],
+      album: {
+        id: id(202),
+        name: 'Album 2 Plain',
+        artists: [{ id: id(3), name: 'Artist 2' }],
+      },
+    });
+    ingestSpotifyCatalog(db, 'track', {
+      id: id(123),
+      name: 'Track 2 Art',
+      artists: [{ id: id(3), name: 'Artist 2' }],
+      album: {
+        id: id(223),
+        name: 'Album 2 Art',
+        artists: [{ id: id(3), name: 'Artist 2' }],
+        images: [{ url: 'https://i.scdn.co/image/album2fallback' }],
+      },
+    });
+    // Artist 3: no direct profile artwork and no track artwork
+
+    const rows = [];
+    // Pre-window plays spanning 2001-2005 (>240 months before 2025-11) plus boundary plays around 2005-12-01.
+    for (let y = 2001; y <= 2004; y++) {
+      for (let d = 1; d <= 5; d++) {
+        rows.push({
+          ts: new Date(Date.UTC(y, 5, d, 12, 0, 0)).toISOString(),
+          ms_played: 180_000,
+          master_metadata_track_name: 'Old Track',
+          master_metadata_album_artist_name: 'PreWindow Artist',
+          master_metadata_album_album_name: 'Old Album',
+          spotify_track_uri: `spotify:track:${id(900)}`,
+          skipped: false,
+          conn_country: 'US',
+        });
+      }
+    }
+    // Plays tightly straddling the 240-month cutoff (2005-11-30 through 2005-12-02) every 2 hours
+    for (let h = -24; h <= 36; h += 2) {
+      rows.push({
+        ts: new Date(
+          Date.UTC(2005, 11, 1, 0, 0, 0) + h * 3_600_000,
+        ).toISOString(),
+        ms_played: 150_000,
+        master_metadata_track_name: 'Track 0',
+        master_metadata_album_artist_name: 'Artist 0',
+        master_metadata_album_album_name: 'Album 0',
+        spotify_track_uri: `spotify:track:${id(100)}`,
+        skipped: false,
+        conn_country: 'US',
+      });
+    }
+    // In-window DST transitions (spring-forward 2025-03-09, mid-year 2025-06-30, fall-back 2025-11-02)
+    const windows = [
+      {
+        start: Date.UTC(2025, 2, 8, 0, 5, 0),
+        count: 72,
+        stepMin: 60,
+        artist: 1,
+      },
+      {
+        start: Date.UTC(2025, 5, 30, 22, 10, 0),
+        count: 48,
+        stepMin: 30,
+        artist: 2,
+      },
+      {
+        start: Date.UTC(2025, 9, 1, 10, 0, 0),
+        count: 24,
+        stepMin: 30,
+        artist: 3,
+      },
+      {
+        start: Date.UTC(2025, 10, 1, 0, 5, 0),
+        count: 72,
+        stepMin: 60,
+        artist: 4,
+      },
+    ];
+    let idx = 0;
+    for (const w of windows) {
+      for (let k = 0; k < w.count; k++) {
+        const ts = new Date(w.start + k * w.stepMin * 60_000).toISOString();
+        if (w.artist === 4) {
+          rows.push({
+            ts,
+            ms_played: 240_000,
+            episode_name: `Episode ${idx}`,
+            episode_show_name: 'Show Alpha',
+            spotify_episode_uri: `spotify:episode:${id(500 + idx)}`,
+            skipped: false,
+            conn_country: 'US',
+          });
+        } else if (w.artist === 2) {
+          // First play uses the plain track without image, subsequent plays use the track with album cover
+          const useArt = k >= 2;
+          rows.push({
+            ts,
+            ms_played: 120_000 + (idx % 5) * 10_000,
+            master_metadata_track_name: useArt
+              ? 'Track 2 Art'
+              : 'Track 2 Plain',
+            master_metadata_album_artist_name: 'Artist 2',
+            master_metadata_album_album_name: useArt
+              ? 'Album 2 Art'
+              : 'Album 2 Plain',
+            spotify_track_uri: `spotify:track:${id(useArt ? 123 : 102)}`,
+            skipped: false,
+            conn_country: 'US',
+          });
+        } else {
+          rows.push({
+            ts,
+            ms_played: 120_000 + (idx % 5) * 10_000,
+            master_metadata_track_name: `Track ${w.artist}`,
+            master_metadata_album_artist_name: `Artist ${w.artist}`,
+            master_metadata_album_album_name: `Album ${w.artist}`,
+            spotify_track_uri: `spotify:track:${id(100 + w.artist)}`,
+            skipped: false,
+            conn_country: 'US',
+          });
+        }
+        idx++;
+      }
+    }
+    importHistory(db, 'eras-parity.json', rows);
+
+    const analytics = createAnalytics(db);
+    const catalog = createCatalog(db);
+    const eras = createListeningStoriesEras(db, analytics, catalog);
+
+    for (const tz of [
+      'UTC',
+      'America/New_York',
+      'Pacific/Kiritimati',
+      'Etc/GMT+12',
+    ]) {
+      const f = filter(`timezone=${encodeURIComponent(tz)}`);
+      const actual = eras(f);
+
+      // Independent row-by-row reference starting from index 0 and resolving artwork via resolveBatch.
+      const {
+        data,
+        rows: dataRows,
+        first,
+        last,
+        start,
+      } = loadStoryWindow(analytics, f);
+      const profiles = artistProfileMap(db);
+      const monthData = new Map<
+        string,
+        { artists: Values; events: number; ms: number; days: Set<string> }
+      >();
+      const musicArtists = new Map<string, string>();
+      let firstEligible = -1;
+      for (let i = 0; i < dataRows.length; i++) {
+        const row = dataRows[i];
+        const day = data.local(row.occurred_at).day;
+        const month = day.slice(0, 7);
+        if (start && month < start) continue;
+        if (firstEligible === -1) firstEligible = i;
+        const artist = data.resolveArtist(row);
+        const ms = row.ms_played ?? 0;
+        if (row.content_type === 'music' && !musicArtists.has(artist.key))
+          musicArtists.set(artist.key, artist.name);
+        let bucket = monthData.get(month);
+        if (!bucket) {
+          bucket = { artists: new Map(), events: 0, ms: 0, days: new Set() };
+          monthData.set(month, bucket);
+        }
+        bucket.events++;
+        bucket.ms += ms;
+        bucket.days.add(day);
+        add(bucket.artists, artist.key, artist.name, 1, ms);
+      }
+      const turningMonths = [];
+      const refMonths = [];
+      const leaderKeys = new Set<string>();
+      for (const month of windowMonths(start, last)) {
+        const b = monthData.get(month) ?? {
+          artists: new Map(),
+          events: 0,
+          ms: 0,
+          days: new Set(),
+        };
+        const partial = isPartialMonth(month, first, last);
+        const leaders = topValues(b.artists, b.events, b.ms, 6);
+        if (leaders[0]) leaderKeys.add(leaders[0].key);
+        turningMonths.push({
+          month,
+          events: b.events,
+          measured_ms: b.ms,
+          supported: isSupportedMonth(partial, b.events, b.days.size),
+          artists: b.artists,
+        });
+        refMonths.push({
+          month,
+          events: b.events,
+          measured_ms: b.ms,
+          leaders,
+        });
+      }
+      const turning_points = selectTurningPointIndices(turningMonths).map(
+        ({ month }) => ({ month }),
+      );
+      const cuts = new Set(turning_points.map((p) => p.month));
+      let eraTotals = new Map<string, number>();
+      const flushEraLeader = () => {
+        let bestKey = '';
+        let bestEvents = -1;
+        for (const [key, events] of eraTotals) {
+          if (events > bestEvents || (events === bestEvents && key < bestKey)) {
+            bestKey = key;
+            bestEvents = events;
+          }
+        }
+        if (bestKey) leaderKeys.add(bestKey);
+        eraTotals = new Map();
+      };
+      for (const m of refMonths) {
+        if (cuts.has(m.month)) flushEraLeader();
+        for (const leader of m.leaders) {
+          eraTotals.set(
+            leader.key,
+            (eraTotals.get(leader.key) ?? 0) + leader.events,
+          );
+        }
+      }
+      flushEraLeader();
+      const boundedKeys = [...leaderKeys]
+        .map((key) => 'artist:' + key)
+        .slice(0, 4096);
+      const resolvedMedia = boundedKeys.length
+        ? createStoryArtwork(catalog, profiles).resolveBatch({
+            keys: boundedKeys,
+            rows: dataRows,
+            startIndex: firstEligible,
+            artistNames: musicArtists,
+            resolveArtistKey: (row) => data.resolveArtist(row).key,
+            includePlaceholders: true,
+          })
+        : {};
+      const refMedia = Object.fromEntries(
+        Object.entries(resolvedMedia).filter(([, item]) => item.image !== null),
+      );
+      const expected = {
+        from: first,
+        to: last,
+        era_names: listEraNames(db),
+        months: refMonths,
+        turning_points,
+        media: refMedia,
+      };
+      deepStrictEqual(actual, expected);
+
+      // Verify specific artwork fallback & hidden-override semantics
+      expect(actual.media['artist:artist 0']?.image).toBe(
+        'https://i.scdn.co/image/artist0',
+      );
+      expect(actual.media['artist:artist 0']?.artwork_kind).toBe('artist');
+      expect(actual.media['artist:artist 1']).toBeUndefined();
+      expect(actual.media['artist:artist 2']?.image).toBe(
+        'https://i.scdn.co/image/album2fallback',
+      );
+      expect(actual.media['artist:artist 2']?.artwork_kind).toBe('album');
+      expect(actual.media['artist:artist 3']).toBeUndefined();
+      expect(actual.media['artist:show alpha']).toBeUndefined();
+    }
+  } finally {
+    db.close();
+  }
+});
+
+test('createListeningStoriesEras caches day bounds, seeks truncated windows, and calls resolveArtist at most once per eligible row', () => {
+  const db = openDatabase(':memory:');
+  try {
+    const id = (n: number) => String(n).padStart(22, 'S');
+    // Seed one track with artwork so art.canFallback is true, while leaving Artist 0 without any artwork
+    // (previously this forced resolveBatch to rescan all eligible music rows).
+    ingestSpotifyCatalog(db, 'track', {
+      id: id(101),
+      name: 'Track 1',
+      artists: [{ id: id(2), name: 'Artist 1' }],
+      album: {
+        id: id(201),
+        name: 'Album 1',
+        artists: [{ id: id(2), name: 'Artist 1' }],
+        images: [{ url: 'https://i.scdn.co/image/album1' }],
+      },
+    });
+
+    const rows = [];
+    // 120 pre-window plays in 2001-2004 (outside the 240-month window ending 2025-03)
+    const preWindowStart = Date.UTC(2001, 0, 1, 10, 0, 0);
+    for (let i = 0; i < 120; i++) {
+      rows.push({
+        ts: new Date(preWindowStart + i * 7 * 86_400_000).toISOString(),
+        ms_played: 120_000,
+        master_metadata_track_name: 'Old Song',
+        master_metadata_album_artist_name: 'Old Artist',
+        master_metadata_album_album_name: 'Old Album',
+        spotify_track_uri: `spotify:track:${id(999)}`,
+        skipped: false,
+        conn_country: 'US',
+      });
+    }
+    // 480 in-window plays across 10 days (48 plays/day, 30 min apart)
+    const inWindowStart = Date.UTC(2025, 2, 5, 0, 15, 0);
+    const inWindowCount = 480;
+    for (let i = 0; i < inWindowCount; i++) {
+      const a = i % 3 === 0 ? 0 : 1;
+      rows.push({
+        ts: new Date(inWindowStart + i * 30 * 60_000).toISOString(),
+        ms_played: 150_000,
+        master_metadata_track_name: `Track ${a}`,
+        master_metadata_album_artist_name: `Artist ${a}`,
+        master_metadata_album_album_name: `Album ${a}`,
+        spotify_track_uri: `spotify:track:${id(100 + a)}`,
+        skipped: false,
+        conn_country: 'US',
+      });
+    }
+    importHistory(db, 'eras-spy.json', rows);
+
+    const baseAnalytics = createAnalytics(db);
+    let localCalls = 0;
+    let resolveArtistCalls = 0;
+    const spyAnalytics: ReturnType<typeof createAnalytics> = {
+      ...baseAnalytics,
+      exploreData: (f) => {
+        const d = baseAnalytics.exploreData(f);
+        const origLocal = d.local;
+        const origResolveArtist = d.resolveArtist;
+        return {
+          ...d,
+          local: (ts: number) => {
+            localCalls++;
+            return origLocal(ts);
+          },
+          resolveArtist: (row) => {
+            resolveArtistCalls++;
+            return origResolveArtist(row);
+          },
+        };
+      },
+    };
+
+    const eras = createListeningStoriesEras(
+      db,
+      spyAnalytics,
+      createCatalog(db),
+    );
+
+    // UTC: exact day bounds + lowerBound skips all 120 pre-window rows + single-pass artwork
+    const utcResult = eras(filter('timezone=UTC'));
+    expect(localCalls).toBeLessThan(30);
+    expect(resolveArtistCalls).toBe(inWindowCount);
+    expect(utcResult.media['artist:artist 1']?.image).toBe(
+      'https://i.scdn.co/image/album1',
+    );
+    expect(utcResult.media['artist:artist 0']).toBeUndefined();
+
+    // America/New_York: daytime probes skip most rows + lowerBound skips pre-window rows + single-pass artwork
+    localCalls = 0;
+    resolveArtistCalls = 0;
+    const nyResult = eras(filter('timezone=America/New_York'));
+    expect(localCalls).toBeLessThan(inWindowCount * 0.45);
+    expect(resolveArtistCalls).toBe(inWindowCount);
+    expect(nyResult.media['artist:artist 1']?.image).toBe(
+      'https://i.scdn.co/image/album1',
+    );
   } finally {
     db.close();
   }

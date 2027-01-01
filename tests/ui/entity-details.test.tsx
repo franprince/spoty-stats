@@ -2,6 +2,7 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { installAnalyticsFreshness } from '../../src/analytics-freshness';
 import { EntityDetails } from '../../src/components/EntityDetails';
 import {
   EntityDetailsProvider,
@@ -353,6 +354,92 @@ it('lists the eras it led at once when the shelf is already loaded', async () =>
       url.startsWith('/api/listening-stories'),
     ),
   ).toBe(false);
+});
+
+it('ignores an invalidated Stories cache entry, stays closed until clicked, and fetches fresh eras on click', async () => {
+  const user = userEvent.setup();
+  const updatedStories = {
+    ...STORIES,
+    era_names: [
+      ...STORIES.era_names,
+      { month: '2025-06', name: 'Summer synth', updated_at: '' },
+    ],
+  };
+  const fetcher = serve({
+    '/api/entity': ARTIST,
+    '/api/listening-stories/eras': updatedStories,
+    '/api/chapters': { chapters: [] },
+  });
+  const client = createQueryClient();
+  const stop = installAnalyticsFreshness(client);
+  try {
+    client.setQueryData(['listening-stories', ALL], STORIES);
+    await client.invalidateQueries({ queryKey: ['listening-stories'] });
+    expect(
+      client.getQueryState(['listening-stories', ALL])?.isInvalidated,
+    ).toBe(true);
+
+    open({ client });
+    const find = await screen.findByRole('button', {
+      name: 'Find its eras on the shelf',
+    });
+    expect(
+      fetcher.mock.calls.some(([url]) =>
+        url.startsWith('/api/listening-stories'),
+      ),
+    ).toBe(false);
+
+    await user.click(find);
+    const eras = (
+      await screen.findByRole('heading', { name: 'Eras it led on the shelf' })
+    ).closest('section')!;
+    expect(
+      await within(eras).findByText('Beta led 1 record of the shelf’s 3.'),
+    ).toBeInTheDocument();
+    expect(within(eras).getByText('Summer synth')).toBeInTheDocument();
+    expect(fetcher).toHaveBeenCalledWith(
+      `/api/listening-stories/eras?${ALL}`,
+      expect.anything(),
+    );
+  } finally {
+    stop();
+  }
+});
+
+it('still auto-enables and refetches when the eras cache entry itself is invalidated', async () => {
+  const updatedStories = {
+    ...STORIES,
+    era_names: [
+      ...STORIES.era_names,
+      { month: '2025-06', name: 'Summer synth', updated_at: '' },
+    ],
+  };
+  const fetcher = serve({
+    '/api/entity': ARTIST,
+    '/api/listening-stories/eras': updatedStories,
+    '/api/chapters': { chapters: [] },
+  });
+  const client = createQueryClient();
+  const stop = installAnalyticsFreshness(client);
+  try {
+    client.setQueryData(['listening-stories', ALL, 'eras'], STORIES);
+    await client.invalidateQueries({ queryKey: ['listening-stories'] });
+    expect(
+      client.getQueryState(['listening-stories', ALL, 'eras'])?.isInvalidated,
+    ).toBe(true);
+
+    open({ client });
+    const eras = (
+      await screen.findByRole('heading', { name: 'Eras it led on the shelf' })
+    ).closest('section')!;
+    expect(await within(eras).findByText('Summer synth')).toBeInTheDocument();
+    expect(fetcher).toHaveBeenCalledWith(
+      `/api/listening-stories/eras?${ALL}`,
+      expect.anything(),
+    );
+  } finally {
+    stop();
+  }
 });
 
 it('asks before loading the shelf, and says so when the artist led none', async () => {

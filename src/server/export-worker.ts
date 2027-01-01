@@ -304,9 +304,19 @@ export function selectCatalog(db: Database, keys: CatalogSelectionKeys) {
   };
 }
 
+export const SELECTED_OBSERVATIONS_DDL =
+  'CREATE TEMP TABLE selected_observations (obs_rowid INTEGER PRIMARY KEY, id TEXT NOT NULL)';
+
+export function openExportDatabase(databasePath: string): Database {
+  const db = new Database(databasePath, { readonly: true, strict: true });
+  db.run('PRAGMA busy_timeout=5000; BEGIN');
+  return db;
+}
+
 export interface PartialExportQueries {
   fromClause: string;
   parameters: (number | string)[];
+  materialize: string | null;
   metadata: string;
   observations: string;
   imports: string;
@@ -321,7 +331,7 @@ export function buildPartialExportQueries(
 ): PartialExportQueries {
   const useArrivals = filters.incremental && checkpoint > 0;
   const fromClause = useArrivals
-    ? 'observations o JOIN observation_arrivals a ON a.observation_id=o.id'
+    ? 'observation_arrivals a CROSS JOIN observations o ON o.id=a.observation_id'
     : 'observations o';
   const clauses: string[] = [];
   const parameters: (number | string)[] = [];
@@ -342,15 +352,14 @@ export function buildPartialExportQueries(
     parameters.push(Date.parse(filters.to + 'T00:00:00Z') + 86400000);
   }
   const whereSql = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
-  const metadata = `SELECT o.content_type,o.uri,o.title,o.artist,o.occurred_at
-     FROM ${fromClause}
-     ${whereSql}`;
 
   if (clauses.length === 0) {
     return {
       fromClause,
       parameters,
-      metadata,
+      materialize: null,
+      metadata: `SELECT o.content_type,o.uri,o.title,o.artist,o.occurred_at
+        FROM ${fromClause}`,
       observations: 'SELECT o.* FROM observations o ORDER BY o.id',
       imports: `SELECT * FROM imports WHERE id IN (
         SELECT import_id FROM import_observations
@@ -368,32 +377,31 @@ export function buildPartialExportQueries(
   return {
     fromClause,
     parameters,
-    metadata,
-    observations: `WITH selected AS MATERIALIZED (
-        SELECT o.* FROM ${fromClause} ${whereSql}
-      )
-      SELECT * FROM selected ORDER BY id`,
-    imports: `WITH selected AS MATERIALIZED (
-        SELECT o.id FROM ${fromClause} ${whereSql}
-      )
-      SELECT * FROM imports WHERE id IN (
-        SELECT io.import_id FROM selected o CROSS JOIN import_observations io ON io.observation_id=o.id
-        UNION SELECT s.import_id FROM selected o CROSS JOIN source_records s ON s.observation_id=o.id
-      ) ORDER BY id`,
-    importObservations: `WITH selected AS MATERIALIZED (
-        SELECT o.id FROM ${fromClause} ${whereSql}
-      )
-      SELECT io.* FROM selected o
-      CROSS JOIN import_observations io ON io.observation_id=o.id
+    materialize: `INSERT INTO temp.selected_observations (obs_rowid,id)
+      SELECT o.rowid,o.id FROM ${fromClause} ${whereSql}`,
+    metadata: `SELECT o.content_type,o.uri,o.title,o.artist,o.occurred_at
+      FROM temp.selected_observations s
+      CROSS JOIN observations o ON o.rowid=s.obs_rowid`,
+    observations: `SELECT o.*
+      FROM temp.selected_observations s
+      CROSS JOIN observations o ON o.rowid=s.obs_rowid
+      ORDER BY o.id`,
+    imports: `SELECT * FROM imports WHERE id IN (
+      SELECT io.import_id FROM temp.selected_observations s
+      CROSS JOIN import_observations io ON io.observation_id=s.id
+      UNION SELECT sr.import_id FROM temp.selected_observations s
+      CROSS JOIN source_records sr ON sr.observation_id=s.id
+    ) ORDER BY id`,
+    importObservations: `SELECT io.*
+      FROM temp.selected_observations s
+      CROSS JOIN import_observations io ON io.observation_id=s.id
       ORDER BY io.import_id,io.observation_id`,
-    sourceRecords: `WITH selected AS MATERIALIZED (
-        SELECT o.id,o.raw_json FROM ${fromClause} ${whereSql}
-      )
-      SELECT s.import_id,s.row_number,s.observation_id,
-        CASE WHEN s.raw_json=o.raw_json THEN NULL ELSE s.raw_json END AS raw_json
-      FROM selected o
-      CROSS JOIN source_records s ON s.observation_id=o.id
-      ORDER BY s.import_id,s.row_number`,
+    sourceRecords: `SELECT sr.import_id,sr.row_number,sr.observation_id,
+        CASE WHEN sr.raw_json=o.raw_json THEN NULL ELSE sr.raw_json END AS raw_json
+      FROM temp.selected_observations s
+      CROSS JOIN observations o ON o.rowid=s.obs_rowid
+      CROSS JOIN source_records sr ON sr.observation_id=s.id
+      ORDER BY sr.import_id,sr.row_number`,
   };
 }
 
@@ -445,7 +453,7 @@ function collectMetadataKeys(
   };
 }
 
-async function streamPartialExport(
+export async function streamPartialExport(
   db: Database,
   filters: ArchiveExportFilters,
   checkpointKey: string,
@@ -469,7 +477,14 @@ async function streamPartialExport(
   if (!Number.isSafeInteger(checkpoint) || checkpoint < 0)
     throw new Error('Invalid export checkpoint.');
   const queries = buildPartialExportQueries(filters, checkpoint, watermark);
-  const keys = collectMetadataKeys(db, queries.metadata, queries.parameters);
+  if (queries.materialize) {
+    db.run('DROP TABLE IF EXISTS temp.selected_observations');
+    db.run(SELECTED_OBSERVATIONS_DDL);
+    db.query(queries.materialize).run(...queries.parameters);
+  }
+  db.run('PRAGMA query_only=ON');
+  const queryParams = queries.materialize ? [] : queries.parameters;
+  const keys = collectMetadataKeys(db, queries.metadata, queryParams);
 
   const header = {
     format: 'spoty-stats-archive',
@@ -501,17 +516,12 @@ async function streamPartialExport(
     writer,
     db,
     queries.observations,
-    queries.parameters,
+    queryParams,
   );
 
   const wImports = writer.write(',"imports":');
   if (wImports) await wImports;
-  await writeJsonArrayFromQuery(
-    writer,
-    db,
-    queries.imports,
-    queries.parameters,
-  );
+  await writeJsonArrayFromQuery(writer, db, queries.imports, queryParams);
 
   const wLinks = writer.write(',"import_observations":');
   if (wLinks) await wLinks;
@@ -519,17 +529,12 @@ async function streamPartialExport(
     writer,
     db,
     queries.importObservations,
-    queries.parameters,
+    queryParams,
   );
 
   const wSources = writer.write(',"source_records":');
   if (wSources) await wSources;
-  await writeJsonArrayFromQuery(
-    writer,
-    db,
-    queries.sourceRecords,
-    queries.parameters,
-  );
+  await writeJsonArrayFromQuery(writer, db, queries.sourceRecords, queryParams);
 
   const wEnd = writer.write(',"rejected_records":[]}');
   if (wEnd) await wEnd;
@@ -551,8 +556,7 @@ if (import.meta.main) {
     const maxBytes = Number(limit);
     if (!Number.isSafeInteger(maxBytes) || maxBytes < 1)
       throw new Error('The export storage limit has been reached.');
-    db = new Database(databasePath, { readonly: true, strict: true });
-    db.run('PRAGMA query_only=ON; PRAGMA busy_timeout=5000; BEGIN');
+    db = openExportDatabase(databasePath);
     let bytes = 0;
     const writeFileChunk = (chunk: string) => {
       const buf = Buffer.from(chunk, 'utf8');

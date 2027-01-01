@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { onlineManager } from '@tanstack/react-query';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
@@ -188,6 +189,9 @@ it('searches the list, hides the empty table with recovery actions, and updates 
   ).toBeInTheDocument();
   expect(screen.getByText('0 results for “missing”')).toBeInTheDocument();
   expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  expect(
+    screen.queryByText(/Open a name for listening details/),
+  ).not.toBeInTheDocument();
   // Clicking the empty-state Clear search button restores the list at once.
   const emptySection = screen
     .getByRole('heading', { name: 'No rankings match “missing”' })
@@ -373,11 +377,23 @@ it('offers a retry when a page cannot be loaded', async () => {
   );
   expect(fetcher).toHaveBeenCalledTimes(6);
   expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  expect(screen.getByLabelText('Search these rankings')).toBeInTheDocument();
+  expect(screen.getByRole('group', { name: 'Rank by' })).toBeInTheDocument();
+  expect(screen.queryByText('Counting results…')).not.toBeInTheDocument();
+  expect(document.querySelector('.ranking-count')).toBeNull();
+  expect(
+    screen.queryByText(/Open a name for listening details/),
+  ).not.toBeInTheDocument();
   failing = false;
   await user.click(button('Try again'));
   await waitFor(() => expect(rows()[0]).toBe('01'));
   expect(rows()).toHaveLength(50);
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(screen.getByLabelText('Search these rankings')).toBeInTheDocument();
+  expect(screen.getByText('130 results')).toBeInTheDocument();
+  expect(
+    screen.getByText(/Open a name for listening details/),
+  ).toBeInTheDocument();
 });
 
 it('steps back to the last page when the ranking shrinks underneath it', async () => {
@@ -890,4 +906,119 @@ it('recovers automatically from a gateway timeout while preserving the selected 
     release();
     window.history.replaceState(null, '', '/');
   }
+});
+
+it('omits counting placeholder and table footer while keeping controls mounted when paused offline without data', async () => {
+  const user = userEvent.setup();
+  serve(archive);
+  mount(archive);
+  await screen.findByRole('table');
+  expect(
+    screen.getByText(/Open a name for listening details/),
+  ).toBeInTheDocument();
+
+  onlineManager.setOnline(false);
+  try {
+    // Switching kind discards placeholderData so shown becomes undefined while paused offline.
+    await user.click(
+      screen.getByRole('button', { name: 'artists', exact: true }),
+    );
+    expect(
+      await screen.findByText('Waiting for a connection.'),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Search these rankings')).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Rank by' })).toBeInTheDocument();
+    expect(screen.queryByText('Counting results…')).not.toBeInTheDocument();
+    expect(document.querySelector('.ranking-count')).toBeNull();
+    expect(
+      screen.queryByText(/Open a name for listening details/),
+    ).not.toBeInTheDocument();
+  } finally {
+    onlineManager.setOnline(true);
+  }
+});
+
+it('keeps the measure control mounted and focused on measure-switch errors so users can return to the previous measure', async () => {
+  setTopUrl('tracks');
+  const user = userEvent.setup();
+  const lists = measureSwitchLists();
+  const fetcher = serveSortable(lists);
+  const base = fetcher.getMockImplementation()!;
+  fetcher.mockImplementation(async (url: string) =>
+    url.includes('sort=measured_time')
+      ? Response.json({ error: 'Measure unavailable.' }, { status: 500 })
+      : base(url),
+  );
+
+  try {
+    mount(lists);
+    const table = await screen.findByRole('table');
+    expect(within(table).getByText('Short Hit')).toBeInTheDocument();
+
+    const measured = measureBtn('Measured time');
+    await user.click(measured);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "Couldn't load these results.Measure unavailable.",
+    );
+    expect(measureBtn('Measured time')).toBe(measured);
+    expect(measured).toHaveAttribute('aria-pressed', 'true');
+    expect(measured).toHaveFocus();
+    expect(screen.queryByText('Counting results…')).not.toBeInTheDocument();
+    expect(document.querySelector('.ranking-count')).toBeNull();
+    expect(
+      screen.queryByText(/Open a name for listening details/),
+    ).not.toBeInTheDocument();
+
+    const listensBtn = measureBtn('Listens');
+    await user.click(listensBtn);
+    const recoveredTable = await screen.findByRole('table');
+    expect(within(recoveredTable).getByText('Short Hit')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(listensBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(listensBtn).toHaveFocus();
+    expect(screen.getByText('2 results')).toBeInTheDocument();
+    expect(
+      screen.getByText(/Open a name for listening details/),
+    ).toBeInTheDocument();
+  } finally {
+    window.history.replaceState(null, '', '/');
+  }
+});
+
+it('keeps the search input mounted and focused on search errors so users can clear the term and recover the list', async () => {
+  const user = userEvent.setup();
+  serve(archive, (url) =>
+    url.searchParams.get('search') === 'broken'
+      ? Response.json({ error: 'Search failed.' }, { status: 500 })
+      : undefined,
+  );
+  mount(archive);
+  await screen.findByRole('table');
+
+  const input = search();
+  await user.type(input, 'broken');
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    "Couldn't load these results.Search failed.",
+  );
+  expect(search()).toBe(input);
+  expect(input).toHaveValue('broken');
+  expect(input).toHaveFocus();
+  expect(screen.queryByText('Counting results…')).not.toBeInTheDocument();
+  expect(document.querySelector('.ranking-count')).toBeNull();
+  expect(
+    screen.queryByText(/Open a name for listening details/),
+  ).not.toBeInTheDocument();
+
+  await user.clear(input);
+  const recoveredTable = await screen.findByRole('table');
+  expect(within(recoveredTable).getByText('Favorite song')).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(search()).toBe(input);
+  expect(input).toHaveFocus();
+  expect(screen.getByText('1 result')).toBeInTheDocument();
+  expect(
+    screen.getByText(/Open a name for listening details/),
+  ).toBeInTheDocument();
 });

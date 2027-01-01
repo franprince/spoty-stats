@@ -1418,3 +1418,196 @@ test('genres and decades responses include the resolved period window', () => {
     to: null,
   });
 });
+
+test('warm-stamp filter switches reuse cached metadata lookups and stamp updates invalidate all caches', () => {
+  current = memory();
+  importHistory(current, 'history.json', [
+    play(1, 'Alpha', { ts: '2025-01-05T10:00:00Z', ms_played: 180_000 }),
+    play(1, 'Alpha', { ts: '2025-02-05T10:00:00Z', ms_played: 15_000 }),
+    // Local URI exercises trackByTitle and local-URI genre fallback cache.
+    play(2, 'Beta', {
+      ts: '2025-01-10T10:00:00Z',
+      ms_played: 200_000,
+      spotify_track_uri: 'local:music:beta:song-2',
+    }),
+    // Undated track exercises fallback albumYears cache.
+    play(3, 'Gamma', {
+      ts: '2025-01-15T10:00:00Z',
+      ms_played: 150_000,
+      master_metadata_album_album_name: 'Album 30',
+    }),
+    // Unmatched artist/track stays Unknown.
+    play(4, 'Delta', { ts: '2025-01-20T10:00:00Z', ms_played: 90_000 }),
+  ]);
+
+  const { catalog, counts, reset } = createCountingCatalog(current);
+  const analytics = createAnalytics(current);
+  const rankings = createMetadataRankings(
+    current,
+    analytics,
+    Date.now,
+    catalog,
+  );
+  const query = (
+    kind: MetadataRankingKind,
+    filterQuery = '',
+    sort: 'events' | 'measured_time' = 'events',
+  ) =>
+    rankings(filters(filterQuery), {
+      ...parseRankingRequest(new URLSearchParams({ kind, sort })),
+      kind,
+    });
+
+  // Empty catalog: snapshot once per kind, then 0 extra snapshots on filter switches.
+  expect((query('decades') as DecadeRankingPage).items).toEqual([]);
+  expect(counts.snapshot).toBe(1);
+  expect(counts.snapshotFind).toBe(0);
+  expect(counts.directFind).toBe(0);
+  reset();
+  expect(
+    (query('decades', '&minimum_ms=30000') as DecadeRankingPage).items,
+  ).toEqual([]);
+  expect(counts.snapshot).toBe(0);
+  expect(counts.snapshotFind).toBe(0);
+  expect(counts.directFind).toBe(0);
+
+  // Populate catalog: stamp changes and invalidates empty-catalog caches.
+  artist(1, 'Alpha', ['rock', 'pop']);
+  artist(2, 'Beta', ['jazz']);
+  artist(3, 'Gamma', ['ambient']);
+  savedTrack(1, '1999-05-01', 'day', [{ id: id(1, 'a'), name: 'Alpha' }]);
+  savedTrack(2, '2004-08-12', 'day', [{ id: id(2, 'a'), name: 'Beta' }]);
+  savedTrack(3, null, null, [{ id: id(3, 'a'), name: 'Gamma' }]);
+  savedTrack(30, '1985-03-01', 'day', [{ id: id(3, 'a'), name: 'Gamma' }], 30);
+  reset();
+
+  // Cold genres query snapshots once and populates caches.
+  const gAll = query('genres') as GenreRankingPage;
+  expect(gAll.items.map((item) => [item.name, item.count])).toEqual([
+    ['jazz', 1],
+    ['ambient', 1],
+    ['pop', 1],
+    ['rock', 1],
+  ]);
+  expect(counts.snapshot).toBe(1);
+  expect(counts.directFind).toBe(0);
+  expect(counts.snapshotFind).toBeGreaterThan(0);
+  reset();
+
+  // Warm-stamp filter switches for genres perform zero extra catalog lookups.
+  const gMin = query('genres', '&minimum_ms=30000') as GenreRankingPage;
+  const gJan = query(
+    'genres',
+    '&range=custom&from=2025-01-01&to=2025-01-31',
+  ) as GenreRankingPage;
+  const gFeb = query(
+    'genres',
+    '&range=custom&from=2025-02-01&to=2025-02-28',
+    'measured_time',
+  ) as GenreRankingPage;
+  expect(counts.snapshot).toBe(0);
+  expect(counts.directFind).toBe(0);
+  expect(counts.snapshotFind).toBe(0);
+  expect(gMin.items.map((item) => [item.name, item.count])).toEqual([
+    ['jazz', 1],
+    ['ambient', 1],
+    ['pop', 0.5],
+    ['rock', 0.5],
+  ]);
+  expect(gJan.items.map((item) => [item.name, item.count])).toEqual([
+    ['jazz', 1],
+    ['ambient', 1],
+    ['pop', 0.5],
+    ['rock', 0.5],
+  ]);
+  expect(gFeb.items.map((item) => [item.name, item.count])).toEqual([
+    ['pop', 0.5],
+    ['rock', 0.5],
+  ]);
+
+  // Cold decades query snapshots once (lazy per kind) and populates release-year maps.
+  const dAll = query('decades') as DecadeRankingPage;
+  expect(dAll.items.map((item) => [item.name, item.count])).toEqual([
+    ['1990s', 2],
+    ['2000s', 1],
+    ['1980s', 1],
+  ]);
+  expect(counts.snapshot).toBe(1);
+  expect(counts.directFind).toBe(0);
+  expect(counts.snapshotFind).toBeGreaterThan(0);
+  reset();
+
+  // Warm-stamp filter switches for decades perform zero extra catalog lookups.
+  const dMin = query('decades', '&minimum_ms=30000') as DecadeRankingPage;
+  const dJan = query(
+    'decades',
+    '&range=custom&from=2025-01-01&to=2025-01-31',
+  ) as DecadeRankingPage;
+  const dFeb = query(
+    'decades',
+    '&range=custom&from=2025-02-01&to=2025-02-28',
+    'measured_time',
+  ) as DecadeRankingPage;
+  expect(counts.snapshot).toBe(0);
+  expect(counts.directFind).toBe(0);
+  expect(counts.snapshotFind).toBe(0);
+  expect(dMin.items.map((item) => [item.name, item.count])).toEqual([
+    ['2000s', 1],
+    ['1990s', 1],
+    ['1980s', 1],
+  ]);
+  expect(dJan.items.map((item) => [item.name, item.count])).toEqual([
+    ['2000s', 1],
+    ['1990s', 1],
+    ['1980s', 1],
+  ]);
+  expect(dFeb.items.map((item) => [item.name, item.count])).toEqual([
+    ['1990s', 1],
+  ]);
+
+  // Catalog revision bump invalidates both genres and decades caches.
+  artist(1, 'Alpha', ['shoegaze']);
+  mergeCatalog(
+    current,
+    'track',
+    id(1),
+    { release_date: '2015-05-01', release_date_precision: 'day' },
+    'spotify-api',
+  );
+  reset();
+
+  const gUpdated = query('genres') as GenreRankingPage;
+  expect(counts.snapshot).toBe(1);
+  expect(counts.snapshotFind).toBeGreaterThan(0);
+  expect(gUpdated.items.map((item) => [item.name, item.count])).toEqual([
+    ['shoegaze', 2],
+    ['jazz', 1],
+    ['ambient', 1],
+  ]);
+  reset();
+
+  const dUpdated = query('decades') as DecadeRankingPage;
+  expect(counts.snapshot).toBe(1);
+  expect(counts.snapshotFind).toBeGreaterThan(0);
+  expect(dUpdated.items.map((item) => [item.name, item.count])).toEqual([
+    ['2010s', 2],
+    ['2000s', 1],
+    ['1980s', 1],
+  ]);
+
+  // Artist profile revision bump invalidates cached genreAllocator.
+  const artists = createArtists(current);
+  artists.profile({
+    key: 'delta',
+    revision: artists.configuration('delta').revision,
+    id: id(2, 'a'),
+  });
+  reset();
+  const gProfiled = query('genres') as GenreRankingPage;
+  expect(counts.snapshot).toBe(1);
+  expect(gProfiled.items.map((item) => [item.name, item.count])).toEqual([
+    ['jazz', 2],
+    ['shoegaze', 2],
+    ['ambient', 1],
+  ]);
+});

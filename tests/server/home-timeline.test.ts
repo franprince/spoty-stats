@@ -866,3 +866,343 @@ test('view projections preserve parity with full and trim months and media accur
     );
   });
 });
+
+function assertMonthAndWallParity(
+  db: Database,
+  f = filters(),
+  analytics = createAnalytics(db),
+  catalog = createCatalog(db),
+  opts?: { checkMonth?: boolean },
+) {
+  const home = createHomeTimeline(db, analytics, false, catalog);
+  const full = home(f, { view: 'full' });
+
+  const wall = home(f, { view: 'wall' });
+  const expectedWallMonths = full.months.map((m) => ({
+    ...m,
+    leaders: m.leaders.slice(0, 1),
+    songs: [],
+    albums: [],
+  }));
+  const expectedWallMedia: Record<string, (typeof full.media)[string]> = {};
+  for (const m of full.months) {
+    const leader = m.leaders[0];
+    if (!leader) continue;
+    const k = 'artist:' + leader.key;
+    if (full.media[k]) expectedWallMedia[k] = full.media[k];
+  }
+  expect(wall).toEqual({
+    view: 'wall',
+    revision: full.revision,
+    period: full.period,
+    from: full.from,
+    to: full.to,
+    truncated: full.truncated,
+    months: expectedWallMonths,
+    media: expectedWallMedia,
+  });
+
+  if (opts?.checkMonth !== false) {
+    for (const m of full.months) {
+      const monthRes = home(f, { view: 'month', month: m.month });
+      const expectedMedia: Record<string, (typeof full.media)[string]> = {};
+      for (const l of m.leaders) {
+        const k = 'artist:' + l.key;
+        if (full.media[k]) expectedMedia[k] = full.media[k];
+      }
+      for (const s of m.songs) {
+        const k = 'track:' + s.key;
+        if (full.media[k]) expectedMedia[k] = full.media[k];
+      }
+      for (const a of m.albums) {
+        const k = 'album:' + a.key;
+        if (full.media[k]) expectedMedia[k] = full.media[k];
+      }
+      expect(monthRes).toEqual({
+        view: 'month',
+        revision: full.revision,
+        period: full.period,
+        from: full.from,
+        to: full.to,
+        month: m,
+        media: expectedMedia,
+      });
+    }
+    const missing = home(f, { view: 'month', month: '1999-01' });
+    expect(missing).toEqual({
+      view: 'month',
+      revision: full.revision,
+      period: full.period,
+      from: full.from,
+      to: full.to,
+      month: null,
+      media: {},
+    });
+  }
+}
+
+test('view=month and view=wall match view=full across empty and populated catalogs, silent months, and truncated archives', () => {
+  // Empty archive
+  withDb((db) => {
+    assertMonthAndWallParity(db);
+  });
+
+  // Populated catalog (artist portrait, track fallback cover, hidden override) + silent month + truncated archive (>240 months)
+  withDb((db) => {
+    const coverId = spotId(501);
+    const hiddenId = spotId(502);
+    const portraitId = spotId(503);
+    importHistory(db, 'parity-populated.json', [
+      // Pre-window row (>240 months before 2025-04)
+      track(
+        '2004-01-10',
+        'Vintage Track',
+        'Fallback Artist',
+        501,
+        'Fall Album',
+      ),
+      // 2025-01: active month
+      track('2025-01-05', 'Hit One', 'Portrait Artist', 503, 'Portrait Album'),
+      track('2025-01-06', 'Hit One', 'Portrait Artist', 503, 'Portrait Album'),
+      track('2025-01-07', 'Hidden Song', 'Hidden Artist', 502, 'Hidden Album'),
+      // 2025-02: silent month (no rows)
+      // 2025-03: active month with artist whose fallback track was in pre-window
+      track(
+        '2025-03-10',
+        'No Art Track',
+        'Fallback Artist',
+        504,
+        'Other Album',
+      ),
+      track('2025-03-11', 'Hit One', 'Portrait Artist', 503, 'Portrait Album'),
+    ]);
+    // Empty catalog first (!art.canFallback)
+    assertMonthAndWallParity(db);
+
+    // Populated catalog (art.canFallback === true)
+    const img = (id: string) => `https://i.scdn.co/image/${id}`;
+    mergeCatalog(
+      db,
+      'track',
+      coverId,
+      {
+        name: 'Vintage Track',
+        artist: 'Fallback Artist',
+        album: 'Fall Album',
+        image: img(coverId),
+      },
+      'spotify-api',
+    );
+    mergeCatalog(
+      db,
+      'artist',
+      portraitId,
+      { name: 'Portrait Artist', image: img(portraitId) },
+      'spotify-api',
+    );
+    mergeCatalog(
+      db,
+      'artist',
+      hiddenId,
+      { name: 'Hidden Artist', image: img(hiddenId) },
+      'spotify-api',
+    );
+    setImageOverride(db, 'artist', hiddenId, null);
+
+    const home = createHomeTimeline(db, createAnalytics(db), false);
+    const full = home(filters());
+    expect(full.truncated).toBe(true);
+    expect(full.months.find((m) => m.month === '2025-02')?.events).toBe(0);
+    assertMonthAndWallParity(db);
+
+    // Out-of-window truncated pre-window month returns null for view=month
+    const preWindowRes = home(filters(), { view: 'month', month: '2004-01' });
+    expect(preWindowRes.month).toBeNull();
+    expect(preWindowRes.media).toEqual({});
+  });
+});
+
+test('view=month and view=wall match view=full across non-UTC timezones and DST transitions', () => {
+  withDb((db) => {
+    importHistory(db, 'tz-dst.json', [
+      // Month boundary UTC vs America/New_York (UTC-5 / UTC-4) and Pacific/Kiritimati (UTC+14)
+      track('2025-01-31T23:30:00Z', 'Boundary 1', 'Alpha', 601, 'Alb A'),
+      track('2025-02-01T02:30:00Z', 'Boundary 2', 'Alpha', 602, 'Alb A'),
+      // US Spring forward: 2025-03-09 07:00Z
+      track('2025-03-09T06:30:00Z', 'Spring Pre', 'Beta', 603, 'Alb B'),
+      track('2025-03-09T07:30:00Z', 'Spring Post', 'Beta', 604, 'Alb B'),
+      // US Fall back: 2025-11-02 06:00Z (repeats 01:00-02:00 local)
+      track('2025-11-02T05:30:00Z', 'Fall Pre', 'Gamma', 605, 'Alb C'),
+      track('2025-11-02T06:30:00Z', 'Fall Post', 'Gamma', 606, 'Alb C'),
+      track('2025-11-02T04:30:00Z', 'Fall Early', 'Gamma', 607, 'Alb C'),
+      track('2025-11-30T23:30:00Z', 'Nov End', 'Delta', 608, 'Alb D'),
+      track('2025-12-01T01:30:00Z', 'Dec Start', 'Delta', 609, 'Alb D'),
+    ]);
+    for (const tz of [
+      'America/New_York',
+      'Pacific/Kiritimati',
+      'Pacific/Pago_Pago',
+    ]) {
+      const f = parseFilters(
+        new URLSearchParams(`range=all&timezone=${encodeURIComponent(tz)}`),
+      );
+      assertMonthAndWallParity(db, f);
+    }
+  });
+});
+
+test('view=month and view=wall match view=full for mixed music and podcast leaders', () => {
+  withDb((db) => {
+    const ep = (day: string, name: string, show: string, n: number) => ({
+      ts: `${day}T08:00:00Z`,
+      ms_played: 600000,
+      episode_name: name,
+      episode_show_name: show,
+      spotify_episode_uri: `spotify:episode:${spotId(n)}`,
+    });
+    importHistory(db, 'mixed-fastpath.json', [
+      // Hybrid Artist has a music play in Jan, only podcast plays in Feb
+      track('2025-01-10', 'Hybrid Song', 'Hybrid Artist', 701, 'Hybrid Album'),
+      ep('2025-02-01', 'Ep 1', 'Hybrid Artist', 702),
+      ep('2025-02-02', 'Ep 2', 'Hybrid Artist', 703),
+      // Podcast-only show has no music rows anywhere
+      ep('2025-02-03', 'Talk 1', 'Podcast Only Show', 704),
+    ]);
+    const f = parseFilters(
+      new URLSearchParams('range=all&content=all&timezone=UTC'),
+    );
+    assertMonthAndWallParity(db, f);
+
+    const home = createHomeTimeline(db, createAnalytics(db), false);
+    const feb = home(f, { view: 'month', month: '2025-02' });
+    expect(feb.media['artist:hybrid artist']).toBeDefined();
+    expect(feb.media['artist:podcast only show']).toBeUndefined();
+  });
+});
+
+test('view=wall matches view=full on out-of-order month rows', () => {
+  withDb((db) => {
+    importHistory(db, 'wall-ooo.json', [
+      track('2025-09-30', 'Sep Song', 'Alpha', 801),
+      track('2025-10-01', 'Oct Song 1', 'Alpha', 802),
+      track('2025-10-02', 'Oct Song 2', 'Beta', 803),
+      track('2025-10-03', 'Oct Song 3', 'Alpha', 804),
+      track('2025-10-04', 'Oct Song 4', 'Gamma', 805),
+      track('2025-10-05', 'Oct Song 5', 'Beta', 806),
+    ]);
+    assertMonthAndWallParity(
+      db,
+      filters(),
+      analyticsWithDays(db, [
+        '2025-09-30',
+        '2025-10-02',
+        '2025-10-03',
+        '2025-10-02',
+        '2025-09-30',
+        '2025-10-04',
+      ]),
+      createCatalog(db),
+      { checkMonth: false },
+    );
+  });
+});
+
+test('view=month bounds data.local calls and view=wall skips keyForTrack and albumKey', () => {
+  withDb((db) => {
+    // 12 months * 5 rows = 60 rows
+    const rows = [];
+    let n = 900;
+    for (let m = 1; m <= 12; m++) {
+      const mm = String(m).padStart(2, '0');
+      for (let d = 5; d <= 9; d++) {
+        rows.push(
+          track(
+            `2025-${mm}-0${d}`,
+            `Track ${m}-${d}`,
+            `Artist ${m}`,
+            n++,
+            `Album ${m}`,
+          ),
+        );
+      }
+    }
+    importHistory(db, 'instrumented.json', rows);
+    const baseAnalytics = createAnalytics(db);
+    let localCalls = 0;
+    let trackKeyCalls = 0;
+    let albumKeyCalls = 0;
+    const wrapped: Analytics = {
+      ...baseAnalytics,
+      exploreData(f) {
+        const d = baseAnalytics.exploreData(f);
+        const origLocal = d.local;
+        const origTrackKey = d.keyForTrack;
+        const origAlbumKey = d.albumKey ?? createAlbumKeyMemoizer();
+        return {
+          ...d,
+          local(at: number) {
+            localCalls++;
+            return origLocal(at);
+          },
+          keyForTrack(row) {
+            trackKeyCalls++;
+            return origTrackKey(row);
+          },
+          albumKey(artist: string, album: string) {
+            albumKeyCalls++;
+            return origAlbumKey(artist, album);
+          },
+        };
+      },
+    };
+    const home = createHomeTimeline(db, wrapped, false);
+    const f = filters();
+
+    // view=month on in-window month: bounded data.local calls (2 for loadStoryWindow + 5 in 2025-06)
+    localCalls = 0;
+    trackKeyCalls = 0;
+    albumKeyCalls = 0;
+    const june = home(f, { view: 'month', month: '2025-06' });
+    expect(june.month?.events).toBe(5);
+    expect(localCalls).toBeLessThanOrEqual(10);
+    expect(localCalls).toBeLessThan(rows.length);
+
+    // view=month on out-of-window month: zero calls beyond loadStoryWindow's 2 boundary calls
+    localCalls = 0;
+    trackKeyCalls = 0;
+    albumKeyCalls = 0;
+    const oow = home(f, { view: 'month', month: '2020-01' });
+    expect(oow.month).toBeNull();
+    expect(localCalls).toBe(2);
+    expect(trackKeyCalls).toBe(0);
+    expect(albumKeyCalls).toBe(0);
+
+    // view=wall: zero keyForTrack and albumKey calls
+    localCalls = 0;
+    trackKeyCalls = 0;
+    albumKeyCalls = 0;
+    const wall = home(f, { view: 'wall' });
+    expect(wall.months).toHaveLength(12);
+    expect(trackKeyCalls).toBe(0);
+    expect(albumKeyCalls).toBe(0);
+  });
+});
+
+test('single-entry cache caches view=month and view=wall results', () => {
+  withDb((db) => {
+    importHistory(db, 'cache.json', [
+      track('2025-01-05', 'Song 1', 'Alpha', 950, 'Album 1'),
+      track('2025-02-05', 'Song 2', 'Beta', 951, 'Album 2'),
+    ]);
+    const home = createHomeTimeline(db, createAnalytics(db), true);
+    const f = filters();
+
+    const m1 = home(f, { view: 'month', month: '2025-01' });
+    const m1Again = home(f, { view: 'month', month: '2025-01' });
+    expect(m1Again).toBe(m1);
+
+    const w1 = home(f, { view: 'wall' });
+    const w1Again = home(f, { view: 'wall' });
+    expect(w1Again).toBe(w1);
+  });
+});

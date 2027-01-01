@@ -1,25 +1,26 @@
 import { lazyWithRetry } from '../../lib/lazy-recovery';
+import { routeLoaders } from '../../route-prefetch';
 
 export const ImportSection = lazyWithRetry(
-  () => import('./ImportSection'),
+  routeLoaders.dataImport,
   'ImportSection',
   { key: 'data-import' },
 );
 
 export const LibrarySection = lazyWithRetry(
-  () => import('./LibrarySection'),
+  routeLoaders.dataLibrary,
   'LibrarySection',
   { key: 'data-library' },
 );
 
 export const ConnectionsSection = lazyWithRetry(
-  () => import('./ConnectionsSection'),
+  routeLoaders.dataConnections,
   'ConnectionsSection',
   { key: 'data-connections' },
 );
 
 export const AccessSection = lazyWithRetry(
-  () => import('./AccessSection'),
+  routeLoaders.dataAccess,
   'AccessSection',
   { key: 'data-access' },
 );

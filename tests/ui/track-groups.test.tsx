@@ -70,6 +70,7 @@ it('reviews members and submits only selected groups, refreshes reports, and sup
     }),
   );
   const client = await mount();
+  client.setQueryData(['archive'], { old: true });
   client.setQueryData(['report', 'all'], { old: true });
   expect(
     await screen.findByRole('checkbox', {
@@ -101,7 +102,8 @@ it('reviews members and submits only selected groups, refreshes reports, and sup
       groups: [{ key: 'fatal', members: [uri('a'), uri('b')] }],
     },
   });
-  expect(client.getQueryState(['report', 'all'])?.isInvalidated).toBe(true);
+  expect(client.getQueryState(['archive'])?.isInvalidated).toBe(true);
+  expect(client.getQueryState(['report', 'all'])?.isInvalidated).toBe(false);
   const undoTrigger = screen.getByRole('button', { name: 'Undo this group' });
   expect(undoTrigger).toHaveClass('is-destructive');
   await user.click(undoTrigger);

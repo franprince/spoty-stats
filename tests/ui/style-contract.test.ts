@@ -2306,3 +2306,55 @@ it('keeps archive-layout single-column full-width without reviving archive-wide'
     expect(read(path), path).not.toMatch(/\.archive-wide\b/);
   }
 });
+
+it('gives countdown controls, progress pill, and rack labels token-backed surface contrast over --orbit-stage', () => {
+  const decls = sheet('src/components/favorites/favorites.css').declarations;
+  const propsFor = (selector: string) =>
+    Object.fromEntries(
+      decls
+        .filter((d) => list.comma(d.selector).includes(selector))
+        .map((d) => [d.name, d.value]),
+    );
+
+  const button = propsFor('.countdown-controls .countdown-button');
+  expect(button.background).toBe(
+    'color-mix(in srgb, var(--orbit-ink) 78%, transparent)',
+  );
+  expect(button.border).toBe('1px solid var(--orbit-rule)');
+  expect(button.color).toBe('var(--orbit-cream)');
+
+  const buttonHover = propsFor('.countdown-controls .countdown-button:hover');
+  expect(buttonHover.background).toBe('var(--orbit-ink)');
+  expect(buttonHover['border-color']).toBe('var(--orbit-cream)');
+
+  const buttonPressed = propsFor(
+    ".countdown-controls .countdown-button[aria-pressed='true']",
+  );
+  expect(buttonPressed.background).toBe('var(--orbit-ink)');
+  expect(buttonPressed['border-color']).toBe('var(--countdown-a)');
+
+  const progress = propsFor('.countdown-progress');
+  expect(progress.background).toBe(
+    'color-mix(in srgb, var(--orbit-ink) 72%, transparent)',
+  );
+  expect(progress.border).toBe('1px solid var(--orbit-rule)');
+  expect(progress['border-radius']).toBe('var(--radius-pill)');
+  expect(progress.padding).toBe('var(--space-4) var(--space-12)');
+  expect(progress.color).toBe('var(--orbit-secondary)');
+
+  const place = propsFor('.top-countdown .kit-countdown-place');
+  expect(place.color).toBe('var(--orbit-secondary)');
+  expect(place['text-shadow']).toBe('0 1px 2px var(--orbit-ink)');
+
+  const stageBackgrounds = decls
+    .filter(
+      (d) =>
+        list.comma(d.selector).includes('.top-countdown .kit-countdown') &&
+        d.name === 'background',
+    )
+    .map((d) => d.value);
+  expect(stageBackgrounds.at(-1)).toContain(
+    'color-mix(in srgb, var(--orbit-ink) 60%, transparent)',
+  );
+  expect(stageBackgrounds.at(-1)).toContain('var(--orbit-stage)');
+});

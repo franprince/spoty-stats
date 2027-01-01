@@ -12,18 +12,17 @@ import {
   type ActiveFilteredViewProps,
 } from '../ui';
 import { lazyWithRetry } from '../../lib/lazy-recovery';
+import { routeLoaders } from '../../route-prefetch';
 import { EvidenceTable } from './context/EvidenceTable';
 import { ExtendedExportEmptyState } from './context/ExtendedExportEmptyState';
 import './context/context.css';
 
-const PlayStarts = lazyWithRetry(
-  () => import('./context/PlayStarts'),
-  'PlayStarts',
-  { key: 'context-play-starts' },
-);
+const PlayStarts = lazyWithRetry(routeLoaders.contextPlayStarts, 'PlayStarts', {
+  key: 'context-play-starts',
+});
 
 const PlacesDevices = lazyWithRetry(
-  () => import('./context/PlacesDevices'),
+  routeLoaders.contextPlacesDevices,
   'PlacesDevices',
   { key: 'context-places-devices' },
 );

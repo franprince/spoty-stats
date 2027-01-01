@@ -26,6 +26,7 @@ import {
   type FilteredViewProps,
 } from './ui';
 import { lazyWithRetry } from '../lib/lazy-recovery';
+import { routeLoaders } from '../route-prefetch';
 import { recoveringFromGateway } from '../lib/gateway-retry';
 import { TimeListened } from './favorites/TimeListened';
 import {
@@ -48,7 +49,7 @@ const CountdownModal = lazyWithRetry(
 );
 // Genres and decades are their own view, loaded only when one is opened.
 const MetadataRankings = lazyWithRetry(
-  () => import('./favorites/MetadataRankings'),
+  routeLoaders.rankingsMetadata,
   'MetadataRankings',
   { key: 'rankings-metadata' },
 );
@@ -335,12 +336,12 @@ function EntityRankings({
           onChange={onSearchChange}
         />
         <RankingSortControl value={sort} onChange={onSortChange} />
-        <p className="ranking-count" aria-live="polite">
-          {total === null
-            ? 'Counting results…'
-            : `${number(total)} ${total === 1 ? 'result' : 'results'}` +
+        {shown && (
+          <p className="ranking-count" aria-live="polite">
+            {`${number(shown.total)} ${shown.total === 1 ? 'result' : 'results'}` +
               (term && !stale ? ` for “${term}”` : '')}
-        </p>
+          </p>
+        )}
       </div>
       {details.notice && <p className="ui-notice">{details.notice}</p>}
       <QueryFeedback
@@ -493,10 +494,12 @@ function EntityRankings({
       {shown && (
         <RankingPagination offset={offset} total={total} onPageChange={go} />
       )}
-      <p className="ui-muted">
-        Open a name for listening details. Artwork and catalog data come from
-        your saved catalog; missing images do not affect statistics.
-      </p>
+      {shown && shown.items.length > 0 && (
+        <p className="ui-muted">
+          Open a name for listening details. Artwork and catalog data come from
+          your saved catalog; missing images do not affect statistics.
+        </p>
+      )}
       <EntityDetailsDialog
         detail={selected}
         query={query}

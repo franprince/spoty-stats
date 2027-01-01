@@ -42,6 +42,10 @@ export function ArtistOptions({
     path: `/api/artists?search=${encodeURIComponent(debouncedSearch)}`,
     enabled: groupOpen,
   });
+  const availableEntries =
+    review.data?.entries.filter(
+      (entry) => !members.some((m) => m.key === entry.key),
+    ) ?? [];
   async function save(
     path: string,
     body: Record<string, unknown>,
@@ -221,29 +225,41 @@ export function ArtistOptions({
         />
         {review.isLoading && <p role="status">Loading artist entries…</p>}
         {review.error && <p role="alert">{review.error.message}</p>}
-        <ul className="artist-members artist-search-results">
-          {review.data?.entries
-            .filter((entry) => !members.some((m) => m.key === entry.key))
-            .map((entry) => {
-              const groupedElsewhere =
-                Boolean(entry.group_key) &&
-                entry.group_key !== config.group?.key;
-              return (
-                <li key={entry.key}>
-                  <span>
-                    {entry.name} · {sentence(entry.count, 'event')}
-                  </span>
-                  <button
-                    disabled={busy || groupedElsewhere || members.length >= 100}
-                    aria-label={`Add ${entry.name}`}
-                    onClick={() => setMembers([...members, entry])}
-                  >
-                    {groupedElsewhere ? 'Already grouped' : 'Add'}
-                  </button>
-                </li>
-              );
-            })}
-        </ul>
+        {availableEntries.length > 0 && (
+          <>
+            <ul className="artist-members artist-search-results">
+              {availableEntries.map((entry) => {
+                const groupedElsewhere =
+                  Boolean(entry.group_key) &&
+                  entry.group_key !== config.group?.key;
+                return (
+                  <li key={entry.key}>
+                    <span>
+                      {entry.name} · {sentence(entry.count, 'event')}
+                    </span>
+                    <button
+                      disabled={
+                        busy || groupedElsewhere || members.length >= 100
+                      }
+                      aria-label={`Add ${entry.name}`}
+                      onClick={() => setMembers([...members, entry])}
+                    >
+                      {groupedElsewhere ? 'Already grouped' : 'Add'}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+            <p className="ui-muted artist-search-summary">
+              {sentence(
+                availableEntries.length,
+                'matching entry',
+                'matching entries',
+              )}
+              {availableEntries.length > 4 ? ' · Scroll to view more' : ''}
+            </p>
+          </>
+        )}
         {review.data && review.data.total > review.data.entries.length && (
           <p>
             Showing the first 100 matches. Refine your search to find another

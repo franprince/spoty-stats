@@ -767,3 +767,87 @@ it('aborts an in-flight artist search on unmount and when closing the disclosure
   });
   expect(inflightBeforeUnmount.signal?.aborted).toBe(true);
 });
+
+it('omits the framed search results list when zero candidates are available', async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () =>
+      Response.json({
+        total: 1,
+        entries: [config.members[0]],
+      }),
+    ),
+  );
+
+  mount();
+  await openGroup(user);
+  await waitFor(() =>
+    expect(screen.queryByRole('status')).not.toBeInTheDocument(),
+  );
+  expect(document.querySelector('ul.artist-search-results')).toBeNull();
+  expect(document.querySelector('.artist-search-summary')).toBeNull();
+});
+
+it('shows the matching count without a scroll cue for four or fewer candidates and appends a scroll cue for five or more while preserving the 100-match notice', async () => {
+  const user = userEvent.setup();
+  const makeEntries = (count: number) =>
+    Array.from({ length: count }, (_, index) => ({
+      key: `candidate-${index + 1}`,
+      name: `Candidate ${index + 1}`,
+      count: 20 - index,
+      group_key: null,
+    }));
+
+  const fetcher = vi.fn(async (path: string) => {
+    const search = new URL(path, 'http://localhost').searchParams.get('search');
+    if (search === 'one') {
+      return Response.json({ total: 1, entries: makeEntries(1) });
+    }
+    if (search === 'four') {
+      return Response.json({ total: 4, entries: makeEntries(4) });
+    }
+    if (search === 'many') {
+      return Response.json({ total: 120, entries: makeEntries(14) });
+    }
+    return Response.json({ total: 0, entries: [] });
+  });
+  vi.stubGlobal('fetch', fetcher);
+
+  mount();
+  await openGroup(user);
+  await screen.findByText('No artist entries match this search.');
+  expect(document.querySelector('ul.artist-search-results')).toBeNull();
+  expect(document.querySelector('.artist-search-summary')).toBeNull();
+
+  const searchInput = screen.getByRole('textbox', {
+    name: 'Find another artist entry',
+  });
+
+  await user.type(searchInput, 'one');
+  expect(await screen.findByText('1 matching entry')).toHaveClass(
+    'artist-search-summary',
+  );
+  expect(screen.queryByText(/Scroll to view more/)).not.toBeInTheDocument();
+
+  await user.clear(searchInput);
+  await user.type(searchInput, 'four');
+  expect(await screen.findByText('4 matching entries')).toHaveClass(
+    'artist-search-summary',
+  );
+  expect(screen.queryByText(/Scroll to view more/)).not.toBeInTheDocument();
+
+  await user.clear(searchInput);
+  await user.type(searchInput, 'many');
+  expect(
+    await screen.findByText('14 matching entries · Scroll to view more'),
+  ).toHaveClass('artist-search-summary');
+  expect(
+    screen.getByText(
+      'Showing the first 100 matches. Refine your search to find another entry.',
+    ),
+  ).toBeInTheDocument();
+  expect(document.querySelectorAll('ul.artist-search-results li')).toHaveLength(
+    14,
+  );
+});

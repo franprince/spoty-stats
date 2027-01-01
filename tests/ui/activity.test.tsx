@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { onlineManager } from '@tanstack/react-query';
 import { act, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import userEvent from '@testing-library/user-event';
@@ -769,4 +770,84 @@ it('does not show empty recovery state while placeholder rows are retained durin
     screen.getByRole('heading', { name: 'No events match “missing”' }),
   ).toBeVisible();
   expect(screen.queryByRole('table')).not.toBeInTheDocument();
+});
+
+it('omits the header event badge during loading and request errors without data, then shows it after retry', async () => {
+  const user = userEvent.setup();
+  let failing = true;
+  const fetcher = vi.fn(async () =>
+    failing
+      ? Response.json(
+          { error: 'History service unavailable.' },
+          { status: 500 },
+        )
+      : Response.json({ total: 1, items: [observation] }),
+  );
+  vi.stubGlobal('fetch', fetcher);
+
+  renderWithQuery(<Activity query="range=all" timezone="UTC" />, {
+    defaultOptions: { queries: { retry: false, gcTime: 0 } },
+  });
+
+  expect(screen.queryByText('… events')).not.toBeInTheDocument();
+  expect(document.querySelector('.ui-panel-heading .ui-badge')).toBeNull();
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    "Couldn't load these results.History service unavailable.",
+  );
+  expect(screen.queryByText('… events')).not.toBeInTheDocument();
+  expect(document.querySelector('.ui-panel-heading .ui-badge')).toBeNull();
+
+  failing = false;
+  await user.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(await screen.findByText('1 event')).toBeVisible();
+});
+
+it('omits the header event badge when paused offline without data', async () => {
+  const fetcher = vi.fn(async () =>
+    Response.json({ total: 1, items: [observation] }),
+  );
+  vi.stubGlobal('fetch', fetcher);
+
+  onlineManager.setOnline(false);
+  try {
+    renderWithQuery(<Activity query="range=all" timezone="UTC" />);
+    expect(
+      await screen.findByText('Waiting for a connection.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('… events')).not.toBeInTheDocument();
+    expect(document.querySelector('.ui-panel-heading .ui-badge')).toBeNull();
+  } finally {
+    onlineManager.setOnline(true);
+  }
+});
+
+it('omits the header event badge and hides the search field when the archive is empty', async () => {
+  let resolveHistory!: (res: Response) => void;
+  const fetcher = vi.fn(
+    () =>
+      new Promise<Response>((resolve) => {
+        resolveHistory = resolve;
+      }),
+  );
+  vi.stubGlobal('fetch', fetcher);
+
+  renderWithQuery(<Activity query="range=all" timezone="UTC" archiveEmpty />);
+
+  expect(
+    screen.getByRole('heading', { name: 'Your archive is empty' }),
+  ).toBeVisible();
+  expect(screen.queryByText('… events')).not.toBeInTheDocument();
+  expect(document.querySelector('.ui-panel-heading .ui-badge')).toBeNull();
+  expect(screen.queryByLabelText('Search history')).not.toBeInTheDocument();
+
+  await act(async () => {
+    resolveHistory(Response.json({ total: 0, items: [] }));
+  });
+  expect(
+    screen.getByRole('heading', { name: 'Your archive is empty' }),
+  ).toBeVisible();
+  expect(screen.queryByText('… events')).not.toBeInTheDocument();
+  expect(document.querySelector('.ui-panel-heading .ui-badge')).toBeNull();
+  expect(screen.queryByLabelText('Search history')).not.toBeInTheDocument();
 });

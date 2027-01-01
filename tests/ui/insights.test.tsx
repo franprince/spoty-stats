@@ -927,6 +927,87 @@ it('keeps the active pill scrolled into view on horizontally overflowing mobile 
   }
 });
 
+it('toggles overflow fade attributes on .section-index-frame as .section-index overflows and scrolls', () => {
+  const ro = stubResizeObserver();
+  const io = stubObserver();
+  const scrollTo = vi.fn();
+  render(<Insights report={report} query="content=music" />);
+
+  const frame = document.querySelector<HTMLDivElement>('.section-index-frame');
+  const nav = document.querySelector<HTMLElement>('.section-index');
+  expect(frame).toBeInTheDocument();
+  expect(frame).toHaveClass('ui-overflow-fade-frame');
+  expect(nav).toBeInTheDocument();
+  expect(frame).toContainElement(nav);
+
+  Object.defineProperty(nav!, 'scrollTo', {
+    configurable: true,
+    value: scrollTo,
+  });
+
+  const measure = (
+    scrollLeft: number,
+    clientWidth = 358,
+    scrollWidth = 546,
+  ) => {
+    Object.defineProperties(nav!, {
+      scrollLeft: { configurable: true, value: scrollLeft },
+      clientWidth: { configurable: true, value: clientWidth },
+      scrollWidth: { configurable: true, value: scrollWidth },
+    });
+    ro.trigger();
+  };
+
+  // No overflow (desktop): neither edge cue is set.
+  measure(0, 546, 546);
+  expect(frame).not.toHaveAttribute('data-more-start');
+  expect(frame).not.toHaveAttribute('data-more-end');
+
+  // Overflowing at start: only end fade is active.
+  measure(0, 358, 546);
+  expect(frame).not.toHaveAttribute('data-more-start');
+  expect(frame).toHaveAttribute('data-more-end');
+
+  // Scrolled mid-way via scroll event: both start and end fades are active.
+  Object.defineProperty(nav!, 'scrollLeft', {
+    configurable: true,
+    value: 94,
+  });
+  fireEvent.scroll(nav!);
+  expect(frame).toHaveAttribute('data-more-start');
+  expect(frame).toHaveAttribute('data-more-end');
+
+  // Scrolled to trailing edge: only start fade is active.
+  measure(188, 358, 546);
+  expect(frame).toHaveAttribute('data-more-start');
+  expect(frame).not.toHaveAttribute('data-more-end');
+
+  // Active-pill auto-scroll still works alongside the overflow observer ref.
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+    function (this: HTMLElement) {
+      const box = (left: number, width: number) =>
+        ({ left, right: left + width, width, top: 0, bottom: 40 }) as DOMRect;
+      if (this.classList.contains('section-index')) return box(0, 358);
+      if (this.getAttribute('href') === '#insights-patterns')
+        return box(-188, 80);
+      return box(0, 80);
+    },
+  );
+  try {
+    scrollTo.mockClear();
+    const patterns = document.getElementById('insights-patterns')!;
+    const evolution = document.getElementById('insights-evolution')!;
+    io.notify({ target: evolution, isIntersecting: true });
+    io.notify({ target: patterns, isIntersecting: true });
+    expect(scrollTo).toHaveBeenCalledWith({
+      left: 0,
+      behavior: 'smooth',
+    });
+  } finally {
+    vi.restoreAllMocks();
+  }
+});
+
 it('moves focus to the target section on keyboard jump so Tab continues inside that section', async () => {
   const user = userEvent.setup();
   render(<Insights report={report} query="content=music" />);

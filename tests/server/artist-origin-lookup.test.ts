@@ -1,6 +1,5 @@
-import { expect, test } from 'bun:test';
+import { afterEach, expect, test } from 'bun:test';
 import { createArtistOriginLookup } from '../../src/server/artist-origin-lookup';
-import { openDatabase } from '../../src/server/database';
 import { importHistory } from '../../src/server/importer';
 import { createAnalytics, parseFilters } from '../../src/server/analytics';
 import {
@@ -14,6 +13,9 @@ import {
   countryLabel,
   searchCountries,
 } from '../../src/shared/countries';
+import { closeDatabases, memory } from './fixtures/database';
+
+afterEach(closeDatabases);
 
 const id = '5b11f4ce-a62d-471e-81fc-a69a8278c7da';
 const artist = {
@@ -176,71 +178,63 @@ test('country catalog covers all 249 ISO_COUNTRIES with readable names, excludes
   expect(searchCountries('argentina', ['AR'])).toHaveLength(0);
   expect(searchCountries('xk')).toEqual([]);
 
-  const db = openDatabase(':memory:');
-  try {
-    // Verify every single code in COUNTRY_OPTIONS passes server validate() via saveArtistOrigin.
-    for (let i = 0; i < COUNTRY_OPTIONS.length; i += 10) {
-      const batch = COUNTRY_OPTIONS.slice(i, i + 10).map((c) => c.code);
-      const saved = saveArtistOrigin(db, {
-        artist_key: `batch-${i}`,
-        countries: batch,
-        meaning: 'origin',
-        source_url: 'https://example.org/batch',
-        note: '',
-      });
-      expect(saved.countries).toEqual([...batch].sort());
-    }
-  } finally {
-    db.close();
+  const db = memory();
+  // Verify every single code in COUNTRY_OPTIONS passes server validate() via saveArtistOrigin.
+  for (let i = 0; i < COUNTRY_OPTIONS.length; i += 10) {
+    const batch = COUNTRY_OPTIONS.slice(i, i + 10).map((c) => c.code);
+    const saved = saveArtistOrigin(db, {
+      artist_key: `batch-${i}`,
+      countries: batch,
+      meaning: 'origin',
+      source_url: 'https://example.org/batch',
+      note: '',
+    });
+    expect(saved.countries).toEqual([...batch].sort());
   }
 });
 
 test('origin artist search respects dashboard date filters and ignores non-music events', () => {
-  const db = openDatabase(':memory:');
-  try {
-    importHistory(db, 'mixed.json', [
-      {
-        ts: '2024-06-15T10:00:00Z',
-        ms_played: 180000,
-        master_metadata_track_name: 'Old Song',
-        master_metadata_album_artist_name: 'Old Artist',
-        spotify_track_uri: 'spotify:track:old',
-        skipped: false,
-      },
-      {
-        ts: '2025-02-15T10:00:00Z',
-        ms_played: 200000,
-        master_metadata_track_name: 'New Song',
-        master_metadata_album_artist_name: 'New Artist',
-        spotify_track_uri: 'spotify:track:new',
-        skipped: false,
-      },
-      {
-        ts: '2025-02-16T10:00:00Z',
-        ms_played: 600000,
-        episode_name: 'Episode 1',
-        episode_show_name: 'New Podcast Show',
-        spotify_episode_uri: 'spotify:episode:ep1',
-      },
-    ]);
-    const params = new URLSearchParams(
-      'range=custom&from=2025-01-01&to=2025-12-31&timezone=UTC&q=new&content=all',
-    );
-    const filtered = createOriginArtistSearch(db, createAnalytics(db))(
-      parseFilters(params),
-      originArtistSelection(params),
-    );
-    expect(filtered.total).toBe(1);
-    expect(filtered.artists).toEqual([
-      {
-        key: 'new artist',
-        name: 'New Artist',
-        count: 1,
-        ms: 200000,
-        rank: 1,
-      },
-    ]);
-  } finally {
-    db.close();
-  }
+  const db = memory();
+  importHistory(db, 'mixed.json', [
+    {
+      ts: '2024-06-15T10:00:00Z',
+      ms_played: 180000,
+      master_metadata_track_name: 'Old Song',
+      master_metadata_album_artist_name: 'Old Artist',
+      spotify_track_uri: 'spotify:track:old',
+      skipped: false,
+    },
+    {
+      ts: '2025-02-15T10:00:00Z',
+      ms_played: 200000,
+      master_metadata_track_name: 'New Song',
+      master_metadata_album_artist_name: 'New Artist',
+      spotify_track_uri: 'spotify:track:new',
+      skipped: false,
+    },
+    {
+      ts: '2025-02-16T10:00:00Z',
+      ms_played: 600000,
+      episode_name: 'Episode 1',
+      episode_show_name: 'New Podcast Show',
+      spotify_episode_uri: 'spotify:episode:ep1',
+    },
+  ]);
+  const params = new URLSearchParams(
+    'range=custom&from=2025-01-01&to=2025-12-31&timezone=UTC&q=new&content=all',
+  );
+  const filtered = createOriginArtistSearch(db, createAnalytics(db))(
+    parseFilters(params),
+    originArtistSelection(params),
+  );
+  expect(filtered.total).toBe(1);
+  expect(filtered.artists).toEqual([
+    {
+      key: 'new artist',
+      name: 'New Artist',
+      count: 1,
+      ms: 200000,
+      rank: 1,
+    },
+  ]);
 });

@@ -1,9 +1,14 @@
-import { expect, test } from 'bun:test';
-import { openDatabase } from '../../src/server/database';
+import { afterEach, expect, test } from 'bun:test';
 import { createAnalytics, parseFilters } from '../../src/server/analytics';
 import { importHistory } from '../../src/server/importer';
 import { monthsBefore } from '../../src/server/analytics/calendar';
-import { event as baseEvent } from './fixtures/database';
+import {
+  closeDatabases,
+  event as baseEvent,
+  memory,
+} from './fixtures/database';
+
+afterEach(closeDatabases);
 
 const event = (day: string, artist = 'Alpha') =>
   baseEvent(day + 'T10:00:00Z', artist + ' song', artist, {
@@ -18,34 +23,30 @@ test('monthsBefore clamps to the last day of shorter months', () => {
 });
 
 test('Last 12 months equals the equivalent custom range', () => {
-  const db = openDatabase(':memory:');
-  try {
-    importHistory(db, 'a.json', [
-      event('2024-06-01', 'Old'),
-      event('2025-03-14', 'Edge'),
-      event('2025-03-15', 'Inside'),
-      event('2026-03-15', 'Latest'),
-    ]);
-    const analytics = createAnalytics(db);
-    const rolling = analytics.dashboard(
-      parseFilters(new URLSearchParams('range=12m&timezone=UTC')),
-    );
-    const custom = analytics.dashboard(
-      parseFilters(
-        new URLSearchParams(
-          'range=custom&from=2025-03-15&to=2026-03-15&timezone=UTC',
-        ),
+  const db = memory();
+  importHistory(db, 'a.json', [
+    event('2024-06-01', 'Old'),
+    event('2025-03-14', 'Edge'),
+    event('2025-03-15', 'Inside'),
+    event('2026-03-15', 'Latest'),
+  ]);
+  const analytics = createAnalytics(db);
+  const rolling = analytics.dashboard(
+    parseFilters(new URLSearchParams('range=12m&timezone=UTC')),
+  );
+  const custom = analytics.dashboard(
+    parseFilters(
+      new URLSearchParams(
+        'range=custom&from=2025-03-15&to=2026-03-15&timezone=UTC',
       ),
-    );
-    expect(rolling.period).toEqual({ from: '2025-03-15', to: '2026-03-15' });
-    expect(rolling.summary).toEqual(custom.summary);
-    expect(rolling.artists.map((a) => a.key)).toEqual(
-      custom.artists.map((a) => a.key),
-    );
-    expect(analytics.dependsOnClock(rolling.filters)).toBe(false);
-  } finally {
-    db.close();
-  }
+    ),
+  );
+  expect(rolling.period).toEqual({ from: '2025-03-15', to: '2026-03-15' });
+  expect(rolling.summary).toEqual(custom.summary);
+  expect(rolling.artists.map((a) => a.key)).toEqual(
+    custom.artists.map((a) => a.key),
+  );
+  expect(analytics.dependsOnClock(rolling.filters)).toBe(false);
 });
 
 test('12m is accepted and unknown ranges are still rejected', () => {

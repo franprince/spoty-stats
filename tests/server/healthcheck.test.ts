@@ -1,6 +1,13 @@
-import { expect, test } from 'bun:test';
+import { afterEach, expect, test } from 'bun:test';
 import { openDatabase } from '../../src/server/database';
 import { createApp } from '../../src/server/http';
+import {
+  closeDatabases,
+  memory,
+  onBeforeDatabaseClose,
+} from './fixtures/database';
+
+afterEach(closeDatabases);
 
 async function probe(port: number, publicUrl = '') {
   const child = Bun.spawn([process.execPath, 'src/server/healthcheck.ts'], {
@@ -90,4 +97,28 @@ test.each([
   } finally {
     await server.stop(true);
   }
+});
+
+test('probe succeeds against a shared-fixture in-memory server and preserves host checks', async () => {
+  const db = memory();
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch: () => new Response(null, { status: 503 }),
+  });
+  onBeforeDatabaseClose(() => server.stop(true));
+  const local = `http://127.0.0.1:${server.port}`;
+  const app = createApp(db, { publicUrl: local });
+  server.reload({ fetch: app.handle });
+  expect(await probe(server.port!)).toBe(0);
+  const health = await fetch(`${local}/api/health`);
+  expect(health.status).toBe(200);
+  expect(await health.json()).toEqual({ ok: true });
+  expect(
+    (
+      await fetch(`${local}/api/health`, {
+        headers: { Host: 'untrusted.example.invalid' },
+      })
+    ).status,
+  ).toBe(403);
 });

@@ -1,4 +1,3 @@
-import { Database } from 'bun:sqlite';
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import * as calendarModule from '../../src/server/analytics/calendar';
 import {
@@ -13,23 +12,14 @@ import { lowerBound, upperBound } from '../../src/server/observation-bounds';
 import { rankSelection } from '../../src/server/analytics/rankings';
 import { buildHabitsSummary } from '../../src/server/analytics/report';
 import { artistResolver, createArtists } from '../../src/server/artists';
-import { openDatabase, readState } from '../../src/server/database';
+import { readState } from '../../src/server/database';
 import { addExclusion } from '../../src/server/exclusions';
 import { importHistory } from '../../src/server/importer';
 import { trackKey } from '../../src/server/insights';
 import type { Filters, Observation } from '../../src/shared/types';
+import { closeDatabases, memory } from './fixtures/database';
 
-const dbs: Database[] = [];
-
-afterEach(() => {
-  for (const db of dbs.splice(0)) db.close();
-});
-
-function createDb() {
-  const db = openDatabase(':memory:');
-  dbs.push(db);
-  return db;
-}
+afterEach(closeDatabases);
 
 /** Reference full-scan implementation matching the pre-optimization select(). */
 function referenceSelect(
@@ -112,7 +102,7 @@ function audiobookRecord(tsMs: number, i: number) {
 
 describe('analytics select() binary search and cached content slices', () => {
   test('matches reference full scan row-for-row across extreme timezones and DST transitions', () => {
-    const db = createDb();
+    const db = memory();
     const records: Record<string, unknown>[] = [];
     let idx = 0;
 
@@ -310,7 +300,7 @@ describe('analytics select() binary search and cached content slices', () => {
   });
 
   test('handles empty archive, minimum_ms with null ms_played, and snapshot reload invalidation', () => {
-    const db = createDb();
+    const db = memory();
     const fixedNow = Date.UTC(2025, 5, 1, 12, 0, 0);
     const analytics = createAnalytics(db, () => fixedNow);
 
@@ -405,7 +395,7 @@ describe('analytics select() binary search and cached content slices', () => {
   });
 
   test('preserves rankSelection first_observed, buildHabitsSummary first_observed_artists, and dependsOnClock', () => {
-    const db = createDb();
+    const db = memory();
     // Returning Artist first heard in 2023, heard again in May 2025.
     // New Artist first heard in May 2025.
     // Podcast Show heard in May 2025.
@@ -471,7 +461,7 @@ describe('analytics select() binary search and cached content slices', () => {
   });
 
   test('regression: narrow 28d select() does not call local() across all archive rows', () => {
-    const db = createDb();
+    const db = memory();
     const count = 4000;
     const start = Date.UTC(2016, 0, 1);
     const span = Date.UTC(2026, 0, 1) - start;
@@ -527,7 +517,7 @@ describe('analytics select() binary search and cached content slices', () => {
   });
 
   test('cached firstArtistTimestamps matches uncached scan across content slices, windows, minimum_ms, and DST timezones', () => {
-    const db = createDb();
+    const db = memory();
     // Include timestamps straddling UTC midnight and America/New_York + Europe/London DST transitions,
     // short plays (< 30s) as an artist's earliest play, and an artist name appearing in both music and podcast.
     importHistory(db, 'parity.json', [
@@ -684,7 +674,7 @@ describe('analytics select() binary search and cached content slices', () => {
   });
 
   test('invalidates cached firstArtistTimestamps after imports, exclusions, and artist group updates', () => {
-    const db = createDb();
+    const db = memory();
     const earlyUri = 'spotify:track:0000000000000000000201';
     importHistory(db, 'initial.json', [
       // Artist Old: heard in 2023 and again in May 2025
@@ -777,7 +767,7 @@ describe('analytics select() binary search and cached content slices', () => {
   });
 
   test('regression: warm firstArtistTimestamps avoids rescanning contentRows on filtered cache misses', () => {
-    const db = createDb();
+    const db = memory();
     const count = 4000;
     const start = Date.UTC(2016, 0, 1);
     const span = Date.UTC(2026, 0, 1) - start;
@@ -911,7 +901,7 @@ describe('analytics select() binary search and cached content slices', () => {
   });
 
   test('matches referenceSelect across 8 IANA timezones including midnight DST, short windows, open-ended ranges, and minimum_ms=30000', () => {
-    const db = createDb();
+    const db = memory();
     const records: Record<string, unknown>[] = [];
     let idx = 0;
 
@@ -1121,7 +1111,7 @@ describe('analytics select() binary search and cached content slices', () => {
   });
 
   test('preserves exact order when non-monotonic midnight DST boundary strips are not contiguous with the interior', () => {
-    const db = createDb();
+    const db = memory();
     const start = Date.UTC(2024, 3, 1, 0, 0);
     const end = Date.UTC(2024, 3, 10, 23, 0);
     const records: Record<string, unknown>[] = [];
@@ -1187,7 +1177,7 @@ describe('analytics select() binary search and cached content slices', () => {
   });
 
   test('regression: multi-month select() calls local() only for boundary-strip rows', () => {
-    const db = createDb();
+    const db = memory();
     const count = 5000;
     const start = Date.UTC(2023, 0, 1);
     const span = Date.UTC(2025, 0, 1) - start;
@@ -1254,7 +1244,7 @@ describe('analytics select() binary search and cached content slices', () => {
   });
 
   test('falls back to exact comparison for non-normalized overflow dates like 2024-02-31', () => {
-    const db = createDb();
+    const db = memory();
     const records: Record<string, unknown>[] = [];
     let idx = 0;
 

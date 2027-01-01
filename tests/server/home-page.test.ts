@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from 'bun:test';
 import { gunzipSync, gzipSync } from 'node:zlib';
-import { openDatabase, bumpRevision } from '../../src/server/database';
+import { bumpRevision } from '../../src/server/database';
 import { bumpCatalogRevision } from '../../src/server/catalog/storage';
 import { importHistory } from '../../src/server/importer';
 import { createApp } from '../../src/server/http';
@@ -11,15 +11,17 @@ import {
   homeTemplate,
   type HomePageCacheOptions,
 } from '../../src/server/home-page';
+import {
+  closeDatabases,
+  memory,
+  onBeforeDatabaseClose,
+} from './fixtures/database';
 
 const origin = 'http://127.0.0.1:3005';
-const cleanups: (() => void)[] = [];
-afterEach(() => {
-  for (const close of cleanups.splice(0)) close();
-});
+afterEach(closeDatabases);
 
 async function fixture(wait?: Promise<void>) {
-  const db = openDatabase(':memory:');
+  const db = memory();
   const title = 'Track </script><script>oops()</script> $&';
   importHistory(db, 'home.json', [
     {
@@ -43,10 +45,7 @@ async function fixture(wait?: Promise<void>) {
     password,
     publicUrl: origin,
   });
-  cleanups.push(() => {
-    app.close();
-    db.close();
-  });
+  onBeforeDatabaseClose(() => app.close());
   const template = homeTemplate(
     '<head></head><div id="root"></div>',
     {
@@ -200,7 +199,7 @@ async function instrumentedFixture(
     };
   } = {},
 ) {
-  const db = openDatabase(':memory:');
+  const db = memory();
   importHistory(db, 'home.json', [
     {
       ts: '2026-01-01T00:30:00Z',
@@ -236,10 +235,7 @@ async function instrumentedFixture(
     password: authInput,
     publicUrl: origin,
   });
-  cleanups.push(() => {
-    app.close();
-    db.close();
-  });
+  onBeforeDatabaseClose(() => app.close());
   const wrappedApp: Pick<typeof app, 'pageSession'> = {
     pageSession(req) {
       const session = app.pageSession(req);

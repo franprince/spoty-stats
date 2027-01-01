@@ -37,11 +37,13 @@ export function DiscoveryJourneys({
   recovery,
   selectedKey,
   onSelectKey,
+  onSearchChange,
   returnLabel,
   onReturn,
 }: ActiveFilteredViewProps & {
   selectedKey: string;
   onSelectKey: (key: string) => void;
+  onSearchChange?: (search: string) => void;
   returnLabel?: string;
   onReturn?: () => void;
 }) {
@@ -57,6 +59,9 @@ export function DiscoveryJourneys({
     setSearchForKey(debouncedSearch);
   }
   const activeKey = searchForKey === debouncedSearch ? selectedKey : '';
+  useEffect(() => {
+    onSearchChange?.(debouncedSearch);
+  }, [debouncedSearch, onSearchChange]);
   useEffect(() => {
     if (selectedKey && searchForKey !== debouncedSearch) onSelectKey('');
   }, [selectedKey, searchForKey, debouncedSearch, onSelectKey]);

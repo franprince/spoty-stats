@@ -78,9 +78,28 @@ export type LazyWithRetryOptions = {
   reload?: () => void;
 };
 
-// Chunks loading under a silent widget: their failures never reload the page,
-// so the Vite preload listener stands aside while any is in flight.
+// Chunks loading under a silent widget or route prefetch: their failures never
+// reload the page, so the Vite preload listener stands aside while any is in flight.
 let quietLoads = 0;
+
+/**
+ * Starts a dynamic import in the background without letting transient preload
+ * errors trigger an automatic reload or an unhandled promise rejection.
+ */
+export function prefetchChunk(loader: () => Promise<unknown>): void {
+  quietLoads += 1;
+  let settled = false;
+  const settle = () => {
+    if (settled) return;
+    settled = true;
+    quietLoads -= 1;
+  };
+  try {
+    void Promise.resolve(loader()).then(settle, settle);
+  } catch {
+    settle();
+  }
+}
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyComponent = ComponentType<any>;

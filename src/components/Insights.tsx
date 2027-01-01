@@ -2,6 +2,7 @@ import { memo, useCallback } from 'react';
 import type { HabitsReport } from '../shared/types';
 import { ExploreSectionLink } from './ExploreSectionLink';
 import { exploreSectionHref } from './explore-section-link';
+import { useHorizontalOverflow } from './ui';
 import { useInsightEntityDetails } from './useInsightEntityDetails';
 import { useSectionScrollspy } from './insights/useSectionScrollspy';
 import type { EntityName } from './insights/types';
@@ -28,20 +29,39 @@ const INSIGHT_SECTION_IDS = INSIGHT_SECTIONS.map((section) => section.id);
 const InsightsSectionNav = memo(function InsightsSectionNav() {
   const { activeId, navRef, jumpToSection } =
     useSectionScrollspy(INSIGHT_SECTION_IDS);
+  const { ref: overflowRef, more } =
+    useHorizontalOverflow<HTMLElement>(activeId);
+  const setNavRef = useCallback(
+    (node: HTMLElement | null) => {
+      navRef.current = node;
+      overflowRef(node);
+    },
+    [navRef, overflowRef],
+  );
 
   return (
-    <nav ref={navRef} className="section-index" aria-label="Insights sections">
-      {INSIGHT_SECTIONS.map(({ id, label }) => (
-        <a
-          key={id}
-          href={`#${id}`}
-          aria-current={activeId === id ? 'location' : undefined}
-          onClick={(event) => jumpToSection(id, event)}
-        >
-          {label}
-        </a>
-      ))}
-    </nav>
+    <div
+      className="ui-overflow-fade-frame section-index-frame"
+      data-more-start={more.start ? '' : undefined}
+      data-more-end={more.end ? '' : undefined}
+    >
+      <nav
+        ref={setNavRef}
+        className="section-index"
+        aria-label="Insights sections"
+      >
+        {INSIGHT_SECTIONS.map(({ id, label }) => (
+          <a
+            key={id}
+            href={`#${id}`}
+            aria-current={activeId === id ? 'location' : undefined}
+            onClick={(event) => jumpToSection(id, event)}
+          >
+            {label}
+          </a>
+        ))}
+      </nav>
+    </div>
   );
 });
 

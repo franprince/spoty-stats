@@ -478,17 +478,20 @@
       gap: var(--space-8);
     }
   }
-  .section-index {
+  .section-index-frame {
     position: sticky;
     top: 0;
     z-index: 10;
+    background: var(--bg);
+    border-bottom: 1px solid var(--line);
+    --overflow-fade-bg: var(--bg);
+  }
+  .section-index {
     display: flex;
     align-items: center;
     gap: var(--space-8);
     flex-wrap: wrap;
     padding: var(--space-12) 0;
-    background: var(--bg);
-    border-bottom: 1px solid var(--line);
   }
   .section-index > a {
     color: var(--text);

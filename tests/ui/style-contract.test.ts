@@ -2041,6 +2041,60 @@ it('keeps the listening context view switcher on one scrollable mobile row via u
   ).toEqual([]);
 });
 
+it('keeps the Habits section index sticky inside .section-index-frame with matching overflow fade bg', () => {
+  const insightsDecls = sheet(
+    'src/components/insights/insights.css',
+  ).declarations;
+  const mobileMedia = '@media (max-width: 750px)';
+
+  const frame = Object.fromEntries(
+    insightsDecls
+      .filter(
+        (d) =>
+          d.at.includes('@layer sections') &&
+          list.comma(d.selector).includes('.section-index-frame') &&
+          !d.at.includes(mobileMedia),
+      )
+      .map((d) => [d.name, d.value]),
+  );
+  expect(frame.position).toBe('sticky');
+  expect(frame.top).toBe('0');
+  expect(frame['z-index']).toBe('10');
+  expect(frame.background).toBe('var(--bg)');
+  expect(frame['border-bottom']).toBe('1px solid var(--line)');
+  expect(frame['--overflow-fade-bg']).toBe('var(--bg)');
+
+  const indexBase = Object.fromEntries(
+    insightsDecls
+      .filter(
+        (d) =>
+          d.at.includes('@layer sections') &&
+          list.comma(d.selector).includes('.section-index') &&
+          !d.at.includes(mobileMedia),
+      )
+      .map((d) => [d.name, d.value]),
+  );
+  expect(indexBase.position).toBeUndefined();
+  expect(indexBase.background).toBeUndefined();
+  expect(indexBase['border-bottom']).toBeUndefined();
+  expect(indexBase['flex-wrap']).toBe('wrap');
+
+  const indexMobile = Object.fromEntries(
+    insightsDecls
+      .filter(
+        (d) =>
+          d.at.includes('@layer sections') &&
+          list.comma(d.selector).includes('.section-index') &&
+          d.at.includes(mobileMedia),
+      )
+      .map((d) => [d.name, d.value]),
+  );
+  expect(indexMobile['flex-wrap']).toBe('nowrap');
+  expect(indexMobile['overflow-x']).toBe('auto');
+  expect(indexMobile['overscroll-behavior-x']).toBe('contain');
+  expect(indexMobile['scrollbar-width']).toBe('none');
+});
+
 it('gives selects in the Favorites horizontal field row auto width so labels stay on one line', () => {
   const declarations = sheet(
     'src/components/listening-stories/favorites-stage.css',
